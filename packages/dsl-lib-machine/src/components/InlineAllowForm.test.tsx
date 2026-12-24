@@ -85,3 +85,17 @@ describe('InlineAllowForm: the alternative way to sign (the copy held here, with
     expect(onSubmit.mock.calls[1]?.[2]).toBe('read');
   });
 });
+
+// MACH-216 (T9): while the signature is made the form says so in words (the unlock of the key takes seconds), not only a spinner on the button.
+describe('InlineAllowForm: progress while signing', () => {
+  it('busy: a status line says the page is signing, and the buttons are off', () => {
+    render(<InlineAllowForm {...props} busy hint="a hint" onSubmit={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Signing: unlocking the key can take a few seconds.');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  });
+
+  it('not busy: no status line', () => {
+    render(<InlineAllowForm {...props} hint="a hint" onSubmit={vi.fn()} />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+});

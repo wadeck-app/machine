@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { hiddenTotal } from '../lib/hiddenRequests.js';
-import { buildRows, refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
+import { buildRows, forgetConfirmedAllowed, refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
 import { filterEntries } from '../lib/requestsTable.js';
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
@@ -19,10 +19,19 @@ export interface RowsHookInput {
   state: RequestsTableState;
   /** The ticks of the sets: a set with nothing ticked is not allowable. */
   setTicks: SetTicks;
+  /** Every machine's lists, whatever the machine filter (see `RequestsTableProps.badge`): the figure of the side menu is the number of rows they make. Absent: no figure. */
+  badge?: BadgeSources | undefined;
+}
+
+/** The lists of EVERY machine the page lists (no machine filter), the source of the figure next to "Requests" in the side menu. */
+export interface BadgeSources {
+  held: HeldRequestRow[];
+  refused: RefusedGroup[];
+  sets: readonly AllowSetItem[];
 }
 
 /** The rows of the table: the clock that makes the countdowns move, the rows of every source, the ones the filters keep, and how many refused rows are hidden. */
-export function useRequestsRows({ held, refused, sets, allow, entries, hiddenStore, state, setTicks }: RowsHookInput) {
+export function useRequestsRows({ held, refused, sets, allow, entries, hiddenStore, state, setTicks, badge }: RowsHookInput) {
   // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
   const fetchedAt = useMemo(() => Date.now(), [held]);
   const [now, setNow] = useState(() => Date.now());
@@ -34,7 +43,14 @@ export function useRequestsRows({ held, refused, sets, allow, entries, hiddenSto
     return () => clearInterval(timer);
   }, [ticking, held, sets]);
 
-  const elapsedSince = (from: number): number => Math.max(0, Math.floor((now - from) / 1000));
+  // A list that no longer carries an allowed refused row confirms the machine caught up: forget it, so the same command refused again shows again (every machine's lists when known: the machine filter must not forget).
+  const listedKeys = useMemo(() => new Set((badge?.refused ?? refused).flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r)))), [badge, refused]);
+  const { setAllowedRefused } = state;
+  useEffect(() => {
+    setAllowedRefused((prev) => forgetConfirmedAllowed(prev, listedKeys));
+  }, [listedKeys, setAllowedRefused]);
+
+  const elapsedSince =(from: number): number => Math.max(0, Math.floor((now - from) / 1000));
   const orphans = Object.values(entries).filter((e) => !held.some((r) => r.id === e.row.id)).map((e) => e.row);
   const heldShown = [...held.filter((r) => !state.answered.has(r.id)), ...orphans];
 
@@ -43,10 +59,18 @@ export function useRequestsRows({ held, refused, sets, allow, entries, hiddenSto
     // `now` is read through `elapsedSince`: the countdowns follow the clock.
     [heldShown.map((r) => r.id).join('|'), held, refused, sets, entries, allow, hiddenStore.hidden, state.allowedRefused, state.undelivered, state.setsAnswered, state.setsActive, setTicks.version[0], setTicks.version[1], now, fetchedAt],
   );
+  // The figure of the side menu: the rows of the same model (what the owner hid, answered or allowed leaves it at once, a set with nothing left to decide is no row), for every machine.
+  const badgeCount = useMemo<number | undefined>(() => {
+    if (badge === undefined) return undefined;
+    const orphansOfAll = Object.values(entries).filter((e) => !badge.held.some((r) => r.id === e.row.id)).map((e) => e.row);
+    const heldOfAll = [...badge.held.filter((r) => !state.answered.has(r.id)), ...orphansOfAll];
+    return buildRows({ held: heldOfAll, refused: badge.refused, sets: badge.sets, allow, records: entries, hidden: hiddenStore.hidden, allowedRefused: state.allowedRefused, undelivered: state.undelivered, setsAnswered: state.setsAnswered, setsActive: state.setsActive, hasSelection: setTicks.hasSelection, fetchedAt, elapsedSince }).length;
+    // `now` is read through `elapsedSince`, which only matters for the countdowns, not for the number of rows.
+  }, [badge, entries, allow, hiddenStore.hidden, state.answered, state.allowedRefused, state.undelivered, state.setsAnswered, state.setsActive, setTicks.version[0], setTicks.version[1], fetchedAt]);
   const shown = useMemo(() => filterEntries(rows, { state: state.stateFilter, query: state.query }), [rows, state.stateFilter, state.query]);
   const hiddenCount = hiddenTotal(
     hiddenStore.hidden,
     refused.flatMap((g) => g.rows.map((r) => ({ key: refusedKey(g.machine.uuid, r), lastSeenAt: r.lastSeenAt }))).filter((r) => !state.allowedRefused.has(r.key)),
   );
-  return { rows, shown, now, hiddenCount };
+  return { rows, shown, now, hiddenCount, badgeCount };
 }

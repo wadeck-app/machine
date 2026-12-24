@@ -129,7 +129,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
       <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, message: f.message })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={remoteState.refresh} retrying={remoteState.pulling} />
 
-      <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} />
+      <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} badge={sourceErrors?.['requests'] !== undefined ? undefined : data.badge} />
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
       <RequestsHistory history={history} self={self} show={showSelf} />

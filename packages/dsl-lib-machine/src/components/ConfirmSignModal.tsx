@@ -92,7 +92,7 @@ export interface ConfirmSignModalProps {
    * `take()` returns null and the confirm button reads "Sign with extension". False (default): ON means a blocking notice (this action cannot use the extension yet), never the passphrase.
    */
   extensionSigning?: boolean;
-  /** The folder of the unpacked extension, for the install steps of the absent-extension notice (NOT BUILT on the backend: absent says where to find it). */
+  /** The folder of the unpacked extension, for the install steps of the absent-extension notice (the module backend answers it at GET /extension-install; absent: the notice says where to find it). */
   extensionFolder?: string | undefined;
   /** The admin key this machine pinned (id and public key): what "Pair the extension" proposes to the extension. */
   extensionIdentity?: IdentitySource | undefined;

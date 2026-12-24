@@ -41,6 +41,8 @@ export type TableRow = RequestEntry & {
   isSet: boolean;
   /** A live selection box only when an action can be taken on the row (Allow, or Deny / Hide): the table reads it as its selectable condition. */
   selectable: boolean;
+  /** The plain reason of a row without a live selection box (the table shows it as the tooltip of the disabled box); empty when the row is selectable. */
+  whyNot: string;
   src: Src;
 };
 
@@ -60,7 +62,7 @@ export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self'
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, allowOff: '', denyable: false, isSet: false, selectable: false };
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, allowOff: '', denyable: false, isSet: false, selectable: false, whyNot: '' };
 
 export interface RowsInput {
   /** The held rows to show (the answered ones that left are already removed). */
@@ -202,4 +204,10 @@ function setRows(i: RowsInput): TableRow[] {
 }
 
 /** Every row of the table: the held requests, then the refused ones, then the sets. */
-export const buildRows = (i: RowsInput): TableRow[] => [...heldRows(i), ...refusedRows(i), ...setRows(i)].map((r) => ({ ...r, selectable: r.allowable || r.denyable }));
+export const buildRows = (i: RowsInput): TableRow[] => [...heldRows(i), ...refusedRows(i), ...setRows(i)].map((r) => { const selectable = r.allowable || r.denyable; return { ...r, selectable, whyNot: selectable ? '' : r.allowOff || NOT_SELECTABLE_REASON }; });
+
+/** The keys of allowed refused rows that a fresh list still carries (the machine has not caught up: the row stays gone); the others are forgotten, so a new refusal of the same command shows again. The same set when nothing is forgotten. */
+export function forgetConfirmedAllowed(allowed: ReadonlySet<string>, listed: ReadonlySet<string>): ReadonlySet<string> {
+  const kept = [...allowed].filter((k) => listed.has(k));
+  return kept.length === allowed.size ? allowed : new Set(kept);
+}

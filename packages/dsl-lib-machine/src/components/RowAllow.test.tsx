@@ -36,3 +36,22 @@ describe('RowAllow: a command asked many times with a lifetime that will be refu
     expect(screen.queryByText(/Pick a longer lifetime/)).toBeNull();
   });
 });
+
+// MACH-216 (T9): the signing form opens below a long table: the page brings it into view, whatever the way to sign (no field to focus with the key held or the extension).
+describe('RowAllow: placement', () => {
+  it('scrolls the card into view when it opens', () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true, writable: true });
+    try {
+      render(<RowAllow {...base} row={row()} lifetimeId="once" />);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('does not fail where the browser cannot scroll an element', () => {
+    expect(() => render(<RowAllow {...base} row={row()} lifetimeId="once" />)).not.toThrow();
+  });
+});

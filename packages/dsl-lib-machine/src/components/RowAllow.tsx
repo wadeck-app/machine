@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ButtonAction, Card, HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration, WaitingRenewal } from '@wadeck-app/machine-core';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
@@ -42,6 +42,11 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const [viaExtension] = useState(() => extensionReadyIn(signerRoute.snapshot()));
   const flags = rowAllowFlags({ saferMode, unlocked, lifetimeId, ...(row.ask !== undefined ? { ask: row.ask } : {}) });
   const [confirmed, setConfirmed] = useState(flags.length === 0);
+  // The card opens below the table (a long one puts it under the fold): bring it into view, whatever the way to sign (a locked key focuses its field, the key held or the extension has none).
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (typeof top.current?.scrollIntoView === 'function') top.current.scrollIntoView({ block: 'nearest' });
+  }, []);
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
   const repeatedHint = repeatedAskHint(row.countText, lifetimeId);
   const oneLine =row.command.replace(/\s+/g, ' ').trim();
@@ -49,6 +54,7 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const askLine = hintedLifetime([row.ask], true).line;
   const shown = oneLine.length > MAX_SHOWN ? `${oneLine.slice(0, MAX_SHOWN)}...` : oneLine;
   return (
+    <div ref={top}>
     <Card padding="sm">
       <VerticalStack gap="gap-2">
         <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
@@ -71,5 +77,6 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
         )}
       </VerticalStack>
     </Card>
+    </div>
   );
 }

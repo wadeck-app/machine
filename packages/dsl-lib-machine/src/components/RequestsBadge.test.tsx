@@ -49,6 +49,8 @@ const onEvent = (e: Event) => {
 
 beforeEach(() => {
   indicator = undefined;
+  // A row the owner hides is kept in the browser storage: nothing of a test may reach the next one.
+  window.localStorage.clear();
   window.addEventListener('app-core:entry-indicator', onEvent);
   adminKeyHolder.reset();
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
@@ -138,6 +140,23 @@ describe('the figure of the Requests entry of the side menu', () => {
     await waitFor(() => expect(rowOf('hostname')).toBeUndefined());
     expect(screen.queryByText(/Unlock to refresh|Unlock to see/)).toBeNull();
     await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+  });
+
+  // MACH-215 (T8): the figure is the number of ROWS of the table (every state, every machine) as the page shows them now, not the number the sources held when they were read.
+  it('a refused row the owner hides leaves the figure at once', async () => {
+    render(<RequestsOverview {...props()} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Refused' }));
+    await userEvent.click(within(await findRow('ver')).getByRole('button', { name: 'Hide' }));
+    await waitFor(() => expect(indicator).toEqual({ count: 1 }));
+  });
+
+  it('a set with nothing left to decide (every entry already allowed) is no row, so it is not in the figure', async () => {
+    const done = { id: 'set-done', name: 'done remote', peer: SELF, peerText: 'laptop', digest: 'abcdef012345', secondsLeft: 3000, askedSecondsAgo: 90, machine: { uuid: SELF, name: 'midgard2' }, lookNote: '', entries: [{ index: 1, id: 'a', shell: 'sh', text: 'uptime', kind: 'exact' as const, hintText: 'no hint', status: 'already-allowed' as const, pickable: false, selected: false }] };
+    render(<RequestsOverview {...props({ sets: [done] })} />);
+    await waitFor(() => expect(indicator).toEqual({ count: 2 }));
+    // Not only at the end: the figure never shows the set, not even for a moment.
+    expect(screen.queryByText('done remote')).toBeNull();
   });
 
   it('a page that leaves clears its figure, the shell goes back to the count of the local route', async () => {

@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useEntryIndicator } from '@wadeck-app/app-core-sdk/indicators';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
@@ -11,6 +10,7 @@ import type { PendingRequestRow } from './requestRows.js';
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { useRemoteRequests } from './useRemoteRequests.js';
+import type { BadgeSources } from './useRequestsRows.js';
 
 const NO_SETS: AllowSet[] = [];
 
@@ -94,19 +94,30 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
     [setsError, showSelf, self, loaded, chosen],
   );
 
-  // The figure next to "Requests" in the side menu: what waits for the admin's answer (held and refused) on EVERY machine this page lists, whatever the machine filter. The shell reads
-  // the local route only, so the pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were
-  // loaded), and the figure keeps matching what is listed. When the page goes away the indicator is cleared and the shell shows the count of the local route again.
+  // The lists of EVERY machine this page lists, whatever the machine filter: the table makes the figure next to "Requests" in the side menu from them (useRequestsTable), once what the owner
+  // hid, answered or allowed here is taken out: the figure is the number of rows of the table, not the number the sources held when they were read. The shell reads the local route only, so the
+  // pulled lists of the other machines reach the menu through this page. The lists a pull got stay listed when the key locks (the page says when they were loaded).
   const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, holdMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, holdMachines, allow?.available]);
-  const waitingCount =
-    held.length +
-    pending.length +
-    sets.length +
-    (loaded?.outcomes ?? []).reduce((n, o) => (o.ok ? n + o.page.waiting.length + o.page.pending.length + (o.page.sets ?? NO_SETS).length : n), 0) +
-    allNotices.held.length +
-    allNotices.refused.reduce((n, s) => n + s.rows.length, 0);
-  // A failed read of this machine's requests sets nothing (never an invented 0): the shell keeps its own count.
-  useEntryIndicator('machine/requests', sourceErrors?.['requests'] !== undefined || self === undefined ? undefined : { count: waitingCount });
+  const badge = useMemo<BadgeSources | undefined>(() => {
+    // This machine unknown: no figure (never an invented 0), the shell keeps the count of the local route.
+    if (self === undefined) return undefined;
+    const outcomes = (loaded?.outcomes ?? []).flatMap((o) => (o.ok ? [{ peer: o.peer, page: o.page }] : []));
+    const allHeld: HeldRequestRow[] = [
+      ...held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt, targetName: self.name })),
+      ...outcomes.flatMap(({ peer, page }) => page.waiting.map((w) => ({ ...w, machine: page.machine, canAllow: page.allow.available, allowOffNote: page.allow.note, fetchedAtMs: loaded?.atByPeer[peer.uuid] ?? loaded?.at ?? Date.now() }))),
+      ...allNotices.held.map((r) => ({ ...r, fetchedAtMs: noticesFetchedAt })),
+    ];
+    const allRefused: RefusedGroup[] = [
+      { machine: self, allow: allow ?? { available: false, machine: self, note: '' }, rows: pending },
+      ...outcomes.map(({ page }) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
+      ...allNotices.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
+    ];
+    const allSets: AllowSetItem[] = [
+      ...sets.map((set): AllowSetItem => ({ set, machineRef: 'self', canAllow: allow?.available === true, allowNote: allow?.setNote ?? allow?.note ?? '', ...(allow?.setNote === undefined ? {} : { noAdminCommand: true }), fetchedAtMs: setsFetchedAt })),
+      ...outcomes.flatMap(({ peer, page }) => (page.sets ?? NO_SETS).map((set): AllowSetItem => ({ set, machineRef: peer.uuid, canAllow: page.allow.available, allowNote: page.allow.setNote ?? page.allow.note, ...(page.allow.setNote === undefined ? {} : { noAdminCommand: true }), fetchedAtMs: loaded?.atByPeer[peer.uuid] ?? loaded?.at ?? Date.now() }))),
+    ];
+    return { held: allHeld, refused: allRefused, sets: allSets };
+  }, [self, held, pending, sets, allow, loaded, allNotices, ownFetchedAt, noticesFetchedAt, setsFetchedAt]);
 
   const failures = loaded?.outcomes.filter((o): o is Extract<RemoteOutcome, { ok: false }> => !o.ok) ?? [];
   const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) ? [o.page] : []));
@@ -126,5 +137,5 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
     ...pages.map((page) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
     ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
   ];
-  return { peers, holding, remoteState, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
+  return { peers, holding, remoteState, badge, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
 }

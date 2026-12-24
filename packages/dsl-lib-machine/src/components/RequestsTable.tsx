@@ -4,7 +4,7 @@ import { BAR_ALLOW_OFF, BAR_DENY_OFF } from '../lib/allowOffReason.js';
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS } from '../lib/lifetimeChoice.js';
 import type { StateFilter } from '../lib/requestsTable.js';
 import { emptyTableText } from '../lib/requestsTableText.js';
-import { refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
+import { refusedKey, type Capability, type RefusedGroup, NOT_SELECTABLE_REASON, type TableRow } from '../lib/requestsTableRows.js';
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
@@ -15,6 +15,7 @@ import { RequestsDenyCard } from './RequestsDenyCard.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
 import { RequestsTableFilters } from './RequestsTableFilters.js';
 import { useRequestsTable } from './useRequestsTable.js';
+import type { BadgeSources } from './useRequestsRows.js';
 
 export type { RefusedGroup } from '../lib/requestsTableRows.js';
 
@@ -45,6 +46,8 @@ export interface RequestsTableProps {
   emptyMessage?: string;
   /** The state chip selected when the page opens: what waits (default); the others are history behind the Refused chip. Tests that need every row pass 'all'. */
   initialState?: StateFilter;
+  /** The lists of EVERY machine, whatever the machine filter: the figure next to "Requests" in the side menu is the number of rows they make once what the owner hid, answered or allowed here is taken out. Absent: no figure. */
+  badge?: BadgeSources;
   onRefresh?: (source?: string) => Promise<void>;
 }
 
@@ -52,8 +55,8 @@ const NO_SETS: readonly AllowSetItem[] = [];
 // DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the open row is built by `renderNode`, for every row.
 const EXPANSION = { $type: 'SetEntries' } as const;
 
-export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh }: RequestsTableProps) {
-  const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode, onRefresh });
+export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh, badge }: RequestsTableProps) {
+  const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode, onRefresh, badge });
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
@@ -70,6 +73,9 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         rowKey="rowId"
         emptyMessage={emptyText}
         selectable
+        selectableCondition="selectable"
+        notSelectableReason={NOT_SELECTABLE_REASON}
+        notSelectableReasonField="whyNot"
         batchActions={[
           { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: BAR_ALLOW_OFF },
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: BAR_DENY_OFF },

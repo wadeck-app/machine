@@ -268,6 +268,11 @@ describe('one table for the whole page', () => {
     expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
     expect(within(row).getByRole('button', { name: 'Deny' })).toBeDisabled();
   });
+  it('an expired request has a DISABLED selection box (nothing can be done with it); a waiting one has a live box', () => {
+    render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20, { secondsLeft: 0 }), held('h2', 'df -h', 20)] })} />);
+    expect(within(rowOf('uname -a')).getByRole('checkbox')).toBeDisabled();
+    expect(within(rowOf('df -h')).getByRole('checkbox')).toBeEnabled();
+  });
 });
 
 describe('the filters (the filter chips and the search bar of the table)', () => {

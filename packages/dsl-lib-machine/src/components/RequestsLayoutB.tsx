@@ -7,6 +7,7 @@ import { DetailedNotice } from './DetailedNotice.js';
 import { ExpiredNotices, type ExpiredRow } from './ExpiredNotices.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { RequestsTable } from './RequestsTable.js';
+import type { BadgeSources } from './useRequestsRows.js';
 
 export interface RequestsLayoutBProps {
   selfUuid: string | undefined;
@@ -21,11 +22,12 @@ export interface RequestsLayoutBProps {
   reachability: Record<string, { state: string; text: string }>;
   expiredRows: ExpiredRow[];
   emptyMessage: string | undefined;
+  badge: BadgeSources | undefined;
   onRefresh: ((source?: string) => Promise<void>) | undefined;
 }
 
 /** Layout B: the warnings of the machines about their own lists, then ONE table for everything that waits or was refused, then the expired notices. */
-export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems, setWarnings, pages, saferMode, machineFilter, reachability, expiredRows, emptyMessage, onRefresh }: RequestsLayoutBProps) {
+export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems, setWarnings, pages, saferMode, machineFilter, reachability, expiredRows, emptyMessage, onRefresh, badge }: RequestsLayoutBProps) {
   return (
     <>
       {setWarnings.map((w) => (
@@ -49,6 +51,7 @@ export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems
         saferMode={saferMode}
         machineFilter={machineFilter}
         reachability={reachability}
+        {...(badge !== undefined ? { badge } : {})}
         {...(emptyMessage !== undefined ? { emptyMessage } : {})}
         {...(onRefresh !== undefined ? { onRefresh } : {})}
       />

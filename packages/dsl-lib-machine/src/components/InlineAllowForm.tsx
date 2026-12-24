@@ -146,6 +146,8 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
           )}
         </>
       )}
+      {/* The unlock of the key takes seconds: say what is happening, not only a spinner on the button. */}
+      {busy && <Notice variant="default" label={viaExtension ? 'Waiting for the extension window to confirm.' : unlocked ? 'Signing...' : 'Signing: unlocking the key can take a few seconds.'} />}
       {shown !== null && <ErrorNotice message={shown} />}
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">

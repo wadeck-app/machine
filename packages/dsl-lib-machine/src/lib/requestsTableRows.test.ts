@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildRows, leftText, NOT_SELECTABLE_REASON, type RowsInput } from './requestsTableRows.js';
+import { buildRows, forgetConfirmedAllowed, leftText, NOT_SELECTABLE_REASON, type RowsInput } from './requestsTableRows.js';
 
 const held = { id: 'h1', shell: 'bash', command: 'ls', peer: 'p', peerText: 'alice', secondsLeft: 100, askedText: '1 min ago', canAllow: true, nextCommand: '' };
 const input = (over: Partial<RowsInput>): RowsInput => ({ held: [], refused: [], sets: [], allow: undefined, records: {}, hidden: {}, allowedRefused: new Set(), undelivered: {}, setsAnswered: new Set(), setsActive: {}, fetchedAt: 0, elapsedSince: () => 0, ...over }) as RowsInput;
@@ -70,5 +70,18 @@ describe('buildRows: every row state, selectable only when an action is possible
   });
   it('the reason is a plain sentence', () => {
     expect(NOT_SELECTABLE_REASON).toBe('Nothing can be done with this row: it ended or is already being answered.');
+  });
+});
+
+// MACH-215 (T8): a refused row the owner allowed leaves the page at once, and the memory of it ends once a fresh list no longer carries it, so a later refusal of the same command shows again.
+describe('forgetConfirmedAllowed', () => {
+  it('keeps the keys a fresh list still carries (not caught up yet) and drops the ones it no longer carries', () => {
+    const kept = forgetConfirmedAllowed(new Set(['a', 'b']), new Set(['a']));
+    expect([...kept]).toEqual(['a']);
+  });
+
+  it('returns the same set when nothing changes (no render loop)', () => {
+    const before = new Set(['a']);
+    expect(forgetConfirmedAllowed(before, new Set(['a', 'c']))).toBe(before);
   });
 });
