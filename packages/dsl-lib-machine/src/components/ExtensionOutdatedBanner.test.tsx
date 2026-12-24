@@ -114,6 +114,51 @@ describe('ExtensionOutdatedBanner', () => {
   });
 });
 
+describe('ExtensionOutdatedBanner: one full banner per page', () => {
+  it('a version-only banner states build and needed once (title), not again in a detail line', () => {
+    render(<ExtensionOutdatedBanner versionDetail={`your extension is ${OLD}, this page expects ${NEW}`} />);
+    const text = screen.getByTestId('extension-outdated').textContent ?? '';
+    expect(text.split(OLD).length - 1).toBeLessThanOrEqual(2);
+    expect(text).not.toContain('this page expects');
+  });
+
+  it('yielding banner alone on the page draws the full steps', () => {
+    render(<ExtensionOutdatedBanner yieldToFullBanner />);
+    expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
+  });
+
+  it('yielding banner next to a full one draws a compact line with the single Update action and Check again, no steps', async () => {
+    render(
+      <>
+        <ExtensionOutdatedBanner />
+        <div data-testid="dialog">
+          <ExtensionOutdatedBanner yieldToFullBanner />
+        </div>
+      </>,
+    );
+    const dialog = within(screen.getByTestId('dialog'));
+    expect(screen.getAllByText(/Click Reload on the Machine signer card/)).toHaveLength(1);
+    expect(dialog.getByTestId('extension-outdated-compact')).toHaveTextContent(`build ${OLD}, needed ${NEW}`);
+    expect(dialog.queryByText(FOLDER)).toBeNull();
+    await userEvent.click(dialog.getByRole('button', { name: 'Update the extension' }));
+    await waitFor(() => expect(asked.some((a) => a.url.startsWith('POST'))).toBe(true));
+    expect(dialog.getByRole('button', { name: 'Check again' })).toBeEnabled();
+  });
+
+  it('the compact line becomes the full banner when the other one leaves', () => {
+    const { rerender } = render(
+      <>
+        <ExtensionOutdatedBanner />
+        <ExtensionOutdatedBanner yieldToFullBanner />
+      </>,
+    );
+    expect(screen.getByTestId('extension-outdated-compact')).toBeInTheDocument();
+    rerender(<ExtensionOutdatedBanner yieldToFullBanner />);
+    expect(screen.queryByTestId('extension-outdated-compact')).toBeNull();
+    expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
+  });
+});
+
 describe('ExtensionOutdatedBanner: the folder already holds the needed build', () => {
   it('says only the Reload is left, without a press on Update', async () => {
     install = { outFolder: FOLDER, expectedVersion: NEW, installedVersion: NEW, canRefresh: true };

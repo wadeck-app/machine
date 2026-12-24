@@ -89,9 +89,10 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
       {unpaired && !pairing && pairError === null && <Text tone="muted" size="sm" text={'Press Pair, then confirm in the extension window. Once paired, this line reads "Signer extension: Paired".'} />}
       {pairing && <Text tone="muted" size="sm" text="Confirm in the extension window..." />}
       {pairError !== null && <Text tone="danger" size="sm" text={pairError} />}
-      {outdated && (
+      {/* The full banner (open) says the fact once; folded, one pointer line stands in for it. */}
+      {outdated && !open && (
         <VerticalStack gap="gap-0" data-testid="extension-outdated-warning">
-          <Text tone="warning" size="sm" text={`Outdated signer extension: ${check.detail}.`} />
+          <Text tone="warning" size="sm" text="Signer extension out of date: signing is off. Press Update for the steps." />
         </VerticalStack>
       )}
       {(!present || outdated) && open && (

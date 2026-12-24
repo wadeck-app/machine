@@ -45,8 +45,8 @@ export function ExtensionSignRow({ supported, extensionFolder, identity }: Exten
   if (detection.status?.paired === false) {
     return <ExtensionPairPanel identity={identity} />;
   }
-  // An extension older than the page: no Sign, the steps to update it (the same banner as the status line).
-  if (extensionCoverageIn(route).kind === 'outdated') return <ExtensionOutdatedBanner />;
+  // An extension older than the page: no Sign, the steps to update it (the full banner of the status line when it is on the page, a compact line otherwise).
+  if (extensionCoverageIn(route).kind === 'outdated') return <ExtensionOutdatedBanner yieldToFullBanner />;
   const unlocked = detection.status?.unlocked === true;
   return (
     <LabelledStack as="p" direction="block" testId="signer-present">
