@@ -333,10 +333,3 @@ export interface ExtensionRefreshAnswer {
   previousVersion?: string;
   source: 'prebuilt' | 'repository';
 }
-
-/**
- * `GET /extension-open` (the "Open chrome://extensions" link, a real anchor): starts Chrome on the machine where the module runs on `chrome://extensions/?id=<signer id>`. NO input: the
- * address is built by the module. Served only when the request header `Sec-Fetch-Site` is `same-origin` or `none`; any other value, or none, is a 403 and nothing starts. The answer is an
- * HTML page (what a new tab shows): one line when Chrome was asked, otherwise the reason and the steps to do it by hand (404 chrome_not_found, 501 unsupported_os, 502 launch_failed, 403).
- */
-export type ExtensionOpenAnswer = string;

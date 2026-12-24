@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ButtonAction, CodeBlock, Collapsible, HorizontalStack, Link, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
+import { ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { extensionCoverageIn } from '../lib/signer/extensionReady.js';
 import type { Coverage } from '../lib/signer/extensionCoverage.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
@@ -10,7 +11,10 @@ import { LabelledStack } from './forks/LabelledStack.js';
 
 // The ONE banner of an extension older than the page (whatever the flow: Allow, batch, sets, edit, approve, the status line). It draws nothing when the extension is current,
 // so a place only has to mount it. No terminal for the person: the machine module rebuilds the extension folder behind "Update the extension"; what is left is what only
-// Chrome allows (open chrome://extensions, click Reload), with the folder and the address copyable.
+// Chrome allows (open chrome://extensions, click Reload), with the folder and the address copyable. A page cannot open chrome:// (nor can the module, reliably): the address is copied.
+
+// The signer card of this build, from the single source of the id (machine-webcrypto).
+const SIGNER_ADDRESS = `${EXTENSIONS_ADDRESS}/?id=${EXTENSION_ID}`;
 
 export interface ExtensionOutdatedBannerProps {
   /** An older build by version only (the status line judges it so): shown even when this build signs every document the page knows. */
@@ -44,16 +48,12 @@ export function ExtensionOutdatedBanner({ technical, versionDetail, yieldToFullB
     void signerRoute.check();
   };
   const title = 'Signer extension out of date';
-  const reload = 'Click Reload on the Machine signer card (the circular arrow), then press Check again.';
   const refreshState = (
     <>
       {refreshing && <Spinner size="sm" label="Updating the extension folder..." />}
       {refreshError !== undefined && <Notice variant="danger" label={refreshError} />}
     </>
   );
-  // A real anchor (ctrl+click, middle click, new tab work): the module starts Chrome on its own machine on chrome://extensions/?id=<signer id> (a page cannot open chrome://), and the
-  // new tab says so in one line, or says why not with the steps. The address must be absolute for the Link, and must not be chrome:// itself.
-  const openAddress = `${window.location.origin}/api/modules/machine/extension-open`;
   const folderReady = folderBuild !== undefined && refreshError === undefined;
   const updateButton = canRefresh ? <ButtonAction label="Update" ariaLabel="Update the extension" variant="primary" size="sm" disabled={refreshing} loading={refreshing} onClick={() => void signerRoute.refreshExtension()} /> : null;
   if (compact) {
@@ -76,14 +76,21 @@ export function ExtensionOutdatedBanner({ technical, versionDetail, yieldToFullB
         {updateButton}
         <ButtonAction label="Details" ariaLabel="Show the steps and the paths" icon="info" iconOnly variant="ghost" size="sm" ariaExpanded={steps} onClick={() => setSteps(!steps)} />
         <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={again} />
-        {folderReady && <Link href={openAddress} label="Open chrome://extensions" external />}
       </HorizontalStack>
       {!canRefresh && <Notice variant="danger" label={`Update from this page is not possible: ${refreshProblem ?? 'the machine module did not say why'}`} />}
       {refreshState}
       {folderReady && (
         <LabelledStack as="p" direction="block">
-          <Text size="sm" tone="success" text={`The extension folder now holds build ${folderBuild}. ${reload}`} />
+          <Text size="sm" tone="success" text={`The extension folder now holds build ${folderBuild}.`} />
         </LabelledStack>
+      )}
+      {folderReady && (
+        <VerticalStack gap="gap-1" data-testid="extension-outdated-address">
+          <CodeBlock wrap copyPlacement="end" ariaLabel="Copy the extension address" text={SIGNER_ADDRESS} />
+          <LabelledStack as="p" direction="block">
+            <Text size="sm" text="Paste it in the address bar of Chrome, then click Reload on the Machine signer card (the circular arrow), then press Check again." />
+          </LabelledStack>
+        </VerticalStack>
       )}
       {steps && (
         <VerticalStack gap="gap-2" data-testid="extension-outdated-steps">
@@ -94,9 +101,9 @@ export function ExtensionOutdatedBanner({ technical, versionDetail, yieldToFullB
             <Text size="sm" text="1. Press Update: the machine module rewrites the extension folder (no terminal)." />
           </LabelledStack>
           <LabelledStack as="p" direction="block">
-            <Text size="sm" text={`2. Open ${EXTENSIONS_ADDRESS} in a new tab (after Update, the Open chrome://extensions link does it; otherwise copy this address and paste it in the address bar):`} />
+            <Text size="sm" text={`2. Open this address in a new tab (Chrome does not let a web page open it: copy it and paste it in the address bar):`} />
           </LabelledStack>
-          <CodeBlock wrap copyPlacement="end" ariaLabel="Copy chrome://extensions" text={EXTENSIONS_ADDRESS} />
+          <CodeBlock wrap copyPlacement="end" ariaLabel="Copy the extension address" text={SIGNER_ADDRESS} />
           <LabelledStack as="p" direction="block">
             <Text size="sm" text="3. Click Reload on the Machine signer card (the circular arrow). Its folder must be:" />
           </LabelledStack>

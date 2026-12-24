@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DOMAINS_BEFORE_THE_LIST } from '@wadeck-app/machine-webcrypto';
+import { DOMAINS_BEFORE_THE_LIST, EXTENSION_ID } from '@wadeck-app/machine-webcrypto';
 import { createFakeExtensionPort, type FakeExtension } from '../lib/signer/fakePort.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { APP_CORE_SHELL_GLOBAL } from '../lib/shellApi.js';
@@ -10,6 +10,7 @@ import { ExtensionOutdatedBanner } from './ExtensionOutdatedBanner.js';
 
 // The banner of an extension older than the page: plain words, the steps (a button that updates the folder, then what only Chrome can do), a Check again that re-reads the build.
 
+const ADDRESS = `chrome://extensions/?id=${EXTENSION_ID}`;
 const FOLDER = 'C:\\Users\\me\\.config\\machine\\signer-extension';
 const OLD = '2026.12.22-66-aaaaaaaa';
 const NEW = '2026.12.24-80-bbbbbbbb';
@@ -72,26 +73,26 @@ describe('ExtensionOutdatedBanner', () => {
     expect(banner).not.toHaveTextContent(/unknown-domain|machine\/policy-read\/v1/);
     for (const n of ['1.', '2.', '3.', '4.']) expect(banner).toHaveTextContent(n);
     expect(within(banner).getByText(FOLDER)).toBeInTheDocument();
-    expect(within(banner).getByText('chrome://extensions')).toBeInTheDocument();
+    expect(within(banner).getByText(ADDRESS)).toBeInTheDocument();
     expect(within(banner).getAllByRole('button', { name: /^Copy/ }).length).toBeGreaterThanOrEqual(2);
     expect(banner).not.toHaveTextContent(/build\.mjs|npm install|node /);
     await userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
     expect(screen.queryByTestId('extension-outdated-steps')).toBeNull();
   });
 
-  it('Update asks the module with this page origin; then the folder-holds line and ONE real link "Open chrome://extensions" to the module (absolute address, new tab, no chrome:// href)', async () => {
+  it('Update asks the module with this page origin; then the folder-holds line, the exact address with the signer id in a copy block and ONE line saying where to paste it; no link, no other request', async () => {
     render(<ExtensionOutdatedBanner />);
-    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText(ADDRESS)).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Update the extension' }));
     await waitFor(() => expect(screen.getByTestId('extension-outdated')).toHaveTextContent(`The extension folder now holds build ${NEW}`));
     expect(asked.find((a) => a.url.startsWith('POST'))?.body).toEqual({ origin: window.location.origin });
-    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(/click Reload on the Machine signer card/i);
-    const link = screen.getByRole('link', { name: /Open chrome:\/\/extensions/ });
-    expect(link).toHaveAttribute('href', `${window.location.origin}/api/modules/machine/extension-open`);
-    expect(link.getAttribute('href')).not.toMatch(/^chrome:/);
-    expect(link).toHaveAttribute('target', '_blank');
-    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(asked.some((a) => a.url.includes('extension-open'))).toBe(false);
+    const banner = screen.getByTestId('extension-outdated');
+    expect(within(banner).getByText(ADDRESS)).toBeInTheDocument();
+    expect(within(screen.getByTestId('extension-outdated-address')).getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(banner).toHaveTextContent('Paste it in the address bar of Chrome, then click Reload on the Machine signer card');
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(asked.map((a) => a.url).filter((u) => !u.endsWith('extension-install') && !u.endsWith('extension-refresh'))).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Show the steps and the paths' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('a refused update shows the cause and fix of the module, nothing is claimed done, no link', async () => {
@@ -188,6 +189,9 @@ describe('ExtensionOutdatedBanner: the folder already holds the needed build', (
     install = { outFolder: FOLDER, expectedVersion: NEW, installedVersion: NEW, canRefresh: true };
     await signerRoute.refreshInstall();
     render(<ExtensionOutdatedBanner />);
-    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(`The extension folder now holds build ${NEW}. Click Reload`);
+    const banner = screen.getByTestId('extension-outdated');
+    expect(banner).toHaveTextContent(`The extension folder now holds build ${NEW}.`);
+    expect(within(banner).getByText(ADDRESS)).toBeInTheDocument();
+    expect(banner).toHaveTextContent('then click Reload on the Machine signer card');
   });
 });
