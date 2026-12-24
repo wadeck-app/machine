@@ -24,6 +24,7 @@ export const PARITY: Record<string, Parity> = {
   'run': { kind: 'planned', item: 'P3.5 run', reason: 'a command execution on a peer needs a fresh confirmation and a decision on the output (spec decision 5), phase 3' },
   'batch-allow': { kind: 'cli-only', reason: 'the CALLER side of a set of commands: a tool or an agent sends its manifest from its own machine (--check, send, --status, --withdraw, --wait); the page is the admin side of the same set, see `admin allow-set` (P2.11)' },
   'run-defaults': { kind: 'planned', item: UNASSIGNED, reason: 'a local setting of how `machine run` waits, only meaningful with `run` in the page (P3.5)' },
+  'carry': { kind: 'cli-only', reason: 'a LOCAL owner switch of this machine (hold documents for other machines on/off, exclude a machine as carrier): like hold-limits, no spec item decides a page edits it (carriers.md D-C10); the status row is shown by `status`' },
   'hold-limits': { kind: 'planned', item: UNASSIGNED, reason: 'a local owner setting of how many requests this machine holds; no spec item decides if the page edits it' },
   'ping': { kind: 'planned', item: 'P1.9 ping view (no machine), P3.4 ping a machine', reason: '/health covers a similar set of checks but is not the list of `ping`, and the channel test to a peer is phase 3' },
   'daemon': { kind: 'cli-only', reason: 'runs the daemon the page depends on: started by orch or by the user, never from the page (spec section 4)' },

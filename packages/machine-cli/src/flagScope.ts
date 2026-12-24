@@ -14,7 +14,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
-const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, log: 0, install: 1, 'batch-allow': 1 }; // run-log
+const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1 }; // run-log
 
 /** The fix of `unexpected argument` and of an unknown option: the help of the command when it has one, else the list of commands. */
 export function helpFix(command: string | undefined): string {
@@ -145,8 +145,8 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.onRefusal !== undefined && command !== 'run' && command !== 'run-defaults') {
     return p('--on-refusal only applies to `machine run` and `machine run-defaults`.', `machine run-defaults --on-refusal ${args.onRefusal}`, 'wait | fail: what to do when the target does not allow the command yet');
   }
-  if (args.reset === true && command !== 'run-defaults' && command !== 'hold-limits') {
-    return p('--reset only applies to `machine run-defaults` and `machine hold-limits`.', 'machine run-defaults --reset');
+  if (args.reset === true && command !== 'run-defaults' && command !== 'hold-limits' && command !== 'carry') {
+    return p('--reset only applies to `machine run-defaults`, `machine hold-limits` and `machine carry`.', 'machine run-defaults --reset');
   }
   if ((args.perPeer !== undefined || args.perMachine !== undefined) && command !== 'hold-limits') {
     return p(`${args.perPeer !== undefined ? '--per-peer' : '--per-machine'} only applies to \`machine hold-limits\`.`, `machine hold-limits ${args.perPeer !== undefined ? `--per-peer ${args.perPeer}` : `--per-machine ${String(args.perMachine)}`}`);

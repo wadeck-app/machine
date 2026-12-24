@@ -154,6 +154,14 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      or signed policy can raise it. The running daemon applies a change at its next held request.
                                      --reset deletes the setting
 `,
+  'carry': `  carry [on|off|exclude <machine>|include <machine>|--reset] [--json]
+                                     carriers (carriers.md): a trusted online machine keeps sealed, admin-signed documents for the
+                                     offline ones and hands them over when they come back. ON by default. \`off\`: this machine
+                                     keeps nothing for other machines (it still receives its own); \`exclude <machine>\`: this machine
+                                     never hands that machine a document for a third one. Local owner command (<config dir>/carry-settings.json):
+                                     no peer or signed document can change it. The running daemon applies a change at its next use.
+                                     --reset deletes the setting. Shown by \`machine status\`
+`,
   'ping': `  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]
                                      without a machine: relay.json, the relay answers (time, version), the token is accepted and its
                                      access level (machine, machine-admin, full), the local daemon runs, this machine's address record is

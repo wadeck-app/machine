@@ -38,6 +38,9 @@ describe('daemon carry wiring', () => {
     await daemon.stop();
     expect(logs.filter((l) => /^\[warn\].*carry/.test(l))).toEqual([]);
     expect(logs.join('\n')).toMatch(/carry: this machine keeps documents for other machines/);
+    // WP-10: the machine now calls its peers (no longer "only receives").
+    expect(logs.join('\n')).toMatch(/hands them over when a peer comes back/);
+    expect(logs.join('\n')).not.toMatch(/does not call other machines yet/);
     expect(existsSync(join(fx.dir, 'carry.json'))).toBe(false);
   });
 

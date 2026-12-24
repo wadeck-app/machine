@@ -1,6 +1,6 @@
 # Carriers: when does a holder hand over? Contact triggers
 
-**Status:** ANALYSIS (MACH-205, 2026-12-24). Spec only, no code, nothing run. Input to [carriers.md](carriers.md) 3.3, 3.4, Q1 option C and WP-10. User constraint: NO periodic job. Marks: [I] inference from code, [?] not verified.
+**Status:** ANALYSIS (MACH-205, 2026-12-24), user decision taken; BUILT in the second batch of MACH-119 (carriers.md D-C34, in-process tests only, no real daemon). Two details changed while writing the tests: a peer that did not answer may be tried again after 30 s (not 5 min), a stored document dials at once except within 30 s of the last dial. Input to [carriers.md](carriers.md) 3.3, 3.4, Q1 option C and WP-10. User constraint: NO periodic job. Marks: [I] inference from code, [?] not verified.
 
 ## 1. What triggers a peer connection today (code, 2026-12-24)
 

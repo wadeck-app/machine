@@ -937,3 +937,5 @@ export {
   type StoreHealth,
 } from './policyGenerations.js';
 export { buildResetBody, describeOpState, restrictionItems, type OpStateContext, type OpStateText, type RestrictionItems, type RestrictionRequest, type ResetContext as RestrictionResetContext } from './restrictionOp.js';
+export { BACKOFF_CONTENT_MAX_MS, BACKOFF_CONTENT_MIN_MS, BACKOFF_DEFERRED_MAX_MS, BACKOFF_DEFERRED_MS, CarryBackoff, classifyCarryRefusal, type CarryRefusalClass } from './carryBackoff.js';
+export { BARRIER_MS, CHECK_MS, CarryScheduler, DOCUMENT_STORED_MIN_MS, PEER_MIN_INTERVAL_MS, WAKE_GAP_MS, type CarryDialOutcome, type CarryScheduleDeps, type CarryTrigger } from './carrySchedule.js';

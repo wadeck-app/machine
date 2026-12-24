@@ -28,6 +28,8 @@ import { runNetworkSets } from './cliNetworkSets.js';
 import { runBatchAllow } from './batchAllow.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
+import { carryDocument, carryStatusLine, runCarry } from './cliCarry.js';
+import { CarrySettingsError, readCarrySettings } from './carrySettings.js';
 import { discoveryStatusInfo, runDiscovery } from './cliDiscovery.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
 import { RunDefaultsError } from './runDefaultsStore.js';
@@ -88,6 +90,7 @@ Commands:
   batch-allow <machine> --manifest <file>  ask for a whole set of commands in one request
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
+  carry                              keep documents for offline machines (on by default), exclusions
   ping [<machine>]                   check the path to the relay, or the channel to a peer
   wake <machine>                     wake a sleeping peer now (Wake-on-LAN)
   wake-info <machine>                checklist to prepare a machine for Wake-on-LAN
@@ -470,6 +473,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         log: (line) => io.stderr(`[machine] ${line}\n`),
         // The real daemon runs LAN discovery (lan-discovery.md); the in-process daemons of the tests do not unless they ask (they would open a real UDP socket).
         discovery: { ...(io.discoveryEnv ?? {}) },
+        // Carriers are ON by default on every trusted peer (carriers.md Q1, decided by the user); the local switches are `machine carry`.
+        carry: {},
       });
       const bind = peerBindNotice({ host: args.peerHost ? args.peerHost : DEFAULT_PEER_HOST, explicit: Boolean(args.peerHost) });
       io.stdout(`[ok] machine daemon: local API 127.0.0.1:${daemon.port}, peers on ${bind.host}:${daemon.peerPort} (config ${configDir})\n`);
@@ -495,6 +500,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     if (command === 'hold-limits') {
       return runHoldLimits(ctx);
     }
+    if (command === 'carry') return await runCarry(ctx);
     if (command === 'discovery') return await runDiscovery(ctx);
     if (command === 'log') return args.follow ? await runActivityFollow(ctx) : runActivityLog(ctx); // run-log
     // `machine requests` reads this machine's audit log; `requests <machine>` and `--all` ask the peers (admin machine, handled with the network commands).
@@ -561,6 +567,16 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             reachLines.push(`[warn] reachability is not shown: ${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run \`machine cli update\` and restart it' : ''}`);
           }
         }
+        // The local carrier switches (carriers.md D-C10): a damaged file is a warning here, an error for `machine carry`.
+        const carryView = ((): { line: string; document: Record<string, unknown> } => {
+          try {
+            const s = readCarrySettings(configDir);
+            return { line: carryStatusLine(s), document: carryDocument(configDir, s) };
+          } catch (e) {
+            if (!(e instanceof CarrySettingsError)) throw e;
+            return { line: `[warn] ${e.message}`, document: { error: e.message } };
+          }
+        })();
         const notices = noticeRecipientsStatus(configDir, { uuid: r.uuid, name: r.name }, Math.floor((io.now?.() ?? new Date()).getTime() / 1000));
         // The items installed on this machine by `machine install` (read-only, no sudo): one line, nothing when none is installed.
         const installedItems = await installedItemsForStatus(io, configDir);
@@ -602,7 +618,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
         };
         // The screen shows the state rows and the warnings; every healthy fact (admin key copy, discovery, audit, run settings, installed items, config folder) goes to the log (--verbose shows it).
-        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, ...installedItems.lines]);
+        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, carryView.line, ...installedItems.lines]);
         for (const d of [...statusDetails(headInput), ...moduleLines.hidden]) out.detail(d);
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const lines = [
@@ -613,7 +629,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...reenrolledBlock(r.reenrolled ?? [], nowSeconds),
           ...reachLines.map((l) => `  ${l}`),
         ];
-        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
+        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, carry: carryView.document, appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

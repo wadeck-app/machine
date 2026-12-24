@@ -62,7 +62,7 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
           return { status: 'installed', kind: 'policy', id: documentId('c:1') };
         }),
     },
-    ...(over.carry === 'absent' ? {} : { carry: { store, adminPublicKey: () => (over.enrolled === false ? undefined : admin.publicKey), onChanged: () => void changes.push('changed') } }),
+    ...(over.carry === 'absent' ? {} : { carry: { store, adminPublicKey: () => (over.enrolled === false ? undefined : admin.publicKey), identityKeyOf: () => undefined, onChanged: () => void changes.push('changed') } }),
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
   closers.push(() => listener.close());
@@ -92,17 +92,18 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
 
 describe('carry-put (peer-fallback.md Part 1)', () => {
   // WP-6: the persistence layer is told when the store changed, and only then.
-  it('tells the persistence once per document that was stored, not for a duplicate, a refusal or a document for this machine', async () => {
+  // The document for THIS machine changes the store too: its signed ack is kept there (WP-8), so two changes, none for the duplicate or the refusal.
+  it('tells the persistence once per document that was stored or acked, not for a duplicate or a refusal', async () => {
     const w = await world();
     const d = w.sign();
     await w.exchange([buildCarryPut(d), buildCarryPut(d), buildCarryPut(w.sign({ id: documentId('c:2'), key: generateSigningKeyPair() })), buildCarryPut(w.sign({ to: B, id: documentId('c:3') }))]);
-    expect(w.changes).toEqual(['changed']);
+    expect(w.changes).toEqual(['changed', 'changed']);
   });
 
-  it('keeps a document for another machine, silently on success, audited with the sender and without the payload', async () => {
+  it('keeps a document for another machine, answers carry-stored, audited with the sender and without the payload', async () => {
     const w = await world();
     const d = w.sign();
-    expect(await w.exchange([buildCarryPut(d)])).toEqual([]);
+    expect(await w.exchange([buildCarryPut(d)])).toEqual([{ type: 'carry-stored', id: d.body.id, status: 'stored' }]);
     expect(w.store.list()).toEqual([d]);
     expect(w.audit.find((e) => e['event'] === 'carry-put')).toMatchObject({ source: A, kind: 'policy', id: d.body.id, to: D, outcome: 'stored' });
     expect(JSON.stringify(w.audit)).not.toContain('c2VhbGVk');
@@ -118,7 +119,7 @@ describe('carry-put (peer-fallback.md Part 1)', () => {
   it('a document for THIS machine goes to the shared applier, not to the store', async () => {
     const w = await world();
     const d = w.sign({ to: B });
-    expect(await w.exchange([buildCarryPut(d)])).toEqual([]);
+    expect(await w.exchange([buildCarryPut(d)])).toEqual([{ type: 'carry-stored', id: d.body.id, status: 'stored' }]);
     expect(w.applied).toEqual([d]);
     expect(w.store.count()).toBe(0);
     expect(w.audit.find((e) => e['event'] === 'document-delivered')).toMatchObject({ source: A, outcome: 'installed' });
@@ -126,13 +127,13 @@ describe('carry-put (peer-fallback.md Part 1)', () => {
 
   it('a document for THIS machine that the applier refuses is answered with the cause', async () => {
     const w = await world({ apply: () => ({ status: 'refused', reason: 'install-refused', kind: 'policy', id: 'x', message: 'policy refused (rollback): older' }) });
-    expect(await w.exchange([buildCarryPut(w.sign({ to: B }))])).toMatchObject([{ type: 'refused', reason: 'install-refused', message: expect.stringMatching(/rollback/) }]);
+    expect(await w.exchange([buildCarryPut(w.sign({ to: B }))])).toMatchObject([{ type: 'carry-stored', status: 'refused', reason: 'install-refused', message: expect.stringMatching(/rollback/) }]);
   });
 
   it('the same document twice is kept once (replay), the second is audited as duplicate', async () => {
     const w = await world();
     const d = w.sign();
-    expect(await w.exchange([buildCarryPut(d), buildCarryPut(d)])).toEqual([]);
+    expect(await w.exchange([buildCarryPut(d), buildCarryPut(d)])).toMatchObject([{ status: 'stored' }, { status: 'duplicate' }]);
     expect(w.store.count()).toBe(1);
     expect(w.audit.filter((e) => e['event'] === 'carry-put').map((e) => e['outcome'])).toEqual(['stored', 'duplicate']);
   });
@@ -142,7 +143,7 @@ describe('carry-put (peer-fallback.md Part 1)', () => {
     const d = w.sign();
     const other = w.sign({ sealed: 'b3RoZXI' });
     const answers = await w.exchange([buildCarryPut(d), buildCarryPut(other)]);
-    expect(answers).toMatchObject([{ type: 'refused', reason: 'id-conflict' }]);
+    expect(answers).toMatchObject([{ type: 'carry-stored', status: 'stored' }, { type: 'carry-stored', status: 'refused', reason: 'id-conflict' }]);
     expect(w.store.list()).toEqual([d]);
   });
 
@@ -153,8 +154,8 @@ describe('carry-put (peer-fallback.md Part 1)', () => {
     const foreign = w.sign({ key: generateSigningKeyPair() });
     const answers = await w.exchange([buildCarryPut(altered), buildCarryPut(foreign)]);
     expect(answers).toMatchObject([
-      { type: 'refused', reason: 'bad-signature', message: expect.stringMatching(/altered|signed/) },
-      { type: 'refused', reason: 'bad-signature' },
+      { type: 'carry-stored', status: 'refused', reason: 'bad-signature', message: expect.stringMatching(/altered|signed/) },
+      { type: 'carry-stored', status: 'refused', reason: 'bad-signature' },
     ]);
     expect(w.store.count()).toBe(0);
     expect(w.audit.filter((e) => e['event'] === 'refused' && e['reason'] === 'bad-signature')).toHaveLength(2);
@@ -195,8 +196,10 @@ describe('carry-put (peer-fallback.md Part 1)', () => {
     const w = await world();
     const frames = Array.from({ length: MAX_CARRY_PUTS_PER_MINUTE + 5 }, (_, i) => buildCarryPut(w.sign({ id: documentId(`flood:${i}`) })));
     const answers = await w.exchange(frames);
-    expect(answers).toHaveLength(5);
-    expect(answers[0]).toMatchObject({ type: 'refused', reason: 'rate-limited', message: expect.stringMatching(/30 per minute/) });
+    // 30 are answered carry-stored, the 5 beyond the limit are refused before they are looked at.
+    const refused = answers.filter((a) => a.type === 'refused');
+    expect(refused).toHaveLength(5);
+    expect(refused[0]).toMatchObject({ reason: 'rate-limited', message: expect.stringMatching(/30 per minute/) });
     expect(w.store.count()).toBe(MAX_CARRY_PUTS_PER_MINUTE);
     expect(w.audit.filter((e) => e['event'] === 'carry-put-rate-limited')).toHaveLength(1);
   });

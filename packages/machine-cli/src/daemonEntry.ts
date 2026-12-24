@@ -2,7 +2,10 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createDaemon, type DaemonHandle } from '@wadeck-app/singleton-daemon-kit';
 import { adminPinFile, readAdminPin } from './admin.js';
-import { openCarryStore, type CarryFileFs, type CarryFileTimer } from './carryFile.js';
+import type { CarryFileFs, CarryFileTimer } from './carryFile.js';
+import { createCarryRuntime, interfaceSignature, type CarryRuntime } from './carryRuntime.js';
+import type { PeerToReach } from './peerConnect.js';
+import type { PeerSession } from '@wadeck-app/machine-transport';
 import { resolveAdvertised, type AdvertiseSpec, type InterfaceProvider } from './addressDiscovery.js';
 import { createAddressPublisher } from './addressPublisher.js';
 import { makeCommands } from './commands.js';
@@ -18,7 +21,7 @@ import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, typ
 import { readDiscoveryMode, writeDiscovered } from './discoveryStore.js';
 import type { CategoryRead, NetworkInterfacesShape } from '@wadeck-app/machine-core';
 import { createHoldLimitsReader } from './holdLimitsStore.js';
-import { startPeerListener, type CarryDeps, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
+import { startPeerListener, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { removeDaemonPortFile, writeDaemonPortFile } from './daemonPortFile.js';
@@ -38,7 +41,7 @@ import { createDocumentApplier } from './documentApply.js';
 import { recordNoticeEndOutcome } from './noticeEnds.js';
 import { makeReachabilityProbe } from './reachabilityWiring.js';
 import type { ReachabilityProbe } from './reachabilityProbe.js';
-import { makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
+import { makeCarryConnect, makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
 import { makeAllowSetStore } from './allowSetsStore.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 
@@ -75,11 +78,12 @@ export interface DaemonStart {
   /** LAN discovery. ABSENT: no discovery service at all (the in-process daemons of the tests). The `machine daemon` command passes `{}`: real UDP and the real interfaces. The fields are tests only: socket, interfaces, platform, network category, and `pollMs` 0 for no timers (the test calls `discoveryRefresh`). */
   discovery?: { socket?: DiscoverySocketFactory; interfaces?: () => NetworkInterfacesShape; platform?: NodeJS.Platform; categories?: () => Promise<CategoryRead>; pollMs?: number };
   /**
-   * Peers hand this machine sealed documents for OTHER machines and it keeps them in carry.json (carriers.md WP-6): the `carry-put` listener. NOT ON BY
-   * DEFAULT and not passed by `machine daemon`: the default-on switch, the scheduler that dials peers and the origin fan-out are later packages, so even with
-   * this option the machine only RECEIVES. The fields are tests only: the file system and the timer of the persistence.
+   * Carriers (carriers.md): this machine keeps sealed documents for OTHER machines in carry.json, answers the carry frames of its peers and dials them to hand
+   * documents over and collect its own: at start, after a sleep, on a network change, when a document for a peer is stored here. ABSENT: no carrying at all (the
+   * in-process daemons of the tests). The `machine daemon` command passes `{}` (ON by default, decided by the user, Q1; the local switches are `machine carry`).
+   * NOT DONE: the origin fan-out at signing (WP-11) and the admin report (WP-12). The fields are tests only: file system, timer, connection, interface signature.
    */
-  carry?: { fs?: CarryFileFs; timer?: CarryFileTimer };
+  carry?: { fs?: CarryFileFs; timer?: CarryFileTimer; connect?: (peer: PeerToReach) => Promise<PeerSession>; interfaces?: () => string };
   /** Tests only: the update manager, the bundle path and the periodic timer of the update check. */
   updates?: DaemonUpdates;
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
@@ -123,8 +127,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let listener: ServicedPeerListener | undefined;
   let inbox: InboxLoop | undefined;
   let updateCheck: { stop: () => void } | undefined;
-  // Writes what the carry store still has to write (carry.json), at stop.
-  let carryFlush: (() => void) | undefined;
+  // The carriers (carry.json, the scheduler, the round client): stopped and flushed at stop.
+  let carryRuntime: CarryRuntime | undefined;
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
@@ -155,7 +159,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         notifier?.close();
         reachability?.stop();
         inbox?.stop();
-        carryFlush?.();
+        carryRuntime?.stop();
         listener?.close();
         removeDaemonPortFile(configDir, process.pid);
         process.removeListener('exit', onProcessExit);
@@ -242,37 +246,6 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     // ONE set of handled document ids for the relay inbox and the direct deliveries (carriers.md D-C15). A corrupt file throws here, naming it and the fix.
     const handledIds = new HandledIds(join(configDir, 'inbox-state.json'));
 
-    // Documents kept for other machines (carriers.md WP-6): only when the option asks for it.
-    let carryDeps: CarryDeps | undefined;
-    if (options.carry !== undefined) {
-      const adminPublicKey = (): string | undefined => {
-        if (!existsSync(adminPinFile(configDir))) return undefined;
-        try {
-          return readAdminPin(configDir).adminPublicKey;
-        } catch (e) {
-          log(`[warn] carry: the pinned admin key is unusable (${(e as Error).message}): no document can be verified, so none is kept for other machines`);
-          return undefined;
-        }
-      };
-      const opened = openCarryStore({
-        configDir,
-        now,
-        log,
-        adminPublicKey,
-        identityKeyOf: (uuid) => network().directory.find(uuid)?.identityPublicKey,
-        isKnownAddressee: (uuid) => network().directory.find(uuid) !== undefined,
-        // Revoked and not trusted again by a newer registration: the directory leaves such a machine out.
-        isRevokedAddressee: (uuid) => network().directory.find(uuid) === undefined && network().revocations.some((e) => e.uuid === uuid),
-        ...(options.carry.fs ? { fs: options.carry.fs } : {}),
-        ...(options.carry.timer ? { timer: options.carry.timer } : {}),
-      });
-      if (opened.status === 'ready') {
-        carryFlush = opened.flush;
-        carryDeps = { store: opened.store, adminPublicKey, onChanged: opened.save };
-        log(`carry: this machine keeps documents for other machines (${opened.store.count()} held now); it only receives them, it does not call other machines yet`);
-      }
-    }
-
     // The documents of the admin that peers hand over directly (decision 86): the very verification and installation of the relay inbox.
     const applyDocument = createDocumentApplier({
       configDir,
@@ -289,6 +262,51 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         listener?.revalidate();
       },
     });
+
+    // Carriers (carriers.md): only when the option asks for it (`machine daemon` does). The store opens now; the scheduler starts once the listener is up.
+    if (options.carry !== undefined) {
+      const carryOptions = options.carry;
+      carryRuntime = createCarryRuntime({
+        configDir,
+        self,
+        now,
+        nowMs: () => Date.now(),
+        log,
+        audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+        network: () => network(),
+        adminPublicKey: () => {
+          if (!existsSync(adminPinFile(configDir))) return undefined;
+          try {
+            return readAdminPin(configDir).adminPublicKey;
+          } catch (e) {
+            log(`[warn] carry: the pinned admin key is unusable (${(e as Error).message}): no document can be verified, so none is kept for other machines`);
+            return undefined;
+          }
+        },
+        revocation: {
+          state: () => revocationState(configDir),
+          install: (signed) => {
+            const result = installRevocation(configDir, signed, { now: now() });
+            cached = undefined;
+            return result;
+          },
+          seen: (peerUuid, announced) => recordRevocationSeen(configDir, peerUuid, announced, now(), (warning) => log(`revocation: ${warning}`)),
+        },
+        applyDocument,
+        handled: handledIds,
+        timer: carryOptions.timer ?? {
+          set: (fn, ms) => {
+            const handle = setTimeout(fn, ms);
+            handle.unref();
+            return handle;
+          },
+          clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+        },
+        ...(carryOptions.fs ? { fs: carryOptions.fs } : {}),
+        connect: carryOptions.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true),
+        interfaces: carryOptions.interfaces ?? (() => interfaceSignature(networkInterfaces() as never)),
+      });
+    }
 
     introduction = createIntroductionService({
       configDir,
@@ -340,7 +358,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // A machine of the notice-recipients list may refuse a held request (decision 85).
         remoteDeny: { recipients: makeNoticeRecipients(configDir) },
         documents: { apply: applyDocument, handled: handledIds },
-        ...(carryDeps ? { carry: carryDeps } : {}),
+        // A getter: a machine that is enrolled after the daemon started opens its carry store without a restart (carriers.md decision 2 of 2026-12-24).
+        get carry() {
+          return carryRuntime?.deps();
+        },
+        startBarrier: () => carryRuntime?.barrier() ?? Promise.resolve(),
         ...options.exec,
         onConnectionRejected: (reason) => log(`connection refused: ${reason}`),
         onProblem: log,
@@ -378,6 +400,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     }
     // Last step: the file means "everything is up". A failure here stops the daemon (below) instead of leaving it half alive.
     writeDaemonPortFile(configDir, { pid: process.pid, port: handle.port, peerPort: listener.port });
+    // The listener accepts connections: the carriers may call their peers now (the first round of the start, and the barrier of the runs).
+    carryRuntime?.start();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
     updateCheck = startUpdates(configDir, options.version, options.updates, log);
     // The admin page module is offered to app-core after the daemon is up. Never awaited, never a stop: a failure is a log line.

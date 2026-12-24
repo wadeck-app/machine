@@ -33,7 +33,14 @@ import {
   MAX_DELIVERS_PER_MINUTE,
   MAX_CARRY_PUTS_PER_MINUTE,
   parseCarryPut,
+  parseCarryHave,
+  parseCarryWant,
+  parseCarryAckFrame,
+  buildCarryDoc,
+  buildCarryStored,
+  carryHaveFor,
   type CarryStore,
+  type SignedDocument,
   parseDeliverDocument,
   parseRequestNotice,
   parseAllowSetNotice,
@@ -87,6 +94,7 @@ import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerL
 import type { PeerRecord } from './directory.js';
 import { safe, type ApplyResult } from './documentApply.js';
 import type { HandledRecorder } from './handledIds.js';
+import { recordOwnAck } from './carryOwn.js';
 import type { MachineIdentity } from './identity.js';
 import { MAX_CATCHUPS_PER_MINUTE, RATE_LIMITED_MESSAGE, UNAVAILABLE_FRAME_MESSAGE, listsOfFrame, type RevocationSyncDeps } from './revocationSync.js';
 import { MAX_FUTURE_SECONDS } from './network.js';
@@ -99,6 +107,9 @@ import { randomUUID } from 'node:crypto';
 // The peer service: what a machine does with an authenticated peer connection. Every request goes through the same
 // gates, in this order: signature and addressing, start time, authenticated source, replay, policy, concurrency, audit,
 // execution. Anything that fails is refused with its cause and recorded in the audit log. No audit, no execution.
+
+/** The id of a document as the carry frames name it (22 characters of unpadded base64url). */
+const CARRY_ID = /^[A-Za-z0-9_-]{22}$/;
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -216,6 +227,11 @@ export interface PeerServiceDeps {
   allowSets?: AllowSetDeps;
   /** The read-only `policy-read` frame (policy-read-from-target.md): the admin reads the signed policy this machine enforces now. Absent: it is an unknown message, as with an older build. */
   policyRead?: PolicyReadDeps;
+  /**
+   * Q3 (carriers.md, threat T-180): resolves when `run` requests may be served. After a start the daemon holds them for at most 5 s while the first carrier round
+   * brings what peers hold for this machine (a restriction). Only `run` waits. Absent: no wait.
+   */
+  startBarrier?: () => Promise<void>;
   /** The unsigned, display-only `op-status` frame (policy-deltas-candidate.md 3.2): what became of the restriction ops the sender signed. Absent: it is an unknown message, as with an older build. */
   opStatus?: OpStatusDeps;
 }
@@ -255,7 +271,16 @@ export interface CarryDeps {
   onChanged?: () => void;
   /** The pinned admin public key, undefined while this machine is not enrolled. */
   adminPublicKey: () => string | undefined;
+  /** The identity key of the registration this machine holds for a uuid (checks the acks); undefined when it holds none (the ack is ignored and said). */
+  identityKeyOf: (uuid: string) => string | undefined;
+  /** The local switch (`machine carry`): `hold: false` refuses the documents of other machines with the fix. Absent: holds. */
+  hold?: () => { hold: true } | { hold: false; fix: string };
+  /** A document for another machine was stored here: the scheduler tries that machine once now (2026-12-24_carriers-contact-triggers.md, trigger e). Must not throw. */
+  onStored?: (to: string) => void;
 }
+
+/** `carry-have`, `carry-want` and `carry-ack` frames per peer and minute (a round asks for up to 32 documents and sends a few lists). */
+export const MAX_CARRY_FRAMES_PER_MINUTE = 120;
 
 export interface DocumentDeliveryDeps {
   /** The SAME verification and installation as for a document of the relay inbox (documentApply.ts). Never trusts the sender: the document stands on the admin signature. */
@@ -340,7 +365,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | ReturnType<typeof buildCarryStored> | ReturnType<typeof buildCarryDoc> | ReturnType<typeof carryHaveFor> | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -439,10 +464,10 @@ class PeerService {
         continue;
       }
       // Peer carriers (peer-fallback.md Part 1): only with a carry store AND the hello of the session (without `revocation` there is no hello to wait for).
-      if (this.deps.carry && this.deps.revocation && type === 'carry-put') {
-        const answer = this.carryPutFrame(session, message, sync, this.deps.carry);
+      if (this.deps.carry && this.deps.revocation && (type === 'carry-put' || type === 'carry-have' || type === 'carry-want' || type === 'carry-ack')) {
+        const answer = type === 'carry-put' ? this.carryPutFrame(session, message, sync, this.deps.carry) : this.carryExchangeFrame(session, message, type, sync, this.deps.carry);
         if (answer !== undefined) {
-          refusals += 1;
+          if (answer.type === 'refused') refusals += 1;
           try {
             session.send(answer);
           } catch {
@@ -1315,23 +1340,102 @@ class PeerService {
     if (adminPublicKey === undefined) {
       return this.refuse(session, undefined, 'not-enrolled', 'this machine has not pinned an admin key yet, so it cannot verify any document: finish `machine join` there first');
     }
-    const to = (parsed.document as { body?: { to?: unknown } }).body?.to;
+    const body = (parsed.document as { body?: { to?: unknown; id?: unknown } }).body;
+    const to = body?.to;
+    const claimedId = typeof body?.id === 'string' && CARRY_ID.test(body.id) ? body.id : undefined;
+    // Every answer about a document that names a usable id is a `carry-stored` (the sender maps it per document); without an id it is a plain refusal.
+    const stored = (status: 'stored' | 'duplicate'): ServiceAnswer => buildCarryStored({ id: claimedId as string, status });
+    const refusedAs = (reason: string, text: string): ServiceAnswer => (claimedId === undefined ? this.refuse(session, undefined, reason, text) : buildCarryStored({ id: claimedId, status: 'refused', reason, message: text }));
     if (to === this.deps.self.uuid) {
       if (!this.deps.documents) {
         return this.refuse(session, undefined, 'carry-unsupported', 'this machine cannot apply documents: the document stays in the relay inbox');
       }
       const answer = this.applyDelivered(session, parsed.document, this.deps.documents);
-      // The acknowledgement of a delivery is not part of `carry-put`: only a refusal is answered.
-      return answer.type === 'deliver-ack' ? undefined : answer;
+      if (claimedId === undefined) return answer.type === 'deliver-ack' ? this.refuse(session, undefined, 'bad-carry', 'the document carries no usable id') : answer;
+      if (answer.type === 'deliver-ack') return stored(answer.outcome === 'installed' ? 'stored' : 'duplicate');
+      return answer.type === 'refused' ? refusedAs(answer.reason, answer.message) : answer;
+    }
+    const mode = carry.hold?.() ?? { hold: true as const };
+    if (!mode.hold) {
+      const text = `this machine keeps no documents for other machines (its owner switched carrying off): ${mode.fix}`;
+      this.recordQuiet({ event: 'carry-put', source: session.peerId, id: claimedId ?? '?', outcome: 'refused', reason: 'not-a-carrier' });
+      return refusedAs('not-a-carrier', text);
     }
     const swept = carry.store.sweep();
     const result = carry.store.put(parsed.document, { adminPublicKey, now: this.deps.now() });
     if (swept.expired > 0 || result.status === 'stored') carry.onChanged?.();
     if (result.status === 'refused') {
-      return this.refuse(session, undefined, result.reason, result.message);
+      this.recordQuiet({ event: 'refused', source: session.peerId, reason: result.reason });
+      return refusedAs(result.reason, result.message);
     }
     this.recordQuiet({ event: 'carry-put', source: session.peerId, kind: result.kind, id: result.id, to: result.to, outcome: result.status });
+    if (result.status === 'stored') {
+      try {
+        carry.onStored?.(result.to);
+      } catch (e) {
+        this.problem(`carry: the contact with ${result.to} could not be started (${(e as Error).message})`);
+      }
+    }
+    return buildCarryStored({ id: result.id, status: result.status });
+  }
+
+  private readonly carryFrameLimiter = new PeerRateLimiter(MAX_CARRY_FRAMES_PER_MINUTE, 'carry-frame-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /**
+   * `carry-have`, `carry-want`, `carry-ack` (carriers.md WP-8): the listener side of the hand-over. The dialer drives (it pushes with `deliver-document` and
+   * `carry-put`, pulls with `carry-want`); this side answers. An ack changes the store only when it verifies against the registration held for its addressee.
+   */
+  private carryExchangeFrame(session: PeerSession, message: unknown, type: 'carry-have' | 'carry-want' | 'carry-ack', sync: SyncState, carry: CarryDeps): ServiceAnswer | undefined {
+    if (!sync.helloSeen) {
+      return this.refuse(session, undefined, 'carry-before-hello', `a ${type} is accepted only after the hello of the session: the peer runs an incompatible version`);
+    }
+    if (this.carryFrameLimiter.hit(session.peerId)) {
+      return { type: 'refused', reason: 'rate-limited', message: `too many carry frames from this machine (limit ${MAX_CARRY_FRAMES_PER_MINUTE} per minute): nothing was looked at; try again in a minute` };
+    }
+    const bad = (text: string): ServiceAnswer => this.refuse(session, undefined, 'bad-carry', `${text}: the peer runs an incompatible version`);
+    const applyAcks = (acks: readonly unknown[]): { dropped: number; remembered: number; ignored: number } => {
+      const counts = { dropped: 0, remembered: 0, ignored: 0 };
+      for (const ack of acks) {
+        const r = carry.store.applyAck(ack, carry.identityKeyOf);
+        if (r.status === 'dropped') counts.dropped += 1;
+        else if (r.status === 'tombstoned') counts.remembered += 1;
+        else if (r.reason !== 'duplicate') counts.ignored += 1;
+      }
+      if (counts.dropped + counts.remembered > 0) carry.onChanged?.();
+      return counts;
+    };
+    if (type === 'carry-have') {
+      const parsed = parseCarryHave(message);
+      if (!parsed.ok) return bad(parsed.message);
+      const swept = carry.store.sweep();
+      const counts = applyAcks(parsed.acks);
+      if (swept.expired > 0) carry.onChanged?.();
+      this.recordQuiet({ event: 'carry-have', source: session.peerId, held: parsed.held.length, acks: parsed.acks.length, ...counts });
+      return carryHaveFor(carry.store, session.peerId);
+    }
+    if (type === 'carry-want') {
+      const parsed = parseCarryWant(message);
+      if (!parsed.ok) return bad(parsed.message);
+      const document = carry.store.get(parsed.id);
+      if (document === undefined) return this.refuse(session, undefined, 'unknown-document', `document ${parsed.id} is not held here (it was dropped, acknowledged, expired or never stored): nothing to do, ask again after the next carry-have`);
+      return buildCarryDoc(document);
+    }
+    const parsed = parseCarryAckFrame(message);
+    if (!parsed.ok) return bad(parsed.message);
+    const counts = applyAcks(parsed.acks);
+    this.recordQuiet({ event: 'carry-ack', source: session.peerId, acks: parsed.acks.length, ...counts });
     return undefined;
+  }
+
+  /** A document that is in force here: the signed ack carriers collect (WP-8). A failure is said, never fatal (the document IS installed). */
+  private ackOwn(document: unknown, status: string): void {
+    const carry = this.deps.carry;
+    if (!carry) return;
+    try {
+      if (recordOwnAck({ store: carry.store, self: this.deps.self, identityKeyOf: carry.identityKeyOf, document: document as SignedDocument, status })) carry.onChanged?.();
+    } catch (e) {
+      this.problem(`carry: the document is installed but its signed ack could not be kept (${(e as Error).message}): carriers keep their copy until it expires`);
+    }
   }
 
   /** The document is in force: the relay copy of the same id must not run an installer again. A file that cannot be written is said, never fatal (the document IS installed). */
@@ -1364,6 +1468,7 @@ class PeerService {
           return { type: 'refused', reason: 'audit-unavailable', message: `this machine cannot write its audit log (${(e as Error).message}), so it does not record who delivers: fix the disk or permissions of its audit log` };
         }
         this.rememberHandled(documents, result.id);
+        this.ackOwn(document, result.status);
         // What was installed may be what a held request waits for: look at it now.
         if (result.status === 'installed') {
           this.wakeHolds();
@@ -1437,6 +1542,7 @@ class PeerService {
       // The type of the message goes in the log (Activity shows it): without it nobody can tell what the other machine sent.
       return this.refuse(session, undefined, 'unknown-message', 'this machine only understands {"type":"run"} requests', { detail: `message type ${typeof kind === 'string' ? `"${safe(kind, 40)}"` : 'missing'}` });
     }
+    if (deps.startBarrier) await deps.startBarrier();
     const request = (message as { request?: unknown }).request;
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
     const id = typeof claimedId === 'string' ? claimedId : undefined;
