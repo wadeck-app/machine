@@ -49,33 +49,64 @@ Consequence [I]: **no daemon-to-daemon contact exists on its own today.** Every 
 | (c') Heard announce of a peer (LAN) | The OTHER machine's link appears (its VPN, its cable) while mine did not change | Not by (a)(b)(c) of mine. Only on Windows by default (section 1) | Optional bonus: dial when a peer for which something is held is heard after being silent. Zero extra traffic (announces exist, `discoveryService.ts:358`); rate limit per peer (5 min, carriers.md 10) |
 | (d) Any existing message holder-addressee | Both up, link already working, document appeared later (signed after a failed direct delivery) | The scenario is real but (d) rarely fires by itself: notices, probes, `run` exist only on human action (section 1) | **Redundant** as a trigger [I]: every case where a message already flows is a case where (a), (b) or (c) of one side already ran, except "no event, a human happens to talk". Keep as a free bonus only if the code path costs nothing: when a session of the addressee is already open and hello is done, a `carry-have` costs one frame |
 
-Residual after (a)(b)(c): both machines up for days, link working all the time, but no round ever succeeded because the document was signed while unreachable and nothing changed afterwards. In that case the admin machine itself already dials at signing and "Retry delivery" (`deliveryRetry.ts`), so the gap is a holder that was NOT the origin [I]. The origin sees `held by` without `applied` and the warning at 24 h (D-C23). Accepted unless the user wants the timer back.
+Section 4b answers the "both connected" case: it exists, and it needs a fifth trigger (e), not a timer.
+
+## 4b. "Both connected, document not handed over": does it exist? (user question)
+
+Yes, in one concrete case found in code. It is a missing trigger, not a missing timer.
+
+**Scenario A: a document appears at a holder while the addressee is reachable from that holder.**
+1. The admin laptop signs an allow for mac-m2 on a network where it cannot reach mac-m2 (hotspot, other site). Direct delivery at signing fails `unreachable` (`directDelivery.ts:102-104`); `unreachable` and `no-answer` are carried outcomes (`carryPlan.ts:14`).
+2. The laptop hands the document to thinkcentre with `carry-put` (it reaches it, for example by its address record). thinkcentre and mac-m2 are on the same LAN, both up, mutually reachable, last contact long ago.
+3. thinkcentre stores it and answers; `carryPutFrame` does nothing else: no look at the addressee, no dial (`peerService.ts:1326-1330`).
+4. No start, wake or network change happens on either machine. mac-m2 ran its only round hours ago, when the document did not exist. The document waits at thinkcentre until the next event [I].
+
+So "document appears" IS a fifth trigger, (e):
+
+| Where the document appears | Immediate hand-over today? | Evidence |
+|---|---|---|
+| At the origin, at signing | Yes: direct dial per document first, carriers only for the failed ones | `directDelivery.ts:102-108`, `carryPlan.ts:14` |
+| At the origin, "Retry delivery" | Yes, on the click (memory only, lost at restart) | `deliveryRetry.ts:17-18,45` |
+| At a holder (`carry-put` stored) | **No**: stored and answered | `peerService.ts:1326-1330` |
+
+Fix (e): after a `carry-put` stored for another machine X, the holder tries X once now (one dial, 3 s, same per-peer 5 min limit). A failure arms nothing: start, wake and network change cover X coming back. Cost: one dial per stored document, the same the sender already paid.
+
+**Scenario B: refusal back-off and waiting-predecessor.** Not "no event" cases: the addressee is connected and answered.
+
+| Case | Who acts next | Covered by | One-shot timer? |
+|---|---|---|---|
+| `waiting-predecessor` (`documentApply.ts:36`) | The predecessor reaching the addressee; same session sends oldest first (D-C20) | The hand-over of the predecessor [I] | No |
+| Content refusal `refused`, `unverified`, `unknown-version`, `peer-too-old` (D-C13: 1 h doubling to 24 h) | The addressee changes (update restarts its daemon) or the admin re-signs | (a) start of the addressee [I]; a justified `refused` never succeeds on retry | No: back-off only means "not again in this session" |
+| Typed deferred: `not-yet-valid`, `store-busy`, `store-unsupported` (`documentApply.ts:146,199`; list `deferredError.ts:5-15`), D-C13: 10 min | Time passes (clock skew, busy store); no event on either machine | Nothing | **Yes** |
+
+The last row needs a one-shot timer: armed on the `deferred` answer, 10 min then doubling with a cap, one per (peer, document), dies with the ack, the document or the daemon (a restart is a start event). It is not periodic and costs nothing while no document is deferred. Without it the document waits for the next event [I]. (The back-off is D-C13 in carriers.md 3.3; D-C12 is the eviction order.)
 
 ## 5. Recommendation
 
-**Option 1 with triggers (a) start, (b) wake (clock gap), (c) network change. No announce, no timer. (d) is redundant and is dropped as a trigger.**
+**Option 1 with four triggers: (a) start, (b) wake (clock gap), (c) network change, (e) document stored at a holder. Plus a one-shot retry timer per `deferred` document only. No periodic timer, no announce. (d) "any existing message" is redundant and dropped.**
 
-- Each round: dial every trusted non-revoked peer, recently seen first, sequentially, 3 s each, at most one dial per peer per 5 min (unchanged from carriers.md 3.4/WP-10).
-- Hand over happens in the session: the addressee asks (`carry-have`), the holder answers; works when the addressee dialed or the holder dialed.
-- Optional (c'): hearing a silent peer on the LAN also counts as (c).
-- Announce ("I hold N for you"): not built. Adds nothing over `carry-have` and costs a frame change in hello/ping (old builds, `peerService.ts:1327` answers `unknown-message`).
+- Each round: dial every trusted non-revoked peer, recently seen first, sequentially, 3 s each, at most one dial per peer per 5 min (carriers.md 3.4/WP-10).
+- Hand over happens in the session: the addressee asks (`carry-have`), the holder answers; works whichever side dialed.
+- (e): a stored `carry-put` triggers one dial to its addressee (section 4b). This closes the user's "both connected, not delivered" case.
+- Optional (c'): hearing a silent peer on the LAN counts as (c).
+- Announce ("I hold N for you"): not built. Adds nothing over `carry-have` and costs a frame change in hello/ping (an old build answers `unknown-message`, `peerService.ts:1327`).
 
-**The ONE decision for the user.** A document held by a machine that was NOT the signer, with both machines up and linked all the time, is handed over only when something changes (start, wake, network change), not on its own.
-- Accept this gap: no timer at all (recommended, your stated rule). The admin sees "held, not applied" and the 24 h warning.
-- Or keep a timer that is rare (for example 1 h, only while holding): closes the gap, costs one wake-up an hour.
+**Decision for the user: none left to take.** The gap he doubted exists only for (e) and for `deferred` refusals; both are closed by an event (the document arrives) and a one-shot timer armed by a refusal, neither periodic. Residual, stated for the record: a document refused for content (old build, bad signature) is not retried on a clock, only when the addressee restarts or the admin re-signs (`machine admin distribute <machine>`), shown to the admin as `refused` with the fix.
 
 ## 6. Impact on carriers.md work package 10 (scheduler), if recommended
 
-- Remove: the 10-minute periodic round with jitter, and "periodic only with something held" from the tests list; Q1 option C becomes the chosen shape (carriers.md 8 text updated in the same step, Q1 recommendation changes from A+timer to A without timer).
+- Remove: the 10-minute periodic round with jitter and "periodic only with something held" from the tests list; Q1 option C becomes the chosen shape (carriers.md 8 updated in the same step; recommendation changes from A+timer to A without periodic timer).
 - Keep: round at start, resume and announce, one dial per peer per 5 min, back-off 5 to 60 min, never wakes, off switch, revoked never dialed, `carry-exclude`, Q3 barrier.
-- Add: resume detection by clock gap and an interface-signature change trigger, both in the daemon (new, not built; works when discovery is off); tests with a fake clock: gap above the threshold starts a round, a signature change starts a round, neither without a held document.
+- Add: resume detection by clock gap and an interface-signature change trigger in the daemon (new, not built; works when discovery is off); (e) in `carryPutFrame` (a stored document triggers one dial; this touches WP-8, the listener); the `deferred` one-shot timer (carriers.md D-C13 10 min arms it, per (peer, id), cleared on ack). Fake-clock tests: gap above threshold starts a round; signature change starts a round; neither without a held document; a stored `carry-put` dials its addressee once; a `deferred` answer arms one timer, a second answer replaces it, an ack cancels it; no timer without a refusal.
 - WP-9 stays, but the round client must send the `hello` itself (section 2).
 - Q3 start barrier is independent: it needs (a) and (b) anyway.
 
 ## 7. Not verified
 
+- Scenario A was derived by reading `carryPutFrame` and the direct delivery; not reproduced with two daemons. [?] whether a holder with an already open session to X could reuse it (sessions are short today).
+- That the origin's carry fan-out really sends `carry-put` right after a failed direct delivery: WP-11 is not built, only `carryPlan.ts` (choice) exists.
 - Real behaviour of Wi-Fi/VPN around sleep (does the interface signature change on resume): not measured.
-- Whether `PeerSession` can send a frame the peer did not request; whether the daemon survives sleep with its timers firing late (the 60 s announce and inbox timers fire late after resume: inferred from Node timers, not run).
-- That nothing in `daemonUpdates.ts` or `restartGate.ts` dials peers: grep of `setTimeout/setInterval` and `connect` calls only, not every file read.
+- Whether `PeerSession` can send a frame the peer did not request; timers firing late after resume is inferred from Node, not run.
+- That nothing in `daemonUpdates.ts` or `restartGate.ts` dials peers: grep of timers and connect calls only.
 - Battery cost of any option: no benchmark, no machine run.
-- `discoveryService.ts:297-300` as a network-change signal: it recomputes the active interface plan; its exact reaction to a changed address was read, not run.
+- `discoveryService.ts:297-300` as a network-change signal: read, not run.
