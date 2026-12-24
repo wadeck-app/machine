@@ -11,7 +11,7 @@ export interface RunReporter {
   as: (code: RunCode) => void;
   /** A failure of machine with its human sentence; code from `as`, else `failed`. */
   failure: (message: string) => void;
-  result: (answer: ResultAnswer) => void;
+  result: (answer: ResultAnswer, machine?: string) => void;
   refusal: (answer: RefusedAnswer, message: string, context: { sentInput: boolean }) => void;
   /** A thrown error: classified by its type and its text. */
   thrown: (error: unknown) => void;
@@ -38,7 +38,7 @@ export function createRunReporter(json: boolean, stdout: (text: string) => void)
       print(failureDocument(next ?? 'failed', message));
       next = undefined;
     },
-    result: (answer) => print(resultDocument(answer)),
+    result: (answer, machine) => print(resultDocument(answer, machine !== undefined ? { machine } : undefined)),
     refusal: (answer, message, context) => print(refusalDocument(answer, message, context)),
     thrown: (error) => {
       const message = error instanceof Error ? error.message : String(error);

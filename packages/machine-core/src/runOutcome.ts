@@ -3,6 +3,8 @@
 //
 // `code` is a CONTRACT with scripts (task-owner): stable strings, never renamed or removed once released; a new case adds a string at the end.
 
+import { runStoppedByLimitText } from './peerRunLimit.js';
+
 export const RUN_CODES = [
   'ok',
   'refused:not-allowed',
@@ -94,10 +96,10 @@ function refusalCode(reason: string, sentInput: boolean): RunCode {
 }
 
 /** A command that ran: the peer's answer as is, plus the code and a sentence. The exit code of the command is NOT a code: it stays in `exitCode`. */
-export function resultDocument(answer: ResultAnswer): ResultDocument {
+export function resultDocument(answer: ResultAnswer, context?: { machine?: string }): ResultDocument {
   const code: RunCode = answer.timedOut ? 'timeout' : 'ok';
   const message = answer.timedOut
-    ? 'the command was stopped: it exceeded the time limit of the peer'
+    ? runStoppedByLimitText(context?.machine)
     : answer.truncated
       ? 'the command was stopped: its output exceeded the limit of the peer'
       : `the command ran and exited with code ${answer.exitCode === null ? 'none' : answer.exitCode}`;

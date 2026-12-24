@@ -128,6 +128,14 @@ describe('activityPage', () => {
     expect(page.rows.map((r) => [r.exitText, r.exitTone])).toEqual([['0', 'ok'], ['127', 'fail'], ['timed out', 'fail'], ['killed', 'fail'], ['-', 'none']]);
   });
 
+  it('the tooltip of a timed out run names the limit, the machine and the way out (MACH-244)', () => {
+    const page = activityPage(daemonAnswer([sent(3, { exitCode: null, timedOut: true })]), NOW);
+    const title = page.rows[0]?.exitTitle ?? '';
+    expect(title).toContain('60 s');
+    expect(title).toContain('laptop');
+    expect(title).toContain('triggers an event, a task or a flow');
+  });
+
   it('shows the run time of the command apart from the wait, and marks an estimate', () => {
     const page = activityPage(daemonAnswer([
       sent(1, { durationMs: 107_300, waitedSeconds: 107, execMs: 312 }),

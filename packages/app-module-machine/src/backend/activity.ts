@@ -1,4 +1,4 @@
-import { ACTIVITY_OUTCOMES, ACTIVITY_PAGE_SIZES, formatCount, formatRunTime, type ActivityEvent, type ActivityPage } from '@wadeck-app/machine-core';
+import { ACTIVITY_OUTCOMES, ACTIVITY_PAGE_SIZES, formatCount, formatRunTime, runStoppedByLimitText, type ActivityEvent, type ActivityPage } from '@wadeck-app/machine-core';
 import { ageText } from './candidacies.js';
 
 // The Activity page (run-log.md): the commands THIS machine sent (its outgoing run log) and received (its audit log) in one timeline. The data is
@@ -142,7 +142,7 @@ function exitOf(e: ActivityEvent): { text: string; tone: ExitTone; title: string
     return { text: '-', tone: 'none', title: 'No command ran' };
   }
   if (e.timedOut === true) {
-    return { text: 'timed out', tone: 'fail', title: 'The target stopped the command at its time limit' };
+    return { text: 'timed out', tone: 'fail', title: runStoppedByLimitText(e.to.name) };
   }
   if (e.exitCode === null || e.exitCode === undefined) {
     return { text: 'killed', tone: 'fail', title: 'The command was killed: it has no exit code' };

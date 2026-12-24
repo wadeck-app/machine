@@ -89,6 +89,9 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      (--no-wait with --wait) is refused. Precedence: these flags, the machine setting
                                      (\`machine run-defaults\`), the built-in default (wait 10m). Scripts that relied on an immediate
                                      refusal must pass --no-wait
+                                     --wait (and the default wait) waits for the OWNER'S APPROVAL, not for the command to finish: once allowed, the command runs
+                                     and is stopped after 60 s on the peer (exit 255, output so far kept). Machine only starts things, it does not wait for them: start
+                                     a long job with a short command that triggers an event, a task or a flow
                                      --stdin <file|-> sends that file (or the standard input of this command, '-') to the STDIN of the command, at most 512 KiB: it is data, never
                                      part of the command line, the environment or a log (the audit log keeps its size and SHA-256). The target accepts it only when the
                                      allow entry declares it (admin allow --stdin text|json --stdin-chars <families>), else it is refused (refused:input-not-allowed).

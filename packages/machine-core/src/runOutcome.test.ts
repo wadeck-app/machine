@@ -117,3 +117,16 @@ describe('L1: malformed with a sent input is ambiguous, and says so', () => {
     expect(t).toContain('think');
   });
 });
+
+describe('resultDocument: the stop at the time limit names the value, the machine and the way out (MACH-244)', () => {
+  const stopped = { type: 'result' as const, id: 'i', exitCode: null, stdout: '', stderr: '', timedOut: true, truncated: false, outputNotUtf8: false, durationMs: 60000 };
+  it.each([
+    ['with the machine', { machine: 'laptop' }, 'laptop'],
+    ['without the machine', undefined, 'the peer'],
+  ])('%s', (_n, context, who) => {
+    const m = resultDocument(stopped, context).message;
+    expect(m).toContain('60 s');
+    expect(m).toContain(who);
+    expect(m).toContain('triggers an event, a task or a flow');
+  });
+});

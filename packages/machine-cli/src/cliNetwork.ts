@@ -1,6 +1,6 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
-import { askFromFlags, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunShell, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunShell, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -980,12 +980,12 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     return ctx.out.fail(short.cause, short.fix, EXIT.peer);
   }
   if (args.json) {
-    reporter.result(answer);
+    reporter.result(answer, peer.name);
   } else {
     if (answer.stdout) io.stdout(answer.stdout);
     if (answer.stderr) io.stderr(answer.stderr);
   }
-  if (answer.timedOut) io.stderr('[warn] the command was stopped: it exceeded the time limit of the peer\n');
+  if (answer.timedOut) io.stderr(`[warn] ${runStoppedByLimitText(peer.name)}\n`);
   if (answer.truncated) io.stderr('[warn] the output was cut: it exceeded the output limit of the peer\n');
   // A peer older than decision 70 never sends it. The value comes from the peer: only a plain code page name is shown.
   if (typeof answer.decodedFrom === 'string' && /^cp\d{3,5}$/.test(answer.decodedFrom)) ctx.out.progress(`output decoded from the target's code page ${answer.decodedFrom}`);

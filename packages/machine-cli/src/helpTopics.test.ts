@@ -82,3 +82,14 @@ describe('machine help <topic>: nothing was deleted, the long text moved', () =>
     expect(undocumented, `flags parsed by cli.ts and named in no help text: ${undocumented.join(', ')}`).toEqual([]);
   });
 });
+
+// MACH-244: --wait is the wait for the OWNER'S APPROVAL, never for the command; the peer stops a command after 60 s.
+describe('machine run --help: what --wait waits for and the 60 s limit', () => {
+  it.each([
+    ['--wait waits for the owner approval', /--wait[^\n]*\n?[^\n]*waits? for the OWNER'S APPROVAL, not for the command to finish/],
+    ['a command is stopped after 60 s on the peer', /stopped after 60 s on the peer/],
+    ['the way out', /triggers an event, a task or a flow/],
+  ])('%s', (_n, re) => {
+    expect(HELP_TOPICS['run']).toMatch(re);
+  });
+});
