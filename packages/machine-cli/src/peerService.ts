@@ -86,6 +86,7 @@ import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine
 import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import type { PeerRecord } from './directory.js';
 import { safe, type ApplyResult } from './documentApply.js';
+import type { HandledRecorder } from './handledIds.js';
 import type { MachineIdentity } from './identity.js';
 import { MAX_CATCHUPS_PER_MINUTE, RATE_LIMITED_MESSAGE, UNAVAILABLE_FRAME_MESSAGE, listsOfFrame, type RevocationSyncDeps } from './revocationSync.js';
 import { MAX_FUTURE_SECONDS } from './network.js';
@@ -248,8 +249,10 @@ export interface AllowSetDeps {
 }
 
 export interface CarryDeps {
-  /** The documents this machine holds for others (bounded). In memory: persistence is not wired (decision 175). */
+  /** The documents this machine holds for others (bounded). Saved to carry.json by `onChanged` (carryFile.ts). */
   store: CarryStore;
+  /** Called after the store changed (a document stored or expired): the persistence layer writes it soon, coalesced. Must not throw. Absent: nothing is saved. */
+  onChanged?: () => void;
   /** The pinned admin public key, undefined while this machine is not enrolled. */
   adminPublicKey: () => string | undefined;
 }
@@ -257,6 +260,11 @@ export interface CarryDeps {
 export interface DocumentDeliveryDeps {
   /** The SAME verification and installation as for a document of the relay inbox (documentApply.ts). Never trusts the sender: the document stands on the admin signature. */
   apply: (document: unknown) => ApplyResult;
+  /**
+   * The handled-id set SHARED with the relay inbox (carriers.md D-C15): the id of a document that is in force here is recorded, so a copy that the relay offers
+   * later is deleted as superseded without running an installer. Absent: nothing is recorded (the relay copy is then applied again, harmlessly).
+   */
+  handled?: HandledRecorder;
 }
 
 export interface RemoteDenyDeps {
@@ -1316,13 +1324,25 @@ class PeerService {
       // The acknowledgement of a delivery is not part of `carry-put`: only a refusal is answered.
       return answer.type === 'deliver-ack' ? undefined : answer;
     }
-    carry.store.sweep();
+    const swept = carry.store.sweep();
     const result = carry.store.put(parsed.document, { adminPublicKey, now: this.deps.now() });
+    if (swept.expired > 0 || result.status === 'stored') carry.onChanged?.();
     if (result.status === 'refused') {
       return this.refuse(session, undefined, result.reason, result.message);
     }
     this.recordQuiet({ event: 'carry-put', source: session.peerId, kind: result.kind, id: result.id, to: result.to, outcome: result.status });
     return undefined;
+  }
+
+  /** The document is in force: the relay copy of the same id must not run an installer again. A file that cannot be written is said, never fatal (the document IS installed). */
+  private rememberHandled(documents: DocumentDeliveryDeps, id: string): void {
+    if (!documents.handled) return;
+    try {
+      documents.handled.add(id);
+      documents.handled.flush();
+    } catch (e) {
+      this.problem(`document ${safe(id, 40)} is installed but its id could not be remembered (${(e as Error).message}): a copy of it in the relay inbox will be applied again, which changes nothing; fix the permissions or the disk of inbox-state.json`);
+    }
   }
 
   /** The shared applier and its answers, for a document handed over by `deliver-document` or by `carry-put` when this machine is the addressee. */
@@ -1343,6 +1363,7 @@ class PeerService {
           this.problem(`cannot write the audit log (${(e as Error).message}): delivered documents are refused until it works again`);
           return { type: 'refused', reason: 'audit-unavailable', message: `this machine cannot write its audit log (${(e as Error).message}), so it does not record who delivers: fix the disk or permissions of its audit log` };
         }
+        this.rememberHandled(documents, result.id);
         // What was installed may be what a held request waits for: look at it now.
         if (result.status === 'installed') {
           this.wakeHolds();

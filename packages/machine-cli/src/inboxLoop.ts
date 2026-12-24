@@ -1,7 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json } from '@wadeck-app/machine-core';
-import { writeFileAtomic } from './fsutil.js';
+import { HandledIds, MAX_HANDLED_IDS } from './handledIds.js';
 import type { MachineIdentity } from './identity.js';
 import { createDocumentApplier, safe } from './documentApply.js';
 import { pollDelayMs } from './noPolicy.js';
@@ -20,13 +19,10 @@ import { RelayError, type InboxEntry, type InboxOutcome, type RelayClient } from
 // gone). A cause that may pass (clock, predecessor policy not installed yet, a secret that cannot be opened) keeps the document
 // in the inbox and it is examined again at every round, until it expires.
 
+// The set of handled ids lives in handledIds.ts (shared with the direct and carried deliveries); re-exported for the callers that always imported it from here.
+export { HandledIds, MAX_HANDLED_IDS };
+
 export const HEARTBEAT_MS = 60_000;
-/**
- * Ids of installed documents kept on disk: the relay keeps no tombstone, so a replayed PUT of an acknowledged id is stored again.
- * When the oldest are forgotten, a replay of such a document is harmless: a peer is imported again identically (or refused when
- * revoked), a policy is refused by its version rule, a revocation list only grows.
- */
-export const MAX_HANDLED_IDS = 2048;
 /** Documents examined in one round (the relay holds at most 256 per inbox). */
 export const MAX_EXAMINED_PER_ROUND = 256;
 const REMEMBERED_WARNINGS = 64;
@@ -70,7 +66,9 @@ export interface InboxLoopOptions {
   onInstalled?: () => void;
   /** Tests: the store context of an op admission (a file system that fails on purpose). */
   storeContext?: (configDir: string, now: number) => StoreCtx;
-  /** Tests: size of the set of installed ids. */
+  /** The handled-id set shared with the direct and carried deliveries (carriers.md D-C15); the daemon passes its one instance. Absent (tests): the loop keeps its own, in inbox-state.json. */
+  handled?: HandledIds;
+  /** Tests: size of the set of installed ids (ignored when `handled` is given). */
   handledCap?: number;
 }
 
@@ -115,49 +113,6 @@ export class BoundedSet {
   }
 }
 
-/** Ids of installed documents, kept on disk, bounded (oldest forgotten first), written once per round with `flush`. Not a secret. */
-export class HandledIds {
-  private ids: string[] = [];
-  private dirty = false;
-
-  constructor(
-    private readonly file: string,
-    private readonly cap: number = MAX_HANDLED_IDS,
-  ) {
-    if (!existsSync(file)) return;
-    const corrupt = (why: string) =>
-      new Error(
-        `${file} is corrupt or invalid (${why}): it remembers which inbox documents were already installed. Delete it to start again; a replayed document is then looked at again (the policy version and registration serial rules still apply)`,
-      );
-    let raw: unknown;
-    try {
-      raw = JSON.parse(readFileSync(file, 'utf8'));
-    } catch {
-      throw corrupt('not valid JSON');
-    }
-    const o = raw as { v?: unknown; ids?: unknown } | null;
-    if (typeof o !== 'object' || o === null || o.v !== 1 || !Array.isArray(o.ids) || !o.ids.every((i) => typeof i === 'string')) throw corrupt('unexpected shape');
-    this.ids = (o.ids as string[]).slice(-cap);
-  }
-
-  has(id: string): boolean {
-    return this.ids.includes(id);
-  }
-
-  add(id: string): void {
-    if (this.has(id)) return;
-    this.ids.push(id);
-    if (this.ids.length > this.cap) this.ids.splice(0, this.ids.length - this.cap);
-    this.dirty = true;
-  }
-
-  flush(): void {
-    if (!this.dirty) return;
-    writeFileAtomic(this.file, `${JSON.stringify({ v: 1, ids: this.ids })}\n`, 0o644);
-    this.dirty = false;
-  }
-}
-
 /** An id as `documentId` makes it: 22 characters of canonical base64url. Anything else is never used as a key, in state or in a request. */
 const isCanonicalId = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{22}$/.test(id) && Buffer.from(id, 'base64url').toString('base64url') === id;
 
@@ -182,7 +137,7 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   };
   const selfUuid = o.self.uuid;
   const startedAt = o.now();
-  const handled = new HandledIds(join(o.configDir, 'inbox-state.json'), o.handledCap ?? MAX_HANDLED_IDS);
+  const handled = o.handled ?? new HandledIds(join(o.configDir, 'inbox-state.json'), o.handledCap ?? MAX_HANDLED_IDS);
   // Errors of the relay: said once, forgotten at the next success so that a later outage is said again.
   const errorWarned = new BoundedSet();
   // Said once per process.

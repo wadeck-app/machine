@@ -63,6 +63,29 @@ export type CarriedCheck =
   | { ok: true; kind: DocumentKind; to: string; id: string; issuedAt: number; expiresAt: number; size: number }
   | { ok: false; reason: DocumentFailure; message: string };
 
+/** What an envelope check gives the store (carriers.md D-C22): the document kind is any string, so a kind of another module (a task, a queue event) can be held. */
+export type CarryEnvelopeCheck =
+  | { ok: true; kind: string; to: string; id: string; issuedAt: number; expiresAt: number; size: number }
+  | { ok: false; reason: string; message: string };
+
+/** Which kinds the store keeps (carriers.md D-C8, D-C12). */
+export interface CarryKindRules {
+  /** Evicted last; a store full of them answers `quota` instead of dropping one (D-C12). Default: `revocation`, `policy-op`. */
+  protected?: readonly string[];
+  /** Refused with `not-carried` (D-C8). Default: `admin-key-copy`. */
+  notCarried?: readonly string[];
+}
+
+export const CARRY_PROTECTED_KINDS: readonly string[] = ['revocation', 'policy-op'];
+export const CARRY_NOT_CARRIED_KINDS: readonly string[] = ['admin-key-copy'];
+
+/** The bounds of the store. Defaults are the constants above; lower values are for tests and for a module that needs less. */
+export interface CarryCaps {
+  perAddressee?: number;
+  documents?: number;
+  bytes?: number;
+}
+
 /**
  * What a carrier can verify without opening the payload: the envelope checks of the addressee (shape, size, pinned key, signature, window, one sealed blob),
  * for the addressee the document NAMES. The payload stays the addressee's job.
@@ -76,9 +99,9 @@ export function checkCarriedDocument(document: unknown, ctx: CarryContext): Carr
 }
 
 export type CarryPutResult =
-  | { status: 'stored'; id: string; to: string; kind: DocumentKind }
-  | { status: 'duplicate'; id: string; to: string; kind: DocumentKind }
-  | { status: 'refused'; reason: DocumentFailure | 'id-conflict' | 'evicted' | 'quota' | 'acked'; message: string };
+  | { status: 'stored'; id: string; to: string; kind: string }
+  | { status: 'duplicate'; id: string; to: string; kind: string }
+  | { status: 'refused'; reason: DocumentFailure | 'id-conflict' | 'evicted' | 'quota' | 'acked' | 'not-carried' | (string & {}); message: string };
 
 export type CarryAckResult =
   | { status: 'dropped'; id: string }
@@ -107,7 +130,7 @@ interface Held {
   document: SignedDocument;
   to: string;
   id: string;
-  kind: DocumentKind;
+  kind: string;
   issuedAt: number;
   expiresAt: number;
   size: number;
@@ -123,11 +146,17 @@ export interface CarryStoreOptions {
    */
   isRevokedAddressee?: (uuid: string) => boolean;
   now: () => number;
+  /** The envelope check, with the same contract as `checkCarriedDocument` (the default). Injected so a module with its own kinds reuses the store. */
+  verifyEnvelope?: (document: unknown, ctx: CarryContext) => CarryEnvelopeCheck;
+  kindRules?: CarryKindRules;
+  caps?: CarryCaps;
 }
 
 /**
- * The documents a carrier holds for others. Bounds: 32 per addressee, 256 and 4 MiB in all, 64 KiB each. Order of eviction: the addressee over its own
- * count loses its oldest `issuedAt`; at the global quota, unknown addressees first, then the oldest `issuedAt`. No replace-newer by `issuedAt` and no
+ * The documents a carrier holds for others. Bounds: 32 per addressee, 256 and 4 MiB in all, 64 KiB each. Order of eviction: protected kinds (revocation,
+ * policy-op) are never evicted while an unprotected document can go (D-C12); among the others, the addressee over its own count loses its oldest
+ * `issuedAt`; at the global quota, unknown addressees first, then the oldest `issuedAt`. When only protected documents could go, the new one is refused
+ * `quota` (and not remembered as evicted: it is taken once room exists). No replace-newer by `issuedAt` and no
  * purge for a revoked addressee (replication-algorithm.md F2, F5). An evicted id is remembered until it expires, so it is not taken again and again (F6).
  */
 export class CarryStore {
@@ -137,12 +166,27 @@ export class CarryStore {
   private readonly acked = new Map<string, CarryAck>();
   private totalBytes = 0;
 
-  constructor(private readonly options: CarryStoreOptions) {}
+  private readonly protectedKinds: ReadonlySet<string>;
+  private readonly notCarried: ReadonlySet<string>;
+  private readonly perAddressee: number;
+  private readonly maxDocuments: number;
+  private readonly maxBytes: number;
+
+  constructor(private readonly options: CarryStoreOptions) {
+    this.protectedKinds = new Set(options.kindRules?.protected ?? CARRY_PROTECTED_KINDS);
+    this.notCarried = new Set(options.kindRules?.notCarried ?? CARRY_NOT_CARRIED_KINDS);
+    this.perAddressee = options.caps?.perAddressee ?? CARRY_MAX_PER_ADDRESSEE;
+    this.maxDocuments = options.caps?.documents ?? CARRY_MAX_DOCUMENTS;
+    this.maxBytes = options.caps?.bytes ?? CARRY_MAX_BYTES;
+  }
 
   put(document: unknown, ctx: CarryContext): CarryPutResult {
-    const checked = checkCarriedDocument(document, ctx);
+    const checked = (this.options.verifyEnvelope ?? checkCarriedDocument)(document, ctx);
     if (!checked.ok) return { status: 'refused', reason: checked.reason, message: checked.message };
     const { id, to, kind } = checked;
+    if (this.notCarried.has(kind)) {
+      return { status: 'refused', reason: 'not-carried', message: `documents of kind "${kind}" are never carried by a peer (carriers.md D-C8): they go from the admin machine to the addressee only` };
+    }
     this.forgetExpiredEvictions();
     if (this.acked.has(ackKey(to, id))) {
       return { status: 'refused', reason: 'acked', message: `document ${id} was acknowledged by its addressee ${to} (installed there): it is not stored again, this is not an error` };
@@ -159,26 +203,42 @@ export class CarryStore {
     }
     this.held.set(id, { document: signed, to, id, kind, issuedAt: checked.issuedAt, expiresAt: checked.expiresAt, size: checked.size, fingerprint });
     this.totalBytes += checked.size;
-    while (this.countOf(to) > CARRY_MAX_PER_ADDRESSEE) {
-      if (this.evictOldest([...this.held.values()].filter((h) => h.to === to), id)) return this.quota(id);
+    while (this.countOf(to) > this.perAddressee) {
+      const outcome = this.evictOne([...this.held.values()].filter((h) => h.to === to), id);
+      if (outcome !== 'other') return this.quota(id, outcome);
     }
-    while (this.held.size > CARRY_MAX_DOCUMENTS || this.totalBytes > CARRY_MAX_BYTES) {
-      const unknown = [...this.held.values()].filter((h) => !this.options.isKnownAddressee(h.to));
-      if (this.evictOldest(unknown.length > 0 ? unknown : [...this.held.values()], id)) return this.quota(id);
+    while (this.held.size > this.maxDocuments || this.totalBytes > this.maxBytes) {
+      const outcome = this.evictOne([...this.held.values()], id, true);
+      if (outcome !== 'other') return this.quota(id, outcome);
     }
     return { status: 'stored', id, to, kind };
   }
 
-  private quota(id: string): CarryPutResult {
-    return { status: 'refused', reason: 'quota', message: `document ${id} was not kept: this carrier is full of documents that are all newer (limits: ${CARRY_MAX_PER_ADDRESSEE} per addressee, ${CARRY_MAX_DOCUMENTS} documents, ${CARRY_MAX_BYTES} bytes)` };
+  private quota(id: string, outcome: 'fresh' | 'protected'): CarryPutResult {
+    const limits = `limits: ${this.perAddressee} per addressee, ${this.maxDocuments} documents, ${this.maxBytes} bytes`;
+    if (outcome === 'protected') {
+      return { status: 'refused', reason: 'quota', message: `document ${id} was not kept: this carrier is full of protected documents (${[...this.protectedKinds].join(', ')}), which are never dropped to make room (${limits}): another carrier or the relay inbox holds it, or the addressee must collect what is held here first` };
+    }
+    return { status: 'refused', reason: 'quota', message: `document ${id} was not kept: this carrier is full of documents that are all newer (${limits})` };
   }
 
-  /** Evicts the oldest `issuedAt` of the candidates (then the smallest id, so the choice is stable). True when it was the document just added. */
-  private evictOldest(candidates: Held[], freshId: string): boolean {
-    const victim = candidates.reduce((a, b) => (b.issuedAt < a.issuedAt || (b.issuedAt === a.issuedAt && b.id < a.id) ? b : a));
+  /**
+   * Makes room by one document. Never a protected kind while another can go: the oldest `issuedAt` of the unprotected candidates goes (then the smallest id,
+   * so the choice is stable). `fresh`: it was the document just added. `protected`: every candidate is protected, so the document just added (itself
+   * protected) is removed without being remembered. `other`: an older document went.
+   */
+  private evictOne(candidates: Held[], freshId: string, unknownFirst = false): 'fresh' | 'protected' | 'other' {
+    const unprotected = candidates.filter((h) => !this.protectedKinds.has(h.kind));
+    if (unprotected.length === 0) {
+      this.remove(freshId);
+      return 'protected';
+    }
+    const unknown = unknownFirst ? unprotected.filter((h) => !this.options.isKnownAddressee(h.to)) : [];
+    const pool = unknown.length > 0 ? unknown : unprotected;
+    const victim = pool.reduce((a, b) => (b.issuedAt < a.issuedAt || (b.issuedAt === a.issuedAt && b.id < a.id) ? b : a));
     this.remove(victim.id);
     this.rememberEviction(victim.id, victim.expiresAt);
-    return victim.id === freshId;
+    return victim.id === freshId ? 'fresh' : 'other';
   }
 
   private remove(id: string): void {

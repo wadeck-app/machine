@@ -1,13 +1,15 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createDaemon, type DaemonHandle } from '@wadeck-app/singleton-daemon-kit';
-import { adminPinFile } from './admin.js';
+import { adminPinFile, readAdminPin } from './admin.js';
+import { openCarryStore, type CarryFileFs, type CarryFileTimer } from './carryFile.js';
 import { resolveAdvertised, type AdvertiseSpec, type InterfaceProvider } from './addressDiscovery.js';
 import { createAddressPublisher } from './addressPublisher.js';
 import { makeCommands } from './commands.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
 import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, type Network } from './network.js';
+import { HandledIds } from './handledIds.js';
 import { startInboxLoop, type InboxLoop, type InboxTimer } from './inboxLoop.js';
 import { HoldTable, keyId } from '@wadeck-app/machine-core';
 import { networkInterfaces } from 'node:os';
@@ -16,7 +18,7 @@ import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, typ
 import { readDiscoveryMode, writeDiscovered } from './discoveryStore.js';
 import type { CategoryRead, NetworkInterfacesShape } from '@wadeck-app/machine-core';
 import { createHoldLimitsReader } from './holdLimitsStore.js';
-import { startPeerListener, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
+import { startPeerListener, type CarryDeps, type PeerServiceDeps, type ServicedPeerListener } from './peerService.js';
 import { createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
 import { removeDaemonPortFile, writeDaemonPortFile } from './daemonPortFile.js';
@@ -72,6 +74,12 @@ export interface DaemonStart {
   allowSets?: boolean;
   /** LAN discovery. ABSENT: no discovery service at all (the in-process daemons of the tests). The `machine daemon` command passes `{}`: real UDP and the real interfaces. The fields are tests only: socket, interfaces, platform, network category, and `pollMs` 0 for no timers (the test calls `discoveryRefresh`). */
   discovery?: { socket?: DiscoverySocketFactory; interfaces?: () => NetworkInterfacesShape; platform?: NodeJS.Platform; categories?: () => Promise<CategoryRead>; pollMs?: number };
+  /**
+   * Peers hand this machine sealed documents for OTHER machines and it keeps them in carry.json (carriers.md WP-6): the `carry-put` listener. NOT ON BY
+   * DEFAULT and not passed by `machine daemon`: the default-on switch, the scheduler that dials peers and the origin fan-out are later packages, so even with
+   * this option the machine only RECEIVES. The fields are tests only: the file system and the timer of the persistence.
+   */
+  carry?: { fs?: CarryFileFs; timer?: CarryFileTimer };
   /** Tests only: the update manager, the bundle path and the periodic timer of the update check. */
   updates?: DaemonUpdates;
   /** Tests only: the executor of allowed commands and its limits (default: machine-exec with the limits of peerService.ts). */
@@ -115,6 +123,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let listener: ServicedPeerListener | undefined;
   let inbox: InboxLoop | undefined;
   let updateCheck: { stop: () => void } | undefined;
+  // Writes what the carry store still has to write (carry.json), at stop.
+  let carryFlush: (() => void) | undefined;
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
@@ -145,6 +155,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         notifier?.close();
         reachability?.stop();
         inbox?.stop();
+        carryFlush?.();
         listener?.close();
         removeDaemonPortFile(configDir, process.pid);
         process.removeListener('exit', onProcessExit);
@@ -228,6 +239,40 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       now,
     });
 
+    // ONE set of handled document ids for the relay inbox and the direct deliveries (carriers.md D-C15). A corrupt file throws here, naming it and the fix.
+    const handledIds = new HandledIds(join(configDir, 'inbox-state.json'));
+
+    // Documents kept for other machines (carriers.md WP-6): only when the option asks for it.
+    let carryDeps: CarryDeps | undefined;
+    if (options.carry !== undefined) {
+      const adminPublicKey = (): string | undefined => {
+        if (!existsSync(adminPinFile(configDir))) return undefined;
+        try {
+          return readAdminPin(configDir).adminPublicKey;
+        } catch (e) {
+          log(`[warn] carry: the pinned admin key is unusable (${(e as Error).message}): no document can be verified, so none is kept for other machines`);
+          return undefined;
+        }
+      };
+      const opened = openCarryStore({
+        configDir,
+        now,
+        log,
+        adminPublicKey,
+        identityKeyOf: (uuid) => network().directory.find(uuid)?.identityPublicKey,
+        isKnownAddressee: (uuid) => network().directory.find(uuid) !== undefined,
+        // Revoked and not trusted again by a newer registration: the directory leaves such a machine out.
+        isRevokedAddressee: (uuid) => network().directory.find(uuid) === undefined && network().revocations.some((e) => e.uuid === uuid),
+        ...(options.carry.fs ? { fs: options.carry.fs } : {}),
+        ...(options.carry.timer ? { timer: options.carry.timer } : {}),
+      });
+      if (opened.status === 'ready') {
+        carryFlush = opened.flush;
+        carryDeps = { store: opened.store, adminPublicKey, onChanged: opened.save };
+        log(`carry: this machine keeps documents for other machines (${opened.store.count()} held now); it only receives them, it does not call other machines yet`);
+      }
+    }
+
     // The documents of the admin that peers hand over directly (decision 86): the very verification and installation of the relay inbox.
     const applyDocument = createDocumentApplier({
       configDir,
@@ -294,7 +339,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         ...(options.allowSets === false ? {} : { allowSets: { store: makeAllowSetStore(configDir), recipients: makeNoticeRecipients(configDir) } }),
         // A machine of the notice-recipients list may refuse a held request (decision 85).
         remoteDeny: { recipients: makeNoticeRecipients(configDir) },
-        documents: { apply: applyDocument },
+        documents: { apply: applyDocument, handled: handledIds },
+        ...(carryDeps ? { carry: carryDeps } : {}),
         ...options.exec,
         onConnectionRejected: (reason) => log(`connection refused: ${reason}`),
         onProblem: log,
@@ -374,6 +420,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       inbox = startInboxLoop({
         configDir,
         self,
+        handled: handledIds,
         client,
         audit,
         now,

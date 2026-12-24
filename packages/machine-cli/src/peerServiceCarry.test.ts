@@ -38,6 +38,7 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
   const audit: Array<Record<string, Json>> = [];
   const problems: string[] = [];
   const applied: unknown[] = [];
+  const changes: string[] = [];
   const store = new CarryStore({ isKnownAddressee: (u) => u === A, now: () => NOW });
   const sign = (o: { to?: string; id?: string; sealed?: string; kind?: string; key?: { privateKeyPkcs8: Uint8Array } } = {}): SignedDocument => {
     const body = { v: 2, kind: o.kind ?? 'policy', to: o.to ?? D, id: o.id ?? documentId('c:1'), issuedAt: NOW - 10, expiresAt: NOW + 1000, payload: { sealed: o.sealed ?? 'c2VhbGVk' } };
@@ -61,7 +62,7 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
           return { status: 'installed', kind: 'policy', id: documentId('c:1') };
         }),
     },
-    ...(over.carry === 'absent' ? {} : { carry: { store, adminPublicKey: () => (over.enrolled === false ? undefined : admin.publicKey) } }),
+    ...(over.carry === 'absent' ? {} : { carry: { store, adminPublicKey: () => (over.enrolled === false ? undefined : admin.publicKey), onChanged: () => void changes.push('changed') } }),
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
   closers.push(() => listener.close());
@@ -86,10 +87,18 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
       answers.push(answer);
     }
   };
-  return { admin, audit, problems, applied, store, sign, exchange, connect };
+  return { admin, audit, problems, applied, changes, store, sign, exchange, connect };
 }
 
 describe('carry-put (peer-fallback.md Part 1)', () => {
+  // WP-6: the persistence layer is told when the store changed, and only then.
+  it('tells the persistence once per document that was stored, not for a duplicate, a refusal or a document for this machine', async () => {
+    const w = await world();
+    const d = w.sign();
+    await w.exchange([buildCarryPut(d), buildCarryPut(d), buildCarryPut(w.sign({ id: documentId('c:2'), key: generateSigningKeyPair() })), buildCarryPut(w.sign({ to: B, id: documentId('c:3') }))]);
+    expect(w.changes).toEqual(['changed']);
+  });
+
   it('keeps a document for another machine, silently on success, audited with the sender and without the payload', async () => {
     const w = await world();
     const d = w.sign();

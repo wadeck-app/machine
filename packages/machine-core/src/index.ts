@@ -684,6 +684,8 @@ export {
   CARRY_MAX_DOCUMENTS,
   CARRY_MAX_EVICTED,
   CARRY_MAX_PER_ADDRESSEE,
+  CARRY_NOT_CARRIED_KINDS,
+  CARRY_PROTECTED_KINDS,
   CARRY_PUT_FRAME_BYTES,
   CarryStore,
   MAX_CARRY_PUTS_PER_MINUTE,
@@ -691,13 +693,17 @@ export {
   checkCarriedDocument,
   parseCarryPut,
   type CarriedCheck,
+  type CarryCaps,
   type CarryContext,
+  type CarryEnvelopeCheck,
+  type CarryKindRules,
   type CarryPutFrame,
   type CarryPutResult,
   type CarryAckResult,
   type CarryRestoreReport,
   type CarrySnapshot,
 } from './carry.js';
+export { carryAckOutcomeOf } from './carryAckOutcome.js';
 export { CARRY_ACK_DOMAIN, CARRY_ACK_OUTCOMES, buildCarryAck, parseCarryAck, verifyCarryAck, type CarryAck, type CarryAckBody, type CarryAckOutcome, type CarryAckVerdict, type ParsedCarryAck } from './carryAck.js';
 export {
   CARRY_STORED_STATUSES,
