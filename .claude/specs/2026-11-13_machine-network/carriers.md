@@ -166,31 +166,15 @@ Load: a small file (at most 4 MiB), a timer, and a handshake with each trusted p
 | C. A: on, but rounds only on events (start, resume, announce), no 10-minute timer | Less traffic | Lower battery cost | A machine that stays up and meets a returning peer only through the timer would not give the document until an event |
 Recommendation: A, with the timer only while something is held, the switch visible in `machine status`. Not measured on a real machine (no benchmark without your approval).
 
-**Q2. A restriction for a machine offline more than 30 days.**
-Documents live at most 30 days. If the machine returns later, the restriction is gone and the earlier allow is still in force until you sign again.
-| Option | Does | Pro | Con |
-|---|---|---|---|
-| A. Accept, show it | Row `expired` + warnings (24 h, 10 days before) + fix command | No protocol change | A restriction can silently lapse if you ignore the warnings |
-| B. Re-sign by the admin machine when it sees the target return | Prompts a passphrase to sign fresh documents | Closes the gap | Needs the admin machine online and you at the keyboard |
-| C. Longer life | Envelope v3, up to 90 days | Fewer lapses | Refused in decision 174; changes the format |
-Recommendation: A now (visible, no new right), B later as a prompt on the page.
+### Decided by the coordinator (2026-12-24, not yet confirmed by the user)
 
-**Q3. Start window of a returning machine.**
-A returning machine may accept a command in the first seconds, before its first round gives it a restriction held by a peer. The relay has the same window today.
-| Option | Does | Pro | Con |
-|---|---|---|---|
-| A. No barrier | Runs accepted at once | No delay | Window of seconds |
-| B. Bounded barrier | After start or resume, runs wait up to 5 s for the first round when a known peer was reachable last time | Closes most of the window | Up to 5 s delay at boot or wake |
-| C. Wait for a full round | Runs wait until the round ends | Closest to complete | Can hang with no peer; refused for that reason |
-Recommendation: B. I did not read how the daemon accepts runs at start (section 11).
+| Q | Decision | Consequence in this design |
+|---|---|---|
+| Q2. Restriction for a machine offline > 30 days | Option A: shown as `expired`, with a warning in `machine status` and on the page (24 h and 10 days before, and after) and the fix `machine admin distribute <machine>` | No protocol change. Option B (re-sign prompt on return) stays a later page prompt |
+| Q3. Start window of a returning machine | Option B: runs wait up to 5 s at start or resume for the first round, only when a known peer was reachable last time | Barrier in the scheduler (WP-10). Still to check: how the daemon accepts runs at start (section 11) |
+| Q4. Holders waking machines | Option A: never (D-C18), matches "wake off by default" | No wake path in the carry code; a test asserts it |
 
-**Q4. Should a holder wake a sleeping machine for the documents it holds?**
-Waking is done only by the admin CLI at signing today. A holder waking machines would power on your computers at night.
-| Option | Does | Pro | Con |
-|---|---|---|---|
-| A. Never (D-C18) | The machine receives when it wakes by itself or you wake it | No surprise power use | Delivery waits |
-| B. Holder wakes after 1 h, once | Magic packet from the holder | Faster | Load and noise on your network, new trust surface (T-164) |
-Recommendation: A.
+Q1 stays open: it is asked to the user. Do not build the default (hold and dial on every trusted peer) until it is answered.
 
 ## 9. Existing design details (built or kept)
 
