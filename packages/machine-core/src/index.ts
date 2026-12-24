@@ -950,3 +950,4 @@ export { BARRIER_MS, CHECK_MS, CarryScheduler, DOCUMENT_STORED_MIN_MS, PEER_MIN_
 export { DELIVERY_FAILURE_KINDS, deliveryFailureOf, deliveryFailureSentence, offlineKindOf, parseDeliveryFailure, type DeliveryAction, type DeliveryFailureFacts, type DeliveryFailureKind, type DeliveryFailureView } from './deliveryFailure.js';
 export { LIFE_STATES, lifeLabel, lifeWord, type LifeDetail, type LifeState } from './lifeStatus.js';
 export { layoutSignedHere, type SignedHereRow } from './signedHere.js';
+export { RETENTION_SECONDS, SKEW_SECONDS, WINDOW_MAX_SECONDS, admitDocument, advanceHorizon, canonicalState, checkAdmission, compareWrites, emptyFoldState, isAllowed, mergeStates, type FoldAdmitResult, type FoldBase, type FoldDoc, type FoldKind, type FoldState, type FoldWrite, type Refusal, type RefusalReason, type ShadowReport } from './convergentFold.js';
