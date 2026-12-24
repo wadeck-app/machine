@@ -17,7 +17,7 @@ export const offlineNext = (name: string, retry: string): string => `${name} can
 export function offlineReport(machines: Array<{ name: string; kind: string }>, what: string, retry: string): { err: string } {
   const names = machines.map((m) => `${m.name} (${m.kind})`).join(', ');
   const causes = machines.map((m) => `${m.name}: connect ETIMEDOUT`).join('; ');
-  return { err: `[warn] offline, not told yet: ${names}. No relay inbox is available (no relay is configured, or this machine has no admin relay token: \`machine admin login\`) and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again; carriers are not built yet). Cause: ${causes}\n` };
+  return { err: `[warn] offline, not told yet: ${names}. No relay inbox is available (no relay is configured, or this machine has no admin relay token: \`machine admin login\`) and they could not be reached directly, so ${what} stands and every online machine has it, but these do not know it yet. When they are online, run \`${retry}\` from this machine to send what is missing (safe to run again). Cause: ${causes}\n` };
 }
 
 /** Same text as the module backend (`RETRY_RULE`). */

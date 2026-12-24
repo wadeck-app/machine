@@ -143,8 +143,8 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      answered (it does NOT mean allowed), 1 the target refused (cause and fix printed), 2 usage, 3 unknown machine, 255 unreachable or a target that is too
                                      old (\`machine cli update\` there: allow sets are never degraded to single requests). --json: one document.
                                      The owner decides on the admin machine: \`machine requests <machine>\` lists the sets, \`machine admin allow-set\` signs or refuses one. When <machine> manages its own allow list (policy mode local) the owner decides on <machine> itself: \`machine requests\` there, then \`machine policy allow-set\` (one review, the local passphrase) or \`machine policy deny-set\`; this caller text cannot tell which, it never learns the mode (the set acknowledgement is a strict frame).
-                                     NOT BUILT: the Requests page card of a set, the recipient side of the summary notice (an older recipient answers unknown-message), the per-entry
-                                     state already-allowed (an entry already in force reads allowed) and typed phase 2 values (path, host, ref).
+                                     The Requests page shows the set card and signs it for a machine on the admin list; for a machine in policy mode local it cannot (browser signing with the local key is not built).
+                                     NOT BUILT: typed phase 2 values (path, host, ref).
 `,
   'run-defaults': `  run-defaults [--on-refusal wait|fail] [--wait <10s..60m>] [--reset] [--json]
                                      shows what \`machine run\` does when the target does not allow the command yet, with where each

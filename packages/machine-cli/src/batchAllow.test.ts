@@ -214,7 +214,11 @@ describe('machine batch-allow in the help and the parity guard', () => {
     expect(out).toContain('batch-allow <machine> --withdraw <set-id>');
     expect(out).toContain('OFFLINE');
     expect(out).toContain('machine admin allow-set');
-    expect(out).toContain('NOT BUILT: the Requests page card of a set');
+    expect(out).toContain('NOT BUILT: typed phase 2 values (path, host, ref)');
+    // The Requests page card of a set, the recipient side of the summary notice and the already-allowed state exist now: the help must not list them as missing.
+    expect(out).not.toContain('NOT BUILT: the Requests page card');
+    expect(out).not.toContain('recipient side of the summary notice');
+    expect(out).not.toContain('per-entry');
     expect(out).toContain('5 denied by the owner');
     expect(out).toContain('Exit 0 valid, 1 invalid');
   });

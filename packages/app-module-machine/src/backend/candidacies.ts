@@ -264,7 +264,7 @@ export const isCandidacyId = (id: string): boolean => CANDIDACY_ID.test(id);
 
 /**
  * Reject a pending candidacy with the admin token: `PUT /api/machines/candidacies/{id}/decision {decision: "reject"}`. A rejection only restricts (hard rule 4:
- * no signature, nothing is enrolled), so it needs no passphrase. Approving is NOT done here: it needs the admin signature made in the page (not built yet).
+ * no signature, nothing is enrolled), so it needs no passphrase. Approving is NOT done here: it needs the admin signature, made in the page by the approve flow (approveFlow.ts) or by `machine admin approve`.
  * Resolves on 204; every other answer is a RelayRequestError that names the cause and the fix; the token is never in a message.
  */
 export async function rejectCandidacy(configDir: string, id: string, doFetch: typeof fetch = globalThis.fetch, env: NodeJS.ProcessEnv = process.env): Promise<void> {
