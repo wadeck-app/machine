@@ -84,8 +84,8 @@ describe('the list of scenarios', () => {
   it('has a scenario per seed of the Candidacies page, of the Machines page and of the Requests page, nothing else', () => {
     expect(onPage('/candidacies').map((s) => s.id)).toEqual(CANDIDACY_SEEDS);
     expect(onPage('/').map((s) => s.id)).toEqual([...MACHINES_SEED_NAMES]);
-    expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES, 'signer-extension-absent', 'signer-extension-present']);
-    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 6 + ALLOWED_SEED_NAMES.length + NETWORKS_SEED_NAMES.length);
+    expect(onPage('/requests').map((s) => s.id)).toEqual([...REQUESTS_SEED_NAMES, 'requests-long-command', 'requests-history', 'requests-notices', ...REQUESTS_SETS_SEED_NAMES, 'signer-extension-absent', 'signer-extension-present', 'signer-extension-outdated', 'signer-extension-refreshed', 'signer-extension-outdated-no-update']);
+    expect(list).toHaveLength(CANDIDACY_SEEDS.length + MACHINES_SEED_NAMES.length + REQUESTS_SEED_NAMES.length + REQUESTS_SETS_SEED_NAMES.length + 9 + ALLOWED_SEED_NAMES.length + NETWORKS_SEED_NAMES.length);
     expect(onPage('/allowed').map((s) => s.id)).toEqual([...ALLOWED_SEED_NAMES]);
     expect(onPage('/activity').map((s) => s.id)).toEqual(['activity-several']);
     expect(onPage('/networks').map((s) => s.id)).toEqual([...NETWORKS_SEED_NAMES]);

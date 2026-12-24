@@ -7,6 +7,7 @@ import { useSignerRoute } from './useSignerRoute.js';
 import { usePendingExtensionAsk } from './usePendingExtensionAsk.js';
 import { cancelPendingExtensionAsks } from '../lib/signer/bodySigner.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { extensionUsableIn } from '../lib/signer/extensionReady.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useKeptFormHeight } from './useKeptFormHeight.js';
 import { useSignSubmit } from './useSignSubmit.js';
@@ -106,7 +107,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   // The extension route (setting ON): no passphrase field, no page-held key. Supported only by the callers that say so; the others are blocked with the way out.
   const viaSetting = route.enabled && needsPassphrase;
   const viaExtension = viaSetting && extensionSigning;
-  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
+  const extensionReady = viaExtension && extensionUsableIn(route);
   useEffect(() => {
     if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
   }, [viaExtension, route.detection, route.checking]);

@@ -15,7 +15,7 @@ export function ExtensionWaitHint({ delayMs = EXTENSION_WAIT_HINT_MS }: { delayM
   if (!late) return null;
   return (
     <LabelledStack as="p" direction="block" testId="extension-wait-hint">
-      <Text tone="muted" size="sm" text="No window? Open the Machine signer from the Chrome toolbar. If none opens, the extension build is older than this page: rebuild it (Update in the Signer extension line)." />
+      <Text tone="muted" size="sm" text="No window? Open the Machine signer from the Chrome toolbar. If none opens, the extension build is older than this page: rebuild it with Update the extension (Signer extension line), then reload it at chrome://extensions." />
     </LabelledStack>
   );
 }

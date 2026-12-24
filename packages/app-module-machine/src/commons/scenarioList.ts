@@ -7,6 +7,7 @@ import { machinesRoutes } from './machinesMock.js';
 import { networksRoutes, type NetworksSeedName } from './networksMock.js';
 import { allowedRoutes } from './machinesAllowedMock.js';
 import { requestsRoutes } from './machinesRequestsMock.js';
+import { extensionInstallRoutes } from './extensionRefreshMock.js';
 import { allowedSeed, requestsSeed, type AllowedSeedName, type RequestsSeedName } from './machinesRequestsSeeds.js';
 import { requestsLongSeed } from './machinesRequestsLongSeed.js';
 import { requestsHistorySeed } from './machinesRequestsHistorySeed.js';
@@ -536,7 +537,12 @@ const requestsSets: RequestsSetsScenario[] = [
 // The global the page-side signer reads to use a FAKE extension in the real page (dev server only, see dsl-lib-machine lib/signer/signerRoute.ts SCENARIO_GLOBAL). Browser-safe: no import.
 const SIGNER_SCENARIO_GLOBAL = '__MACHINE_SIGNER_SCENARIO__';
 const clearSignerScenario = (): void => void Reflect.deleteProperty(globalThis, SIGNER_SCENARIO_GLOBAL);
-const setSignerScenario = (value: { mode: 'absent' | 'present'; passphrase?: string }): void => void Reflect.set(globalThis, SIGNER_SCENARIO_GLOBAL, value);
+const setSignerScenario = (value: { mode: 'absent' | 'present'; passphrase?: string; outdated?: boolean }): void => void Reflect.set(globalThis, SIGNER_SCENARIO_GLOBAL, value);
+
+// The builds of the fake extension (dsl-lib-machine lib/signer fakePort.ts FAKE_EXTENSION_VERSION and signerRoute.ts OUTDATED_SCENARIO_VERSION: the literals are repeated here, this folder imports nothing).
+const SCENARIO_CURRENT_BUILD = '2026.12.19-415-06297457';
+const SCENARIO_OLD_BUILD = '2026.12.18-300-aaaaaaaa';
+const RELOAD_HINT = 'The Reload click of chrome://extensions is played by the dock: pick "Signer extension: present (fake)" (the page keeps what it last read), then press Check again.';
 
 const signerScenarios: readonly ScenarioDef[] = [
   {
@@ -557,6 +563,36 @@ const signerScenarios: readonly ScenarioDef[] = [
     create: () => {
       setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE });
       return { routes: requestsRoutes(requestsSeed('requests-two-peers', Date.now())) };
+    },
+  },
+  {
+    id: 'signer-extension-outdated',
+    label: 'Signer extension: older than the page',
+    hint: `The paired fake extension is an older build (it does not sign "reading the policy of a machine"): press Allow on a row, the dialog shows "Your signer extension is out of date", no clickable Sign, and the steps: Update the extension (the folder here is a mock: nothing is written), open chrome://extensions, Reload, Check again. ${RELOAD_HINT}`,
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, outdated: true });
+      return { routes: { ...requestsRoutes(requestsSeed('requests-two-peers', Date.now())), ...extensionInstallRoutes({ installed: SCENARIO_OLD_BUILD, expected: SCENARIO_CURRENT_BUILD, canRefresh: true }) } };
+    },
+  },
+  {
+    id: 'signer-extension-refreshed',
+    label: 'Signer extension: folder updated, Reload waiting',
+    hint: `The extension folder already holds the needed build (the Update was done) but the loaded extension is still the older one: the banner says only the Reload is left. ${RELOAD_HINT}`,
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, outdated: true });
+      return { routes: { ...requestsRoutes(requestsSeed('requests-two-peers', Date.now())), ...extensionInstallRoutes({ installed: SCENARIO_CURRENT_BUILD, expected: SCENARIO_CURRENT_BUILD, canRefresh: true }) } };
+    },
+  },
+  {
+    id: 'signer-extension-outdated-no-update',
+    label: 'Signer extension: older, the module cannot update it',
+    hint: 'Same older extension, but the module ships no prebuilt extension and has no repository next to it: there is no Update button, the banner says why and the fix (update machine).',
+    pages: ['/requests'],
+    create: () => {
+      setSignerScenario({ mode: 'present', passphrase: SCENARIO_PASSPHRASE, outdated: true });
+      return { routes: { ...requestsRoutes(requestsSeed('requests-two-peers', Date.now())), ...extensionInstallRoutes({ installed: SCENARIO_OLD_BUILD, expected: SCENARIO_CURRENT_BUILD, canRefresh: false }) } };
     },
   },
 ];

@@ -5,6 +5,7 @@ import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { ExtensionWaitHint } from './ExtensionWaitHint.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
+import { ErrorNotice } from './ErrorNotice.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -119,13 +120,13 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
               {/* The alert about the passphrase has its place reserved (two lines): when it appears the buttons below do not jump, which would move them under the pointer. */}
               {needsPassphrase && !compact ? (
                 <LabelledStack direction="block" reserve testId="alert-slot">
-                  {shown !== null && <Notice variant="danger" label={shownMessage(shown)} />}
+                  {shown !== null && <ErrorNotice message={shownMessage(shown)} />}
                   {shown !== null && p.note}
                 </LabelledStack>
               ) : (
                 shown !== null && (
                   <>
-                    <Notice variant="danger" label={shownMessage(shown)} />
+                    <ErrorNotice message={shownMessage(shown)} />
                     {p.note}
                   </>
                 )

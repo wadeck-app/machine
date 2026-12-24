@@ -5,6 +5,7 @@ import { readAdminKeyHint, type AllowApi } from '../lib/allowFlow.js';
 import type { ApprovalProgress } from '../lib/approvalTimeline.js';
 import { checkApprovable, loadApproveContext, recordApprovalCode, signAndApprove, type Approvable, type ApproveContext, type ApproveResult, type ApproveRow } from '../lib/approveFlow.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { extensionUsableIn } from '../lib/signer/extensionReady.js';
 import { useSignerRoute } from './useSignerRoute.js';
 
 export type ApprovePhase =
@@ -27,7 +28,7 @@ export function useApproveCandidacy({ row, api, onProgress, onRunning }: Approve
   // `signOnlyWithExtension` ON: the passphrase is never typed in this page; the approval and the distribution are built inside the extension (E4), behind its window: no field, the state of the extension instead.
   const route = useSignerRoute();
   const viaExtension = route.enabled;
-  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
+  const extensionReady = viaExtension && extensionUsableIn(route);
   useEffect(() => {
     if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
   }, [viaExtension, route.detection, route.checking]);

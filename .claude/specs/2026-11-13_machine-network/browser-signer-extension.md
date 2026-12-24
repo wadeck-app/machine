@@ -549,3 +549,11 @@ Not converted, still one click per document or operation:
 | notice recipients | expressible (list + seals), not done: the builder's per-recipient failure handling would be duplicated page-side; move it into machine-webcrypto first |
 
 Not verified: a real Chrome popup (fit without scrolling is argued from the DOM order, `check:layout` not run), the real service worker, a real passphrase unlock.
+
+## 20. Extension older than the page (MACH-203, user order 2026-12-24)
+
+- `status` reports `domains` (the build's `SIGNER_DOMAINS`). A build with no `domains` is read as the 7 domains that predate the field, never as complete.
+- The page checks `status` before any click (`extensionReadyIn`, one place for every Sign button and auto-sign). Missing domain or no protocol 2: no clickable Sign, banner "Your signer extension is out of date (build X, needed Y)".
+- Fix without a terminal: `POST /extension-refresh` (write route, module header, body `{ origin }`) rewrites `<configDir>/signer-extension` from the prebuilt extension embedded in the module (built by `build.mjs` with a placeholder origin at packaging; origin patched at refresh, origins already allowed kept), or from the repository in a dev checkout. Left to the person: Reload on chrome://extensions, then Check again.
+- `unknown-domain` from an old build is shown in plain words; the raw text sits under "Show more".
+- Not done: the CLI updater does not refresh the folder by itself (only the page button does); the check covers every domain of the page, not per action.

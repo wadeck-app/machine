@@ -137,6 +137,7 @@
     "uses": [
       "Badge",
       "ButtonAction",
+      "ExtensionOutdatedBanner",
       "HorizontalStack",
       "InstallStepList",
       "LabelledStack",

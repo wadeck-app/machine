@@ -19,6 +19,7 @@ import type { ReachabilityPeer } from '../networksRoute.js';
 import type { CandidacyListView, SealedApprovalBody } from '../candidacies.js';
 import type { TimelineStepRow as RealTimelineStepRow } from '../candidacyTimeline.js';
 import type { ErrorBody as RealErrorBody } from '../errorBody.js';
+import type { RefreshResult } from '../extensionRefresh.js';
 import type {
   ApprovalCodeRequest,
   ApprovalReminder,
@@ -35,6 +36,7 @@ import type {
   NetworkReachabilityWire,
   NetworkWire,
   SwitchNetworkAnswer,
+  ExtensionRefreshAnswer,
   PolicyReadAnswerWire,
   SignedRegistrationWire,
   TimelineStepRow,
@@ -54,6 +56,7 @@ export type Checks = [
   Is<Same<CandidacyRow, CandidacyListView & { ageText: string; bindingText: string; statusText: string; canDecide: boolean; canApprove: boolean }>>,
   Is<Same<TimelineStepRow, RealTimelineStepRow>>,
   Is<Same<ErrorBody, RealErrorBody>>,
+  Is<Same<ExtensionRefreshAnswer, RefreshResult>>,
   Is<Same<ApprovalReminder, Pick<RecordedApproval, 'uuid' | 'name' | 'code'> & { ageText: string }>>,
   Is<Same<ApprovalCodeRequest, Pick<RecordedApproval, 'uuid' | 'name' | 'code'>>>,
   Is<Same<ApproveRequest['approval'], SealedApprovalBody>>,

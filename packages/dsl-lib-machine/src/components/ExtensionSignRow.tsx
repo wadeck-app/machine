@@ -3,6 +3,8 @@ import { ButtonAction, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { ExtensionPairPanel, type IdentitySource } from './ExtensionPairPanel.js';
 import { SignerAbsentNotice } from './SignerAbsentNotice.js';
+import { extensionCoverageIn } from '../lib/signer/extensionReady.js';
+import { ExtensionOutdatedBanner } from './ExtensionOutdatedBanner.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -43,6 +45,8 @@ export function ExtensionSignRow({ supported, extensionFolder, identity }: Exten
   if (detection.status?.paired === false) {
     return <ExtensionPairPanel identity={identity} />;
   }
+  // An extension older than the page: no Sign, the steps to update it (the same banner as the status line).
+  if (extensionCoverageIn(route).kind === 'outdated') return <ExtensionOutdatedBanner />;
   const unlocked = detection.status?.unlocked === true;
   return (
     <LabelledStack as="p" direction="block" testId="signer-present">

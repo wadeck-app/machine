@@ -25,6 +25,7 @@ import {
   summarize,
   verifyBody,
   type HolderClock,
+  SIGNER_DOMAINS,
   SIGNER_PROTOCOL_VERSION,
   SIGNER_PROTOCOL_VERSION_MANY,
   type ManyView,
@@ -321,6 +322,8 @@ export function createSignerCore(deps: SignerCoreDeps) {
       keyId: mine ? st.keyId : null,
       extVersion: deps.extVersion,
       protocols: [SIGNER_PROTOCOL_VERSION, SIGNER_PROTOCOL_VERSION_MANY],
+      // The closed list of documents this build signs: the page checks it BEFORE offering Sign (an older build lacks the field or a domain).
+      domains: [...SIGNER_DOMAINS],
     };
   }
 

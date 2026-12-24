@@ -8,8 +8,10 @@ import { KeepUnlockedSelect } from './KeepUnlockedSelect.js';
 import { PassphraseRow } from './PassphraseRow.js';
 import { useAdminKey } from './useAdminKey.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
+import { extensionUsableIn } from '../lib/signer/extensionReady.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
+import { ErrorNotice } from './ErrorNotice.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -58,7 +60,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
   const passphrase = useRef<FieldSecretHandle>(null);
   const route = useSignerRoute();
   const viaExtension = route.enabled;
-  const extensionReady = viaExtension && route.detection?.state === 'present' && route.detection.status?.paired !== false;
+  const extensionReady = viaExtension && extensionUsableIn(route);
   const { unlocked: heldHere } = useAdminKey();
   const unlocked = heldHere && !viaExtension;
   useEffect(() => {
@@ -144,7 +146,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
           )}
         </>
       )}
-      {shown !== null && <Notice variant="danger" label={shown} />}
+      {shown !== null && <ErrorNotice message={shown} />}
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">
         <ButtonAction label={cancelLabel} variant="secondary" size="sm" onClick={onCancel} disabled={busy} />

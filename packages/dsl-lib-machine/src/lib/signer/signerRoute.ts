@@ -1,6 +1,6 @@
-import { EXTENSION_ID, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
+import { DOMAINS_BEFORE_THE_LIST, EXTENSION_ID, SIGNER_DOMAINS, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { createChromePort, type ChromeLike } from './chromePort.js';
-import { createFakeExtensionPort } from './fakePort.js';
+import { FAKE_EXTENSION_VERSION, createFakeExtensionPort, type FakeBehavior, type FakeExtension } from './fakePort.js';
 import { PortError, type Detection, type ExtensionPort } from './port.js';
 import { appFetcher } from '../shellApi.js';
 
@@ -20,6 +20,16 @@ export interface ScenarioSigner {
   mode: 'absent' | 'present';
   /** The passphrase of the throwaway scenario key (a published fixture): it lives in the fake extension only, as the one typed in the popup would. */
   passphrase?: string;
+  /** The fake is an extension OLDER than the page (no domain list, signs only the old domains). Read at every call: flip it to false and press Check again to play the Reload click. */
+  outdated?: boolean;
+}
+
+/** The build the fake reports in an `outdated` scenario. */
+export const OUTDATED_SCENARIO_VERSION = '2026.12.18-300-aaaaaaaa';
+
+/** What the fake extension of a scenario reports and signs, from the scenario in force now. */
+export function scenarioBehavior(s: ScenarioSigner): Pick<FakeBehavior, 'extVersion' | 'domains' | 'signs'> {
+  return s.outdated === true ? { extVersion: OUTDATED_SCENARIO_VERSION, domains: undefined, signs: [...DOMAINS_BEFORE_THE_LIST] } : { extVersion: FAKE_EXTENSION_VERSION, domains: [...SIGNER_DOMAINS], signs: undefined };
 }
 
 export interface RouteSnapshot {
@@ -38,6 +48,19 @@ export interface RouteSnapshot {
   expectedVersion: string | undefined;
   /** Why the module could not say the expected version (cause and fix); undefined when it said or did not answer. */
   versionProblem: string | undefined;
+  /** The build the extension FOLDER holds right now (its manifest), undefined when unknown: after a refresh it is newer than what the loaded extension reports until it is reloaded. */
+  installedVersion: string | undefined;
+  /** The module can refresh the extension folder itself (a prebuilt extension or the repository is there). False with `refreshProblem` when not, or when the module is too old to say. */
+  canRefresh: boolean;
+  refreshProblem: string | undefined;
+  /** The "Update the extension" button is running. */
+  refreshing: boolean;
+  /** The build the folder holds after the last successful refresh in this page; undefined before one. */
+  refreshedTo: string | undefined;
+  /** Why the last refresh failed (cause and fix, the module's words). */
+  refreshError: string | undefined;
+  /** Domains an extension answered `unknown-domain` for: missing whatever `status` said, until the next check. */
+  refusedDomains: string[];
 }
 
 let enabledSetting: boolean | null = null;
@@ -50,6 +73,13 @@ let repoRoot: string | undefined;
 let installProblem: string | undefined;
 let expectedVersion: string | undefined;
 let versionProblem: string | undefined;
+let installedVersion: string | undefined;
+let canRefresh = false;
+let refreshProblem: string | undefined;
+let refreshing = false;
+let refreshedTo: string | undefined;
+let refreshError: string | undefined;
+let refusedDomains: string[] = [];
 let installLoad: Promise<void> | null = null;
 let snap: RouteSnapshot | null = null;
 // The scenario in force when `detection` was read: another scenario (the dev dock) starts from a fresh check.
@@ -86,13 +116,19 @@ function scenarioPort(s: ScenarioSigner): ExtensionPort {
     const absent = { send: () => Promise.reject(new PortError('no-extension', 'scenario: no extension')), detect: async (): Promise<Detection> => ({ state: 'absent', code: 'no-extension', reason: new PortError('no-extension', 'scenario').message }) };
     made = absent;
   } else {
-    let real: Promise<ExtensionPort> | null = null;
-    const init = (): Promise<ExtensionPort> => {
+    let real: Promise<FakeExtension> | null = null;
+    // The scenario can change under a cached port (the `outdated` flip): the behavior is set from the scenario in force at every call.
+    const init = async (): Promise<FakeExtension> => {
+      const fake = await create();
+      Object.assign(fake.behavior, scenarioBehavior(scenario() ?? s));
+      return fake;
+    };
+    const create = (): Promise<FakeExtension> => {
       real ??= (async () => {
         const answer = (await appFetcher('GET /api/modules/machine/admin-key')) as { file?: unknown };
         if (typeof answer?.file !== 'string' || s.passphrase === undefined) throw new PortError('chrome-error', 'scenario: no key file or no scenario passphrase');
         const unlocked = await unlockAdminKey(answer.file, s.passphrase, { extractable: false });
-        return createFakeExtensionPort({ key: { privateKey: unlocked.privateKey, publicKey: unlocked.publicKey } });
+        return createFakeExtensionPort({ key: { privateKey: unlocked.privateKey, publicKey: unlocked.publicKey }, behavior: scenarioBehavior(s) });
       })();
       return real;
     };
@@ -142,11 +178,15 @@ export const signerRoute = {
   loadInstall(): Promise<void> {
     installLoad ??= (async () => {
       try {
-        const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown; expectedVersion?: unknown; versionProblem?: unknown } | null;
+        const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown; expectedVersion?: unknown; versionProblem?: unknown; installedVersion?: unknown; canRefresh?: unknown; refreshProblem?: unknown } | null;
         if (typeof answer?.outFolder !== 'string' || answer.outFolder === '') throw new Error('the answer has no outFolder');
         extensionFolder = answer.outFolder;
         repoRoot = typeof answer.repoRoot === 'string' && answer.repoRoot !== '' ? answer.repoRoot : undefined;
         installProblem = undefined;
+        installedVersion = typeof answer.installedVersion === 'string' && answer.installedVersion !== '' ? answer.installedVersion : undefined;
+        canRefresh = answer.canRefresh === true;
+        // A module that says nothing about it is an older module: said, never assumed able.
+        refreshProblem = canRefresh ? undefined : typeof answer.refreshProblem === 'string' ? answer.refreshProblem : 'the machine module does not say whether it can refresh the extension (older module?): update machine, then press Check again';
         expectedVersion = typeof answer.expectedVersion === 'string' && answer.expectedVersion !== '' ? answer.expectedVersion : undefined;
         // A module that gives neither the version nor the reason is an older module: said, not silent.
         versionProblem = typeof answer.versionProblem === 'string' ? answer.versionProblem : expectedVersion === undefined ? 'the machine module does not say which extension version it expects (older module?): update it' : undefined;
@@ -157,6 +197,32 @@ export const signerRoute = {
     })();
     return installLoad;
   },
+  /**
+   * The "Update the extension" button: the machine module rewrites the extension folder itself (no terminal). The page sends its own origin (the only page the build lets talk to the extension).
+   * The extension must still be reloaded by the person at chrome://extensions: the answer only says which build the folder holds now.
+   */
+  async refreshExtension(): Promise<void> {
+    refreshing = true;
+    refreshError = undefined;
+    publish();
+    try {
+      const answer = (await appFetcher('POST /api/modules/machine/extension-refresh', undefined, { origin: window.location.origin }, { 'x-machine-module': '1' })) as { version?: unknown } | null;
+      if (typeof answer?.version !== 'string' || answer.version === '') throw new Error('the machine module answered but did not say which build the folder now holds: update machine and try again');
+      refreshedTo = answer.version;
+      installedVersion = answer.version;
+    } catch (e) {
+      refreshedTo = undefined;
+      refreshError = e instanceof Error ? e.message : String(e);
+    } finally {
+      refreshing = false;
+      publish();
+    }
+  },
+  /** An extension answered `unknown-domain` for this domain: the page treats the build as outdated for it until the next check. */
+  reportRefusedDomain(domain: string): void {
+    if (!refusedDomains.includes(domain)) refusedDomains = [...refusedDomains, domain];
+    publish();
+  },
   /** Asks the module again (the sources may have changed since the page was opened): the "Check again" button. */
   refreshInstall(): Promise<void> {
     installLoad = null;
@@ -165,6 +231,7 @@ export const signerRoute = {
   /** Asks the extension `status` again (the "Check again" button, and the first check of a dialog). No page reload. */
   async check(): Promise<Detection> {
     checking = true;
+    refusedDomains = [];
     publish();
     try {
       detection = await signerRoute.port().detect();
@@ -181,7 +248,7 @@ export const signerRoute = {
       detection = null;
       snap = null;
     }
-    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder, repoRoot, installProblem, expectedVersion, versionProblem };
+    snap ??= { enabled: signerRoute.enabled(), detection, checking, extensionFolder, repoRoot, installProblem, expectedVersion, versionProblem, installedVersion, canRefresh, refreshProblem, refreshing, refreshedTo, refreshError, refusedDomains };
     return snap;
   },
   subscribe(listener: () => void): () => void {
@@ -203,6 +270,13 @@ export const signerRoute = {
     installLoad = null;
     expectedVersion = undefined;
     versionProblem = undefined;
+    installedVersion = undefined;
+    canRefresh = false;
+    refreshProblem = undefined;
+    refreshing = false;
+    refreshedTo = undefined;
+    refreshError = undefined;
+    refusedDomains = [];
     seenScenario = '';
     try {
       window.localStorage.removeItem(SETTING_KEY);

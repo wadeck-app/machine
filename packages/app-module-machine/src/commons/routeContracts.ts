@@ -306,3 +306,30 @@ export interface SwitchNetworkAnswer {
   /** Epoch seconds: a reachability checked before it was made with the old addresses. */
   switchedAt: number;
 }
+
+/**
+ * `GET /extension-install`: where the signer extension lives and what the module can do about it. `expectedVersion` is the build of the repository, else the prebuilt one that ships
+ * with the module (`versionProblem` when neither). `installedVersion` is the build the folder holds now. `canRefresh` false comes with `refreshProblem` (cause and fix).
+ */
+export interface ExtensionInstallAnswer {
+  outFolder: string;
+  repoRoot?: string;
+  expectedVersion?: string;
+  versionProblem?: string;
+  installedVersion?: string;
+  installedProblem?: string;
+  canRefresh: boolean;
+  refreshProblem?: string;
+}
+
+/**
+ * `POST /extension-refresh` (the "Update the extension" button): body `{ origin }` (the address of the page), rewrites the extension folder. Refusals (`ErrorBody.kind`): 400 `bad_origin`,
+ * 403 `module_header`, 409 `no_extension_build`, 500 `prebuilt_damaged`, `build_failed`, `write_failed`. The extension still has to be reloaded at chrome://extensions.
+ */
+export interface ExtensionRefreshAnswer {
+  ok: true;
+  folder: string;
+  version: string;
+  previousVersion?: string;
+  source: 'prebuilt' | 'repository';
+}

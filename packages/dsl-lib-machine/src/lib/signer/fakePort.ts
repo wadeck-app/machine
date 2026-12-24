@@ -1,4 +1,4 @@
-import { SIGNER_PROTOCOL_VERSION, encodeBase64url, executeMany, executeOperation, keyId, parsePageMessage, prepareMany, prepareOperation, prepareSign, refusalReply, type PageMessage, type PreparedMany, type PreparedOperation, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
+import { SIGNER_DOMAINS, SIGNER_PROTOCOL_VERSION, encodeBase64url, executeMany, executeOperation, keyId, parsePageMessage, prepareMany, prepareOperation, prepareSign, refusalReply, type PageMessage, type PreparedMany, type PreparedOperation, type PreparedSign, type SignReply, type StatusReply } from '@wadeck-app/machine-webcrypto';
 import { PortError, detectVia, withTimeout, type ExtensionPort, type SendOptions } from './port.js';
 
 // A stand-in for the signer extension, for the jsdom tests and the dev scenarios. It does what the extension does with the E2 code of machine-webcrypto: the message
@@ -37,6 +37,10 @@ export interface FakeBehavior {
   extVersion: string | undefined;
   /** The protocols `status` reports: `[1, 2]` by default; undefined: a build older than sign-many that reports none. */
   protocols: number[] | undefined;
+  /** The domains `status` reports: all of the page by default; undefined: a build older than the field (it reports no list). */
+  domains: string[] | undefined;
+  /** The domains the build really signs (anything else is answered `unknown-domain`, like an old build); undefined: the same as `domains`, or every domain when that is undefined too. */
+  signs: string[] | undefined;
 }
 
 export interface FakeExtension extends ExtensionPort {
@@ -84,12 +88,20 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     protocolVersion: SIGNER_PROTOCOL_VERSION,
     extVersion: FAKE_EXTENSION_VERSION,
     protocols: [1, 2],
+    domains: [...SIGNER_DOMAINS],
+    signs: undefined,
     ...options.behavior,
   };
   const received: unknown[] = [];
   const shown: Array<PreparedSign | PreparedOperation | ShownMany> = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}) });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}), ...(behavior.domains !== undefined ? { domains: behavior.domains } : {}) });
+
+  // What an OLD build does with a domain it does not know: the refusal of the real parser (messages.ts), same shape.
+  const unknownDomain = (domain: string, field: string) => {
+    const accepts = behavior.signs ?? behavior.domains ?? [...SIGNER_DOMAINS];
+    return accepts.includes(domain) ? null : ({ ok: false, code: 'unknown-domain', field, message: `domain "${domain}" is not signed by this extension: the ${accepts.length} domains are ${accepts.join(', ')} (there is no raw-sign)` } as const);
+  };
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
     if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
@@ -146,6 +158,18 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
   }
 
   async function answer(raw: unknown): Promise<unknown> {
+    // An old build checks the domain BEFORE anything else of the message (the body is checked against a schema it does not have).
+    const r = raw as { type?: unknown; domain?: unknown; items?: unknown };
+    if (r.type === 'sign' && typeof r.domain === 'string') {
+      const unknown = unknownDomain(r.domain, 'domain');
+      if (unknown !== null) return unknown;
+    }
+    if (r.type === 'sign-many' && Array.isArray(r.items)) {
+      for (const [i, item] of (r.items as Array<{ kind?: unknown; domain?: unknown }>).entries()) {
+        const unknown = item.kind === 'sign' && typeof item.domain === 'string' ? unknownDomain(item.domain, `items[${i}].domain`) : null;
+        if (unknown !== null) return unknown;
+      }
+    }
     const parsed = parsePageMessage(raw);
     if (!parsed.ok) return refusalReply(parsed);
     const message = parsed.message;

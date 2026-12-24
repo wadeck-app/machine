@@ -198,7 +198,7 @@ describe('ExtensionStatus', () => {
 describe('ExtensionStatus version check', () => {
   const EXPECTED = '2026.12.19-415-06297457';
   const OLD = '2026.12.18-400-aaaaaaaa';
-  const install = { outFolder: 'C:/cfg/signer-extension', repoRoot: 'C:/src/machine', expectedVersion: EXPECTED };
+  const install = { outFolder: 'C:/cfg/signer-extension', repoRoot: 'C:/src/machine', expectedVersion: EXPECTED, canRefresh: true };
   // The badge tooltip is the dsl-ui one (no native title): hover the badge and read the tooltip.
   const tooltipOf = async (label: string): Promise<string> => {
     await userEvent.hover(screen.getByText(label));
@@ -221,14 +221,16 @@ describe('ExtensionStatus version check', () => {
     expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
   });
 
-  it('older version: badge Outdated (warning) with both versions in the tooltip, and an Update fold with the rebuild command', async () => {
+  it('older version: badge Outdated (warning) with both versions in the tooltip, and an Update fold with the steps (no terminal)', async () => {
     const status = await withExtension(OLD);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
     // The warning and the fix are on screen at once (the fold is open): no click needed.
     expect(await screen.findByTestId('extension-outdated-warning')).toHaveTextContent(`your extension is ${OLD}, this page expects ${EXPECTED}.`);
-    expect(screen.getByText('1. Rebuild:')).toBeInTheDocument();
-    expect(screen.getByText(/C:\/src\/machine\/packages\/machine-signer-extension\/scripts\/build\.mjs" --origin .* --out "C:\/cfg\/signer-extension"/)).toBeInTheDocument();
-    expect(screen.getByText('3. Click the circular arrow on the Machine signer card.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update the extension' })).toBeInTheDocument();
+    // The folder to check on the Machine signer card is copyable; no command to type.
+    expect(screen.getByText('C:/cfg/signer-extension')).toBeInTheDocument();
+    expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
+    expect(screen.queryByText(/build\.mjs/)).toBeNull();
     // The install steps (Load unpacked, extension id) are not repeated: the folder is already loaded.
     expect(screen.queryByText(/Load unpacked/)).toBeNull();
     // Read last: an open tooltip stays in the page and would repeat the sentence above.
@@ -280,10 +282,9 @@ describe('ExtensionStatus version check', () => {
     const status = await withExtension(OLD);
     const warning = await screen.findByTestId('extension-outdated-warning');
     expect(warning).toHaveTextContent(`Outdated signer extension: your extension is ${OLD}, this page expects ${EXPECTED}.`);
-    expect(warning).toHaveTextContent(/Fix: rebuild it with the command below, then reload it at chrome:\/\/extensions\./);
-    expect(status).toHaveTextContent('1. Rebuild:');
+    expect(status).toHaveTextContent('Update the extension');
     await userEvent.click(screen.getByRole('button', { name: 'Update' }));
-    expect(screen.queryByText('1. Rebuild:')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Update the extension' })).toBeNull();
     expect(screen.getByTestId('extension-outdated-warning')).toBeInTheDocument();
   });
 

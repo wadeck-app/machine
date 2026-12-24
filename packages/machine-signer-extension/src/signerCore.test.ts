@@ -1,4 +1,4 @@
-import { verifyBody } from '@wadeck-app/machine-webcrypto';
+import { SIGNER_DOMAINS, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
 import { aliasesBody, policyBody, requestsListBody, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
 import { PASSPHRASE, WRONG_PASSPHRASE, fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
@@ -101,9 +101,11 @@ describe('status: what the page may learn', () => {
     const { core, kit } = await setup();
     expect(await core.unlock(PASSPHRASE)).toEqual({ ok: true });
     const reply = await core.handleExternal(page(), { v: 1, type: 'status' });
-    expect(Object.keys(reply as object).sort()).toEqual(['extVersion', 'keep', 'keyId', 'paired', 'protocols', 'signOnlyWithExtension', 'unlocked', 'v']);
+    expect(Object.keys(reply as object).sort()).toEqual(['domains', 'extVersion', 'keep', 'keyId', 'paired', 'protocols', 'signOnlyWithExtension', 'unlocked', 'v']);
     expect(reply).toMatchObject({ v: 1, paired: true, unlocked: true, keep: '5', keyId: kit.keyId, extVersion: '0.1.0', protocols: [1, 2] });
     expect(JSON.stringify(reply)).not.toMatch(/expires|deadline|until/i);
+    // The page asks which documents this build signs BEFORE a click: the closed list of the build, nothing else.
+    expect((reply as { domains: string[] }).domains).toEqual([...SIGNER_DOMAINS]);
   });
 
   it('an origin that did not pair sees paired false, no key id and locked', async () => {

@@ -7,6 +7,8 @@ import { signerRoute } from '../lib/signer/signerRoute.js';
 import { pairExtension } from '../lib/signer/pairing.js';
 import { readSelfPairProposal } from '../lib/signer/pinnedIdentity.js';
 import { shellAllowApi } from '../lib/allowFlow.js';
+import { extensionCoverageIn } from '../lib/signer/extensionReady.js';
+import { ExtensionOutdatedBanner } from './ExtensionOutdatedBanner.js';
 import { InstallStepList } from './InstallStepList.js';
 import { useSignerRoute } from './useSignerRoute.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -37,7 +39,8 @@ export interface ExtensionStatusProps {}
  * @registryTags signer extension install status pair
  */
 export function ExtensionStatus(_props: ExtensionStatusProps) {
-  const { detection, enabled, checking, extensionFolder, expectedVersion, versionProblem } = useSignerRoute();
+  const route = useSignerRoute();
+  const { detection, enabled, checking, extensionFolder, expectedVersion, versionProblem } = route;
   // The Install fold is closed by default; the Update one (the fix of an outdated extension) is open until the human hides it.
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
@@ -61,7 +64,10 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
       .finally(() => setPairing(false));
   };
   const present = detection?.state === 'present';
-  const check = present ? classifyExtensionVersion(detection.status?.extVersion, expectedVersion, detection.status?.protocols) : null;
+  const versionCheck = present ? classifyExtensionVersion(detection.status?.extVersion, expectedVersion, detection.status?.protocols) : null;
+  // Older than the page by version, or by what it signs (the list of documents its status reports): the same state, the same fix.
+  const coverage = extensionCoverageIn(route);
+  const check: VersionCheck | null = versionCheck?.kind !== 'outdated' && coverage.kind === 'outdated' ? { kind: 'outdated', actual: coverage.actual, expected: coverage.needed, detail: coverage.detail } : versionCheck;
   const outdated = check?.kind === 'outdated';
   const open = toggled ?? outdated;
   const badge = badgeOf(detection, check, versionProblem);
@@ -86,7 +92,6 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
       {outdated && (
         <VerticalStack gap="gap-0" data-testid="extension-outdated-warning">
           <Text tone="warning" size="sm" text={`Outdated signer extension: ${check.detail}.`} />
-          <Text tone="warning" size="sm" text="Fix: rebuild it with the command below, then reload it at chrome://extensions." />
         </VerticalStack>
       )}
       {(!present || outdated) && open && (
@@ -96,10 +101,16 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
               <Text tone="muted" size="sm" text={reasonLine(detection.reason)} />
             </LabelledStack>
           )}
-          <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} mode={outdated ? 'update' : 'install'} />
-          <HorizontalStack gap="gap-2">
-            <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={again} />
-          </HorizontalStack>
+          {outdated ? (
+            <ExtensionOutdatedBanner versionDetail={check.detail} />
+          ) : (
+            <>
+              <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} mode="install" />
+              <HorizontalStack gap="gap-2">
+                <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={again} />
+              </HorizontalStack>
+            </>
+          )}
         </VerticalStack>
       )}
     </VerticalStack>

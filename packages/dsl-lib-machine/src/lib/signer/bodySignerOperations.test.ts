@@ -37,7 +37,7 @@ describe('the operations of the extension signer, page side', () => {
 
   it('an extension that does not know the message (an older build) says to update it, never a vague refusal', async () => {
     const signer = createExtensionBodySigner(portAnswering({ ok: false, code: 'unknown-type', field: 'type', message: 'type "approve-candidacy" is not known' }), identity);
-    await expect(signer.operations!.approveCandidacy(request)).rejects.toThrow(/update the extension.*Nothing was signed/s);
+    await expect(signer.operations!.approveCandidacy(request)).rejects.toThrow(/out of date.*Update the extension.*Nothing was signed/s);
   });
 
   it('refuses to ask for a limited validity: the extension decides, and the message names the command line', async () => {

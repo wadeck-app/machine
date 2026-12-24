@@ -17,6 +17,8 @@ import {
   type SignerOperations,
 } from '@wadeck-app/machine-webcrypto';
 import { PortError, type ExtensionPort } from './port.js';
+import { domainWords } from './extensionCoverage.js';
+import { signerRoute } from './signerRoute.js';
 
 // The page side of ONE signature: the page proposes `{ domain, body }`, the extension shows it, a human clicks in its popup, the signature comes back and is
 // checked here against the admin key this machine pinned. The page never holds a key or a passphrase on this route.
@@ -27,7 +29,7 @@ import { PortError, type ExtensionPort } from './port.js';
 /** A signature waits for a human in a popup: long, but not forever. */
 export const SIGN_TIMEOUT_MS = 120_000;
 
-export type SignerErrorCode = 'unknown-domain' | 'absent' | 'unreachable' | 'timeout' | 'declined' | 'cancelled' | 'busy' | 'rejected' | 'bad-reply' | 'bad-signature' | 'body-changed';
+export type SignerErrorCode = 'unknown-domain' | 'absent' | 'unreachable' | 'timeout' | 'declined' | 'cancelled' | 'busy' | 'rejected' | 'outdated-extension' | 'bad-reply' | 'bad-signature' | 'body-changed';
 
 /** Every failure of the route says what happened and what to do; `nothingSigned` is always true here (the documents are posted after, never before). */
 export class SignerError extends Error {
@@ -41,6 +43,18 @@ export class SignerError extends Error {
 }
 
 export const NOTHING_SIGNED = 'Nothing was signed.';
+
+/** What to do about an extension older than the page, in the words of the page (no terminal): the button does the build, Chrome only forces the Reload click. */
+export const UPDATE_FIX = 'Update the extension: press "Update the extension" on this page (it rebuilds the extension folder), click Reload on the Machine signer card at chrome://extensions, then press Check again.';
+
+/** The marker between the words for the person and the raw text of the extension, kept apart so the page can fold it under "Show more". */
+const TECHNICAL_MARK = '\n\nTechnical: ';
+
+/** The plain part of an error message and, when there is one, the technical part (what the extension said, verbatim). */
+export function splitTechnical(message: string): { plain: string; technical: string | undefined } {
+  const at = message.indexOf(TECHNICAL_MARK);
+  return at < 0 ? { plain: message, technical: undefined } : { plain: message.slice(0, at), technical: message.slice(at + TECHNICAL_MARK.length) };
+}
 
 export interface SignerIdentity {
   /** The admin key this machine pinned: the signature must verify with it. */
@@ -71,9 +85,16 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
       return new SignerError('busy', `The extension is busy with another request: answer or close its window, then try again. ${NOTHING_SIGNED}`);
     case 'origin-not-allowed':
       return new SignerError('rejected', `The extension does not accept this page (${said}). Add this address to the allowed pages of the extension, or reload the extension. ${NOTHING_SIGNED}`);
+    case 'unknown-domain': {
+      // An extension older than the page does not know a document type the page asks it to sign: the page remembers it (the banner and the disabled Sign follow) and says it in plain words.
+      const named = /domain "([^"]{1,80})"/.exec(said)?.[1];
+      if (named !== undefined) signerRoute.reportRefusedDomain(named);
+      const words = named === undefined ? 'this kind of document' : domainWords(named);
+      return new SignerError('outdated-extension', `Your signer extension is out of date: it cannot sign ${words}. ${UPDATE_FIX} ${NOTHING_SIGNED}${TECHNICAL_MARK}The extension refused the request (unknown-domain): ${said}`);
+    }
     case 'unknown-type':
     case 'bad-version':
-      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): update the extension: rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), then reload it at chrome://extensions and try again. ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): your signer extension is out of date. ${UPDATE_FIX} ${NOTHING_SIGNED}`);
     default:
       return new SignerError('rejected', `The extension refused the request (${String(reply.code)}): ${said}. ${NOTHING_SIGNED}`);
   }
@@ -204,7 +225,7 @@ const bad = (message: string): SignerError => new SignerError('bad-reply', `${me
 /** Every result of a `sign-many` answer against the item it answers, and every signature against the admin key this machine pinned: one wrong result refuses the whole action. */
 async function checkManyResults(items: ManyItem[], raw: unknown, identity: SignerIdentity): Promise<ManyResult[]> {
   if (!Array.isArray(raw) || raw.length !== items.length) {
-    throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: update the extension: rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), then reload it at chrome://extensions and try again.`);
+    throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: your signer extension is out of date. ${UPDATE_FIX}`);
   }
   const results = raw as Array<Record<string, unknown>>;
   for (let i = 0; i < items.length; i++) {
@@ -271,7 +292,7 @@ export function createExtensionBodySigner(port: ExtensionPort, identity: SignerI
       // A build without protocol 2 never opens a window for sign-many: say so now instead of waiting for the timeout. When the extension cannot be detected, the ask below names why.
       const detection = await port.detect();
       if (detection.state === 'present' && !(detection.status?.protocols ?? []).includes(SIGNER_PROTOCOL_VERSION_MANY)) {
-        throw new SignerError('rejected', `The Machine signer extension${detection.status?.extVersion === undefined ? '' : ` (${detection.status.extVersion})`} is older than this page: it cannot sign several documents with one confirmation. Rebuild it with node <repo>/packages/machine-signer-extension/scripts/build.mjs --origin <this page address> --out <extension folder> (exact command: Update in the Signer extension line of this page), reload it at chrome://extensions, then try again. ${NOTHING_SIGNED}`);
+        throw new SignerError('rejected', `The Machine signer extension${detection.status?.extVersion === undefined ? '' : ` (${detection.status.extVersion})`} is older than this page: it cannot sign several documents with one confirmation. ${UPDATE_FIX} ${NOTHING_SIGNED}`);
       }
       const r = (await ask(
         port,

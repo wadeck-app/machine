@@ -174,6 +174,8 @@ export interface StatusReply {
   extVersion?: string;
   /** The message protocol versions this build speaks (`[1, 2]`: 2 is sign-many). Optional: a build older than sign-many does not send it, and the page reads that as "no sign-many". */
   protocols?: number[];
+  /** The signing domains this build knows (`SIGNER_DOMAINS` of the build). Optional: an older build does not send it; the page then reads the list as unknown, never as complete. */
+  domains?: string[];
 }
 
 export type ManyResult = { kind: 'signed'; signed: { body: Record<string, Json>; signature: string } } | { kind: 'sealed'; document: SignedDocument };
