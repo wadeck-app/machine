@@ -27,4 +27,10 @@ describe('extensionInstallRoutes', () => {
     expect(routes[GET]?.(req()).body).toMatchObject({ canRefresh: false, refreshProblem: expect.stringContaining('machine cli update') });
     expect(routes[POST]?.(req({ origin: 'http://127.0.0.1:4860' })).status).toBe(409);
   });
+
+  it('GET /extension-open answers a one-line page and opens nothing (a scenario never starts the browser of the person); no POST', () => {
+    const routes = extensionInstallRoutes({ installed: 'A', expected: 'B', canRefresh: true });
+    expect(routes['GET /api/modules/machine/extension-open']?.(req())).toMatchObject({ status: 200, body: expect.stringContaining('Chrome was NOT started') });
+    expect(routes['POST /api/modules/machine/extension-open']).toBeUndefined();
+  });
 });

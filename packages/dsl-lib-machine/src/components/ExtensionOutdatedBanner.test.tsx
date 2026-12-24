@@ -47,39 +47,60 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, APP_CORE_SHELL_GLOBAL);
 });
 
+const openSteps = async () => userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
+
 describe('ExtensionOutdatedBanner', () => {
-  it('says in plain words that the extension is out of date, with both builds and what it cannot do', () => {
+  it('is ONE short line, ONE primary Update and an info button; the steps and the paths are folded by default', () => {
     render(<ExtensionOutdatedBanner />);
     const banner = screen.getByTestId('extension-outdated');
-    expect(banner).toHaveTextContent(`Your signer extension is out of date (build ${OLD}, needed ${NEW}).`);
+    expect(banner).toHaveTextContent('Signer extension out of date');
+    expect(screen.getByRole('button', { name: 'Update the extension' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show the steps and the paths' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('extension-outdated-steps')).toBeNull();
+    expect(banner).not.toHaveTextContent(FOLDER);
+    expect(banner).not.toHaveTextContent('chrome://extensions');
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('the info button expands the 4 steps with both builds and what it cannot do; no command to type', async () => {
+    render(<ExtensionOutdatedBanner />);
+    await openSteps();
+    const banner = screen.getByTestId('extension-outdated');
+    expect(screen.getByRole('button', { name: 'Show the steps and the paths' })).toHaveAttribute('aria-expanded', 'true');
+    expect(banner).toHaveTextContent(`Your extension is build ${OLD}, this page needs ${NEW}`);
     expect(banner).toHaveTextContent(/reading the policy of a machine/);
     expect(banner).not.toHaveTextContent(/unknown-domain|machine\/policy-read\/v1/);
-  });
-
-  it('shows the three things only the person can do, all copyable: the folder, chrome://extensions, the Reload click; no command to type', () => {
-    render(<ExtensionOutdatedBanner />);
-    const banner = screen.getByTestId('extension-outdated');
+    for (const n of ['1.', '2.', '3.', '4.']) expect(banner).toHaveTextContent(n);
     expect(within(banner).getByText(FOLDER)).toBeInTheDocument();
     expect(within(banner).getByText('chrome://extensions')).toBeInTheDocument();
-    expect(banner).toHaveTextContent(/click Reload on the Machine signer card/i);
     expect(within(banner).getAllByRole('button', { name: /^Copy/ }).length).toBeGreaterThanOrEqual(2);
     expect(banner).not.toHaveTextContent(/build\.mjs|npm install|node /);
+    await userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
+    expect(screen.queryByTestId('extension-outdated-steps')).toBeNull();
   });
 
-  it('Update the extension asks the module with this page origin, then says the folder holds the new build and that the Reload is next', async () => {
+  it('Update asks the module with this page origin; then the folder-holds line and ONE real link "Open chrome://extensions" to the module (absolute address, new tab, no chrome:// href)', async () => {
     render(<ExtensionOutdatedBanner />);
+    expect(screen.queryByRole('link')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Update the extension' }));
     await waitFor(() => expect(screen.getByTestId('extension-outdated')).toHaveTextContent(`The extension folder now holds build ${NEW}`));
     expect(asked.find((a) => a.url.startsWith('POST'))?.body).toEqual({ origin: window.location.origin });
-    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(/Now reload it/i);
+    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(/click Reload on the Machine signer card/i);
+    const link = screen.getByRole('link', { name: /Open chrome:\/\/extensions/ });
+    expect(link).toHaveAttribute('href', `${window.location.origin}/api/modules/machine/extension-open`);
+    expect(link.getAttribute('href')).not.toMatch(/^chrome:/);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(asked.some((a) => a.url.includes('extension-open'))).toBe(false);
   });
 
-  it('a refused update shows the cause and fix of the module, nothing is claimed done', async () => {
+  it('a refused update shows the cause and fix of the module, nothing is claimed done, no link', async () => {
     refreshAnswer = new Error('this install ships no prebuilt extension: reinstall machine (machine cli update)');
     render(<ExtensionOutdatedBanner />);
     await userEvent.click(screen.getByRole('button', { name: 'Update the extension' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/ships no prebuilt extension: reinstall machine/));
     expect(screen.getByTestId('extension-outdated')).not.toHaveTextContent(/folder now holds/);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('a module that cannot refresh says why instead of a dead button', async () => {
@@ -90,9 +111,10 @@ describe('ExtensionOutdatedBanner', () => {
     expect(screen.getByTestId('extension-outdated')).toHaveTextContent('no prebuilt extension and no repository: update machine');
   });
 
-  it('the technical details are folded under Show more', async () => {
+  it('the technical details are folded under Show more, inside the steps', async () => {
     signerRoute.reportRefusedDomain('machine/policy-read/v1');
     render(<ExtensionOutdatedBanner technical="The extension refused the request (unknown-domain): domain machine/policy-read/v1 is not signed" />);
+    await openSteps();
     const more = screen.getByRole('button', { name: 'Show more' });
     expect(screen.queryByText(/refused the request \(unknown-domain\)/)).toBeNull();
     await userEvent.click(more);
@@ -118,12 +140,13 @@ describe('ExtensionOutdatedBanner: one full banner per page', () => {
   it('a version-only banner states build and needed once (title), not again in a detail line', () => {
     render(<ExtensionOutdatedBanner versionDetail={`your extension is ${OLD}, this page expects ${NEW}`} />);
     const text = screen.getByTestId('extension-outdated').textContent ?? '';
-    expect(text.split(OLD).length - 1).toBeLessThanOrEqual(2);
+    expect(text.split(OLD).length - 1).toBeLessThanOrEqual(1);
     expect(text).not.toContain('this page expects');
   });
 
-  it('yielding banner alone on the page draws the full steps', () => {
+  it('yielding banner alone on the page draws the full banner (its steps on demand)', async () => {
     render(<ExtensionOutdatedBanner yieldToFullBanner />);
+    await openSteps();
     expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
   });
 
@@ -137,7 +160,7 @@ describe('ExtensionOutdatedBanner: one full banner per page', () => {
       </>,
     );
     const dialog = within(screen.getByTestId('dialog'));
-    expect(screen.getAllByText(/Click Reload on the Machine signer card/)).toHaveLength(1);
+    expect(screen.queryAllByText(/Click Reload on the Machine signer card/)).toHaveLength(0);
     expect(dialog.getByTestId('extension-outdated-compact')).toHaveTextContent(`build ${OLD}, needed ${NEW}`);
     expect(dialog.queryByText(FOLDER)).toBeNull();
     await userEvent.click(dialog.getByRole('button', { name: 'Update the extension' }));
@@ -145,7 +168,7 @@ describe('ExtensionOutdatedBanner: one full banner per page', () => {
     expect(dialog.getByRole('button', { name: 'Check again' })).toBeEnabled();
   });
 
-  it('the compact line becomes the full banner when the other one leaves', () => {
+  it('the compact line becomes the full banner when the other one leaves', async () => {
     const { rerender } = render(
       <>
         <ExtensionOutdatedBanner />
@@ -155,6 +178,7 @@ describe('ExtensionOutdatedBanner: one full banner per page', () => {
     expect(screen.getByTestId('extension-outdated-compact')).toBeInTheDocument();
     rerender(<ExtensionOutdatedBanner yieldToFullBanner />);
     expect(screen.queryByTestId('extension-outdated-compact')).toBeNull();
+    await openSteps();
     expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
   });
 });
@@ -164,6 +188,6 @@ describe('ExtensionOutdatedBanner: the folder already holds the needed build', (
     install = { outFolder: FOLDER, expectedVersion: NEW, installedVersion: NEW, canRefresh: true };
     await signerRoute.refreshInstall();
     render(<ExtensionOutdatedBanner />);
-    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(`The extension folder now holds build ${NEW}. Now reload it`);
+    expect(screen.getByTestId('extension-outdated')).toHaveTextContent(`The extension folder now holds build ${NEW}. Click Reload`);
   });
 });

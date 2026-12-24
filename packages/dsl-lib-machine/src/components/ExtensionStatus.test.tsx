@@ -202,8 +202,9 @@ describe('ExtensionStatus version check', () => {
   // The badge tooltip is the dsl-ui one (no native title): hover the badge and read the tooltip.
   const tooltipOf = async (label: string): Promise<string> => {
     await userEvent.hover(screen.getByText(label));
-    const text = (await screen.findByRole('tooltip')).textContent ?? '';
-    return text;
+    await screen.findAllByRole('tooltip');
+    // The icon-only info button of the banner has its own tooltip: only the badge one is read here.
+    return screen.getAllByRole('tooltip').map((e) => e.textContent ?? '').filter((x) => x !== 'Show the steps and the paths').join(' | ');
   };
   const withExtension = async (extVersion: string | undefined, answer: unknown = install, paired = true, ...rest: [protocols?: number[] | undefined]) => {
     const fake = await createFakeExtensionPort({ behavior: { extVersion, paired, ...(rest.length > 0 ? { protocols: rest[0] } : {}) } });
@@ -224,12 +225,13 @@ describe('ExtensionStatus version check', () => {
   it('older version: badge Outdated (warning) with both versions in the tooltip, and an Update fold with the steps (no terminal)', async () => {
     const status = await withExtension(OLD);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
-    // The one banner is on screen at once (the fold is open): no click needed, build and needed build stated once.
-    expect(await screen.findByTestId('extension-outdated')).toHaveTextContent(`build ${OLD}, needed ${EXPECTED}`);
-    expect(screen.queryByTestId('extension-outdated-warning')).toBeNull();
-    expect(screen.getByTestId('extension-outdated')).not.toHaveTextContent('this page expects');
+    // The one banner is on screen at once: ONE short line, Update, the steps folded.
+    const banner = await screen.findByTestId('extension-outdated');
+    expect(banner).toHaveTextContent('Signer extension out of date');
     expect(screen.getByRole('button', { name: 'Update the extension' })).toBeInTheDocument();
-    // The folder to check on the Machine signer card is copyable; no command to type.
+    expect(screen.queryByText('C:/cfg/signer-extension')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
+    expect(banner).toHaveTextContent(`build ${OLD}, this page needs ${EXPECTED}`);
     expect(screen.getByText('C:/cfg/signer-extension')).toBeInTheDocument();
     expect(screen.getByText(/Click Reload on the Machine signer card/)).toBeInTheDocument();
     expect(screen.queryByText(/build\.mjs/)).toBeNull();
@@ -251,7 +253,8 @@ describe('ExtensionStatus version check', () => {
   it('a build that reports no version: Outdated with that reason', async () => {
     const status = await withExtension(undefined);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
-    expect(await screen.findByTestId('extension-outdated')).toHaveTextContent('Your signer extension is out of date (build not reported');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show the steps and the paths' }));
+    expect(screen.getByTestId('extension-outdated')).toHaveTextContent('Your extension is build not reported');
     expect(await tooltipOf('Outdated')).toContain('does not report its version');
   });
 
@@ -280,32 +283,29 @@ describe('ExtensionStatus version check', () => {
     await waitFor(() => expect(asked).toHaveLength(2));
   });
 
-  it('outdated: the one banner is visible without any click; the Update button folds it into a one-line pointer', async () => {
-    const status = await withExtension(OLD);
-    expect(await screen.findByTestId('extension-outdated')).toHaveTextContent(`build ${OLD}, needed ${EXPECTED}`);
-    expect(status).toHaveTextContent('Update the extension');
-    await userEvent.click(screen.getByRole('button', { name: 'Update' }));
-    expect(screen.queryByRole('button', { name: 'Update the extension' })).toBeNull();
-    expect(screen.queryByTestId('extension-outdated')).toBeNull();
-    expect(screen.getByTestId('extension-outdated-warning')).toHaveTextContent('Press Update for the steps');
+  it('outdated: the banner is visible without any click and has no folding Update toggle on the status line', async () => {
+    await withExtension(OLD);
+    expect(await screen.findByTestId('extension-outdated')).toHaveTextContent('Signer extension out of date');
+    expect(screen.getAllByRole('button', { name: /^Update/ })).toHaveLength(1);
   });
 
   it('same version but no sign-many (protocol 2) reported: Outdated, the banner names the missing capability', async () => {
     const status = await withExtension(EXPECTED, install, true, [1]);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    await userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
     expect(screen.getByTestId('extension-outdated')).toHaveTextContent(/cannot sign several documents/);
   });
 
   it('even when the module cannot say the expected version, a build without sign-many is Outdated', async () => {
     const status = await withExtension(EXPECTED, { outFolder: 'C:/cfg/signer-extension', versionProblem: 'the repository was not found' }, true, undefined);
     await waitFor(() => expect(status).toHaveTextContent('Outdated'));
+    await userEvent.click(screen.getByRole('button', { name: 'Show the steps and the paths' }));
     expect(screen.getByTestId('extension-outdated')).toHaveTextContent(/cannot sign several documents/);
   });
 
   it('up to date: no warning', async () => {
     const status = await withExtension(EXPECTED);
     await waitFor(() => expect(status).toHaveTextContent('Paired'));
-    expect(screen.queryByTestId('extension-outdated-warning')).toBeNull();
     expect(screen.queryByTestId('extension-outdated')).toBeNull();
   });
 });

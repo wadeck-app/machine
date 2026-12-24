@@ -3,13 +3,14 @@ import { ExtensionRefreshError, installedExtensionVersion, refreshAbility, refre
 import { EMBEDDED_EXTENSION } from './extensionEmbedded.generated.js';
 import { checkModuleHeader } from './guard.js';
 import { errorBody } from './errorBody.js';
+import { OpenChromeError, SIGNER_EXTENSION_ID, extensionsPageUrl, openChromeAt } from './openChrome.js';
 
 // `GET /extension-install`: where the signer extension lives, the build this page expects (`expectedVersion`, or `versionProblem` saying why not), the build the folder holds
 // now and whether the module can refresh it itself. `POST /extension-refresh`: the "Update the extension" button, which rewrites that folder (no terminal for the person).
 
 interface ReplyLike {
   code(status: number): ReplyLike;
-  send(body: unknown): unknown;
+  send(body?: unknown): unknown;
 }
 
 interface RouteContext {
@@ -21,6 +22,8 @@ export interface ExtensionRouteDeps {
   embedded?: EmbeddedExtension | undefined;
   /** Runs the real build in a dev checkout (default: node scripts/build.mjs). */
   runBuild?: (request: BuildRequest) => Promise<void>;
+  /** Opens chrome://extensions/?id=<id> in Chrome on this machine (default: through the OS). */
+  openChrome?: (id: string) => Promise<{ launcher: string; url: string }>;
 }
 
 export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () => string, startFolder: () => string = () => process.cwd(), deps: ExtensionRouteDeps = { embedded: EMBEDDED_EXTENSION }): void {
@@ -69,4 +72,32 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
     },
     { effect: 'write' },
   );
+
+  // A GET so that the page can offer a real link (ctrl+click, middle click, new tab). Starts Chrome on THIS machine on the extensions page, so it must not be triggerable by
+  // another site: only a request the browser marks Sec-Fetch-Site same-origin (a click in this page) or none (typed in the address bar) is served; the header cannot be set by a page.
+  // The address is built here from the fixed extension id, never from the request. The answer is plain text (a string: the reply of the module has no header API; it is what a new tab shows): one line, or the reason and the steps.
+  ctx.registerRoute(
+    'GET',
+    '/extension-open',
+    async (req, reply) => {
+      const url = extensionsPageUrl(SIGNER_EXTENSION_ID);
+      const page = (status: number, lines: string[]) => reply.code(status).send(lines.join('\n\n'));
+      const headers = typeof req === 'object' && req !== null ? (req as { headers?: Record<string, unknown> }).headers : undefined;
+      const site = headers?.['sec-fetch-site'];
+      if (site !== 'same-origin' && site !== 'none') {
+        return page(403, [`Chrome was NOT started: this request came from ${typeof site === 'string' && site !== '' ? `"${site}"` : 'a client that did not say where it comes from'} (Sec-Fetch-Site), and only a click in the machine page itself is served.`, ...openByHand(url)]);
+      }
+      try {
+        await (deps.openChrome ?? openChromeAt)(SIGNER_EXTENSION_ID);
+        return page(200, ['Chrome was asked to open the extensions page. You can close this tab.']);
+      } catch (err) {
+        const status = err instanceof OpenChromeError ? err.status : 500;
+        return page(status, [err instanceof Error ? err.message : String(err), ...openByHand(url)]);
+      }
+    },
+    { effect: 'write' },
+  );
 }
+
+const openByHand = (url: string): string[] => [`Open it yourself: in Chrome, open a new tab, paste ${url}, find the card "Machine signer" and click Reload (the circular arrow); then go back to the machine page and press Check again.`];
+

@@ -82,3 +82,4 @@ describe('refused domains', () => {
     expect(signerRoute.snapshot().refusedDomains).toEqual([]);
   });
 });
+

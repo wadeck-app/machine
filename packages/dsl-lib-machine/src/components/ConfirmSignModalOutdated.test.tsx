@@ -30,7 +30,7 @@ describe('ConfirmSignModal with an extension older than the page', () => {
     let confirmed = 0;
     draw(() => void confirmed++);
     const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByTestId('extension-outdated')).toHaveTextContent('Your signer extension is out of date');
+    expect(await within(dialog).findByTestId('extension-outdated')).toHaveTextContent('Signer extension out of date');
     const sign = within(dialog).getByRole('button', { name: 'Sign with extension' });
     expect(sign).toBeDisabled();
     await userEvent.click(sign);

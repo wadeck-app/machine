@@ -41,7 +41,7 @@ export interface ExtensionStatusProps {}
 export function ExtensionStatus(_props: ExtensionStatusProps) {
   const route = useSignerRoute();
   const { detection, enabled, checking, extensionFolder, expectedVersion, versionProblem } = route;
-  // The Install fold is closed by default; the Update one (the fix of an outdated extension) is open until the human hides it.
+  // The Install fold is closed by default.
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
     if (detection === null && !checking) void signerRoute.check();
@@ -69,7 +69,7 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
   const coverage = extensionCoverageIn(route);
   const check: VersionCheck | null = versionCheck?.kind !== 'outdated' && coverage.kind === 'outdated' ? { kind: 'outdated', actual: coverage.actual, expected: coverage.needed, detail: coverage.detail } : versionCheck;
   const outdated = check?.kind === 'outdated';
-  const open = toggled ?? outdated;
+  const open = toggled ?? false;
   const badge = badgeOf(detection, check, versionProblem);
   const unpaired = detection?.status?.paired === false;
   const again = () => {
@@ -84,34 +84,24 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
         {unpaired && outdated && <Text tone="warning" size="sm" text="Outdated extension: update it first, then pair." />}
         {unpaired && <ButtonAction label="Pair" variant="primary" size="sm" disabled={pairing} onClick={pair} />}
         <Switch label="Sign with the extension" size="sm" checked={enabled} onChange={(on) => signerRoute.setEnabled(on)} />
-        {(!present || outdated) && <ButtonAction label={present ? 'Update' : 'Install'} variant="link" size="sm" ariaExpanded={open} onClick={() => setToggled(!open)} />}
+        {!present && <ButtonAction label="Install" variant="link" size="sm" ariaExpanded={open} onClick={() => setToggled(!open)} />}
       </HorizontalStack>
       {unpaired && !pairing && pairError === null && <Text tone="muted" size="sm" text={'Press Pair, then confirm in the extension window. Once paired, this line reads "Signer extension: Paired".'} />}
       {pairing && <Text tone="muted" size="sm" text="Confirm in the extension window..." />}
       {pairError !== null && <Text tone="danger" size="sm" text={pairError} />}
-      {/* The full banner (open) says the fact once; folded, one pointer line stands in for it. */}
-      {outdated && !open && (
-        <VerticalStack gap="gap-0" data-testid="extension-outdated-warning">
-          <Text tone="warning" size="sm" text="Signer extension out of date: signing is off. Press Update for the steps." />
-        </VerticalStack>
-      )}
-      {(!present || outdated) && open && (
+      {/* An outdated extension is never folded: the banner is ONE line with Update; its steps are on demand inside it. */}
+      {outdated && <ExtensionOutdatedBanner versionDetail={check.detail} />}
+      {!present && open && (
         <VerticalStack gap="gap-1">
-          {detection !== null && !outdated && (
+          {detection !== null && (
             <LabelledStack as="p" direction="block">
               <Text tone="muted" size="sm" text={reasonLine(detection.reason)} />
             </LabelledStack>
           )}
-          {outdated ? (
-            <ExtensionOutdatedBanner versionDetail={check.detail} />
-          ) : (
-            <>
-              <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} mode="install" />
-              <HorizontalStack gap="gap-2">
-                <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={again} />
-              </HorizontalStack>
-            </>
-          )}
+          <InstallStepList origin={window.location.origin} extensionFolder={extensionFolder} mode="install" />
+          <HorizontalStack gap="gap-2">
+            <ButtonAction label="Check again" variant="secondary" size="sm" disabled={checking} onClick={again} />
+          </HorizontalStack>
         </VerticalStack>
       )}
     </VerticalStack>

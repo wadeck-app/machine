@@ -22,6 +22,8 @@ export function extensionInstallRoutes(seed: ExtensionMockState): MockRoutes {
       body: { outFolder: FOLDER, expectedVersion: seed.expected, ...(installed !== undefined ? { installedVersion: installed } : {}), canRefresh: seed.canRefresh, ...(seed.canRefresh ? {} : { refreshProblem: NO_BUILD }) },
       delayMs: 100,
     }),
+    // The real route starts Chrome on the machine and answers a page of one line: a scenario answers the same line and starts nothing.
+    [`GET ${MODULE_PREFIX}/extension-open`]: () => ({ status: 200, body: 'Scenario: Chrome was NOT started (the real module would have opened the extensions page). You can close this tab.' }),
     [`POST ${MODULE_PREFIX}/extension-refresh`]: (req) => {
       const origin = typeof req.body === 'object' && req.body !== null ? (req.body as { origin?: unknown }).origin : undefined;
       if (typeof origin !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(origin)) {
