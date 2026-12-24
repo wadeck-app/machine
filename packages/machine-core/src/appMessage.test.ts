@@ -127,7 +127,7 @@ describe('app-message envelope', () => {
     const r = verifyAppMessage(build(), ctx({ isAllowed: (o, t) => (asked.push([o, t]), false) }));
     expect(asked).toEqual([[ORIGIN, 'task.claimed']]);
     expect(r).toMatchObject({ ok: false, reason: 'not-allowed' });
-    expect(r.ok === false && r.message).toMatch(new RegExp(`${ORIGIN}.*task\\.claimed.*register-rights|register-rights.*task\\.claimed`));
+    expect(r.ok === false && r.message).toContain(`machine admin message-rights allow task.claimed ${ORIGIN} `);
   });
 
   it('a valid message never calls the predicate before the signature is verified (no authorization oracle for junk)', () => {

@@ -1,0 +1,128 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { rightFor } from '@wadeck-app/machine-core';
+import { readAdminPin } from './admin.js';
+import { runMessageRights, type MessageRightsOptions } from './adminMessageRights.js';
+import { messageRightsFile, readMessageRights } from './messageRightsStore.js';
+import { adminMachineIdentity } from './distribute.js';
+import { cli, provision } from './testing.js';
+
+// `machine admin message-rights`: the admin-signed manifest of who may send which topic to whom, and K. Stored here only (no distribution yet). Fakes only.
+
+const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
+
+let root: string;
+let a: string;
+let passphrase: string;
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'machine-msgrights-'));
+  a = join(root, 'a');
+  const b = join(root, 'b');
+  mkdirSync(a);
+  mkdirSync(b);
+  passphrase = await provision(root, a, b, [{ shell: SHELL, command: 'echo listed' }]);
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+let clock = 1_800_000_000;
+function run(action: MessageRightsOptions['action'], extra: Partial<MessageRightsOptions> = {}) {
+  const said: string[] = [];
+  const done = runMessageRights(a, { action, prompt: async () => passphrase, say: (t) => void said.push(t), now: () => (clock += 10), ...extra });
+  return { done, said };
+}
+const held = () => readMessageRights(a, readAdminPin(a).adminPublicKey);
+
+describe('machine admin message-rights', () => {
+  it('K comes first: allow with no manifest refuses and names the command that sets K', async () => {
+    await expect(run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done).rejects.toThrow(/machine admin message-rights k <1\.\.2>/);
+    expect(existsSync(messageRightsFile(a))).toBe(false);
+  });
+
+  it('k then allow: signs, stores, and rightFor reads the stored manifest', async () => {
+    const k = await run({ kind: 'k', k: 2 }).done;
+    expect(k.out).toContain('K = 2');
+    const r = run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' });
+    const result = await r.done;
+    expect(r.said.join('')).toBe('Signing...\n');
+    expect(result.out).toContain('desktop may send task to laptop');
+    expect(result.out).toContain('stored on this machine only');
+    const signed = held();
+    expect(signed?.body.k).toBe(2);
+    const self = adminMachineIdentity(a);
+    const laptop = signed?.body.rights[0]?.receiver ?? '';
+    expect(signed?.body.rights).toEqual([{ receiver: laptop, origin: self?.uuid, topics: ['task'] }]);
+    expect(rightFor(signed?.body, self?.uuid ?? '', 'task', laptop)).toEqual({ ok: true });
+    expect(signed?.body.serial).toBeGreaterThan(0);
+  });
+
+  it('K above the machine count (this one included) is refused loudly, nothing is signed', async () => {
+    await expect(run({ kind: 'k', k: 3 }).done).rejects.toThrow(/K is 3 but .* 2 machines/);
+    await expect(run({ kind: 'k', k: 0 }).done).rejects.toThrow(/valid quorum K/);
+    expect(existsSync(messageRightsFile(a))).toBe(false);
+  });
+
+  it('remove drops the right; removing an absent right says so without signing', async () => {
+    await run({ kind: 'k', k: 1 }).done;
+    await run({ kind: 'allow', topic: 'task', origin: 'laptop', receiver: 'desktop' }).done;
+    const serial = held()?.body.serial ?? 0;
+    const same = await run({ kind: 'remove', topic: 'other', origin: 'laptop', receiver: 'desktop' }).done;
+    expect(same.out).toContain('nothing changed');
+    expect(held()?.body.serial).toBe(serial);
+    await run({ kind: 'remove', topic: 'task', origin: 'laptop', receiver: 'desktop' }).done;
+    expect(held()?.body.rights).toEqual([]);
+    expect(held()?.body.serial).toBeGreaterThan(serial);
+  });
+
+  it('an unknown machine or a bad topic is refused with the fix, nothing is signed', async () => {
+    await run({ kind: 'k', k: 1 }).done;
+    await expect(run({ kind: 'allow', topic: 'task', origin: 'ghost', receiver: 'laptop' }).done).rejects.toThrow(/ghost/);
+    await expect(run({ kind: 'allow', topic: 'Task!', origin: 'desktop', receiver: 'laptop' }).done).rejects.toThrow(/topic/);
+  });
+
+  it('--list reads without a passphrase and says when nothing is held', async () => {
+    const none = await run({ kind: 'list' }, { prompt: async () => { throw new Error('no passphrase expected'); } }).done;
+    expect(none.out).toContain('no message-rights manifest');
+    expect(none.out).toContain('machine admin message-rights k 2');
+    await run({ kind: 'k', k: 2 }).done;
+    await run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
+    const listed = await run({ kind: 'list' }, { prompt: async () => { throw new Error('no passphrase expected'); } }).done;
+    expect(listed.out).toContain('K = 2');
+    expect(listed.out).toContain('desktop -> laptop: task');
+  });
+
+  it('a stored manifest altered by hand is refused on read, with the fix', async () => {
+    await run({ kind: 'k', k: 1 }).done;
+    const file = messageRightsFile(a);
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    raw.signed.body.k = 1;
+    raw.signed.body.serial += 1;
+    writeFileSync(file, JSON.stringify(raw));
+    expect(() => held()).toThrow(/does not verify/);
+  });
+
+  it('a machine without the admin key refuses to sign and says where to run it', async () => {
+    const b = join(root, 'b');
+    await expect(runMessageRights(b, { action: { kind: 'k', k: 1 }, prompt: async () => passphrase, say: () => undefined, now: () => clock })).rejects.toThrow(/no admin key/);
+  });
+});
+
+describe('machine admin message-rights (the command line)', () => {
+  it('k, allow, then --list: exit 0 and the stored state; a bad word is a usage error with the example', async () => {
+    const prompt = async () => passphrase;
+    const k = await cli(a, ['admin', 'message-rights', 'k', '2'], prompt);
+    expect(k.code, k.err).toBe(0);
+    const allow = await cli(a, ['admin', 'message-rights', 'allow', 'task', 'desktop', 'laptop'], prompt);
+    expect(allow.code, allow.err).toBe(0);
+    const list = await cli(a, ['admin', 'message-rights', '--list']);
+    expect(list.code, list.err).toBe(0);
+    expect(list.out).toContain('desktop -> laptop: task');
+    const bad = await cli(a, ['admin', 'message-rights', 'k', 'two'], prompt);
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('machine admin message-rights k 2');
+    const tooBig = await cli(a, ['admin', 'message-rights', 'k', '9'], prompt);
+    expect(tooBig.code).not.toBe(0);
+    expect(tooBig.err).toContain('machine admin message-rights k 2');
+  });
+});

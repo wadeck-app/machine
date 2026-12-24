@@ -248,6 +248,13 @@ const GROUPS: GroupHelp[] = [
         examples: ['machine admin notify-to yoga6 midgard2', 'machine admin notify-to --list'],
       },
       {
+        name: 'message-rights',
+        usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | k <number>',
+        text: 'sign who may send which topic of application messages to which machine, and K, the number of machines that must agree for a task claim (admin passphrase, typed, never sent). A message never grants a right: only this signature does. Set K first (1 to the number of machines, this one included). STORED ON THIS MACHINE ONLY for now: no other machine receives it and the daemon does not read it yet',
+        options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'k <number>   the quorum of task claims; above the number of machines it is refused', '--list   show the manifest (no passphrase, no signature)'],
+        examples: ['machine admin message-rights k 2', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
+      },
+      {
         name: 'share-key',
         usage: 'share-key --to <machine>[,<machine>...] [--resend]',
         text: 'send the ENCRYPTED admin key to machines already enrolled, so that any of them can approve, allow and invite (a new machine gets it with its approval)',

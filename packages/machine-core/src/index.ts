@@ -486,6 +486,30 @@ export {
   type NoticeRecipientsResult,
   type SignedNoticeRecipients,
 } from './noticeRecipients.js';
+export {
+  MAX_MESSAGE_RIGHTS_ENTRIES,
+  MAX_MESSAGE_RIGHTS_TOPICS,
+  MAX_QUORUM_K,
+  MESSAGE_RIGHTS_DOMAIN,
+  TOPIC_PATTERN,
+  acceptMessageRights,
+  applyMessageRight,
+  assertMessageRightsBody,
+  canonicalSignedMessageRights,
+  messageRightsWidenings,
+  quorumK,
+  rightFor,
+  signMessageRights,
+  verifyMessageRights,
+  type AcceptMessageRightsResult,
+  type MessageRightsBody,
+  type MessageRightsEntry,
+  type MessageRightsFailure,
+  type MessageRightsResult,
+  type QuorumKResult,
+  type RightResult,
+  type SignedMessageRights,
+} from './messageRights.js';
 export { openSealed, sealTo } from './seal.js';
 // `verifyDocument` of document.ts is exported as `verifyInboxDocument`: `verifyDocument` above is the low-level signature check.
 export {

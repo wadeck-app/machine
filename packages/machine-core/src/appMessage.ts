@@ -167,7 +167,7 @@ export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext):
   if (!ctx.isAllowed(body.origin, body.topic)) {
     return fail(
       'not-allowed',
-      `app-message ${body.id} refused: machine ${body.origin} may not send the topic ${body.topic} to this machine. A message grants no right: allow it in this machine's rights manifest (\`machine register-rights\`, step 5 of distributed-mode.md: not built yet, no command exists today)`,
+      `app-message ${body.id} refused: machine ${body.origin} may not send the topic ${body.topic} to this machine. A message grants no right: the admin allows it with \`machine admin message-rights allow ${body.topic} ${body.origin} ${body.to}\``,
     );
   }
   let opened: Uint8Array;

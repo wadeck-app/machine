@@ -18,6 +18,7 @@ import { adminLoginByConsole, AdminLoginInputError, adminLoginName } from './adm
 import { FULL_ACCESS_WARNING } from './adminAccess.js';
 import { runDistribute } from './adminDistribute.js';
 import { runNotifyTo } from './adminNotifyTo.js';
+import { runMessageRights, type MessageRightsAction } from './adminMessageRights.js';
 import { runForgetRelayRecord } from './adminForget.js';
 import { runForgetPeerRecord } from './peerForget.js';
 import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli } from './distribute.js';
@@ -511,6 +512,29 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           return fail(message);
         }
         throw e;
+      }
+    }
+    if (sub === 'message-rights') {
+      // Who may send which topic to which machine, and the quorum K (distributed-mode.md step 5). Stored here only: not wired to the daemon.
+      const usage = 'usage: machine admin message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | k <number>';
+      const [, verb, p1, p2, p3] = rest;
+      let action: MessageRightsAction | undefined;
+      if (args.list && verb === undefined) action = { kind: 'list' };
+      else if ((verb === 'allow' || verb === 'remove') && p1 !== undefined && p2 !== undefined && p3 !== undefined && rest.length === 5) action = { kind: verb, topic: p1, origin: p2, receiver: p3 };
+      else if (verb === 'k' && p1 !== undefined && rest.length === 3) {
+        if (!/^[0-9]+$/.test(p1)) return bad(problem(`K must be a whole number, got ${JSON.stringify(p1)}.`, 'machine admin message-rights k 2', usage));
+        action = { kind: 'k', k: Number(p1) };
+      }
+      if (action === undefined) return bad(problem('`machine admin message-rights` needs --list, allow, remove or k with all their words.', 'machine admin message-rights --list', usage));
+      try {
+        const r = await runMessageRights(configDir, { action, prompt, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
+        io.stdout(args.json ? `${JSON.stringify({ text: r.out, ...(r.signed === undefined ? {} : { signed: r.signed }) }, null, 2)}\n` : r.out);
+        return EXIT.ok;
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+        if (e instanceof NotInitializedError) return fail(e.message);
+        // Every other cause is named and has its fix in the message (no K yet, K above the count, bad topic, no admin key).
+        return fail((e as Error).message);
       }
     }
     if (sub === 'forget-relay-record') {
