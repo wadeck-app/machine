@@ -325,6 +325,8 @@ export function createSignerCore(deps: SignerCoreDeps) {
       protocols: [SIGNER_PROTOCOL_VERSION, SIGNER_PROTOCOL_VERSION_MANY],
       // The closed list of documents this build signs: the page checks it BEFORE offering Sign (an older build lacks the field or a domain).
       domains: [...SIGNER_DOMAINS],
+      // This build refuses a body dated outside the clock bound (`clockBound.ts`): an older build does not send the field and the page says so.
+      clockBound: true,
     };
   }
 

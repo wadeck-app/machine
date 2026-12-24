@@ -382,8 +382,20 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
 }
 
+/** The longest admission window of a whole policy: 30 days (copy of machine-core `POLICY_MAX_WINDOW_SECONDS`; a test proves they are equal). */
+export const POLICY_MAX_WINDOW_SECONDS = 30 * 86_400;
+
+/** Copy of machine-core `assertPolicyWindow`: checked where a policy is signed, not in `assertPolicyBody` (a policy installed before the cap stays readable). */
+export function assertPolicyWindow(body: { issuedAt: number; notBefore: number; notAfter: number }): void {
+  const window = body.notAfter - Math.min(body.issuedAt, body.notBefore);
+  if (window > POLICY_MAX_WINDOW_SECONDS) {
+    throw new Error(`policy: the window is ${Math.ceil(window / 86_400)} days, the maximum is 30 days (a longer window would keep an old write alive): sign it again with a window of at most 30 days`);
+  }
+}
+
 export async function signPolicy(body: PolicyBody, adminPrivateKey: AdminSigner): Promise<SignedPolicy> {
   assertPolicyBody(body);
+  assertPolicyWindow(body);
   return signBody(POLICY_DOMAIN, body as unknown as Json, adminPrivateKey) as unknown as Promise<SignedPolicy>;
 }
 

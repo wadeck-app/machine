@@ -13,6 +13,8 @@ export {
   REVOCATION_DOMAIN,
   SHELLS,
   assertPolicyBody,
+  assertPolicyWindow,
+  POLICY_MAX_WINDOW_SECONDS,
   assertRegistrationBody,
   assertRevocationBody,
   buildDocument,

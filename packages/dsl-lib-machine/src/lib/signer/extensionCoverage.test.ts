@@ -6,7 +6,7 @@ import { checkExtensionCoverage, domainWords } from './extensionCoverage.js';
 
 const BUILD = '2026.12.22-66-aaaaaaaa';
 const NEED = '2026.12.24-80-bbbbbbbb';
-const status = (extra: Partial<StatusReply> = {}): StatusReply => ({ v: 1, paired: true, signOnlyWithExtension: true, unlocked: true, keep: '5', keyId: null, extVersion: BUILD, protocols: [1, 2], domains: [...SIGNER_DOMAINS], ...extra });
+const status = (extra: Partial<StatusReply> = {}): StatusReply => ({ v: 1, paired: true, signOnlyWithExtension: true, unlocked: true, keep: '5', keyId: null, extVersion: BUILD, protocols: [1, 2], domains: [...SIGNER_DOMAINS], clockBound: true, ...extra });
 
 describe('checkExtensionCoverage', () => {
   it('a build that lists every domain of the page is ok', () => {

@@ -43,6 +43,8 @@ export {
   type PolicyMode,
   applyPolicy,
   assertPolicyBody,
+  assertPolicyWindow,
+  POLICY_MAX_WINDOW_SECONDS,
   authorize,
   NOTHING_WAS_HELD,
   commandForHint,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { aliasesBody, documentBody, NOW, policyBody, policyOpBody, policyReadBody, requestsListBody, revocationBody, noticeRecipientsBody, U1 } from '../../machine-webcrypto/test-support/signerBodies.js';
 import { fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
-import { MAX_ISSUED_AT_AHEAD_SECONDS, MAX_ISSUED_AT_BEHIND_SECONDS } from './clockBound.js';
+import { CLOCK_BOUND_DOMAINS } from '@wadeck-app/machine-webcrypto';
+import { BOUNDED_DOMAIN_NAMES, MAX_ISSUED_AT_AHEAD_SECONDS, MAX_ISSUED_AT_BEHIND_SECONDS } from './clockBound.js';
 import { createSignerCore } from './signerCore.js';
 import { EMPTY_STATE, type StoredState } from './storedState.js';
 
@@ -50,7 +51,7 @@ async function setup() {
     }
     throw new Error('neither a refusal nor a request after 200 turns');
   }
-  return { kit, clock, outcome, outcomeMany, withKey };
+  return { kit, clock, core, outcome, outcomeMany, withKey };
 }
 
 const policyAt = (issuedAt: number, notBefore = issuedAt): Record<string, unknown> => ({ ...policyBody(), issuedAt, notBefore, notAfter: issuedAt + 30 * DAY });
@@ -144,5 +145,11 @@ describe('the extension bounds issuedAt against its own clock', () => {
     const reply = (await s.outcomeMany([ok, bad])) as { ok: boolean; code: string; message: string };
     expect(reply).toMatchObject({ ok: false, code: 'clock-ahead' });
     expect(reply.message).toContain('item 1');
+  });
+
+  it('status says the bound is on (the page reads its absence as an old extension), and the list of domains is the one the page knows', async () => {
+    const s = await setup();
+    expect(await s.core.handleExternal(page, { v: 1, type: 'status' })).toMatchObject({ paired: true, clockBound: true });
+    expect([...BOUNDED_DOMAIN_NAMES].sort()).toEqual([...CLOCK_BOUND_DOMAINS].sort());
   });
 });

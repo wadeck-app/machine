@@ -437,6 +437,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
 /** Sign with the admin key (mode `admin`, the default) or with the local policy key of the target machine (mode `local`). */
 export function signPolicy(body: PolicyBody, privateKeyPkcs8: Uint8Array, mode: PolicyMode = 'admin'): SignedPolicy {
   assertPolicyBody(body);
+  assertPolicyWindow(body);
   return { body, signature: signDocument(domainOf(mode), body as unknown as Json, privateKeyPkcs8) };
 }
 
@@ -463,11 +464,26 @@ export interface ApplyPolicyContext {
   targetUuid: string;
 }
 
+/** The longest admission window of a whole policy (`notAfter` - `issuedAt`): 30 days, the same cap as the fold (`WINDOW_MAX_SECONDS`; the relay drops a document after 30 days). */
+export const POLICY_MAX_WINDOW_SECONDS = 30 * 86_400;
+
+/**
+ * The window cap of a whole policy (convergent-policy-model.md section 6), checked where a policy is SIGNED and where it is APPLIED, not in `assertPolicyBody`: a policy
+ * installed before the cap must stay readable. Throws with the cause and the fix.
+ */
+export function assertPolicyWindow(body: { issuedAt: number; notBefore: number; notAfter: number }): void {
+  const window = body.notAfter - Math.min(body.issuedAt, body.notBefore);
+  if (window > POLICY_MAX_WINDOW_SECONDS) {
+    throw new Error(`policy: the window is ${Math.ceil(window / 86_400)} days, the maximum is 30 days (a longer window would keep an old write alive): sign it again with a window of at most 30 days`);
+  }
+}
+
 /** Compare-and-set (decision 27): every refusal says what to do. */
 export function applyPolicy(state: PolicyState, signed: SignedPolicy, ctx: ApplyPolicyContext): PolicyResult {
   try {
     if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') throw new Error('policy: missing signature');
     assertPolicyBody(signed.body);
+    assertPolicyWindow(signed.body);
   } catch (e) {
     return { ok: false, reason: 'malformed', message: (e as Error).message };
   }

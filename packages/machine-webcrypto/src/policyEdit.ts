@@ -1,7 +1,7 @@
 import type { DenyEntry, Limits, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
 import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
-import { assertPolicyBody } from './documents.js';
+import { POLICY_MAX_WINDOW_SECONDS, assertPolicyBody } from './documents.js';
 import { inputEqual } from './inputDeclaration.js';
 import { limitsEqual } from './lifetime.js';
 import { canonicalEntry, matchTemplate, parseEntryText, parseTemplate, templateExamples, type EntryText } from './template.js';
@@ -13,6 +13,13 @@ import { TemplateError, type Platform } from './typedParams.js';
 
 /** Window in which the document may be applied (the same default as `admin sign-policy`). */
 export const DEFAULT_APPLY_WINDOW_SECONDS = 7 * 24 * 3600;
+
+/** The window of a built policy: the caller one, at most 30 days (a longer one cannot be signed: said at build time, not at the signature). Copy of machine-core. */
+function applyWindow(ctx: { windowSeconds?: number }): number {
+  const window = ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS;
+  if (window > POLICY_MAX_WINDOW_SECONDS) throw new Error(`policy: a window of ${Math.ceil(window / 86_400)} days is longer than the maximum of 30 days: use a window of at most 30 days`);
+  return window;
+}
 
 type Shell = PolicyEntry['shell'];
 
@@ -323,7 +330,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     adminKeyId: ctx.adminKeyId,
     issuedAt: ctx.now,
     notBefore: ctx.now,
-    notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
+    notAfter: ctx.now + applyWindow(ctx),
     defaults: newDefaults,
     peers,
     ...denyField(deny),
@@ -343,7 +350,7 @@ export function withAddedAliases(current: PolicyBody | undefined, ctx: EditConte
   const table = effectiveTable(current?.aliases, added);
   const problem = aliasTableProblem(table);
   if (problem !== undefined) throw new Error(`the command aliases of "${ctx.machineName ?? 'this machine'}" cannot take these definitions: ${problem}. Nothing was signed`);
-  const seed: PolicyBody = current ?? { v: 5, target: ctx.target, version: 0, baseVersion: 0, adminKeyId: ctx.adminKeyId, issuedAt: ctx.now, notBefore: ctx.now, notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS), defaults: [], peers: {} };
+  const seed: PolicyBody = current ?? { v: 5, target: ctx.target, version: 0, baseVersion: 0, adminKeyId: ctx.adminKeyId, issuedAt: ctx.now, notBefore: ctx.now, notAfter: ctx.now + applyWindow(ctx), defaults: [], peers: {} };
   return { start: { ...seed, v: 5, aliases: table }, added };
 }
 
@@ -491,7 +498,7 @@ function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry
     adminKeyId: ctx.adminKeyId,
     issuedAt: ctx.now,
     notBefore: ctx.now,
-    notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
+    notAfter: ctx.now + applyWindow(ctx),
     defaults,
     peers,
     ...denyField(deny),
@@ -686,7 +693,7 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
     adminKeyId: ctx.adminKeyId,
     issuedAt: ctx.now,
     notBefore: ctx.now,
-    notAfter: ctx.now + (ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS),
+    notAfter: ctx.now + applyWindow(ctx),
     defaults,
     peers,
     ...denyField(deny),

@@ -1,4 +1,4 @@
-export { DOMAINS_BEFORE_THE_LIST, OPERATION_KINDS, SIGNER_DOMAINS, isSignerDomain, type OperationKind, type SignerDomain, type SummaryDomain } from './domains.js';
+export { CLOCK_BOUND_DOMAINS, DOMAINS_BEFORE_THE_LIST, OPERATION_KINDS, SIGNER_DOMAINS, isSignerDomain, type OperationKind, type SignerDomain, type SummaryDomain } from './domains.js';
 export {
   KEEP_CHOICES,
   MAX_DISTRIBUTE_BYTES,
@@ -9,6 +9,8 @@ export {
   MESSAGE_TYPES,
   SIGNER_PROTOCOL_VERSION,
   parsePageMessage,
+  REFUSAL_CODES,
+  SIGN_REFUSAL_CODES,
   refusalReply,
   type ApproveCandidacyPageMessage,
   type DistributePageMessage,

@@ -12,6 +12,7 @@ import {
   type Json,
   type ManyItem,
   type ManyResult,
+  type SignRefusalCode,
   type SignReply,
   type SignedBody,
   type SignerOperations,
@@ -76,27 +77,60 @@ function portFailure(e: unknown): SignerError {
   return new SignerError('unreachable', `The Machine signer extension is not reachable: ${(e as Error).message}. ${NOTHING_SIGNED}`);
 }
 
+/**
+ * Every code the extension can refuse with, in plain words and with the ONE next step (a page has no terminal: the action is a button or a click). Typed on the closed
+ * list of the protocol, so a new code does not compile until it has words; `refusalWords.test.ts` iterates the list. The raw text of the extension stays under "Technical".
+ */
+export const REFUSAL_WORDS: Record<SignRefusalCode, string> = {
+  'bad-message': `The page and the extension do not speak the same message format (they are not the same build). Reload the page; if it happens again: ${UPDATE_FIX}`,
+  'bad-version': `This version of the Machine signer extension does not understand this request: your signer extension is out of date. ${UPDATE_FIX}`,
+  'unknown-type': `This version of the Machine signer extension does not understand this request: your signer extension is out of date. ${UPDATE_FIX}`,
+  'unknown-field': `The page sent something this extension does not know (the page is newer than the extension). ${UPDATE_FIX}`,
+  'missing-field': `The page left out something this extension needs (they are not the same build). Reload the page; if it happens again: ${UPDATE_FIX}`,
+  'wrong-type': `The page sent something in a shape this extension does not accept (they are not the same build). Reload the page; if it happens again: ${UPDATE_FIX}`,
+  'too-large': 'This request is too large for the extension. Split it (allow fewer commands or machines at once), then try again.',
+  'unknown-domain': UPDATE_FIX,
+  'bad-body': `The extension does not accept the document the page built (the field is in the technical text). Reload the page and try again; if it happens again, the page and the extension are not the same build: ${UPDATE_FIX}`,
+  'key-mismatch': 'The request names another admin key than the one this extension is paired with. Reload the page; use the page of the machine that owns that admin key.',
+  'bad-signature': 'A document the page sent already signed has a signature that does not verify. Reload the page and build it again.',
+  'clock-ahead': "The time of this request is more than 2 minutes ahead of the clock of the extension (the clock of the extension is the reference). Set the date and time of this computer to automatic (time sync), reload the page, then try again.",
+  'clock-behind': 'The time of this request is more than 10 minutes older than the clock of the extension: it waited too long, or the clock of this computer moved. Reload the page and try again; if it happens again, set the date and time of this computer to automatic (time sync).',
+  declined: 'You refused it, or nobody answered in the extension window. Press the button again and click Sign in the extension window.',
+  busy: 'The extension is busy with another request: answer or close its window, then try again.',
+  'origin-not-allowed': 'Add this address to the allowed pages of the extension, or reload the extension.',
+  'not-paired': 'This extension is not paired with the admin key of this machine. Pair it from the Machine signer card of this page, then try again.',
+  'wrong-key': "This extension holds another admin key than the one of this page. Use the page of the machine that owns that key, or pair the extension again with this machine's key.",
+  internal: 'The extension failed by itself. Reload it at chrome://extensions (Reload on the Machine signer card), then try again; if it happens again, update it from this page.',
+};
+
 function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request'): SignerError {
   const said = String(reply.message ?? '').slice(0, 300);
+  const code = String(reply.code);
+  const technical = `${TECHNICAL_MARK}The extension refused the request (${code}): ${said}`;
+  const words = (REFUSAL_WORDS as Record<string, string | undefined>)[code];
+  if (words === undefined) {
+    // A code this page has no words for (the extension is newer than the page): said as such, with the way out, never as a bare code.
+    return new SignerError('rejected', `The extension answered with a code this page does not know this answer for. Reload the page; if it happens again, update the machine module, then: ${UPDATE_FIX} ${NOTHING_SIGNED}${technical}`);
+  }
   switch (reply.code) {
     case 'declined':
-      return new SignerError('declined', `${NOTHING_SIGNED} The extension says: ${said}`);
+      return new SignerError('declined', `${NOTHING_SIGNED} The extension says: ${said} ${words}`);
     case 'busy':
-      return new SignerError('busy', `The extension is busy with another request: answer or close its window, then try again. ${NOTHING_SIGNED}`);
+      return new SignerError('busy', `${words} ${NOTHING_SIGNED}`);
     case 'origin-not-allowed':
-      return new SignerError('rejected', `The extension does not accept this page (${said}). Add this address to the allowed pages of the extension, or reload the extension. ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `The extension does not accept this page (${said}). ${words} ${NOTHING_SIGNED}`);
     case 'unknown-domain': {
       // An extension older than the page does not know a document type the page asks it to sign: the page remembers it (the banner and the disabled Sign follow) and says it in plain words.
       const named = /domain "([^"]{1,80})"/.exec(said)?.[1];
       if (named !== undefined) signerRoute.reportRefusedDomain(named);
-      const words = named === undefined ? 'this kind of document' : domainWords(named);
-      return new SignerError('outdated-extension', `Your signer extension is out of date: it cannot sign ${words}. ${UPDATE_FIX} ${NOTHING_SIGNED}${TECHNICAL_MARK}The extension refused the request (unknown-domain): ${said}`);
+      const sign = named === undefined ? 'this kind of document' : domainWords(named);
+      return new SignerError('outdated-extension', `Your signer extension is out of date: it cannot sign ${sign}. ${words} ${NOTHING_SIGNED}${technical}`);
     }
     case 'unknown-type':
     case 'bad-version':
-      return new SignerError('rejected', `This version of the Machine signer extension does not understand ${what} (${String(reply.code)}): your signer extension is out of date. ${UPDATE_FIX} ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `The extension does not understand ${what} (${code}). ${words} ${NOTHING_SIGNED}`);
     default:
-      return new SignerError('rejected', `The extension refused the request (${String(reply.code)}): ${said}. ${NOTHING_SIGNED}`);
+      return new SignerError('rejected', `The extension refused the request. ${words} ${NOTHING_SIGNED}${technical}`);
   }
 }
 

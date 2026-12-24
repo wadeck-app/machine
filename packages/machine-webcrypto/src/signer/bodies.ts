@@ -1,6 +1,6 @@
 import { assertAliasesBody } from '../aliases.js';
 import { decodeBase64urlAny, decodeBase64urlStrict } from '../base64url.js';
-import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, POLICY_MAX_VERSION, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertRegistrationBody, assertRevocationBody } from '../documents.js';
+import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN, POLICY_MAX_VERSION, REGISTRATION_DOMAIN, REVOCATION_DOMAIN, assertEnvelope, assertPolicyBody, assertPolicyWindow, assertRegistrationBody, assertRevocationBody } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';
 import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody } from '../noticeRecipients.js';
 import { POLICY_OP_DOMAIN, assertPolicyOpBody, assertSignedPolicyOpSize } from '../policyOp.js';
@@ -136,6 +136,11 @@ function assertPolicyReadable(body: unknown): void {
       throw new BodyProblem(`this extension cannot show a policy with an ${unknown[1]} (it reads policy bodies up to version ${POLICY_MAX_VERSION} and knows no such field): ${fix}`);
     }
     throw e;
+  }
+  try {
+    assertPolicyWindow(body as { issuedAt: number; notBefore: number; notAfter: number });
+  } catch (e) {
+    throw new BodyProblem(`${(e as Error).message} (the page built this body: update the machine page or module, this extension will not sign it)`, 'body.notAfter');
   }
 }
 

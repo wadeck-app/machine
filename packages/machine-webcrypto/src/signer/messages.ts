@@ -137,18 +137,26 @@ export interface SignManyPageMessage {
 }
 export type PageMessage = StatusPageMessage | LockPageMessage | SetKeepUnlockedPageMessage | PairPageMessage | SignPageMessage | ApproveCandidacyPageMessage | DistributePageMessage | SignManyPageMessage;
 
-export type RefusalCode =
-  | 'bad-message'
-  | 'bad-version'
-  | 'unknown-type'
-  | 'unknown-field'
-  | 'missing-field'
-  | 'wrong-type'
-  | 'too-large'
-  | 'unknown-domain'
-  | 'bad-body'
-  | 'key-mismatch'
-  | 'bad-signature';
+/** Every code of a refused message; the page proves each has words (`REFUSAL_WORDS` of the page). `clock-ahead`/`clock-behind`: a body dated outside the clock bound of the extension. */
+export const REFUSAL_CODES = [
+  'bad-message',
+  'bad-version',
+  'unknown-type',
+  'unknown-field',
+  'missing-field',
+  'wrong-type',
+  'too-large',
+  'unknown-domain',
+  'bad-body',
+  'key-mismatch',
+  'bad-signature',
+  'clock-ahead',
+  'clock-behind',
+] as const;
+export type RefusalCode = (typeof REFUSAL_CODES)[number];
+
+/** Every code of a refused sign request: the refusals of a message and the answers of the extension itself. */
+export const SIGN_REFUSAL_CODES = [...REFUSAL_CODES, 'declined', 'busy', 'origin-not-allowed', 'not-paired', 'wrong-key', 'internal'] as const;
 
 export interface MessageRefusal {
   ok: false;
@@ -176,12 +184,14 @@ export interface StatusReply {
   protocols?: number[];
   /** The signing domains this build knows (`SIGNER_DOMAINS` of the build). Optional: an older build does not send it; the page then reads the list as unknown, never as complete. */
   domains?: string[];
+  /** `true` when this build checks the dates of what it signs against its own clock (`clock-ahead` / `clock-behind`). Optional: an older build does not send it, and the page reads that as NOT bounded, never as bounded. */
+  clockBound?: boolean;
 }
 
 export type ManyResult = { kind: 'signed'; signed: { body: Record<string, Json>; signature: string } } | { kind: 'sealed'; document: SignedDocument };
 export type SignManyReply = { v: 2; ok: true; results: ManyResult[] } | { ok: false; code: SignRefusalCode; message: string };
 
-export type SignRefusalCode = RefusalCode | 'declined' | 'busy' | 'origin-not-allowed' | 'not-paired' | 'wrong-key' | 'internal';
+export type SignRefusalCode = (typeof SIGN_REFUSAL_CODES)[number];
 export type SignReply = { ok: true; signed: { body: Record<string, Json>; signature: string } } | { ok: false; code: SignRefusalCode; message: string };
 
 /** The answer to a message that did not parse: the same code and message, no body, no echo. */

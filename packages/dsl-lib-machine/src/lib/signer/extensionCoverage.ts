@@ -1,4 +1,4 @@
-import { DOMAINS_BEFORE_THE_LIST, SIGNER_DOMAINS, SIGNER_PROTOCOL_VERSION_MANY, type StatusReply } from '@wadeck-app/machine-webcrypto';
+import { CLOCK_BOUND_DOMAINS, DOMAINS_BEFORE_THE_LIST, SIGNER_DOMAINS, SIGNER_PROTOCOL_VERSION_MANY, type StatusReply } from '@wadeck-app/machine-webcrypto';
 
 // Does the paired extension sign every document the page can ask for? Answered from `status` BEFORE any click (ONE place: every flow reads it through `extensionReadyIn`,
 // the Sign rows and the status line). Pure. A build that does not send its domain list is read as the seven domains of the builds before the field, never as complete.
@@ -42,9 +42,12 @@ export function checkExtensionCoverage(status: StatusReply | undefined, needed: 
   const known = status?.domains ?? DOMAINS_BEFORE_THE_LIST;
   const missing = needs.filter((d) => !known.includes(d) || refused.includes(d));
   const noMany = status !== undefined && !(status.protocols ?? []).includes(SIGNER_PROTOCOL_VERSION_MANY);
-  if (missing.length === 0 && !noMany) return { kind: 'ok' };
+  // Only the extension saying `true` counts: an older build does not send the field, and what it does not say it does not do. Only for an action that signs a dated body.
+  const noClock = status !== undefined && status.clockBound !== true && needs.some((d) => (CLOCK_BOUND_DOMAINS as readonly string[]).includes(d));
+  if (missing.length === 0 && !noMany && !noClock) return { kind: 'ok' };
   const parts: string[] = [];
   if (missing.length > 0) parts.push(`it cannot sign: ${missing.map(domainWords).join(', ')}`);
   if (noMany) parts.push('it cannot sign several documents with one confirmation');
+  if (noClock) parts.push('it does not check the dates of what it signs against its clock, so a wrong date (a write dated far ahead would win over every later one) would be signed');
   return { kind: 'outdated', actual: status?.extVersion, needed, missing, detail: `This build is older than the page: ${parts.join('; ')}.` };
 }

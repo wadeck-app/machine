@@ -30,6 +30,9 @@ const BOUNDED_DOMAINS: Readonly<Record<string, { behind: readonly string[]; ahea
   'machine/policy-read/v1': { behind: ['issuedAt'], ahead: ['issuedAt'] }
 };
 
+/** The domains whose dates are bounded (the page reads the same list from `CLOCK_BOUND_DOMAINS` of machine-webcrypto: a test keeps them equal). */
+export const BOUNDED_DOMAIN_NAMES: readonly string[] = Object.keys(BOUNDED_DOMAINS);
+
 export interface ClockRefusal {
   code: 'clock-ahead' | 'clock-behind';
   message: string;

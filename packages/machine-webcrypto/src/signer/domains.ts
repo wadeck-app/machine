@@ -24,6 +24,12 @@ export type OperationKind = (typeof OPERATION_KINDS)[number];
 export type SummaryDomain = SignerDomain | OperationKind;
 
 /**
+ * The domains whose dated fields (`issuedAt`, `notBefore`) the extension checks against its own clock before showing anything (`clock-ahead` / `clock-behind`, MACH-240).
+ * `registration` is not in it (it carries `validFrom`/`validTo`, judged by the target). The extension has the same list (its test proves it).
+ */
+export const CLOCK_BOUND_DOMAINS: readonly SignerDomain[] = [POLICY_DOMAIN, POLICY_OP_DOMAIN, REVOCATION_DOMAIN, ALIASES_DOMAIN, NOTICE_RECIPIENTS_DOMAIN, DOCUMENT_DOMAIN_V2, REQUESTS_LIST_DOMAIN, POLICY_READ_DOMAIN];
+
+/**
  * The domains of the builds that predate the `domains` field of `status` (the seven an old build lists in its own refusal). A status with no `domains` is read as
  * exactly these, never as "everything": a newer domain (policy-read, policy-op) is then missing, and the page says so before a click.
  */
