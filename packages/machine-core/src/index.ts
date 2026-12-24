@@ -960,3 +960,8 @@ export { planWriteOp, type WriteOpRefusal, type WritePlan, type WritePlanContext
 export { composePolicy, type ComposeResult, type WriteEffect, type WriteState } from './effectiveWrites.js';
 export { PEER_RUN_LIMIT_SECONDS, PEER_RUN_WAY_OUT, runStoppedByLimitText } from './peerRunLimit.js';
 export { queryWritesCapability } from './opsCapability.js';
+export { PAYLOAD_MAX_BYTES, admitTaskWrite, canonicalReplicated, checkTaskWrite, compareTaskWrites, emptyReplicatedStore, forgetOldWrites, mergeReplicatedStores, parseTaskKey, planSync, summaryOf, writesFor, type ReplicatedStore, type StoreRefusal, type SummaryEntry, type SyncSummary, type TaskAdmitOutcome, type TaskAdmitResult, type TaskKey, type TaskWrite } from './replicatedStore.js';
+export * from './appMessage.js';
+export * from './appMessageDedupe.js';
+export * from './appMessageOutbox.js';
+export { EPOCH_START, LEASE_SECONDS, RENEW_EVERY_SECONDS, VOTER_LATE_SECONDS, WORKER_EARLY_SECONDS, admitClaim, buildClaimWrite, claimVerdict, collectQuorum, decideGrant, emptyVoterState, lease, taskView, type BuildClaimInput, type ClaimAdmission, type ClaimRefusalReason, type ClaimVerdict, type Grant, type GrantBody, type GrantDecision, type GrantRefusal, type GrantRefusalReason, type GrantRequest, type LeaseState, type NetworkCtx, type NetworkMachine, type ParsedClaim, type QuorumInput, type QuorumResult, type TaskStatus, type TaskView, type VoterReply, type VoterState } from './taskClaim.js';
