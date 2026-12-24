@@ -137,12 +137,22 @@ describe('the verification of the published build uses the shared scripts of sha
     expect(workflow).not.toContain('VERIFY_UNBLOCK');
   });
 
-  it('the job names and the OS matrix are unchanged', () => {
+  // MACH-91: publish.yml (the only gate) runs these two jobs on Linux; Windows and macOS run them in the advisory cross-os.yml.
+  it('the job names and the OS split are unchanged: ubuntu in publish.yml, windows and macos in cross-os.yml', () => {
+    const cross = readFileSync(join(repo, '.github', 'workflows', 'cross-os.yml'), 'utf8');
     for (const job of ['verify-install', 'verify-update']) {
       const start = workflow.indexOf(`\n    ${job}:`);
-      expect(start, job).toBeGreaterThan(-1);
-      expect(workflow.slice(start, start + 600), job).toContain('os: [ubuntu-latest, windows-latest, macos-latest]');
+      expect(start, `${job} in publish.yml`).toBeGreaterThan(-1);
+      expect(workflow.slice(start, start + 600), job).toContain('runs-on: ubuntu-latest');
+      const crossStart = cross.indexOf(`\n    ${job}:`);
+      expect(crossStart, `${job} in cross-os.yml`).toBeGreaterThan(-1);
+      expect(cross.slice(crossStart, crossStart + 700), job).toContain('os: [windows-latest, macos-latest]');
     }
+  });
+
+  it('publish.yml has no Windows or macOS job and nothing the publish waits on is advisory', () => {
+    expect(workflow).not.toMatch(/windows-latest|macos-latest/);
+    expect(workflow).not.toContain('matrix-gate');
   });
 
   it('the shared scripts the workflow calls exist in the installed shared-cli', () => {
