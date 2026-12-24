@@ -86,3 +86,4 @@ export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type Bu
 export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from './inputDeclaration.js';
 export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from './placeholderText.js';
 export * from './signer/index.js';
+export { POLICY_OP_ALLOW_VERSION, isWideningItem, type PolicyOpReadOptions } from './policyOp.js';

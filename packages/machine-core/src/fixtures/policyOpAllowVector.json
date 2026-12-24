@@ -1,0 +1,109 @@
+{
+  "seedHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "publicKey": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+  "adminKeyId": "65b60673d6ed884bf01c2c222d82ada0",
+  "input": {
+    "target": "11111111-1111-4111-8111-111111111111",
+    "signer": "33333333-3333-4333-8333-333333333333",
+    "now": 1800000000,
+    "id": "AAAAAAAAAAAAAAAAAAAAAA",
+    "windowSeconds": 259200,
+    "items": [
+      {
+        "list": "defaults",
+        "shell": "sh",
+        "text": "df -h",
+        "action": "put",
+        "expanded": "df -h",
+        "limits": {
+          "maxCalls": 3,
+          "expiresAt": 1800086400
+        }
+      },
+      {
+        "list": "defaults",
+        "shell": "sh",
+        "text": "cat",
+        "action": "put",
+        "expanded": "cat",
+        "input": {
+          "format": "text",
+          "maxBytes": 100,
+          "chars": [
+            "letters",
+            "digits"
+          ]
+        }
+      },
+      {
+        "list": "deny",
+        "shell": "sh",
+        "text": "reboot",
+        "action": "remove",
+        "expanded": "reboot"
+      },
+      {
+        "list": "deny",
+        "shell": "sh",
+        "text": "rm -rf /x",
+        "action": "put",
+        "expanded": "rm -rf /x"
+      }
+    ]
+  },
+  "body": {
+    "v": 2,
+    "level": 1,
+    "id": "AAAAAAAAAAAAAAAAAAAAAA",
+    "target": "11111111-1111-4111-8111-111111111111",
+    "adminKeyId": "65b60673d6ed884bf01c2c222d82ada0",
+    "signer": "33333333-3333-4333-8333-333333333333",
+    "issuedAt": 1800000000,
+    "notBefore": 1800000000,
+    "notAfter": 1800259200,
+    "items": [
+      {
+        "list": "defaults",
+        "shell": "sh",
+        "text": "df -h",
+        "action": "put",
+        "expanded": "df -h",
+        "limits": {
+          "maxCalls": 3,
+          "expiresAt": 1800086400
+        }
+      },
+      {
+        "list": "defaults",
+        "shell": "sh",
+        "text": "cat",
+        "action": "put",
+        "expanded": "cat",
+        "input": {
+          "format": "text",
+          "maxBytes": 100,
+          "chars": [
+            "letters",
+            "digits"
+          ]
+        }
+      },
+      {
+        "list": "deny",
+        "shell": "sh",
+        "text": "reboot",
+        "action": "remove",
+        "expanded": "reboot"
+      },
+      {
+        "list": "deny",
+        "shell": "sh",
+        "text": "rm -rf /x",
+        "action": "put",
+        "expanded": "rm -rf /x"
+      }
+    ]
+  },
+  "canonicalBody": "{\"adminKeyId\":\"65b60673d6ed884bf01c2c222d82ada0\",\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"issuedAt\":1800000000,\"items\":[{\"action\":\"put\",\"expanded\":\"df -h\",\"limits\":{\"expiresAt\":1800086400,\"maxCalls\":3},\"list\":\"defaults\",\"shell\":\"sh\",\"text\":\"df -h\"},{\"action\":\"put\",\"expanded\":\"cat\",\"input\":{\"chars\":[\"letters\",\"digits\"],\"format\":\"text\",\"maxBytes\":100},\"list\":\"defaults\",\"shell\":\"sh\",\"text\":\"cat\"},{\"action\":\"remove\",\"expanded\":\"reboot\",\"list\":\"deny\",\"shell\":\"sh\",\"text\":\"reboot\"},{\"action\":\"put\",\"expanded\":\"rm -rf /x\",\"list\":\"deny\",\"shell\":\"sh\",\"text\":\"rm -rf /x\"}],\"level\":1,\"notAfter\":1800259200,\"notBefore\":1800000000,\"signer\":\"33333333-3333-4333-8333-333333333333\",\"target\":\"11111111-1111-4111-8111-111111111111\",\"v\":2}",
+  "signature": "reWy5DMcC8LkjBYvj8zewDjf4RfN_JGb5oOSPedCI7KlJmj4PM7Lb3wDLLeZ2IyN-uJwsA7cM7DHDEUKgUmACw"
+}

@@ -222,7 +222,7 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   }
 }
 
-function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[]): void {
+export function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[]): void {
   if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
   if (list.length > MAX_ENTRIES_PER_LIST) throw new Error(`policy: ${where} has more than ${MAX_ENTRIES_PER_LIST} entries`);
   const seen = new Set<string>();

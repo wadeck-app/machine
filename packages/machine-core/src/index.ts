@@ -951,3 +951,4 @@ export { DELIVERY_FAILURE_KINDS, deliveryFailureOf, deliveryFailureSentence, off
 export { LIFE_STATES, lifeLabel, lifeWord, type LifeDetail, type LifeState } from './lifeStatus.js';
 export { layoutSignedHere, type SignedHereRow } from './signedHere.js';
 export { RETENTION_SECONDS, SKEW_SECONDS, WINDOW_MAX_SECONDS, admitDocument, advanceHorizon, canonicalState, checkAdmission, compareWrites, emptyFoldState, isAllowed, mergeStates, type FoldAdmitResult, type FoldBase, type FoldDoc, type FoldKind, type FoldState, type FoldWrite, type Refusal, type RefusalReason, type ShadowReport } from './convergentFold.js';
+export { POLICY_OP_ALLOW_VERSION, checkPolicyOpAdmission, isWideningItem, opItemKey, policyOpWrites, type PolicyOpReadOptions } from './policyOp.js';

@@ -122,3 +122,13 @@ Reverses part of the built hybrid (D-192-1: allow increments, clock LWW rejected
 ## 12. Not verified
 
 No production code read or run beyond the cited lines (`policy-deltas-candidate.md`, which cites them). The reference model is an executable statement of this text, not of the real store; it does not model signatures, the mirror beyond a counter, hard links, or the 64 KiB document budget. Not checked: that policy windows are capped at 30 days today; the size cost of `at`/`wid` per entry against `checkPolicySize`; behavior of old builds on the new body version (fail-closed inferred from body version 6); interaction with the typed-entry matcher and DL-7/DL-8 on a folded state; the carriers handled-id set under the new kind; whether the page, browser twin and extension can stamp `at`. Convergence is proved only on generated small scenarios (3 keys, at most 11 documents), not for all inputs.
+
+## 13. Op body for allows (MACH-237, built in `policyOp.ts` and its webcrypto twin; not wired to store, daemon, page or signer extension)
+
+- **Format.** `policy-op` body `v: 2` carries allow writes; the domain stays `machine/policy-op/v1`. The builder picks `v: 2` only when an item widens (put outside deny, remove on deny), else `v: 1` unchanged (lowest-format rule). `v: 2` needs at least one widening item.
+- **Items.** `put` on `defaults` / `peers.<uuid>` = allow, with optional `limits` and `input` validated by the same reader as a policy entry (`assertEntries`); `remove` = remove (with `scope` as before); on `deny`: `put` = block, `remove` = unblock. No `limits`/`input` on a remove or on `deny`.
+- **Write.** `at` = `issuedAt`, `wid` = `id`: no byte added. Key = list, shell, `expanded` (`policyOpWrites`, `opItemKey`). `scope: all` reach is not carried by the write.
+- **Aliases.** An allow or unblock whose text holds `<@` is refused at build and at assert, naming the fix (Q4).
+- **Admission.** `checkPolicyOpAdmission` calls the fold's `checkAdmission` (window <= 30 days, 120 s skew) and also refuses `notBefore` more than 120 s ahead. Constants come from `convergentFold.ts`.
+- **Old builds.** An old build refuses `v: 2` at `r.v !== 1` (`unsupported format 2`, update hint): checked once against the HEAD source. `POLICY_OP_LEVEL` stays 1, so the capability probe cannot tell a `v: 2` reader from an old one: open point for the sender.
+- **Fail closed here.** `assertPolicyOpBody`, `signPolicyOp` and `verifyPolicyOp` refuse `v: 2` unless `allowWrites` / `acceptWrites` is set, so the restriction store and the signer extension cannot take an allow by accident.
