@@ -14,6 +14,9 @@ import type { BadgeSources } from './useRequestsRows.js';
 
 const NO_SETS: AllowSet[] = [];
 
+/** A machine that did not answer: its failure, and when what is listed for it was last read (MACH-250; absent: nothing is listed from what is kept). */
+export type OverviewFailure = Extract<RemoteOutcome, { ok: false }> & { kept?: { cacheAt: number | undefined } };
+
 export interface OverviewDataInput {
   api: AllowApi;
   self: { uuid: string; name: string } | undefined;
@@ -119,7 +122,8 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
     return { held: allHeld, refused: allRefused, sets: allSets };
   }, [self, held, pending, sets, allow, loaded, allNotices, ownFetchedAt, noticesFetchedAt, setsFetchedAt]);
 
-  const failures = loaded?.outcomes.filter((o): o is Extract<RemoteOutcome, { ok: false }> => !o.ok) ?? [];
+  // A machine that did not answer but whose kept requests are listed (MACH-250) is a failure too: its line says so, with Wake.
+  const failures: OverviewFailure[] = (loaded?.outcomes ?? []).flatMap((o): OverviewFailure[] => (!o.ok ? [o] : o.page.offline === undefined ? [] : [{ peer: o.peer, ok: false, message: o.page.offline.message, kept: { cacheAt: o.page.offline.cacheAt } }]));
   const pages = (loaded?.outcomes ?? []).flatMap((o) => (o.ok && inMachines(chosen, o.peer.uuid) ? [o.page] : []));
   // The state of the direct channel of every other machine, from the Machines source (self has none: its requests carry no badge).
   const reachability = useMemo(

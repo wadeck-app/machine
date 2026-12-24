@@ -59,6 +59,8 @@ export interface AllowSet {
   proposedAliases?: ProposedAlias[];
   lookNote: string;
   statusNote?: string;
+  /** Set when the machine that holds the set did not answer (MACH-250): `pending-delivery`, this machine asked and the machine has not answered yet; `as-of`, the last time it was known to hold the set (epoch seconds, this machine's clock). Absent: read live. */
+  provenance?: { kind: 'pending-delivery' | 'as-of'; at: number };
 }
 
 /** One definition the set proposes, a row of the list like an entry (D-alias-as-entry-row): tickable alone, or with the entries that use it. */

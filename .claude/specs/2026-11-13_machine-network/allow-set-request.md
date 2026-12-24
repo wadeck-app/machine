@@ -388,3 +388,12 @@ Reserved, not yet appended to `threat-model.md` and `_index.md` (both carry unco
 6. Hint channel: stderr only (this section), or also a key in the `--json` refusal document; a script that parses it creates a second contract.
 7. Owner posture, not a wire matter: the envelope pre-selection (this section) versus the literal request "template always pre-selected" versus never pre-selected; and whether `--times n` with `--pattern` should be refused by the CLI instead of explained.
 8. Whether the app itself offers an `Any` row for a NON read-only command when the caller sent no pattern (today only a read-only command gets an app-made template): a posture change that moves the default width from the owner's habit to the app's heuristic.
+
+## Sleeping target: what the page shows (MACH-250)
+
+A set lives on the target; the page reads it with a live session, so a sleeping target used to hide it.
+
+- Built: this machine keeps what it sent (`sent-sets.json`, written before the target is reached: pending delivery, then delivered) and the last good read per peer (`remote-requests-cache.json`). When the live read fails with `unreachable`/`no-answer`, the page lists both, labelled "Not delivered yet" / "As of <time>", approvable through the normal signed policy.
+- Not listed from a copy: held requests (live connections). Refusals (`not-a-recipient`, too old, bad signature) are never replaced by a copy.
+- `asleep` is told only when a Wake click got no answer (the cause says a wake was tried); a failed connection alone stays `unreachable`. Wake is a click only, never from the page or daemon on their own.
+- Limit: a request created ELSEWHERE while the target sleeps is invisible to this machine until the target answers. That is MACH-171 protocol work: "messages for other machines are stored in an inbox on each machine" (see distributed-mode.md).

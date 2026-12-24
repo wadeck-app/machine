@@ -19,6 +19,7 @@ import { runHealth } from './health.js';
 import { checkModuleHeader } from './guard.js';
 import { remoteRequestsPage, requestsPage, RequestsAnswerError } from './requests.js';
 import { loadSets, remoteSets } from './allowSets.js';
+import { keptRemotePage, type KeptAnswer } from './keptRequests.js';
 import { registerAllowSetResolveRoute } from './allowSetResolve.js';
 import { registerActivityRoute } from './activityRoute.js'; // run-log
 import { registerNetworksRoutes } from './networksRoute.js'; // MACH-197
@@ -47,6 +48,11 @@ export interface ReplyLike {
 
 /** Connecting and asking a peer takes up to the connection timeouts plus the answer timeout of the daemon. */
 const REMOTE_TIMEOUT_MS = 45_000;
+
+/** A wake waits up to 90 s for the machine to answer (its own limit), plus the connection attempts. */
+const WAKE_TIMEOUT_MS = 150_000;
+
+const WAKE_STATUS: Record<string, number> = { 'unknown-peer': 404, 'bad-payload': 400, 'no-wake-setup': 409, 'no-answer': 504, failed: 502, unreachable: 502 };
 
 /** The HTTP status of a failure of `remoteRequests` (the reason is the `kind`; anything not listed is 502). */
 const REMOTE_STATUS: Record<string, number> = {
@@ -578,6 +584,46 @@ export default function register(ctx: ModuleContextLike): void {
     { effect: 'sensitive' },
   );
 
+  // MACH-250: the Wake button of a machine that did not answer. The daemon and the page never wake by themselves: this is the click of the person (Wake-on-LAN packets on the network,
+  // so sensitive, with the module header). Only the machine reaches the daemon; its wake settings are the ones of `machine peer connect --wake-mac`. A wake waits up to 90 s for the answer.
+  ctx.registerRoute(
+    'POST',
+    '/wake',
+    async (req, reply) => {
+      const refusal = checkModuleHeader(req);
+      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
+      const machine = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
+      if (typeof machine !== 'string' || machine.length === 0 || machine.length > 64) {
+        return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>"}: the machine to wake'));
+      }
+      try {
+        const answer = (await callDaemon(configDir(), 'wakePeer', WAKE_TIMEOUT_MS, { peer: machine })) as { ok?: boolean; reason?: string; message?: string };
+        if (answer.ok === true) return reply.code(200).send(answer);
+        const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
+        const status = WAKE_STATUS[reason] ?? 502;
+        return reply.code(status).send(errorBody(status, reason, typeof answer.message === 'string' ? answer.message : 'the daemon did not wake the machine'));
+      } catch (err) {
+        const failure = failureOf(err);
+        return reply.code(failure.status).send(failure);
+      }
+    },
+    { effect: 'sensitive' },
+  );
+
+  /** What is kept here about a peer that did not answer (MACH-250). A daemon older than this module has nothing kept (no store): not an error. Any other failure to read it is told. */
+  const keptListing = async (peer: string, failure: { reason: string; message: string }): Promise<{ page?: unknown; note?: string }> => {
+    let kept: unknown;
+    try {
+      kept = await callDaemon(configDir(), 'remoteRequestsKept', undefined, { peer });
+    } catch (err) {
+      if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) return {};
+      return { note: `what is kept here for it could not be read: ${failureOf(err).error}` };
+    }
+    const page = await keptRemotePage({ kept: kept as KeptAnswer, failure, call: (c, p) => callDaemon(configDir(), c, undefined, p), nowSeconds: Math.floor(Date.now() / 1000) });
+    return page === undefined ? {} : { page };
+  };
+
   /** What both remote listings answer: the peer rows (with the statuses of its sets against the policy THIS machine signed for it), or the failure with its status. */
   const remoteListing = async (reply: ReplyLike, command: string, payload: unknown): Promise<unknown> => {
     try {
@@ -588,7 +634,16 @@ export default function register(ctx: ModuleContextLike): void {
         return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets));
       }
       const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
-      return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list'));
+      const message = typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list';
+      // MACH-250: a peer that cannot be reached (it sleeps) still lists what is kept here for its owner. Only an unreachable peer: a refusal, an old build or a bad signature is
+      // not replaced by a copy (the person must see it).
+      if (reason === 'unreachable' || reason === 'no-answer') {
+        const peer = (payload as { peer: string }).peer;
+        const keptPage = await keptListing(peer, { reason, message });
+        if (keptPage.page !== undefined) return reply.code(200).send(keptPage.page);
+        return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, keptPage.note === undefined ? message : `${message} (${keptPage.note})`));
+      }
+      return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, message));
     } catch (err) {
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);

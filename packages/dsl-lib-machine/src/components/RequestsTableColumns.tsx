@@ -2,6 +2,7 @@ import React from 'react';
 import { lifeLabel, lifeWord } from '@wadeck-app/machine-core/src/lifeStatus.js';
 import { Badge, HorizontalStack, Icon, IconButton, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
 import { partlyAllowed } from '../lib/allowSetFlow.js';
+import { provenanceLabel } from '../lib/setProvenance.js';
 import { allowOffReason } from '../lib/allowOffReason.js';
 import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
@@ -42,6 +43,8 @@ function StateCell({ r, c }: { r: TableRow; c: RequestsTableController }) {
       <Badge label={r.expired ? lifeWord('expired') : partly !== undefined ? lifeWord('partly-allowed') : STATE_LABEL[r.state]} variant={variant} tone="subtle" title={partly !== undefined ? lifeLabel({ state: 'partly-allowed', ...partly }) : r.state === 'refused' && !r.expired ? REFUSED_HINT : undefined} />
       {partly !== undefined && !r.expired && <Text size="xs" tone="muted" text={`${partly.done} of ${partly.of} allowed`} />}
       {r.state === 'waiting' && left !== undefined && !r.expired && <Text size="xs" tone="muted" text={leftText(left)} />}
+      {/* A set that was not read live (MACH-250): not delivered yet, or as of the last read. */}
+      {r.src.kind === 'set' && r.src.item.set.provenance !== undefined && <Text size="xs" tone="muted" text={provenanceLabel(r.src.item.set.provenance, Math.floor(Date.now() / 1000))} />}
     </VerticalStack>
   );
 }

@@ -395,6 +395,15 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
   };
 }
 
+/** Why a peer is listed from what is kept here: `asleep` only when the cause says a wake was tried and got no answer, else `unreachable` (the cause is never guessed). */
+export interface OfflineInfo {
+  kind: 'unreachable' | 'asleep';
+  /** The message of the failed read, as the daemon gave it. */
+  message: string;
+  /** Epoch seconds, this machine's clock: the last good read of the peer. Absent: never read. */
+  cacheAt?: number;
+}
+
 export interface RemoteRequestsPage {
   machine: { uuid: string; name: string };
   policyMode: 'admin' | 'local';
@@ -414,6 +423,8 @@ export interface RemoteRequestsPage {
   chainOk: boolean;
   chainText: string;
   notes: string[];
+  /** Set when the peer did not answer and this page is what is kept here about it (MACH-250): the failure, and when the last good read was. */
+  offline?: OfflineInfo;
 }
 
 /** The answer of a peer to `requests-list`, as rows. The ages use the clock of THIS machine; the seconds left of a held request use the clock of the peer. */

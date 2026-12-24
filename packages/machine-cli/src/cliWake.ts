@@ -107,7 +107,7 @@ export interface WakeEnvOptions {
 }
 
 /** A timer that a signal cancels: the timer is cleared and the promise resolves (no handle left on the event loop). */
-function realSleep(ms: number, signal?: AbortSignal): Promise<void> {
+export function realSleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
     signal?.addEventListener('abort', () => {

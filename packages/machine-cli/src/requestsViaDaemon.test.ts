@@ -1,13 +1,15 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateSigningKeyPair, newRequestsList, signRequestsList } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, markSentSetDelivered, newRequestsList, parseManifest, recordSentSet, signRequestsList } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCommands } from './commands.js';
 import { startMachineDaemon } from './daemonEntry.js';
 import { readMachine } from './identity.js';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
+import { readRemoteCache } from './remoteCacheStore.js';
+import { transactSentSets } from './sentSetsStore.js';
 import { cli, provision } from './testing.js';
 
 // The module backend asks ITS daemon to forward a request that the browser signed with the admin key (decision 74). Here the "browser" is
@@ -174,5 +176,69 @@ describe('remoteRequestsPeek (daemon command for the module backend, no admin ke
   it('reports a peer that cannot be reached with the cause', async () => {
     await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
     expect(await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' })).toMatchObject({ ok: false, reason: 'unreachable' });
+  });
+});
+
+// MACH-250: the last good read of a peer and what this machine asked it for are kept here, so the page can list them when the peer does not answer.
+describe('last-read cache and the kept view (MACH-250)', () => {
+  const manifest = () => {
+    const parsed = parseManifest(JSON.stringify({ v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }] }), 'sh');
+    if (!parsed.ok) throw new Error('invalid');
+    return parsed.manifest;
+  };
+  const record = (state: 'pending-delivery' | 'delivered') =>
+    transactSentSets(a, (data) => {
+      const withOne = recordSentSet(data, { requestId: '5a4e28ba-2fa1-4d3b-a3f4-0123456789ab', target: { uuid: readMachine(b).uuid, name: 'laptop' }, manifest: manifest(), ttl: 86_400, now: Math.floor(Date.now() / 1000) });
+      return { data: state === 'delivered' ? markSentSetDelivered(withOne, { requestId: '5a4e28ba-2fa1-4d3b-a3f4-0123456789ab', setId: '9a4e28ba-2fa1-4d3b-a3f4-0123456789ab', now: Math.floor(Date.now() / 1000) }) : withOne, changed: true, result: undefined };
+    });
+
+  it('a successful signed read is cached for that peer with its time', async () => {
+    const before = Math.floor(Date.now() / 1000);
+    const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
+    expect(r.ok).toBe(true);
+    const cached = readRemoteCache(a).peers[readMachine(b).uuid];
+    expect(cached?.at).toBeGreaterThanOrEqual(before);
+    expect(cached?.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+  });
+
+  it('a successful peek is cached too', async () => {
+    const key = await unlockAdminKey(a, async () => passphrase);
+    signNoticeRecipientsFor(b, { adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminPublicKey: readAdminPin(a).adminPublicKey, selfUuid: readMachine(a).uuid, now: Math.floor(Date.now() / 1000), recipients: [readMachine(a).uuid] });
+    expect((await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' })).ok).toBe(true);
+    expect(readRemoteCache(a).peers[readMachine(b).uuid]?.answer.machine.name).toBe('laptop');
+  });
+
+  it('a failed read leaves the cache as it was', async () => {
+    await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
+    const at = readRemoteCache(a).peers[readMachine(b).uuid]?.at;
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    expect(await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() })).toMatchObject({ ok: false, reason: 'unreachable' });
+    expect(readRemoteCache(a).peers[readMachine(b).uuid]?.at).toBe(at);
+  });
+
+  it('a cache that cannot be written does not hide the answer: the read succeeds and the warning names the file and the fix', async () => {
+    writeFileSync(join(a, 'remote-requests-cache.json'), '{not json');
+    const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
+    expect(r).toMatchObject({ ok: true });
+    if (r.ok) expect(r.warnings?.join(' ')).toMatch(/remote-requests-cache\.json[\s\S]*Delete/);
+  });
+
+  it('remoteRequestsKept: the cached read and the requests sent to the peer, each with its state and time', async () => {
+    await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
+    record('pending-delivery');
+    const kept = makeCommands(a, 'e2e').remoteRequestsKept({ peer: 'laptop' });
+    expect(kept).toMatchObject({ ok: true, peer: { name: 'laptop' }, cache: { answer: { machine: { name: 'laptop' } } }, sent: [{ state: 'pending-delivery', view: { name: 'sbx ssh' } }] });
+  });
+
+  it('remoteRequestsKept: nothing kept is an empty answer, an unknown peer or a wrong payload says so', () => {
+    const commands = makeCommands(a, 'e2e');
+    expect(commands.remoteRequestsKept({ peer: 'laptop' })).toMatchObject({ ok: true, sent: [] });
+    expect(commands.remoteRequestsKept({ peer: 'nas' })).toMatchObject({ ok: false, reason: 'unknown-peer' });
+    expect(commands.remoteRequestsKept({})).toMatchObject({ ok: false, reason: 'bad-payload' });
+  });
+
+  it('remoteRequestsKept: a record that expired is not listed', () => {
+    transactSentSets(a, (data) => ({ data: recordSentSet(data, { requestId: '5a4e28ba-2fa1-4d3b-a3f4-0123456789ab', target: { uuid: readMachine(b).uuid, name: 'laptop' }, manifest: manifest(), ttl: 600, now: Math.floor(Date.now() / 1000) - 5000 }), changed: true, result: undefined }));
+    expect(makeCommands(a, 'e2e').remoteRequestsKept({ peer: 'laptop' })).toMatchObject({ ok: true, sent: [] });
   });
 });

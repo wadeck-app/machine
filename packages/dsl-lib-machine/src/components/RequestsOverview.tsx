@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CompactMultiSelect, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { AllowSet } from '../lib/allowSetFlow.js';
@@ -8,7 +8,9 @@ import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { RemoteUnlockModal } from './RemoteUnlockModal.js';
 import { RequestsControls } from './RequestsControls.js';
+import { agoText } from '../lib/agoText.js';
 import { peerFailureLines } from '../lib/peerFailureLines.js';
+import { peerFailureKind } from '../lib/peerFailureWording.js';
 import { PeerFailureLines } from './PeerFailureLines.js';
 import { NetworkStrip } from './NetworkStrip.js';
 import { useNetworkMachines } from './useNetworkMachines.js';
@@ -86,6 +88,41 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const { peers, remoteState, loaded, showSelf, pages } = data;
   const unlock = useRemoteUnlock(api, remoteState);
 
+  // MACH-250: the Wake button of a machine that did not answer. Only the click of the person sends a wake signal. A wake that got no answer is the proof (its cause says so) that the machine is
+  // asleep or off: that cause then replaces the failure of the read for that machine; a wake that could not be tried is told as it is (no claim about the machine).
+  const [waking, setWaking] = useState<string[]>([]);
+  const [wakeResults, setWakeResults] = useState<Record<string, string>>({});
+  const [wakeCauses, setWakeCauses] = useState<Record<string, string>>({});
+  const failedUuids = data.failures.map((f) => f.peer.uuid).join(',');
+  useEffect(() => {
+    // A machine that answers again is no longer "asleep": its wake cause and result go.
+    const failing = new Set(failedUuids.split(',').filter((u) => u !== ''));
+    setWakeCauses((c) => (Object.keys(c).some((u) => !failing.has(u)) ? Object.fromEntries(Object.entries(c).filter(([u]) => failing.has(u))) : c));
+    setWakeResults((r) => (Object.keys(r).some((u) => !failing.has(u)) ? Object.fromEntries(Object.entries(r).filter(([u]) => failing.has(u))) : r));
+  }, [failedUuids]);
+  const wakeMachine = async (uuid: string): Promise<void> => {
+    const name = peers.find((p) => p.uuid === uuid)?.name ?? 'The machine';
+    setWaking((w) => [...w, uuid]);
+    setWakeResults((r) => ({ ...r, [uuid]: `Sending the wake signal to ${name}: this can take up to 90 s.` }));
+    try {
+      await api.elevate();
+      await api.post('/wake', { machine: uuid });
+      setWakeCauses(({ [uuid]: _gone, ...rest }) => rest);
+      setWakeResults((r) => ({ ...r, [uuid]: `${name} answered the wake signal. Reading its requests...` }));
+      remoteState.refresh();
+    } catch (e) {
+      const message = (e as Error).message;
+      if (peerFailureKind(message) === 'asleep') {
+        setWakeCauses((c) => ({ ...c, [uuid]: message }));
+        setWakeResults(({ [uuid]: _gone, ...rest }) => rest);
+      } else {
+        setWakeResults((r) => ({ ...r, [uuid]: message }));
+      }
+    } finally {
+      setWaking((w) => w.filter((u) => u !== uuid));
+    }
+  };
+
   const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
   // None chosen is every machine. In the row of the filters of the table it has the toolbar height (like the chips and the search).
   const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
@@ -127,7 +164,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       />
       <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
-      <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, message: f.message })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={remoteState.refresh} retrying={remoteState.pulling} />
+      <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, uuid: f.peer.uuid, message: wakeCauses[f.peer.uuid] ?? f.message, ...(f.kept === undefined ? {} : { kept: f.kept.cacheAt === undefined ? {} : { asOf: agoText(Math.floor(Date.now() / 1000) - f.kept.cacheAt) } }) })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={remoteState.refresh} onWake={(uuid) => void wakeMachine(uuid)} waking={waking} wakeResults={wakeResults} retrying={remoteState.pulling} />
 
       <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} badge={sourceErrors?.['requests'] !== undefined ? undefined : data.badge} />
 

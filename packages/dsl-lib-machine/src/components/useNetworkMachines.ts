@@ -34,7 +34,8 @@ export function useNetworkMachines({ peers, reachability, remoteState, held }: N
   const derived = deriveNetwork({
     peers,
     reachability,
-    outcomes: remoteState.loaded?.outcomes.map((o) => ({ peer: o.peer, ok: o.ok, ...(o.ok ? {} : { message: o.message }) })) ?? null,
+    // A machine whose page is only what is kept here (it did not answer) is a failed read for its chip.
+    outcomes: remoteState.loaded?.outcomes.map((o) => (o.ok && o.page.offline !== undefined ? { peer: o.peer, ok: false, message: o.page.offline.message } : { peer: o.peer, ok: o.ok, ...(o.ok ? {} : { message: o.message }) })) ?? null,
     loadedAt: remoteState.loaded?.at ?? null,
     answered: remoteState.answered,
     pulling,

@@ -6,10 +6,14 @@
 // names the next step. A set grants NOTHING: only an admin-signed allow list adds an entry. The admin side of sets (`machine requests` block,
 // `machine admin allow-set`) exists since slice 2; the Requests page card is NOT built, and the output says so (it never implies a page can sign a set).
 
+import { randomUUID } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import {
   ALLOW_SET_TTL,
   allowSetDigest,
+  dropSentSet,
+  markSentSetDelivered,
+  recordSentSet,
   describeSeconds,
   MANIFEST_MAX_BYTES,
   SHELLS,
@@ -34,6 +38,7 @@ import {
 } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { allowSetOnPeer, type AllowSetCall } from './allowSetSend.js';
+import { transactSentSets } from './sentSetsStore.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { msysGuard } from './msysGuard.js';
 import { SELF_ADVICE } from './selfAdvice.js';
@@ -355,12 +360,38 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
   };
   const call = async (input: { kind: 'request'; mode: 'submit' | 'status' } | { kind: 'withdraw'; setId: string }): Promise<AllowSetCall | { ok: false; reason: string; message: string }> => {
+    // MACH-250: a SUBMIT is kept on this machine BEFORE the target is reached (a sleeping target must not hide what was asked of it from the Requests page). A question (--status)
+    // and a withdraw are not kept. A store that cannot be written stops the send: nothing leaves this machine that the page could not show.
+    let requestId: string | undefined;
+    if (input.kind === 'request' && input.mode === 'submit') {
+      requestId = randomUUID();
+      try {
+        const id = requestId;
+        transactSentSets(ctx.configDir, (data) => ({ data: recordSentSet(data, { requestId: id, target: { uuid: peer.peerId, name: peer.name }, manifest: manifest as Manifest, ttl: flags.ttl, ...(flags.why !== undefined ? { why: flags.why } : {}), now: epochSeconds() }), changed: true, result: undefined }));
+      } catch (e) {
+        return { ok: false, reason: 'failed', message: `${(e as Error).message}` };
+      }
+    }
     const opened = await connect();
-    if (!opened.ok) return { ok: false, reason: 'unreachable', message: opened.message };
+    if (!opened.ok) {
+      const kept = requestId === undefined ? '' : ` The request is kept on this machine as pending delivery (the Requests page lists it as such): ${peer.name} does not hold it yet, run the same command again to deliver it.`;
+      return { ok: false, reason: 'unreachable', message: requestId === undefined ? opened.message : opened.message.replace(' Nothing was sent; the set is unchanged.', kept) };
+    }
     try {
       const common = { identity: self.identity, source: self.uuid, target: peer.peerId, peerName: peer.name, now: epochSeconds() };
       if (input.kind === 'withdraw') return await allowSetOnPeer(opened.session, { ...common, kind: 'withdraw', setId: input.setId });
-      return await allowSetOnPeer(opened.session, { ...common, kind: 'request', mode: input.mode, ttl: flags.ttl, manifest: manifest as Manifest, ...(flags.why !== undefined ? { why: flags.why } : {}) });
+      const answered = await allowSetOnPeer(opened.session, { ...common, kind: 'request', mode: input.mode, ttl: flags.ttl, manifest: manifest as Manifest, ...(requestId !== undefined ? { requestId } : {}), ...(flags.why !== undefined ? { why: flags.why } : {}) });
+      if (requestId !== undefined) {
+        const id = requestId;
+        // The peer answered: delivered. A refusal means it holds nothing, so nothing stays pending; no answer or a broken connection leaves it pending (the set may or may not be stored).
+        const kept = !answered.ok && (answered.reason === 'no-answer' || answered.reason === 'unexpected-answer');
+        // No set id in the answer: the peer stored nothing (every command was already allowed), so nothing waits there.
+        if (answered.ok && answered.ack.setId !== undefined) {
+          const setId = answered.ack.setId;
+          transactSentSets(ctx.configDir, (data) => ({ data: markSentSetDelivered(data, { requestId: id, setId, now: epochSeconds() }), changed: true, result: undefined }));
+        } else if (answered.ok || !kept) transactSentSets(ctx.configDir, (data) => ({ data: dropSentSet(data, id), changed: true, result: undefined }));
+      }
+      return answered;
     } catch (e) {
       return { ok: false, reason: 'failed', message: `the request to ${peer.name} failed (${printable((e as Error).message, 300)}): the set may or may not be stored, ask again with --status` };
     } finally {

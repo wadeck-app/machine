@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAllowSets } from './allowSetsStore.js';
+import { readSentSets } from './sentSetsStore.js';
 import { waitEnd } from './batchAllow.js';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
@@ -226,6 +227,35 @@ describe('machine batch-allow <machine> --manifest (send)', () => {
     expect(r.err).toMatch(/laptop|127\.0\.0\.1/);
   });
 
+  // MACH-250: what this machine asked is kept HERE before the peer is reached, so a peer that sleeps never hides it from the page.
+  it('keeps the request on this machine as delivered, with its full entries and the id the target gave the set', async () => {
+    await startTarget();
+    const r = await send();
+    expect(r.code, r.err).toBe(0);
+    const sent = readSentSets(a).sent;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ state: 'delivered', targetName: 'laptop', name: 'task remote', setId: readAllowSets(b).sets[0]?.id });
+    expect((sent[0]?.manifest as { entries: unknown[] }).entries).toHaveLength(3);
+  });
+
+  it('keeps the request as pending delivery when the target cannot be reached, and says so', async () => {
+    const r = await cli(a, ['batch-allow', 'laptop', '--manifest', manifestFile(), '--address', '127.0.0.1:1', '--no-wake', '--shell', SHELL], undefined, { allowLoopbackPeers: true });
+    expect(r.code).toBe(255);
+    const sent = readSentSets(a).sent;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ state: 'pending-delivery', targetName: 'laptop', name: 'task remote' });
+    expect((sent[0]?.manifest as { entries: unknown[] }).entries).toHaveLength(3);
+    expect(r.err).toMatch(/kept on this machine/);
+    expect(r.err).not.toMatch(/Nothing was sent; the set is unchanged/);
+  });
+
+  it('--status asks a question and stores nothing here', async () => {
+    await startTarget();
+    // Nothing was sent before: the target answers "no set" (a failure), and the question must not create a record.
+    await send(['--status']);
+    expect(readSentSets(a).sent).toHaveLength(0);
+  });
+
   it('an unknown machine is a reference error naming the fix', async () => {
     const r = await cli(a, ['batch-allow', 'nowhere', '--manifest', manifestFile(), '--shell', SHELL], undefined, { allowLoopbackPeers: true });
     expect(r.code).toBe(3);
@@ -245,6 +275,8 @@ describe('machine batch-allow --wait', () => {
     expect(r.code, r.err).toBe(0);
     expect(t.clock.sleeps).toBe(0);
     expect(r.out).toMatch(/every command is allowed/i);
+    // Nothing waits on the target (no set was stored): nothing is kept here as a request that waits (MACH-250).
+    expect(readSentSets(a).sent).toHaveLength(0);
     expect(readAllowSets(b).sets).toHaveLength(0);
   });
 

@@ -22,7 +22,7 @@ export const PEER_TOO_OLD_ALLOW_SET = (name: string): string =>
 export type AllowSetCall = { ok: true; ack: AllowSetAck } | { ok: false; reason: string; message: string };
 
 export type AllowSetCallInput = { identity: Pick<SigningKeyPair, 'privateKeyPkcs8'>; source: string; target: string; peerName: string; now: number; timeoutMs?: number } & (
-  | { kind: 'request'; mode: 'submit' | 'status'; ttl: number; manifest: Manifest; why?: string }
+  | { kind: 'request'; mode: 'submit' | 'status'; ttl: number; manifest: Manifest; why?: string; /** Chosen by the caller to keep the request before it is sent (MACH-250). */ requestId?: string }
   | { kind: 'withdraw'; setId: string }
 );
 
@@ -31,7 +31,7 @@ export async function allowSetOnPeer(session: Pick<PeerSession, 'send' | 'next'>
   const timeoutMs = input.timeoutMs ?? ALLOW_SET_ANSWER_TIMEOUT_MS;
   let requestId: string;
   if (input.kind === 'request') {
-    const body = newAllowSetRequest({ source: input.source, target: input.target, mode: input.mode, ttl: input.ttl, manifest: input.manifest, ...(input.why !== undefined ? { why: input.why } : {}), now: input.now });
+    const body = newAllowSetRequest({ source: input.source, target: input.target, mode: input.mode, ttl: input.ttl, manifest: input.manifest, ...(input.requestId !== undefined ? { id: input.requestId } : {}), ...(input.why !== undefined ? { why: input.why } : {}), now: input.now });
     requestId = body.id;
     session.send({ type: 'allow-set-request', request: signAllowSetRequest(body, input.identity.privateKeyPkcs8) });
   } else {

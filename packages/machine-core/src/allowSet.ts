@@ -155,10 +155,10 @@ export interface SignedAllowSetRequest {
   signature: string;
 }
 
-export function newAllowSetRequest(input: { source: string; target: string; mode: Mode; ttl: number; manifest: Manifest; why?: string; now: number; lifetimeSeconds?: number }): AllowSetRequestBody {
+export function newAllowSetRequest(input: { source: string; target: string; mode: Mode; ttl: number; manifest: Manifest; why?: string; now: number; lifetimeSeconds?: number; /** The id of the request, chosen by the caller when it must be kept before the frame is sent (MACH-250). */ id?: string }): AllowSetRequestBody {
   return {
     v: 1,
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     nonce: randomBytes(16).toString('base64url'),
     source: input.source,
     target: input.target,

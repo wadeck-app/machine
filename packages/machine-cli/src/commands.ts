@@ -26,7 +26,9 @@ import { denyRemoteCommand, type DenyOnPeerResult } from './denyRemote.js';
 import { allowSetLocalCommand, type LocalSetsAnswer } from './allowSetLocal.js';
 import { allowSetResolveRemoteCommand, type ResolveOnPeerResult } from './allowSetResolveSend.js';
 import type { Activity, RestartRequest } from './restartGate.js';
-import { remoteRequestsCommand, remoteRequestsPeekCommand, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
+import type { WakeIo } from './cliTypes.js';
+import { wakePeerCommand, type WakePeerAnswer } from './wakeViaDaemon.js';
+import { remoteRequestsCommand, remoteRequestsKeptCommand, remoteRequestsPeekCommand, type KeptRequestsAnswer, type RemoteRequestsAnswer } from './requestsViaDaemon.js';
 import { policyReadCommand, type PolicyReadPageAnswer } from './policyReadViaDaemon.js';
 import { allowedAnswer, type AllowedAnswer } from './allowedAnswer.js';
 import { createAdminLoginService, type AdminLoginAnswer } from './adminLoginFromPage.js';
@@ -115,7 +117,7 @@ function stringField(payload: unknown, field: string): string {
 const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `version` is read only by `status`: a failure to determine it must not break the other commands. */
-export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The writer of the audit log of the running daemon (the chain head is in its memory): the report of a failed admin action goes through it (decision 125). Absent in-process: the report is appended to audit.log under a lock. */ audit?: (entry: Record<string, Json>) => void; /** The log of the running daemon: one line per policy signed from the page, or refused (MACH-143). Absent in-process: no log line. */ log?: (line: string) => void; /** The introduction window of the running daemon (introductionService.ts). Absent in-process: its commands answer that a daemon is needed (the window lives in the memory of the daemon). */ introduction?: () => IntroductionService; /** LAN discovery of the running daemon (discoveryService.ts). */ discovery?: () => DiscoveryService; /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest } } = {}) {
+export function makeCommands(configDir: string, version: string | (() => string), now: () => number = epochSeconds, holds?: HoldTable, reachability?: ReachabilityProbe, hooks: { /** The writer of the audit log of the running daemon (the chain head is in its memory): the report of a failed admin action goes through it (decision 125). Absent in-process: the report is appended to audit.log under a lock. */ audit?: (entry: Record<string, Json>) => void; /** The log of the running daemon: one line per policy signed from the page, or refused (MACH-143). Absent in-process: no log line. */ log?: (line: string) => void; /** The introduction window of the running daemon (introductionService.ts). Absent in-process: its commands answer that a daemon is needed (the window lives in the memory of the daemon). */ introduction?: () => IntroductionService; /** LAN discovery of the running daemon (discoveryService.ts). */ discovery?: () => DiscoveryService; /** The admin machine was renamed from the page (decision 120): the daemon takes the name in its in-memory identity. */ onSelfRenamed?: (name: string) => void; /** The restart after an automatic update (restartGate.ts): what a restart would cut, and restart now or defer. Absent without a daemon. */ restart?: { activity: () => Activity; request: (version: string) => RestartRequest }; /** Tests: the wake plumbing (a fake sender, interfaces and clock) of the Wake button. */ wake?: Partial<WakeIo>; /** Tests: peers on loopback are reachable. */ allowLoopbackPeers?: boolean } = {}) {
   const everyone = (self: MachineIdentity): MachineEntry[] => [{ uuid: self.uuid, name: self.name }, ...loadNetwork(configDir, now()).directory.machines()];
   // ONE login service per daemon: the console login started from the page keeps its state here (the page reads it while the admin confirms in the relay console).
   const adminLogin = createAdminLoginService(configDir);
@@ -361,6 +363,16 @@ export function makeCommands(configDir: string, version: string | (() => string)
     /** The Requests page, remote section (decision 74): forwards a request signed in the browser with the admin key to a peer. Read-only; signs nothing. */
     remoteRequests(payload?: unknown): Promise<RemoteRequestsAnswer> {
       return remoteRequestsCommand(configDir, payload, now());
+    },
+
+    /** The Wake button of the Requests page (MACH-250): the same wake as `machine wake <machine>` for ONE peer, only when the person clicks. The daemon never wakes by itself. */
+    wakePeer(payload?: unknown): Promise<WakePeerAnswer> {
+      return wakePeerCommand(configDir, payload, now(), { ...(hooks.wake !== undefined ? { wake: hooks.wake } : {}), ...(hooks.allowLoopbackPeers === true ? { allowLoopbackPeers: true } : {}) });
+    },
+
+    /** The Requests page when a peer does not answer (MACH-250): the last good read of that peer and what this machine asked it for, from local files only. No connection, no wake. */
+    remoteRequestsKept(payload?: unknown): KeptRequestsAnswer {
+      return remoteRequestsKeptCommand(configDir, payload, now());
     },
 
     /** The page, before a change of ANOTHER machine (MACH-174 D1): forwards the policy-read request the browser signed to the machine and answers with the verified base, or the choice to sign on the last verified copy. Read-only; signs nothing. */

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Checkbox, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { aliasDefineCommand } from '../lib/setTickState.js';
+import { provenanceNote } from '../lib/setProvenance.js';
 import type { AllowSetItem } from './requestRows.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
 import { BlockedSetNote } from './BlockedAllowNote.js';
@@ -31,6 +32,7 @@ export function AllowSetPanel({ item, left, ticks }: AllowSetPanelProps) {
   const nextCommand = `machine admin allow-set ${set.machine.name} ${set.id.slice(0, 8)} --entries ${sel.picked.map((e) => e.index).join(',') || '<numbers>'}`;
   return (
     <VerticalStack gap="gap-1.5" role="group" ariaLabel={`Set of commands ${set.name}`} data-testid="set-card">
+      {set.provenance !== undefined && <Notice variant="default" label={provenanceNote(set.provenance, set.machine.name, Math.floor(Date.now() / 1000))} />}
       {set.statusNote !== undefined && <Notice variant="warning" label={set.statusNote} />}
       {/* What is not ticked is said ONCE; why an entry needs a look is the tooltip of its badge. */}
       {/* The row's own box (left of the table) picks it for the batch bar; these ticks are what Allow signs. Said once, so the two are not confused. */}

@@ -1,0 +1,92 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LocalInterface } from '@wadeck-app/machine-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { makeCommands } from './commands.js';
+import { startMachineDaemon } from './daemonEntry.js';
+import type { InboxTimer } from './inboxLoop.js';
+import { cli, provision } from './testing.js';
+import type { WakeSender } from './wakeSender.js';
+
+// MACH-250: the Wake button of the Requests page. The daemon never wakes by itself; it wakes ONE peer when the person clicks (the same wake as `machine wake <machine>`).
+// Nothing is sent to a network: the sender is a fake, and the "LAN" is a fake interface that shares the subnet of the peer at 127.0.0.1.
+
+const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
+const idleTimer: InboxTimer = { set: () => 0, clear: () => undefined };
+const FAKE_LAN: LocalInterface = { name: 'lo-test', address: '127.0.0.2', netmask: '255.255.255.0', internal: false };
+
+let root: string;
+let a: string;
+let b: string;
+const stoppers: Array<() => Promise<void>> = [];
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'machine-wake-daemon-'));
+  a = join(root, 'a');
+  b = join(root, 'b');
+  await provision(root, a, b, [{ shell: SHELL, command: 'echo hi' }]);
+});
+afterEach(async () => {
+  while (stoppers.length > 0) await stoppers.pop()?.();
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** A fake world: packets are counted, the clock only moves when the code sleeps, and a peer that is asleep fails every attempt with a timeout. */
+function fakeWake(awake: boolean) {
+  let t = 0;
+  const packets: string[] = [];
+  const sender: WakeSender = { send: async (method, _packet, routes) => (packets.push(method), { destinations: routes.map((r) => ({ method, to: method === 'unicast' ? (r.unicast[0] as string) : r.broadcast, from: r.localAddress, ok: true })) }) };
+  return {
+    packets,
+    wake: {
+      sender,
+      interfaces: () => [FAKE_LAN],
+      sleep: async (ms: number, signal?: AbortSignal) => {
+        if (signal !== undefined) {
+          await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+          return;
+        }
+        t += ms;
+      },
+      nowMs: () => t,
+      simulateFailure: () => (awake ? undefined : ('timeout' as const)),
+    },
+  };
+}
+
+describe('wakePeer (daemon command behind the Wake button)', () => {
+  it('refuses an unknown machine and a payload of the wrong shape, with the cause', async () => {
+    const commands = makeCommands(a, 'e2e');
+    expect(await commands.wakePeer({ peer: 'nas' })).toMatchObject({ ok: false, reason: 'unknown-peer' });
+    expect(await commands.wakePeer({})).toMatchObject({ ok: false, reason: 'bad-payload' });
+    expect(await commands.wakePeer(undefined)).toMatchObject({ ok: false, reason: 'bad-payload' });
+  });
+
+  it('a machine with no wake setup is a refusal that names the fix, nothing is sent', async () => {
+    const world = fakeWake(false);
+    const r = await makeCommands(a, 'e2e', undefined, undefined, undefined, { wake: world.wake }).wakePeer({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: false, reason: 'no-wake-setup' });
+    if (!r.ok) expect(r.message).toMatch(/machine peer connect laptop --wake-mac/);
+    expect(world.packets).toEqual([]);
+  });
+
+  it('a machine that already answers is not sent any packet', async () => {
+    const daemon = await startMachineDaemon(b, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', inbox: { timer: idleTimer }, log: () => undefined });
+    stoppers.push(daemon.stop);
+    await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`, '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    const world = fakeWake(true);
+    const r = await makeCommands(a, 'e2e', undefined, undefined, undefined, { wake: world.wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: true, woke: false });
+    expect(world.packets).toEqual([]);
+  });
+
+  it('a machine that does not answer the packets is a failure whose cause says a wake was tried (the proof that it is asleep or off)', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1', '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    const world = fakeWake(false);
+    const r = await makeCommands(a, 'e2e', undefined, undefined, undefined, { wake: world.wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: false, reason: 'no-answer' });
+    if (!r.ok) expect(r.message).toMatch(/magic packet|Wake-on-LAN/i);
+    expect(world.packets.length).toBeGreaterThan(0);
+  });
+});

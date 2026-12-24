@@ -290,3 +290,91 @@ describe('POST /policy-read (a read signed in the browser, forwarded by the daem
     expect(out.body.error).toBe(`because ${reason}`);
   });
 });
+
+// MACH-250: a peer that does not answer (it sleeps) still lists what is kept here for its owner; any other failure stays the failure it is.
+describe('the remote listings when the peer does not answer (kept: last read, requests sent)', () => {
+  const header = { 'x-machine-module': '1' };
+  const signed = { body: { v: 1, id: 'x', nonce: 'n', source: SELF, target: PEER, issuedAt: NOW, expiresAt: NOW + 30 }, signature: 'sig' };
+  const failure = { ok: false, reason: 'unreachable', message: 'cannot reach laptop: cannot connect to "laptop" at 10.0.0.2:4000 (timeout)' };
+  const sentRecord = (() => {
+    const wire = { v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }] };
+    return wire;
+  })();
+  const kept = async () => {
+    const { allowSetDigest, manifestToWire, parseManifest } = await import('@wadeck-app/machine-core');
+    const parsed = parseManifest(JSON.stringify(sentRecord), 'sh');
+    if (!parsed.ok) throw new Error('invalid');
+    const view = { id: '5a4e28ba-2fa1-4d3b-a3f4-0123456789ab', peer: SELF, peerName: 'desktop', digest: allowSetDigest(parsed.manifest), name: 'sbx ssh', createdAt: NOW - 600, expiresAt: NOW + 80_000, declined: [], manifest: manifestToWire(parsed.manifest) };
+    return { ok: true, peer: { uuid: PEER, name: 'laptop' }, self: { uuid: SELF, name: 'desktop' }, now: NOW, sent: [{ state: 'pending-delivery', sentAt: NOW - 600, view }], warnings: [] };
+  };
+
+  it.each([['POST /requests/remote', 'remoteRequests', { machine: 'laptop', request: signed }], ['POST /requests/peek', 'remoteRequestsPeek', { machine: 'laptop' }]])('%s: lists what is kept (200) and says the machine did not answer', async (route, command, body) => {
+    const seen = await withDaemon({ [command]: failure, remoteRequestsKept: await kept(), allowContext: { ok: true, current: null } });
+    const out = await call(routes(), route, { headers: header, body });
+    expect(out.status).toBe(200);
+    expect(out.body.offline).toMatchObject({ kind: 'unreachable', message: failure.message });
+    expect(out.body.sets).toHaveLength(1);
+    expect(out.body.sets[0]).toMatchObject({ name: 'sbx ssh', provenance: { kind: 'pending-delivery' } });
+    expect(seen.map((s) => s.command)).toContain('remoteRequestsKept');
+    expect(seen.find((s) => s.command === 'remoteRequestsKept')?.body).toEqual({ peer: 'laptop' });
+  });
+
+  it('nothing kept: the failure stays the failure (502, its message)', async () => {
+    await withDaemon({ remoteRequestsPeek: failure, remoteRequestsKept: { ...(await kept()), sent: [] } });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(502);
+    expect(out.body.error).toBe(failure.message);
+  });
+
+  it('a daemon older than the module (no kept command): the failure stays the failure', async () => {
+    await withDaemon({ remoteRequestsPeek: failure });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(502);
+    expect(out.body.error).toBe(failure.message);
+  });
+
+  it.each([['not-a-recipient', 403], ['peer-too-old', 502], ['bad-signature', 403]])('a refusal (%s) is never replaced by a copy: the daemon is not asked what is kept', async (reason, status) => {
+    const seen = await withDaemon({ remoteRequestsPeek: { ok: false, reason, message: `because ${reason}` }, remoteRequestsKept: await kept() });
+    const out = await call(routes(), 'POST /requests/peek', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(status);
+    expect(seen.map((s) => s.command)).not.toContain('remoteRequestsKept');
+  });
+});
+
+// MACH-250: the Wake button. The daemon never wakes by itself; this route is the click of the person.
+describe('POST /wake (the person asked to wake one machine)', () => {
+  const header = { 'x-machine-module': '1' };
+
+  it('is declared sensitive (the PIN of app-core): it makes the daemon send packets on the network', () => {
+    expect(routes().get('POST /wake')?.options).toEqual({ effect: 'sensitive' });
+  });
+
+  it('refuses a call that does not come from the pages of the module, and a body without a machine', async () => {
+    await withDaemon({ wakePeer: { ok: true } });
+    expect((await call(routes(), 'POST /wake', { body: { machine: 'laptop' } })).status).toBe(403);
+    const bad = await call(routes(), 'POST /wake', { headers: header, body: { machine: 7 } });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toMatch(/machine/);
+  });
+
+  it('forwards only the machine to the daemon and answers what it answered', async () => {
+    const seen = await withDaemon({ wakePeer: { ok: true, peer: { uuid: PEER, name: 'laptop' }, woke: true, address: '10.0.0.2:4000' } });
+    const out = await call(routes(), 'POST /wake', { headers: header, body: { machine: 'laptop', other: 1 } });
+    expect(seen).toEqual([{ command: 'wakePeer', body: { peer: 'laptop' } }]);
+    expect(out.status).toBe(200);
+    expect(out.body).toMatchObject({ ok: true, woke: true });
+  });
+
+  it.each([
+    ['unknown-peer', 404],
+    ['no-wake-setup', 409],
+    ['no-answer', 504],
+    ['failed', 502],
+  ])('maps the failure "%s" to %i and keeps its message', async (reason, status) => {
+    await withDaemon({ wakePeer: { ok: false, reason, message: `because ${reason}` } });
+    const out = await call(routes(), 'POST /wake', { headers: header, body: { machine: 'laptop' } });
+    expect(out.status).toBe(status);
+    expect(out.body.kind).toBe(reason);
+    expect(out.body.error).toBe(`because ${reason}`);
+  });
+});

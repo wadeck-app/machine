@@ -25,6 +25,8 @@ export interface RemotePage {
   /** The sets of commands the peer holds (absent: a module backend older than the sets). */
   sets?: AllowSet[];
   setsError?: string;
+  /** Set when the machine did not answer and this page is what is kept here about it (MACH-250): the failure it gave, and when its last good read was (epoch seconds, this machine's clock; absent: never read). */
+  offline?: { kind: 'unreachable' | 'asleep'; message: string; cacheAt?: number };
   waiting: Array<{ id: string; peerText: string; peer: string; shell: string; command: string; secondsLeft: number; askedText: string; askedSecondsAgo?: number; countText: string; nextCommand: string; nextWhere: string }>;
   denyNote: string;
   pending: Array<{ peerText: string; peer: string; shell: string; command: string; countText: string; firstSeenText: string; lastSeenText: string; lastSeenAt?: number; nextCommand: string; nextWhere: string }>;

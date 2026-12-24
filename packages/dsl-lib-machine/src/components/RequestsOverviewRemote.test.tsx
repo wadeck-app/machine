@@ -48,6 +48,7 @@ let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
 let remoteAnswer: (machine: string) => unknown;
 let peekAnswer: (machine: string) => unknown;
+let wakeAnswer: unknown;
 const posts = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote');
 const peeks = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek');
 
@@ -57,6 +58,7 @@ beforeEach(() => {
   elevate = vi.fn(async () => undefined);
   remoteAnswer = (machine) => (machine === THINK ? pageOf(THINK, 'thinkcentre', [heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname')]) : pageOf(LAPTOP, 'laptop', []));
   peekAnswer = remoteAnswer;
+  wakeAnswer = { ok: true, woke: true, address: '10.0.0.2:4000' };
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
     if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
@@ -73,6 +75,10 @@ beforeEach(() => {
     // The context of an Allow of a request held on thinkcentre: what the page needs before it asks for the passphrase.
     if (url === `GET /api/modules/machine/allow/${THINK}`) return { ok: true, target: { uuid: THINK, name: 'thinkcentre', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, policyMode: 'admin', adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey, current: null, source: 'the last one signed here', delivery: 'inbox', noticeRecipients: { selfUuid: SELF, current: null } };
     if (url === 'POST /api/modules/machine/deny') return { ok: true };
+    if (url === 'POST /api/modules/machine/wake') {
+      if (wakeAnswer instanceof Error) throw wakeAnswer;
+      return wakeAnswer;
+    }
     throw new Error(`unexpected call ${url}`);
   };
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate, fetcher }, configurable: true, writable: true });
@@ -525,5 +531,77 @@ describe('a card of another machine ticks as a whole (#98)', () => {
     });
     expect(within(card()).getByText('8 min left')).toBeInTheDocument();
     expect(within(card()).getByText('20 s ago')).toBeInTheDocument();
+  });
+});
+
+// MACH-250: a machine that does not answer (it sleeps) must not change what its owner sees of its requests: what was asked of it is listed and approvable, labelled, and Wake is offered.
+describe('a machine that does not answer but whose requests are kept here (MACH-250)', () => {
+  const FAILURE = 'cannot reach thinkcentre: cannot connect to "thinkcentre" at 10.0.0.2:4000 (timeout)';
+  const entry = { index: 1, id: 'a', shell: 'sh', text: 'flow status', kind: 'exact', hintText: 'no hint', status: 'new', pickable: true, selected: true };
+  const keptSet = (provenance: { kind: 'pending-delivery' | 'as-of'; at: number }) => ({
+    id: '9a4e28ba-2fa1-4d3b-a3f4-0123456789ab',
+    name: 'sbx ssh agent forwarding off',
+    peer: SELF,
+    peerText: 'midgard2',
+    digest: 'abcdef012345',
+    secondsLeft: 80_000,
+    askedSecondsAgo: 600,
+    machine: { uuid: THINK, name: 'thinkcentre' },
+    entries: [entry],
+    lookNote: '',
+    provenance,
+  });
+  const offlinePage = (provenance: { kind: 'pending-delivery' | 'as-of'; at: number }, cacheAt?: number) =>
+    pageOf(THINK, 'thinkcentre', [], { sets: [keptSet(provenance)], count: 1, offline: { kind: 'unreachable', message: FAILURE, ...(cacheAt === undefined ? {} : { cacheAt }) } });
+  const nowS = () => Math.floor(Date.now() / 1000);
+
+  it('lists the set that was asked and not delivered, says so, and Allow is offered (it needs the key, like any Allow)', async () => {
+    peekAnswer = (machine) => (machine === THINK ? offlinePage({ kind: 'pending-delivery', at: nowS() - 600 }) : pageOf(LAPTOP, 'laptop', []));
+    render(<RequestsOverview {...props()} />);
+    const item = await findRow('sbx ssh agent forwarding off');
+    expect(within(item).getByText(/Not delivered yet/)).toBeVisible();
+    expect(within(item).getByRole('button', { name: 'Allow' })).toBeEnabled();
+    // The machine is told as not answering, with what is shown meanwhile; it is not "unreachable: its requests are not shown".
+    expect(await screen.findByText(/^thinkcentre did not answer: what you sent it is shown, nothing else is known about it\.$/)).toBeVisible();
+    expect(screen.queryByText(/its requests are not shown/)).toBeNull();
+  });
+
+  it('lists the last good read as of its time', async () => {
+    peekAnswer = (machine) => (machine === THINK ? offlinePage({ kind: 'as-of', at: nowS() - 3 * 3600 }, nowS() - 3 * 3600) : pageOf(LAPTOP, 'laptop', []));
+    render(<RequestsOverview {...props()} />);
+    const item = await findRow('sbx ssh agent forwarding off');
+    expect(within(item).getByText(/As of 3 h ago/)).toBeVisible();
+    expect(await screen.findByText(/^thinkcentre did not answer: its requests are shown as they were 3 h ago, with what you sent it since\.$/)).toBeVisible();
+  });
+
+  it('Wake is the click of the person: nothing is sent before, then the machine and only it, and the page reads again', async () => {
+    peekAnswer = (machine) => (machine === THINK ? offlinePage({ kind: 'pending-delivery', at: nowS() - 600 }) : pageOf(LAPTOP, 'laptop', []));
+    render(<RequestsOverview {...props()} />);
+    const group = await screen.findByRole('group', { name: 'thinkcentre did not answer' });
+    expect(calls.some((c) => c.url === 'POST /api/modules/machine/wake')).toBe(false);
+    const readsBefore = peeks().length;
+    await userEvent.click(within(group).getByRole('button', { name: 'Wake' }));
+    await waitFor(() => expect(calls.filter((c) => c.url === 'POST /api/modules/machine/wake').map((c) => c.body)).toEqual([{ machine: THINK }]));
+    await waitFor(() => expect(peeks().length).toBeGreaterThan(readsBefore));
+  });
+
+  it('a wake that got no answer says what the daemon proved: asleep or off, in plain words, and Wake can be pressed again', async () => {
+    peekAnswer = (machine) => (machine === THINK ? offlinePage({ kind: 'pending-delivery', at: nowS() - 600 }) : pageOf(LAPTOP, 'laptop', []));
+    wakeAnswer = new Error('no answer from "thinkcentre" after 60 s and 3 magic packets. Wake-on-LAN gives no acknowledgement, so this cannot say which step failed');
+    render(<RequestsOverview {...props()} />);
+    const group = await screen.findByRole('group', { name: 'thinkcentre did not answer' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Wake' }));
+    expect(await screen.findByText(/^thinkcentre did not answer a wake signal: it is asleep or off\./)).toBeVisible();
+    expect(within(screen.getByRole('group', { name: 'thinkcentre did not answer' })).getByRole('button', { name: 'Wake' })).toBeEnabled();
+  });
+
+  it('a wake that cannot be tried says why and the fix (no wake setup), without claiming the machine sleeps', async () => {
+    peekAnswer = (machine) => (machine === THINK ? offlinePage({ kind: 'pending-delivery', at: nowS() - 600 }) : pageOf(LAPTOP, 'laptop', []));
+    wakeAnswer = new Error('no MAC address is configured for "thinkcentre": run `machine peer connect thinkcentre --wake-mac aa:bb:cc:dd:ee:ff` on this machine once');
+    render(<RequestsOverview {...props()} />);
+    const group = await screen.findByRole('group', { name: 'thinkcentre did not answer' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Wake' }));
+    expect(await screen.findByText(/no MAC address is configured/)).toBeVisible();
+    expect(screen.queryByText(/asleep or off/)).toBeNull();
   });
 });

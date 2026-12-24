@@ -45,6 +45,12 @@ export interface ProposedAliasRow {
   note?: string;
 }
 
+/** `pending-delivery`: this machine asked and the peer has not answered yet; `as-of`: the last time the peer was known to hold it (epoch seconds, this machine's clock). */
+export interface SetProvenance {
+  kind: 'pending-delivery' | 'as-of';
+  at: number;
+}
+
 export interface SetRow {
   id: string;
   name: string;
@@ -66,6 +72,8 @@ export interface SetRow {
   proposedAliases?: ProposedAliasRow[];
   /** Which entries start unticked and why, in one sentence; empty when none. */
   lookNote: string;
+  /** Where this row comes from when the machine that holds the set did not answer (MACH-250): kept here, not read live. Absent: read live. */
+  provenance?: SetProvenance;
   /** Present when the statuses were computed without the policy of the machine (no admin key here, unreadable policy record): they assume nothing is allowed yet. */
   statusNote?: string;
 }

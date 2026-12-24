@@ -3,11 +3,13 @@
 //
 //   cause (read from the message of the daemon)        kind
 //   cannot connect / no address known / cannot reach   unreachable
+//   a wake signal got no answer                        asleep
 //   too old to list its requests                       too-old
 //   does not list this machine as a recipient          needs-key
 //   the module backend answered with an HTTP error     module
 //   anything else                                      other
 
+import { offlineKindOf } from '@wadeck-app/machine-core/src/deliveryFailure.js';
 import { isTechnical } from './loadFailure.js';
 
 /** A note a machine reports about its own list: kept as the line when it is short and plain (a cut list), else one line naming the machine and the text in the Details. */
@@ -30,7 +32,7 @@ export function joinNames(names: string[], max: number = Number.POSITIVE_INFINIT
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-export type PeerFailureKind = 'unreachable' | 'too-old' | 'needs-key' | 'module' | 'other';
+export type PeerFailureKind = 'unreachable' | 'asleep' | 'too-old' | 'needs-key' | 'module' | 'other';
 
 const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered \d{3}\b/;
 const TOO_OLD = /too old to list|does not know the requests-(?:peek|list) message/;
@@ -46,6 +48,10 @@ export function peerFailureKind(message: string): PeerFailureKind {
   }
   if (NEEDS_KEY.test(message)) {
     return 'needs-key';
+  }
+  // A wake was tried and nothing answered: the only cause that proves a machine asleep or off (a failed connection alone proves nothing).
+  if (offlineKindOf(message) === 'asleep') {
+    return 'asleep';
   }
   if (UNREACHABLE.test(message)) {
     return 'unreachable';

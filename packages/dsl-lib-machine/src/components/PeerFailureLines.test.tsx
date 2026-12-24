@@ -34,3 +34,30 @@ describe('PeerFailureLines (MACH-214)', () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+// MACH-250: a machine that did not answer may be asleep: the person can send the wake signal from its line (the page never does it by itself).
+describe('PeerFailureLines: Wake (MACH-250)', () => {
+  const asleepLines = () => peerFailureLines([{ name: 'thinkcentre', uuid: 'u1', message: 'cannot reach thinkcentre: cannot connect to "thinkcentre"', kept: { asOf: '3 h ago' } }], { self: 'yoga6', unlocked: false });
+
+  it('Wake asks for THAT machine only when clicked, and the line says what is shown meanwhile', async () => {
+    const onWake = vi.fn();
+    render(<PeerFailureLines lines={asleepLines()} onRetry={() => undefined} onWake={onWake} />);
+    const group = screen.getByRole('group', { name: 'thinkcentre did not answer' });
+    expect(within(group).getByText(/shown as they were 3 h ago/)).toBeVisible();
+    expect(onWake).not.toHaveBeenCalled();
+    await userEvent.click(within(group).getByRole('button', { name: 'Wake' }));
+    expect(onWake).toHaveBeenCalledWith('u1');
+  });
+
+  it('while it wakes the button cannot be pressed twice; the result of the last wake is told in place', () => {
+    render(<PeerFailureLines lines={asleepLines()} onRetry={() => undefined} onWake={() => undefined} waking={['u1']} wakeResults={{ u1: 'It answered.' }} />);
+    const group = screen.getByRole('group', { name: 'thinkcentre did not answer' });
+    expect(within(group).getByRole('button', { name: 'Wake' })).toBeDisabled();
+    expect(within(group).getByText('It answered.')).toBeVisible();
+  });
+
+  it('no Wake without a handler (a page that cannot wake offers none)', () => {
+    render(<PeerFailureLines lines={asleepLines()} onRetry={() => undefined} />);
+    expect(screen.queryByRole('button', { name: 'Wake' })).toBeNull();
+  });
+});

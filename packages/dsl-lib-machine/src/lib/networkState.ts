@@ -61,7 +61,7 @@ export interface NetworkMachine {
 const LABELS: Record<NetworkKind, string> = { slow: 'Slow', online: 'Online', offline: 'Offline', unreachable: 'Unreachable', unknown: 'Not read yet' };
 
 // A failed read says its cause, in the words of the failure lines of the page (peerFailureWording.ts).
-const FAILED_LABEL: Record<PeerFailureKind, string> = { unreachable: 'Unreachable', 'too-old': 'Needs update', 'needs-key': 'Needs admin key', module: 'Read failed', other: 'Read failed' };
+const FAILED_LABEL: Record<PeerFailureKind, string> = { unreachable: 'Unreachable', asleep: 'Did not wake', 'too-old': 'Needs update', 'needs-key': 'Needs admin key', module: 'Read failed', other: 'Read failed' };
 
 const make = (base: { uuid: string; name: string; count: number }, kind: NetworkKind, detail: string, seenAt?: number): NetworkMachine => ({
   ...base,
