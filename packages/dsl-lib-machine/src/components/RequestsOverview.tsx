@@ -8,6 +8,8 @@ import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import { RemoteUnlockModal } from './RemoteUnlockModal.js';
 import { RequestsControls } from './RequestsControls.js';
+import { peerFailureLines } from '../lib/peerFailureLines.js';
+import { PeerFailureLines } from './PeerFailureLines.js';
 import { NetworkStrip } from './NetworkStrip.js';
 import { useNetworkMachines } from './useNetworkMachines.js';
 import { RequestsHistory, type HistoryRow } from './RequestsHistory.js';
@@ -125,6 +127,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       />
       <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
+      <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, message: f.message })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={remoteState.refresh} retrying={remoteState.pulling} />
 
       <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} />
 

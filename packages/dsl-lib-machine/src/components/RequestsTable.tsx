@@ -1,5 +1,6 @@
 import React from 'react';
 import { DataTable, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { BAR_ALLOW_OFF, BAR_DENY_OFF } from '../lib/allowOffReason.js';
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS } from '../lib/lifetimeChoice.js';
 import type { StateFilter } from '../lib/requestsTable.js';
 import { emptyTableText } from '../lib/requestsTableText.js';
@@ -70,8 +71,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         emptyMessage={emptyText}
         selectable
         batchActions={[
-          { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: 'Nothing to allow in the selection: a request that ended is over, and a batch needs commands ticked (open its row; renewals start unticked)' },
-          { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: 'None of the selected requests can be denied here' },
+          { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: BAR_ALLOW_OFF },
+          { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: BAR_DENY_OFF },
         ]}
         onBatchAction={c.a.onBatchAction}
         onAction={c.a.onAction}

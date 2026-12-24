@@ -175,8 +175,9 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     peekAnswer = (machine) => (machine === LAPTOP ? new Error('laptop does not list you as a recipient of its request notices, so you may not read its requests without the admin key: on the admin machine run `machine admin notify-to yoga6 <current recipients>` (the list REPLACES the previous one: repeat the current recipients, `machine admin notify-to --list` shows them), or unlock the admin key to list them with a signed request') : remoteAnswerOf(THINK));
     render(<RequestsOverview {...props()} />);
     expect(await screen.findByLabelText(/^laptop: Needs admin key/, undefined, { timeout: 6_000 })).toBeInTheDocument();
-    // The fix (a command) is in the tooltip of the chip only.
-    expect(visibleMatches(/machine admin notify-to/)).toEqual([]);
+    // MACH-214: the line is in place, plain, and the fix is an existing command in a copy block (the whole sentence of the peer stays in the tooltip of the chip).
+    expect(screen.getByText(/^laptop does not send its requests to .*, so they are not shown\. Unlock the admin key to read them now\.$/)).toBeVisible();
+    expect(screen.getByText(/^machine admin notify-to \S+$/)).toBeVisible();
     // The tooltip carries the exact command and tells the list replaces the previous one.
     expect(await hoverTip(screen.getByLabelText(/^laptop: Needs admin key/))).toContain('machine admin notify-to yoga6 <current recipients>');
     await findRow('hostname');
@@ -441,14 +442,15 @@ describe('key unlocked', () => {
 });
 
 describe('what a peer answers', () => {
-  it('an unreachable peer is told by its chip (cause in the label, the whole message in the tooltip only); the other peer is still listed and no failure line is drawn', async () => {
+  it('an unreachable peer is told by its chip (cause in the label, the whole message in the tooltip only); the other peer is still listed and its line (plain, with Retry) is drawn in place (MACH-214)', async () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop" at its pinned address 192.168.1.212:47921 (no answer within 3 s); see: machine peer connect laptop --show') : remoteAnswerOf(THINK));
     await unlockHolder();
     render(<RequestsOverview {...props()} />);
     await findRow('hostname');
     expect(await screen.findByLabelText(/^laptop: Unreachable/, undefined, { timeout: 6_000 })).toBeInTheDocument();
-    expect(screen.queryByText(/its requests are not shown/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    const line = screen.getByRole('group', { name: 'laptop did not answer' });
+    expect(within(line).getByText('laptop is unreachable: its requests are not shown.')).toBeVisible();
+    expect(within(line).getByRole('button', { name: 'Retry' })).toBeEnabled();
     // No address, port, timeout or command in the page: only in the sr-only tooltip of the chip.
     expect(visibleMatches(/192\.168|47921|peer connect|--show/)).toEqual([]);
   }, 120_000);
@@ -460,7 +462,8 @@ describe('what a peer answers', () => {
     render(<RequestsOverview {...props()} />);
     expect(await screen.findByLabelText(/^laptop: Unreachable/, undefined, { timeout: 6_000 })).toBeInTheDocument();
     expect(screen.getByLabelText(/^thinkcentre: Needs update/)).toBeInTheDocument();
-    expect(screen.queryAllByText(/are not shown/)).toHaveLength(0);
+    // Only the unreachable one has a line (MACH-214); too old and read failed are told by their chip.
+    expect(screen.getAllByText(/its requests are not shown/)).toHaveLength(1);
   }, 120_000);
 
   it('a truncated list says how many are shown, and the command text is shown as text (never interpreted)', async () => {

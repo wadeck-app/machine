@@ -12,6 +12,8 @@ import { repeatedAskHint } from '../lib/repeatedAskHint.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { InlineAllow } from './InlineAllow.js';
 import { LabelledStack } from './forks/LabelledStack.js';
+import { GrantList } from './GrantList.js';
+import { grantEntries, hintedLifetime } from '../lib/grantBlock.js';
 
 // The Allow icon of a row, no how-long question: the lifetime is the dropdown "Allow for" of the table header. With the admin key unlocked in this page the policy is signed at once (the panel
 // only shows the progress); locked, the compact passphrase form of the inline Allow shows (the extension: its Sign button). In Safer mode a flagged lifetime (permanent, 30 days, or what the caller
@@ -43,11 +45,15 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
   const repeatedHint = repeatedAskHint(row.countText, lifetimeId);
   const oneLine =row.command.replace(/\s+/g, ' ').trim();
+  // What the caller asked as a lifetime is only reported: the lifetime of this card is the header dropdown (Q4).
+  const askLine = hintedLifetime([row.ask], true).line;
   const shown = oneLine.length > MAX_SHOWN ? `${oneLine.slice(0, MAX_SHOWN)}...` : oneLine;
   return (
     <Card padding="sm">
       <VerticalStack gap="gap-2">
         <Text size="sm" text={`Allow ${shown} on ${machine.name} for ${label}`} />
+        <GrantList machine={machine.name} entries={grantEntries([{ shell: row.shell, command: row.renewal?.entry ?? row.command, ...(row.typed === true ? { typed: true } : {}), ...(row.inputDecl !== undefined ? { input: row.inputDecl } : {}) }])} />
+        {askLine !== undefined && <Text size="xs" tone="muted" data={{ testid: 'lifetime-hint' }} text={askLine} />}
         {/* The header dropdown "Allow for" stays switchable: the hint follows its value. */}
         {repeatedHint !== undefined && <Text size="xs" tone="muted" text={repeatedHint} />}
         {confirmed ? (

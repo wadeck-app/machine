@@ -39,8 +39,13 @@ export type TableRow = RequestEntry & {
   allowOff: string;
   denyable: boolean;
   isSet: boolean;
+  /** A live selection box only when an action can be taken on the row (Allow, or Deny / Hide): the table reads it as its selectable condition. */
+  selectable: boolean;
   src: Src;
 };
+
+/** The tooltip of the disabled box of a row nothing can be done with (one text for every such row). */
+export const NOT_SELECTABLE_REASON = 'Nothing can be done with this row: it ended or is already being answered.';
 
 export const REFUSED_ID = 'refused\u0000';
 
@@ -55,7 +60,7 @@ export const refOfRow = (r: HeldRequestRow): string => r.machine?.uuid ?? 'self'
 // Short on purpose (a narrow column): whole minutes while there are many, seconds only in the last minute.
 export const leftText = (seconds: number): string => (seconds <= 0 ? 'expired' : seconds >= 3600 ? `${Math.floor(seconds / 3600)} h ${Math.floor((seconds % 3600) / 60)} min left` : seconds >= 60 ? `${Math.floor(seconds / 60)} min left` : `${seconds} s left`);
 
-const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, allowOff: '', denyable: false, isSet: false };
+const COMMON = { stateRank: 0, expired: false, showAllow: false, showDeny: false, showDismiss: false, allowable: false, allowOff: '', denyable: false, isSet: false, selectable: false };
 
 export interface RowsInput {
   /** The held rows to show (the answered ones that left are already removed). */
@@ -144,9 +149,9 @@ function refusedRows(i: RowsInput): TableRow[] {
         showAllow: !kept,
         showDeny: !kept && r.notice === undefined,
         showDismiss: !kept && r.notice !== undefined,
-        allowable: rowCanAllow,
+        allowable: !kept && rowCanAllow,
         allowOff: rowCanAllow ? '' : group.allow.note,
-        denyable: true,
+        denyable: !kept,
         src: { kind: 'refused', row: r, group },
       });
     }
@@ -197,4 +202,4 @@ function setRows(i: RowsInput): TableRow[] {
 }
 
 /** Every row of the table: the held requests, then the refused ones, then the sets. */
-export const buildRows = (i: RowsInput): TableRow[] => [...heldRows(i), ...refusedRows(i), ...setRows(i)];
+export const buildRows = (i: RowsInput): TableRow[] => [...heldRows(i), ...refusedRows(i), ...setRows(i)].map((r) => ({ ...r, selectable: r.allowable || r.denyable }));

@@ -1,0 +1,57 @@
+import type { InputDeclaration } from '@wadeck-app/machine-core';
+import { choiceFromAsk, type CallerAsk } from './callerAsk.js';
+import type { BatchRow } from './batchAllow.js';
+import type { LifetimeChoice } from './lifetimeChoice.js';
+
+// What an Allow signs, named the same way for a single request and for the entries of a set (MACH-211, T4): machine, shell, exact text, what a typed template also matches, the stdin rule,
+// then the lifetime. Pure text: no React, no I/O.
+
+/** One entry the signature puts in a policy, as the owner reads it. */
+export interface GrantEntry {
+  shell: string;
+  /** The exact command, or the typed template that is signed. */
+  text: string;
+  /** A typed template: it also matches other commands of the same form. */
+  widened: boolean;
+  /** The line an alias stands for. */
+  expanded?: string;
+  /** The rule on the payload the entry accepts on stdin. */
+  stdin?: InputDeclaration;
+}
+
+export const WIDENING_LINE = 'Also matches other commands of the same form: the parts in <angle brackets> accept any value of that kind.';
+
+/** The distinct entries of a selection (same shell, text and stdin rule once), first seen first. */
+export function grantEntries(rows: ReadonlyArray<Pick<BatchRow, 'shell' | 'command' | 'typed' | 'input'> & { expanded?: string }>): GrantEntry[] {
+  const out: GrantEntry[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const key = JSON.stringify([r.shell, r.command, r.input ?? null]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ shell: r.shell, text: r.command, widened: r.typed === true, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}), ...(r.input !== undefined ? { stdin: r.input } : {}) });
+  }
+  return out;
+}
+
+/** The title of the dialog that signs part of ONE set: "Allow 2 of 5 entries of "name" on machine?". */
+export function setAllowTitle(i: { picked: number; total: number; setName: string; machines: string }): string {
+  return `Allow ${i.picked} of ${i.total} ${i.total === 1 ? 'entry' : 'entries'} of "${i.setName}" on ${i.machines}?`;
+}
+
+const askLifetime = (a: CallerAsk): string | undefined => (a.times !== undefined ? `${a.times} ${a.times === 1 ? 'call' : 'calls'}` : a.for);
+
+/**
+ * What the callers asked for as a lifetime, applied or reported (Q4: the lifetime is the dialog's own, pre-filled from the hint). `chosen`: the owner already picked the lifetime (the bar, the header
+ * dropdown): the ask is only reported. Several different asks, or one the dialog cannot pre-fill, apply nothing and say so. An ask with a reason only says nothing.
+ */
+export function hintedLifetime(asks: ReadonlyArray<CallerAsk | undefined>, chosen: boolean): { choice?: LifetimeChoice; line?: string } {
+  const withLifetime = asks.filter((a): a is CallerAsk => a !== undefined && askLifetime(a) !== undefined);
+  if (withLifetime.length === 0) return {};
+  const words = [...new Set(withLifetime.map((a) => askLifetime(a) as string))];
+  if (chosen) return { line: `The caller${words.length === 1 ? '' : 's'} asked for ${words.join(', ')}. The lifetime below is the one you chose.` };
+  if (words.length > 1) return { line: `The callers asked different lifetimes (${words.join(', ')}): none is applied. Pick one below.` };
+  const choice = choiceFromAsk(withLifetime[0] as CallerAsk);
+  if (choice === undefined) return { line: `The caller asked for ${words[0]}, which cannot be pre-filled: pick a lifetime below.` };
+  return { choice, line: `The caller asked for ${words[0]}: it is pre-filled below. You can change it.` };
+}

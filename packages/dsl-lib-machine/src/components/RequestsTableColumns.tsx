@@ -2,6 +2,7 @@ import React from 'react';
 import { lifeLabel, lifeWord } from '@wadeck-app/machine-core/src/lifeStatus.js';
 import { Badge, HorizontalStack, Icon, IconButton, Text, Tooltip, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
 import { partlyAllowed } from '../lib/allowSetFlow.js';
+import { allowOffReason } from '../lib/allowOffReason.js';
 import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
@@ -71,7 +72,6 @@ const typeColumn: TableColumn<TableRow> = {
   render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
 };
 
-const ALLOW_OFF = 'Allow is not offered for this row: it ended, nothing is ticked in the set, or this machine cannot sign for the machine that holds it';
 const DENY_OFF = 'The request ended: nobody waits for an answer';
 
 const kindOf = (r: TableRow): RowActionKind => (r.src.kind === 'refused' ? (r.showDismiss ? 'notice' : 'refused') : r.src.kind);
@@ -91,7 +91,7 @@ function actionsColumn(c: RequestsTableController): TableColumn<TableRow> {
       );
       return (
         <HorizontalStack align="items-center" justify="justify-end" gap="gap-1">
-          {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : r.allowOff !== '' ? r.allowOff : ALLOW_OFF)}
+          {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : allowOffReason({ expired: r.expired, isSet: r.isSet, canAllow: r.canAllow, to: r.to, allowOff: r.allowOff, src: r.src }))}
           {r.showDismiss && tips.dismiss !== undefined && button('Dismiss', 'x', 'danger-outline', 'dismiss', tips.dismiss)}
           {/* A refused row has nobody to refuse: its button HIDES the row (T5, Q7), named and drawn as such so it is never read as a refusal. The action id stays 'deny'. */}
           {r.showDeny && tips.deny !== undefined && (r.src.kind === 'refused' ? button('Hide', 'archive', 'danger-outline', 'deny', tips.deny) : button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF))}

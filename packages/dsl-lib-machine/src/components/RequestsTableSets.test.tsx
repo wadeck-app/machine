@@ -90,6 +90,21 @@ describe('a set of commands in the batch Allow of the table (real crypto)', () =
     expect(within(row).queryByRole('button', { name: 'Review' })).toBeNull();
   });
 
+  it('MACH-211: the dialog of a set names the grant: n of m entries in the title, the machine, each entry with its shell and text, the stdin rule, and the hints of the callers as an explicit choice', async () => {
+    install();
+    render(<RequestsTable {...propsOf()} />);
+    await userEvent.click(within(rowOf('task remote')).getAllByRole('checkbox')[0] as HTMLElement);
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Allow: Once' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Allow 5 of 5 entries of "task remote" on / });
+    const grant = await within(dialog).findByTestId('grant-list');
+    expect(grant).toHaveTextContent(/^On /);
+    expect(within(grant).getByText('flow status')).toBeVisible();
+    expect(within(grant).getAllByText('Shell: sh').length).toBeGreaterThan(0);
+    expect(within(grant).getAllByTestId('stdin-badge').length).toBeGreaterThan(0);
+    // The entries asked different lifetimes and the owner picked Once in the bar: the asks are reported, the choice is the owner's.
+    expect(await within(dialog).findByTestId('lifetime-hint')).toHaveTextContent(/The callers asked for .*The lifetime below is the one you chose\./);
+  });
+
   it('Allow of a ticked set and a ticked single request signs ONE policy for both, with EVERY entry of the set (ticking a set ticks all, MACH-232), and declines none', async () => {
     install();
     await unlock();

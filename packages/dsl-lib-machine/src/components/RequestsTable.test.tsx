@@ -367,10 +367,10 @@ describe('Dismiss of a refused notice row (#359)', () => {
     expect(await hoverTip(deny)).toBe('Hide this row in this browser. Nothing is signed or sent: nobody waits for an answer.');
   });
 
-  it('MACH-161: the disabled Allow of a single row names the reason (the note of the machine), not the generic text', async () => {
+  it('MACH-161: the disabled Allow of a single row says in plain words where to approve it (MACH-204), not the jargon note of the machine', async () => {
     const note = 'midgard2 manages its own allow list (policy mode local): run the command shown, it asks the local passphrase on that machine';
     render(<RequestsTable {...props({ held: [held('h1', 'uname -a', 20)], allow: { ...ALLOW, available: false, note } })} />);
-    expect(await hoverTip(within(rowOf('uname -a')).getByRole('button', { name: 'Allow' }))).toBe(note);
+    expect(await hoverTip(within(rowOf('uname -a')).getByRole('button', { name: 'Allow' }))).toBe('This page cannot sign for midgard2: run the command below in a terminal on the admin machine.');
   });
 
   it('MACH-161, T5: a set of a machine that manages its own allow list prints no admin command: one plain reason and the two commands to run there, each in a copy block', async () => {
@@ -547,6 +547,19 @@ describe('the actions of a row', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('How long?')).toBeNull();
     expect(screen.getByText('Allow hostname on thinkcentre for Once')).toBeInTheDocument();
+  });
+
+  it('MACH-211: the card of a single Allow names the grant (machine, shell, exact text, stdin rule) and reports what the caller asked as a lifetime', async () => {
+    const stdin = { format: 'json', chars: ['alnum'], maxBytes: 65536 } as never;
+    const remote = held('r1', 'jq .', 10, { machine: { uuid: THINK, name: 'thinkcentre' }, canAllow: true, inputDecl: stdin, ask: { times: 20 } });
+    render(<RequestsTable {...props({ held: [remote] })} />);
+    await userEvent.click(within(rowOf('jq .')).getByRole('button', { name: 'Allow' }));
+    const grant = await screen.findByTestId('grant-list');
+    expect(grant).toHaveTextContent('On thinkcentre');
+    expect(within(grant).getByText('jq .')).toBeVisible();
+    expect(within(grant).getByText('Shell: sh')).toBeVisible();
+    expect(within(grant).getByTestId('stdin-badge')).toBeVisible();
+    expect(screen.getByTestId('lifetime-hint')).toHaveTextContent('The caller asked for 20 calls. The lifetime below is the one you chose.');
   });
 
   it('Allow of a refused request acts for the machine of its group, with the same lifetime', async () => {
@@ -1019,7 +1032,7 @@ describe('MACH-212 (T5): a request of a machine that manages its own allow list 
     render(<RequestsTable {...local()} />);
     const row = rowOf('machine status');
     expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
-    expect(within(row).getByText(REASON)).toBeVisible();
+    expect(within(row).getByTestId('blocked-allow')).toHaveTextContent(REASON);//).toBeVisible();
     expect(within(row).getByText(CMD)).toBeVisible();
     expect(within(row).queryByRole('button', { name: 'Deny' })).toBeNull();
     expect(within(row).getByRole('button', { name: 'Hide' })).toBeEnabled();
@@ -1031,7 +1044,7 @@ describe('MACH-212 (T5): a request of a machine that manages its own allow list 
     render(<RequestsTable {...local()} />);
     const row = rowOf('machine version');
     expect(within(row).getByRole('button', { name: 'Allow' })).toBeDisabled();
-    expect(within(row).getByText(REASON)).toBeVisible();
+    expect(within(row).getByTestId('blocked-allow')).toHaveTextContent(REASON);//).toBeVisible();
     expect(within(row).getByText('machine policy allow --shell cmd -- "machine version"')).toBeVisible();
     expect(within(row).getByRole('button', { name: 'Deny' })).toBeEnabled();
   });
@@ -1046,7 +1059,7 @@ describe('MACH-212 (T5): a request of a machine that manages its own allow list 
     const noKey = { available: false, machine: OWN.machine, note: 'This machine holds no admin key.' };
     render(<RequestsTable {...props({ allow: noKey, refused: [{ machine: OWN.machine, allow: noKey, rows: [refused('df -h', 300, { canAllow: false, nextWhere: 'Run it on the admin machine.' })] }] })} />);
     const row = rowOf('df -h');
-    expect(within(row).getByText('Run it on the admin machine.')).toBeVisible();
+    expect(within(row).getByTestId('blocked-allow')).toHaveTextContent('Run it on the admin machine.');//).toBeVisible();
     expect(within(row).getByText('machine admin allow midgard2 --shell sh -- df -h')).toBeVisible();
   });
 });

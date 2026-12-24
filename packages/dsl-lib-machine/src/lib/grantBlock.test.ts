@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { grantEntries, hintedLifetime, setAllowTitle, WIDENING_LINE } from './grantBlock.js';
+
+// MACH-211 (T4): what an Allow signs, named the same way for a single request and for the entries of a set. Pure text, no React.
+
+const STDIN = { format: 'json', chars: ['alnum'], maxBytes: 65536 } as never;
+
+describe('grantEntries', () => {
+  it('names the shell and the exact text of each entry; an exact command is not widened', () => {
+    expect(grantEntries([{ shell: 'sh', command: 'systemctl status nginx' }])).toEqual([{ shell: 'sh', text: 'systemctl status nginx', widened: false }]);
+  });
+
+  it('a typed template is widened: the entry also matches other commands of the same form', () => {
+    const [e] = grantEntries([{ shell: 'sh', command: 'systemctl status <unit:name(dot)>', typed: true }]);
+    expect(e?.widened).toBe(true);
+    expect(WIDENING_LINE).toMatch(/Also matches other commands of the same form/);
+  });
+
+  it('keeps the stdin rule and the expansion of an alias, and lists a repeated entry once', () => {
+    const rows = [
+      { shell: 'sh', command: '<@logs>', expanded: 'journalctl -n 5', input: STDIN },
+      { shell: 'sh', command: '<@logs>', expanded: 'journalctl -n 5', input: STDIN },
+      { shell: 'cmd', command: '<@logs>' },
+    ];
+    const out = grantEntries(rows);
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ shell: 'sh', expanded: 'journalctl -n 5', stdin: STDIN });
+  });
+});
+
+describe('setAllowTitle', () => {
+  it('says n of m entries of the set and the machine', () => {
+    expect(setAllowTitle({ picked: 2, total: 5, setName: 'flow remote', machines: 'thinkcentre' })).toBe('Allow 2 of 5 entries of "flow remote" on thinkcentre?');
+    expect(setAllowTitle({ picked: 1, total: 1, setName: 'x', machines: 'm' })).toBe('Allow 1 of 1 entry of "x" on m?');
+  });
+});
+
+describe('hintedLifetime: what the callers asked, applied or an explicit choice', () => {
+  it('no ask with a lifetime: nothing to say, nothing applied', () => {
+    expect(hintedLifetime([undefined, { why: 'rerun' }], false)).toEqual({});
+  });
+
+  it('every caller asks the same lifetime: it is pre-filled and the line says so', () => {
+    const r = hintedLifetime([{ for: '1h' }, { for: '1h', why: 'x' }], false);
+    expect(r.choice).toEqual({ kind: '1h', customKind: 'duration', customText: '' });
+    expect(r.line).toBe('The caller asked for 1h: it is pre-filled below. You can change it.');
+  });
+
+  it('different asks: none is applied, the line lists them and says to pick one', () => {
+    const r = hintedLifetime([{ times: 20 }, { for: '7d' }], false);
+    expect(r.choice).toBeUndefined();
+    expect(r.line).toBe('The callers asked different lifetimes (20 calls, 7d): none is applied. Pick one below.');
+  });
+
+  it('an ask the dialog cannot pre-fill is not applied and is said', () => {
+    const r = hintedLifetime([{ for: 'weird' }], false);
+    expect(r.choice).toBeUndefined();
+    expect(r.line).toBe('The caller asked for weird, which cannot be pre-filled: pick a lifetime below.');
+  });
+
+  it('when the owner already chose the lifetime (bar, header), the ask is only reported', () => {
+    const r = hintedLifetime([{ times: 20 }], true);
+    expect(r.choice).toBeUndefined();
+    expect(r.line).toBe('The caller asked for 20 calls. The lifetime below is the one you chose.');
+  });
+});

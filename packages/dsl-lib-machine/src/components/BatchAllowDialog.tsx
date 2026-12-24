@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { HorizontalStack, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AuditNote } from '../lib/adminFailure.js';
 import type { AllowApi, AllowContext, AllowResult } from '../lib/allowFlow.js';
 import { aliasesOfSelection, entryAsBatchRow } from '../lib/allowSetFlow.js';
-import { groupSelection, inputGroups, type BatchRow } from '../lib/batchAllow.js';
+import { groupSelection, type BatchRow } from '../lib/batchAllow.js';
 import { singleRowsOf, type BatchAllowItem, type BatchSetOutcome } from '../lib/batchAllowModel.js';
 import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { BatchReadUnavailableError } from '../lib/policyReadFlow.js';
@@ -12,7 +12,8 @@ import { readOnlyDefaultKind } from '../lib/quickAllow.js';
 import type { AllowSetItem } from './requestRows.js';
 import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
-import { StdinBadge } from './StdinBadge.js';
+import { GrantList } from './GrantList.js';
+import { grantEntries, hintedLifetime, setAllowTitle } from '../lib/grantBlock.js';
 import { untilPhrase } from '../lib/allowDialogText.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { LabelledStack } from './forks/LabelledStack.js';
@@ -66,7 +67,9 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   const selectionOf = (i: AllowSetItem): SetSelection => selections[i.set.id] ?? EMPTY_SELECTION;
   const setRows: BatchRow[] = sets.flatMap((i) => selectionOf(i).picked.map((e) => entryAsBatchRow(i.set, e)));
   const singleRows: BatchRow[] = singleRowsOf(items, entryOf);
-  const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
+  // What the callers asked as a lifetime (Q4): pre-filled when they all agree, said when they differ or when the owner already chose in the bar.
+  const hints = hintedLifetime([...items.map((i) => i.row.ask), ...sets.flatMap((i) => selectionOf(i).picked.map((e) => ({ ...(e.times !== undefined ? { times: e.times } : {}), ...(e.for !== undefined ? { for: e.for } : {}) })))], initialChoice !== undefined);
+  const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? hints.choice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.
   const groups = groupSelection([...singleRows, ...setRows], sets.map((i) => ({ machine: i.set.machine, aliases: aliasesOfSelection(i.set, [], selectionOf(i).aliasPicks) })));
@@ -91,7 +94,8 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       confirmRef.current?.(() => null);
     }
   }, [autoSign, phase.kind]);
-  const title = `Allow ${count} ${count === 1 ? 'request' : 'requests'} on ${machineNames}?`;
+  const onlySet = items.length === 0 && sets.length === 1 ? (sets[0] as AllowSetItem) : undefined;
+  const title = onlySet !== undefined ? setAllowTitle({ picked: selectionOf(onlySet).picked.length, total: onlySet.set.entries.length, setName: onlySet.set.name, machines: machineNames }) : `Allow ${count} ${count === 1 ? 'request' : 'requests'} on ${machineNames}?`;
 
   if (phase.kind === 'loading') {
     return <ConfirmSignModal title={title} details={[]} warning="" needsPassphrase={false} confirmLabel="" onConfirm={() => undefined} onCancel={onClose} notes={['Checking the current policies...']} />;
@@ -141,7 +145,6 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   };
 
   confirmRef.current = confirm;
-  const stdin = inputGroups(groups.flatMap((g) => g.rows));
   const exact = items.every((i) => (entryOf?.(i.row) ?? i.row.command) === i.row.command) && setRows.every((r) => r.typed !== true);
   const notes = [
     ...groups.map((g) => `${g.machine.name}: ${g.entries.length} ${g.entries.length === 1 ? 'entry' : 'entries'}${g.aliases.length > 0 ? ` and the ${g.aliases.length === 1 ? 'definition' : 'definitions'} of ${g.aliases.map((a) => `<@${a.name}>`).join(', ')}` : ''} in one policy.`),
@@ -163,7 +166,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   return (
     <ConfirmSignModal
       title={title}
-      summary={`${count} selected ${count === 1 ? 'request' : 'requests'}, one lifetime for all.`}
+      summary={onlySet !== undefined ? 'One lifetime for every ticked entry.' : `${count} selected ${count === 1 ? 'request' : 'requests'}, one lifetime for all.`}
       consequence={`Every trusted peer may then run ${exact ? (count === 1 ? 'exactly this command' : 'exactly these commands') : 'these commands and every variant of the generic ones'} on ${machineNames} ${untilPhrase(words)}.`}
       folded={
         <VerticalStack gap="gap-1">
@@ -187,22 +190,16 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
       alternative={unreadable?.canSignOnCopy === true ? { label: `Sign on the last verified copy without reading ${unreadable.machines.map((m) => m.target.name).join(', ')}`, retryLabel: 'Read again and allow', onConfirm: (take) => confirm(take, new Set(unreadable.machines.map((m) => m.target.uuid))) } : undefined}
       onCancel={onClose}
     >
-      {/* Visible, not folded: the payload on stdin is part of what this signature allows (one badge per distinct declaration). */}
-      {stdin.length > 0 && (
-        <VerticalStack gap="gap-1">
-          {stdin.map((g) => (
-            <HorizontalStack key={JSON.stringify(g.input)} wrap align="items-center" gap="gap-1.5" data-testid="stdin-group">
-              <StdinBadge decl={g.input} />
-              <Text tone="muted" size="xs" text={`${g.count} ${g.count === 1 ? 'request' : 'requests'}`} />
-            </HorizontalStack>
-          ))}
-        </VerticalStack>
-      )}
       {/* What is signed is read, not ticked, here: the ticks are those of the open row of each set. */}
       {sets.map((i) => (
         <Text key={i.set.id} size="sm" text={`Set "${i.set.name}" from ${i.set.peerText}: ${selectionOf(i).picked.length} of ${i.set.entries.length} entries ticked${selectionOf(i).signedAliases.length > 0 ? ` and ${selectionOf(i).signedAliases.length} ${selectionOf(i).signedAliases.length === 1 ? 'definition' : 'definitions'}` : ''}. The entries you did not tick are marked declined for the caller.`} />
       ))}
-      {sets.length > 0 && <Text size="xs" tone="muted" text="One lifetime for every entry: the hints of the callers are shown on the entries, they are not applied here." />}
+      {/* What is signed, entry by entry and machine by machine, before the lifetime and the passphrase. */}
+      {groups.map((g) => (
+        <GrantList key={g.machine.uuid} machine={g.machine.name} entries={grantEntries(g.rows.map((r) => ({ ...r, command: r.renewal?.entry ?? r.command })))} />
+      ))}
+      {hints.line !== undefined && <Text size="xs" tone="muted" data={{ testid: 'lifetime-hint' }} text={hints.line} />}
+      {sets.length > 0 && hints.line === undefined && <Text size="xs" tone="muted" text="One lifetime for every entry." />}
       <LifetimePicker choice={choice} onChange={setChoice} busy={busy} label="How long?" quiet />
       {repeatedHint !== undefined && <Text size="xs" tone="muted" text={repeatedHint} />}
     </ConfirmSignModal>
