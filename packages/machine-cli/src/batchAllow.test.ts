@@ -69,7 +69,9 @@ describe('machine batch-allow --check (offline)', () => {
   it('says the shell is assumed when neither --shell nor an entry gives one, and how to override it', async () => {
     const r = await cli(dir, ['batch-allow', 'thinkcentre', '--manifest', file('m.json', GOOD), '--check']);
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/shell for the entries without one: (sh|cmd) \(assumed: default of this machine; --shell overrides\)/);
+    expect(r.out).toMatch(/shell for the entries without one: (sh|cmd) \(assumed: default of this machine, for this offline check only; --shell overrides;/);
+    // MACH-248: the platform of the caller is not the one of the target: a real send never assumes it, and the line says what to do.
+    expect(r.out).toContain('a real send never assumes it: give --shell <cmd|ps|bash|sh> or set the default of thinkcentre once with `machine peer connect thinkcentre --shell <shell>`');
   });
 
   it('checks the texts against the shell it resolved (an @ in a fixed word is refused on ps)', async () => {

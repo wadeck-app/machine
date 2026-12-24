@@ -3,12 +3,13 @@
 // Phase P1 has no `--pattern` flag yet: the fix printed is the Allow the owner can already sign (`machine admin allow <machine> -- "<template>"`).
 
 import { resolveRunShell, suggestPattern, SHELLS, type PatternSuggestion, type Shell } from '@wadeck-app/machine-core';
+import { chooseCallShell } from './callShell.js';
 import { connectionOf, resolveTrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { problem, unknownShellProblem, usageFail as printUsage } from './usageFail.js';
 
-type ShellSource = 'flag' | 'peer-default' | 'assumed';
+type ShellSource = 'flag' | 'peer-default' | 'entry' | 'entries-shell' | 'entries-platform' | 'assumed';
 
 /** `--explain-pattern` is offline: these flags are what a REAL run sends or waits for, so they are refused instead of being silently ignored. */
 const RUN_ONLY_FLAGS: Array<[string, (a: CommandContext['args']) => boolean]> = [
@@ -49,13 +50,7 @@ export function patternAllowCommand(machine: string, shell: string, command: str
  * computed from the caller's own command (nothing travels), serves the NEXT call, and its wording is not a contract (decision 168).
  */
 
-function explainText(shell: Shell, source: ShellSource, peerName: string | undefined, command: string, s: PatternSuggestion): string {
-  const shellWhy =
-    source === 'flag'
-      ? '--shell'
-      : source === 'peer-default'
-        ? `default of ${peerName as string}: machine peer connect ${peerName as string} --shell; --shell overrides`
-        : 'assumed: default of this machine; --shell or a machine name overrides';
+function explainText(shell: Shell, shellWhy: string, peerName: string | undefined, command: string, s: PatternSuggestion): string {
   const lines = [`command:  ${command}`, `shell:    ${shell} (${shellWhy})`, `template: ${s.template}`];
   for (const p of s.params) {
     lines.push(`  ${p.label} = ${p.type}  ${JSON.stringify(p.sample)}  ${p.accepts}`);
@@ -104,6 +99,8 @@ export function runExplainPattern(ctx: CommandContext): number {
   }
   let peerName: string | undefined;
   let peerDefault: Shell | undefined;
+  let selfUuid: string | undefined;
+  let peerUuid: string | undefined;
   if (rest[0] !== undefined) {
     // The same local resolution as `run` (the directory of trusted machines and connections.json): no key, no connection.
     const trusted = resolveTrustedPeer(ctx, rest[0], { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.explainPattern);
@@ -115,13 +112,31 @@ export function runExplainPattern(ctx: CommandContext): number {
       return read.exit;
     }
     peerName = trusted.peer.name;
+    peerUuid = trusted.peer.peerId;
+    selfUuid = trusted.self.uuid;
     peerDefault = read.connection?.shell;
   }
-  const chosen = resolveRunShell({ explicit: args.shell, peerDefault, platform: process.platform });
-  const source: ShellSource = chosen.source === 'explicit' ? 'flag' : chosen.source === 'peer-default' ? 'peer-default' : 'assumed';
-  const suggestion = suggestPattern(chosen.shell, command);
+  // A machine name: the shell comes from the target (its default, else what is signed for it); without one, the platform of this machine is assumed and said.
+  let shell: Shell;
+  let shellWhy: string;
+  let source: ShellSource;
+  if (peerName !== undefined && peerUuid !== undefined && selfUuid !== undefined) {
+    const chosen = chooseCallShell(ctx.configDir, selfUuid, { uuid: peerUuid, name: peerName, reference: rest[0] as string }, { explicit: args.shell, peerDefault, command }, (w) => io.stderr(`[warn] ${w}\n`));
+    if (!chosen.ok) {
+      return bad(problem(chosen.cause, chosen.fix, 'nothing was sent: the shell is part of the exact entry'));
+    }
+    shell = chosen.shell;
+    shellWhy = chosen.why;
+    source = chosen.source === 'explicit' ? 'flag' : chosen.source;
+  } else {
+    const chosen = resolveRunShell({ explicit: args.shell, platform: process.platform });
+    shell = chosen.shell;
+    source =chosen.source === 'explicit' ? 'flag' : 'assumed';
+    shellWhy = source === 'flag' ? '--shell' : 'assumed: default of this machine; --shell or a machine name overrides';
+  }
+  const suggestion = suggestPattern(shell, command);
   if (suggestion === undefined) {
-    const message = `no variable part in ${JSON.stringify(command)} that a typed template can stand for (an id, a number or a duration), or the command cannot be allowed as typed: allow the exact command (machine admin allow <machine> --shell ${chosen.shell} -- "<command>")`;
+    const message = `no variable part in ${JSON.stringify(command)} that a typed template can stand for (an id, a number or a duration), or the command cannot be allowed as typed: allow the exact command (machine admin allow <machine> --shell ${shell} -- "<command>")`;
     if (args.json) {
       io.stdout(`${JSON.stringify({ v: 1, ok: false, reason: 'no-variable-token', message }, null, 2)}\n`);
     }
@@ -129,9 +144,9 @@ export function runExplainPattern(ctx: CommandContext): number {
     return EXIT.failure;
   }
   if (args.json) {
-    io.stdout(`${JSON.stringify({ v: 1, ok: true, shell: chosen.shell, shellSource: source, command, source: suggestion.source, template: suggestion.template, params: suggestion.params, unmatched: suggestion.unmatched, accepts: suggestion.accepts, refuses: suggestion.refuses }, null, 2)}\n`);
+    io.stdout(`${JSON.stringify({ v: 1, ok: true, shell, shellSource: source, command, source: suggestion.source, template: suggestion.template, params: suggestion.params, unmatched: suggestion.unmatched, accepts: suggestion.accepts, refuses: suggestion.refuses }, null, 2)}\n`);
   } else {
-    io.stdout(explainText(chosen.shell, source, peerName, command, suggestion));
+    io.stdout(explainText(shell, shellWhy, peerName, command, suggestion));
   }
   return EXIT.ok;
 }

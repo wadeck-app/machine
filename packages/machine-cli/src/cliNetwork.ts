@@ -1,7 +1,7 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { msysGuard } from './msysGuard.js';
-import { askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunShell, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -39,6 +39,7 @@ import { sessionRunnerFor } from './editAccess.js';
 import { runAliasAdmin } from './adminAlias.js';
 import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
+import { chooseCallShell } from './callShell.js';
 import { patternAllowCommand, runExplainPattern } from './runPattern.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, runPeerConnect, stderrSinks, targetFor, wakeSettingsFor } from './cliWake.js';
 import { runRefusalShort, runRefusalText } from './runRefusal.js';
@@ -886,10 +887,14 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   // How this machine reaches the peer (decision 62): pinned addresses win over the relay record, and the type or --wake / --no-wake decides whether a peer that cannot be reached is woken.
   const read = connectionOf(ctx, peer);
   if (!read.ok) return EXIT.peer;
-  // The shell is part of the exact entry: --shell, else the default of this peer on this machine (`machine peer connect <peer> --shell`), else the platform of this machine.
-  const chosen = resolveRunShell({ explicit: args.shell, peerDefault: read.connection?.shell, platform: process.platform });
+  // The shell is part of the exact entry: --shell, else the default of this peer on this machine (`machine peer connect <peer> --shell`), else the shell of the entry signed for the peer (MACH-248),
+  // else the platform of this machine, said as an assumption (and repeated if the run is then refused as not-listed).
+  const chosen = chooseCallShell(configDir, self.uuid, { uuid: peer.peerId, name: peer.name, reference: ref }, { explicit: args.shell, peerDefault: read.connection?.shell, command }, (w) => io.stderr(`[warn] ${w}\n`));
+  if (!chosen.ok) return usageProblemFail(problem(chosen.cause, chosen.fix, 'nothing was sent: the shell is part of the exact entry'));
   const shell: Shell = chosen.shell;
   if (chosen.source === 'peer-default') ctx.out.detail(`shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
+  else if (chosen.source !== 'explicit') ctx.out.detail(`shell ${shell}: ${chosen.why}`);
+  const assumedShell = chosen.source === 'assumed' ? `the shell ${shell} was ${chosen.why}` : undefined;
   const wakeSettings = wakeSettingsFor(ctx, peer, read.connection, (flag) => `machine run ${ref} ${flag} -- <command>`);
   if (!wakeSettings.ok) return usageProblemFail(problem(wakeSettings.message, wakeSettings.fix));
   // run-log: from here the run is recorded, whatever its end
@@ -964,6 +969,8 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     const pending = pendingPolicyLine(configDir, { uuid: peer.peerId, name: peer.name }, { reason: answer.reason, shell, command, selfUuid: self.uuid }, epochSeconds(), (w) => io.stderr(`[warn] ${w}\n`));
     // What the policy signed HERE allows for this machine (local knowledge: the target never sends its list, T-03).
     const listed = answer.reason === 'not-listed' ? refusalListLine(configDir, { uuid: peer.peerId, name: peer.name }, self.uuid, (w) => io.stderr(`[warn] ${w}\n`)) : undefined;
+    // A not-listed refusal under a shell that was only assumed (nothing known of the target): the likely cause, with the exact fix.
+    if (answer.reason === 'not-listed' && assumedShell !== undefined) io.stderr(`[warn] ${assumedShell}\n`);
     const notHeldText = notHeld ? notHeldWarning(peer.name, wait) : undefined;
     const heldNote = notHeldText !== undefined ? [`[warn] ${notHeldText}`] : [];
     // A target older than the ask refuses the 10-key body as malformed (fail closed): say what to do, not just that it is malformed.

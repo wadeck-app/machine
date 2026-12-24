@@ -268,7 +268,7 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
   }
   const aliasCount = summary.items.filter((i) => i.aliases !== undefined).length;
   const n = aliasCount;
-  const shellWhy = source === 'flag' ? '--shell' : 'assumed: default of this machine; --shell overrides';
+  const shellWhy = source === 'flag' ? '--shell' : `assumed: default of this machine, for this offline check only; --shell overrides; a real send never assumes it: give --shell <cmd|ps|bash|sh> or set the default of ${machine} once with \`machine peer connect ${machine} --shell <shell>\``;
   io.stdout(
     [
       `[ok] manifest valid: ${summary.entries} ${summary.entries === 1 ? 'entry' : 'entries'}`,

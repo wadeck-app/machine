@@ -570,6 +570,7 @@ export {
   type WakeTuningField,
 } from './wake.js';
 export { runWakeSequence, type SentStep, type WakeEvent, type WakeOutcome, type WakeSequenceDeps, type WakeSequenceOptions } from './wakeSequence.js';
+export { resolveCallShell, type CallShellInput, type CallShellResult, type CallShellSource } from './runShell.js';
 export { platformOfShell, resolveTargetShell, type TargetShellInput, type TargetShellResult } from './targetShell.js';
 export { findMsysRewrites, msysRewriteLines, type MsysRewrite } from './msysPathRewrite.js';
 export { DEFAULT_NETWORK, NETWORK_NAME_MAX, addNetworkCommand, connectionsFileName, knownNetworks, networkNameProblem, networkOfFileName, unknownNetworkMessage } from './connectionNetworks.js';

@@ -241,7 +241,8 @@ function diagnosedRunner() {
 describe('machine run: the shell comes from --shell, else the default of the peer, else the platform', () => {
   it('REAL INCIDENT: the entry exists under another shell: the refusal says which one works, once, and the caller adds what its policy record allows', async () => {
     const address = await setUp([{ shell: ALT, command: LS }, { shell: ALT, command: 'echo other' }]);
-    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--', 'echo', 'hi']);
+    // --shell given: the entries are not consulted (without it the run would pick ALT by itself, MACH-248).
+    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--shell', SHELL, '--', 'echo', 'hi']);
     expect(r.code).toBe(255);
     expect(r.out).toBe('');
     // The hint of the target, word for word, then nothing that repeats it.
@@ -258,7 +259,7 @@ describe('machine run: the shell comes from --shell, else the default of the pee
 
   it('the refusal of a command that exists nowhere keeps the old advice, plus the list line', async () => {
     const address = await setUp([{ shell: ALT, command: LS }]);
-    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--', 'echo', 'nope']);
+    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--shell', SHELL, '--', 'echo', 'nope']);
     expect(r.code).toBe(255);
     expect(r.err).toContain(`Fix: on the admin machine run: machine admin allow laptop --shell ${SHELL} -- "echo nope"\n`);
     expect(r.err.split('\n').filter((l) => l !== '')).toHaveLength(3);
@@ -289,6 +290,23 @@ describe('machine run: the shell comes from --shell, else the default of the pee
     expect(r.err).not.toContain('refused');
     expect(r.code).toBe(0);
     expect(r.out.trim()).toBe('hi');
+  });
+
+  it('MACH-248: no --shell and no default: the run takes the shell of the entry signed for the peer, not the platform of the caller', async () => {
+    const address = await setUp([{ shell: ALT, command: LS }]);
+    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--', 'echo', 'hi']);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.trim()).toBe('hi');
+    expect(r.details).toContain(`shell ${ALT}: the entry signed for laptop that matches this command is signed for ${ALT}; --shell overrides`);
+  });
+
+  it('MACH-248: nothing known of the target and refused as not-listed: the refusal says the shell was assumed, with the exact fix', async () => {
+    // A policy for the target is signed (so the target can refuse), but this machine holds no record of it: the platform of the caller is assumed.
+    const address = await setUp([{ shell: SHELL, command: 'echo listed' }]);
+    rmSync(join(a, 'policies'), { recursive: true, force: true });
+    const r = await cliLogged(a, ['run', 'laptop', '--no-wait', '--address', address, '--', 'echo', 'hi']);
+    expect(r.code).toBe(255);
+    expect(r.err).toContain(`the shell ${SHELL} was assumed: the platform of this machine, nothing is known of the platform of laptop here; if it differs: machine run laptop --shell <cmd|ps|bash|sh> -- `);
   });
 
   it('the default shell of the peer is used and logged (stdout stays the command output)', async () => {
