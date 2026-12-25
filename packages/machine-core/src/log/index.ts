@@ -2,6 +2,7 @@ export * from './accepted.js';
 export * from './apply.js';
 export * from './ballot.js';
 export * from './certificate.js';
+export * from './commandSignature.js';
 export * from './equivocation.js';
 export * from './memoryStores.js';
 export * from './messages.js';

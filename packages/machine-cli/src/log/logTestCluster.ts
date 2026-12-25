@@ -33,6 +33,8 @@ export interface TestCluster {
   /** Every line the services logged, prefixed by the machine id. */
   logs: string[];
   m: (id: string) => TestMachine;
+  /** The signing keys of the machines (a test can forge or sign as one of them). */
+  keys: Map<string, SigningKeyPair>;
   /** Marks asleep: its handlers are not called and what it sends is not delivered either. */
   sleep: (id: string) => void;
   /** Wakes it, then `start()` (the daemon starts: catch-up). */
@@ -54,6 +56,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     sent: [],
     logs: [],
     m: (id) => machines.get(id)!,
+    keys,
     sleep: (id) => void asleep.add(id),
     restart: (id) => {
       const mach = machines.get(id)!;

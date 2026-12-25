@@ -7,6 +7,8 @@ import {
 
   randomizedBackoffMs,
   TOPIC_PATTERN,
+  checkCommandOrigin,
+  signCommand,
   type AcceptReply,
   type Ballot,
   type CounterStore,
@@ -29,13 +31,13 @@ import type { AppliedOutcome, AppliedState, AppliedStore, DivergentSince, Pendin
 // Restart: the proposals submitted here and not yet applied are kept in <configDir>/log/pending.json and driven again at start() with the same proposalId (a command
 // decided elsewhere meanwhile is found by `findProposal`: no second slot). Crash window of an applier: `started(index)` is persisted BEFORE the call and cleared WITH the
 // cursor; an index found `started` at start-up is called again only when its applier declares `idempotent`, else it is recorded failed (in doubt) and the log goes on.
-// NOT built (v1): membership, compaction, forks, orphan-slot recovery beyond catch-up, command signatures, partitions (two disjoint reached
+// NOT built (v1): membership, compaction, forks, orphan-slot recovery beyond catch-up, partitions (two disjoint reached
 // sets can decide two values for one slot: the user accepted this, D-LOG-10/11).
 
 export interface AppliedCommand {
   index: number;
   proposalId: string;
-  /** The machine that submitted the command, as the command says: NOT authenticated (anyone allowed to send the log topics can name another machine). */
+  /** The machine that submitted the command: authenticated, every voter checked the origin signature over proposalId, origin, topic and args against the key registered for it (a compromised enrolled machine still signs as itself). */
   origin: string;
   /** The machine whose ballot decided the slot (certificate.ballot.proposer): authenticated by the ballot signatures. Can differ from `origin`, and from the submitter when the ballot adopted another proposer's value. */
   proposer: string;
@@ -206,8 +208,7 @@ export class LogNode implements LogService {
       skewSeconds: () => deps.settings().skewBoundSeconds,
       checkCommand: (c) => {
         if (typeof c['topic'] !== 'string' || !TOPIC_PATTERN.test(c['topic'])) return { ok: false, cause: `the command topic ${JSON.stringify(c['topic'])} is not a valid topic`, fix: 'the submitting tool must name a topic matching ' + String(TOPIC_PATTERN) };
-        if (typeof c['origin'] !== 'string' || deps.resolveKey(c['origin']) === undefined) return { ok: false, cause: `the command origin ${JSON.stringify(c['origin'])} is not a machine registered here`, fix: 'the origin must be an enrolled machine: check the admin documents of this machine (`machine list`)' };
-        return { ok: true };
+        return checkCommandOrigin(c, deps.resolveKey);
       },
     });
     this.proposer = new Proposer({ self: deps.self.uuid, counterStore: stores.counter, votingSetFor: () => this.proposerSet, resolveKey: deps.resolveKey });
@@ -232,7 +233,8 @@ export class LogNode implements LogService {
     const max = this.deps.settings().maxCommandBytes;
     if (size > max) throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes, and the 16 KiB message limit): send a reference (an id) and keep the data outside the log`);
     const id = randomUUID();
-    const command = { proposalId: id, topic: cmd.topic, args: (cmd.args ?? null) as Json, origin: this.deps.self.uuid };
+    // signed by this machine as origin: every voter checks it, the applier can trust `origin`
+    const command = signCommand({ proposalId: id, topic: cmd.topic, args: (cmd.args ?? null) as Json, origin: this.deps.self.uuid }, this.deps.self.privateKeyPkcs8);
     const proposal: Proposal = { id, command, reason: 'queued', attempts: 0 };
     this.proposals.set(id, proposal);
     // persisted BEFORE the id is returned: an id the caller holds survives a restart

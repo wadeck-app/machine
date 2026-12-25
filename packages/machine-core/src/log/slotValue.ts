@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { canonicalize, type Json } from '../canonical.js';
 
 // The value decided at one slot: `{ index, prev, at, command }` (ordered-log.md section 4). Pure.
-// `command` is the slot-free signed command; its signature is checked through an injected function (voter `checkCommand`), not here.
+// `command` is the slot-free command signed by its ORIGIN machine (`sig`, commandSignature.ts, MACH-280); the voter checks it through the injected `checkCommand`, not here.
+// A proposer that relays or adopts a command keeps it unchanged, so `sig` verifies on every machine.
 
 export type LogCommand = { proposalId: string; [key: string]: Json };
 
