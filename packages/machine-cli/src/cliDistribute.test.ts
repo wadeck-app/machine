@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { DistributePrediction } from '@wadeck-app/machine-core';
 import { runDistribute } from './cliDistribute.js';
 import type { CommandContext } from './cliTypes.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
@@ -35,16 +36,19 @@ function fakePort(answers: LogResult[], over: Partial<DistributePort> = {}): Fak
     result: async () => answers[Math.min(f.polls++, answers.length - 1)] as LogResult,
     sleep: async (ms) => void (f.clock.ms += ms),
     nowMs: () => f.clock.ms,
+    precheck: () => ({ refused: [], unknown: [] }),
+    status: async () => ({ applied: 0, decided: 0 }),
+    acknowledge: async () => undefined,
     ...over,
   };
   return f;
 }
 
-async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = []): Promise<{ code: number; out: string; err: string }> {
+async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = [], flags: { acknowledge?: true } = {}): Promise<{ code: number; out: string; err: string }> {
   let out = '';
   let err = '';
   const o = createOut({ stdout: (t) => void (out += t), stderr: (t) => void (err += t), detail: () => undefined, logPath: undefined, verbose: false, json });
-  const ctx = { args: { json, passthrough }, rest, io: {}, configDir: dir, env: {}, out: o } as unknown as CommandContext;
+  const ctx = { args: { json, passthrough, ...flags }, rest, io: {}, configDir: dir, env: {}, out: o } as unknown as CommandContext;
   const code = await runDistribute(ctx, fake.port);
   return { code, out, err };
 }
@@ -117,6 +121,51 @@ describe('machine distribute -- <command> (submit and wait)', () => {
   });
 });
 
+describe('pre-check before submit (D-LOG-14)', () => {
+  const prediction = (p: Partial<DistributePrediction>): DistributePrediction => ({ refused: [], unknown: [], ...p });
+
+  it('refuses before submit when a machine would not allow it: exit 1, every machine and its fix, nothing submitted', async () => {
+    const f = fakePort([{ state: 'done' }], {
+      precheck: () => prediction({ refused: [{ name: 'beta', cause: 'sh "<@queue> push x" is not allowed', fix: 'machine admin allow beta --shell sh -- <@queue> push x' }, { name: 'delta', cause: 'unknown command alias <@queue> on delta' }] }),
+    });
+    const r = await runCmd(f);
+    expect(r.code).toBe(1);
+    expect(f.submitted).toEqual([]);
+    expect(r.err).toContain('2 machines would not allow');
+    expect(r.err).toContain('beta: sh "<@queue> push x" is not allowed');
+    expect(r.err).toContain('delta: unknown command alias <@queue> on delta');
+    expect(r.err).toContain('machine admin allow beta --shell sh -- <@queue> push x');
+  });
+
+  it('an unknown machine is a warning with the fix and the command is still submitted', async () => {
+    const f = fakePort([{ state: 'done', index: 1 }], { precheck: () => prediction({ unknown: ['gamma'] }) });
+    const r = await runCmd(f);
+    expect(r.code).toBe(0);
+    expect(f.submitted).toHaveLength(1);
+    expect(r.err).toContain('[warn]');
+    expect(r.err).toContain('gamma');
+    expect(r.err).toContain('Fix:');
+  });
+
+  it('nothing to say: no warning', async () => {
+    const f = fakePort([{ state: 'done', index: 1 }]);
+    const r = await runCmd(f);
+    expect(r.err).toBe('');
+  });
+
+  it('a pre-check that cannot read its data fails loudly and submits nothing', async () => {
+    const f = fakePort([{ state: 'done' }], {
+      precheck: () => {
+        throw new Error('C:/x/allow-cache.json is not valid JSON: delete it');
+      },
+    });
+    const r = await runCmd(f);
+    expect(r.code).toBe(1);
+    expect(f.submitted).toEqual([]);
+    expect(r.err).toContain('allow-cache.json');
+  });
+});
+
 describe('machine distribute result', () => {
   it('prints the state; failed exits 1', async () => {
     const r1 = await run(['result', 'cmd-1'], fakePort([{ state: 'done', index: 4 }]));
@@ -141,5 +190,53 @@ describe('usage', () => {
     expect(a.err).toContain('unknown distribute verb');
     expect(a.err).toContain('Fix:');
     expect((await run([], fakePort([]))).code).toBe(2);
+  });
+});
+
+describe('divergent marker (MACH-283)', () => {
+  const marker = { index: 3, cause: 'disk full', fix: 'repair it. Then: machine distribute status --acknowledge' };
+
+  it('result shows the marker as a warning, whatever the state of the command', async () => {
+    const r = await run(['result', 'cmd-1'], fakePort([{ state: 'done', index: 4, divergent: marker }]));
+    expect(r.code).toBe(0);
+    expect(r.err).toContain('[warn] this machine is DIVERGENT since entry 3: disk full');
+    expect(r.err).toContain('Fix: repair it');
+    const plain = await run(['result', 'cmd-1'], fakePort([{ state: 'done', index: 4 }]));
+    expect(plain.err).toBe('');
+  });
+
+  it('status: caught up, behind by n, divergent or not', async () => {
+    const f = (s: { applied: number; decided: number; divergentSince?: typeof marker }) => fakePort([], { status: async () => s });
+    const a = await run(['status'], f({ applied: 5, decided: 5 }));
+    expect(a.code).toBe(0);
+    expect(a.out).toContain('caught up (entry 5)');
+    expect(a.out).toContain('not divergent');
+    const b = await run(['status'], f({ applied: 5, decided: 8, divergentSince: marker }));
+    expect(b.code).toBe(0);
+    expect(b.out).toContain('behind by 3');
+    expect(b.err).toContain('DIVERGENT since entry 3: disk full');
+    expect(b.err).toContain('Fix: repair it');
+    const j = await run(['status'], f({ applied: 5, decided: 8, divergentSince: marker }), true);
+    expect(JSON.parse(j.out)).toEqual({ applied: 5, decided: 8, divergentSince: marker });
+  });
+
+  it('status --acknowledge clears the marker and says what was cleared; nothing to clear is said too', async () => {
+    const cleared: unknown[] = [];
+    const f = fakePort([], { acknowledge: async () => (cleared.push(1), marker) });
+    const r = await run(['status'], f, false, [], { acknowledge: true });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('divergent marker (since entry 3) cleared');
+    expect(cleared).toHaveLength(1);
+    const none = await run(['status'], fakePort([], { acknowledge: async () => undefined }), false, [], { acknowledge: true });
+    expect(none.code).toBe(0);
+    expect(none.out).toContain('not divergent: nothing to clear');
+  });
+
+  it('--acknowledge belongs to status only; an unreachable daemon is an actionable failure', async () => {
+    expect((await run(['result', 'cmd-1'], fakePort([]), false, [], { acknowledge: true })).code).toBe(2);
+    const down = await run(['status'], fakePort([], { status: async () => { throw new Error('daemon down'); } }));
+    expect(down.code).toBe(1);
+    expect(down.err).toContain('daemon down');
+    expect(down.err).toContain('Fix:');
   });
 });

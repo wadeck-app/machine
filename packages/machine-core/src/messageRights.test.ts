@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, keyId } from './keys.js';
 import {
   acceptMessageRights,
+  ALLOW_SYNC_TOPIC,
   LOG_TOPICS,
   applyMessageRight,
   impliedByEnrolment,
@@ -70,6 +71,14 @@ describe('rightFor', () => {
       for (const t of LOG_TOPICS) expect(impliedByEnrolment(t)).toBe(true);
       for (const t of ['task', 'log', 'log-prepare-x', 'chat']) expect(impliedByEnrolment(t)).toBe(false);
     });
+  });
+
+  // D-LOG-14: the topic that carries the view of an allow list is implied by enrolment too (prediction data, grants nothing).
+  it('allow-sync is implied by enrolment, the 7 log topics stay 7', () => {
+    expect(ALLOW_SYNC_TOPIC).toBe('allow-sync');
+    expect(impliedByEnrolment(ALLOW_SYNC_TOPIC)).toBe(true);
+    expect([...LOG_TOPICS]).toHaveLength(7);
+    expect(impliedByEnrolment('allow-sync-x')).toBe(false);
   });
 
   it('no manifest at all is a refusal that says how to create one', () => {

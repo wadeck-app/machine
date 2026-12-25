@@ -504,6 +504,7 @@ export {
   messageRightsWidenings,
   rightFor,
   LOG_TOPICS,
+  ALLOW_SYNC_TOPIC,
   impliedByEnrolment,
   signMessageRights,
   verifyMessageRights,
@@ -515,6 +516,7 @@ export {
   type RightResult,
   type SignedMessageRights,
 } from './messageRights.js';
+export { allowViewFor, authorizeInShells, predictDistribute, type DistributePrediction, type ShellDecision } from './allowView.js';
 export { openSealed, sealTo } from './seal.js';
 // `verifyDocument` of document.ts is exported as `verifyInboxDocument`: `verifyDocument` above is the low-level signature check.
 export {

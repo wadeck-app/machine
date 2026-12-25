@@ -139,7 +139,9 @@ export function acceptMessageRights(current: SignedMessageRights | undefined, in
  * is registered and not revoked first. What protects a command is the `allow` list of each machine, not this right.
  */
 export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries'] as const;
-export const impliedByEnrolment = (topic: string): boolean => (LOG_TOPICS as readonly string[]).includes(topic);
+/** D-LOG-14: the view of an allow list (prediction data, grants nothing) is implied by enrolment too. */
+export const ALLOW_SYNC_TOPIC = 'allow-sync';
+export const impliedByEnrolment = (topic: string): boolean => topic === ALLOW_SYNC_TOPIC || (LOG_TOPICS as readonly string[]).includes(topic);
 
 export type RightResult = { ok: true } | { ok: false; reason: 'not-allowed'; cause: string; fix: string };
 

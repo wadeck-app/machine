@@ -24,7 +24,7 @@ function fake(answer: LogResult = { state: 'done', index: 3 }): { port: Distribu
   let ms = 0;
   return {
     submitted,
-    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { id: 'cmd-5' }), result: async () => answer, sleep: async (n) => void (ms += n), nowMs: () => ms },
+    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { id: 'cmd-5' }), result: async () => answer, sleep: async (n) => void (ms += n), nowMs: () => ms, precheck: () => ({ refused: [], unknown: [] }) },
   };
 }
 async function run(rest: string[], f: ReturnType<typeof fake>, args: Record<string, unknown> = {}, io: Record<string, unknown> = {}): Promise<{ code: number; out: string; err: string }> {

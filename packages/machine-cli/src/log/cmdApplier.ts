@@ -1,4 +1,4 @@
-import { authorize, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { authorizeInShells, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
@@ -48,9 +48,6 @@ export interface CmdApplierDeps {
   run?: (options: RunOptions) => Promise<RunResult>;
 }
 
-type Decision = ReturnType<typeof authorize>;
-type Allowed = Extract<Decision, { allowed: true }>;
-
 const refuse = (why: string, fix: string): Error => new Error(`${why}. Fix: ${fix}`);
 
 /** The body of a `cmd` command, or the problem. */
@@ -87,30 +84,15 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       if (policy === undefined) throw new Error(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`);
 
       // The same decision function as a request of a peer: expansion with the signed table of THIS node, deny list, the list of the PROPOSER, limits. The first shell that allows it.
-      let decision: Allowed | undefined;
-      let shell: Shell | undefined;
-      let firstRefusal: Decision | undefined;
-      for (const candidate of shells) {
-        const d = authorize(policy, cmd.proposer, { shell: candidate, command: body.text }, deps.now(), (key) => deps.usage.count(key), mode, deps.self.name, platform);
-        if (d.allowed) {
-          decision = d as Allowed;
-          shell = candidate;
-          break;
-        }
-        firstRefusal ??= d;
-        // a block, an unknown alias or an invalid request do not depend on the shell: stop here
-        if (d.reason === 'deny-listed' || d.reason === 'unknown-alias' || d.reason === 'invalid-alias' || d.reason === 'invalid-request') {
-          firstRefusal = d;
-          break;
-        }
-      }
-      if (decision === undefined || shell === undefined) {
-        const r = firstRefusal as Exclude<Decision, { allowed: true }>;
+      const judged = authorizeInShells(policy, cmd.proposer, body.text, shells, deps.now(), (key) => deps.usage.count(key), mode, deps.self.name, platform);
+      if (!judged.allowed) {
+        const r = judged.refusal;
         const fixAllow = mode === 'local' ? `machine policy allow --peer ${proposerName} --shell ${shells[0] as string} -- ${body.text}` : `on the admin machine: machine admin allow ${deps.self.name} --shell ${shells[0] as string} -- ${body.text} (the proposer ${proposerName} must be covered by the list that applies to it on this machine; the same entry is needed on every machine that applies this command)`;
         if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') throw new Error(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`);
         if (r.reason === 'invalid-request') throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters');
         throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow);
       }
+      const { decision, shell } = judged;
 
       // The body: only an entry that declares an input gets a pipe; the rule of the entry decides what it may hold (the same check as a payload of `machine run`)
       let stdin: Uint8Array | undefined;

@@ -20,6 +20,7 @@ const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (ent
 
 /** Prints one result and returns its exit code. `queuedHint`: the line that says how to check a command that is still pending. */
 function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: boolean): number {
+  if (r.divergent !== undefined) warnDivergent(ctx, r.divergent);
   const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.index !== undefined ? { index: r.index } : {}) };
   if (r.state === 'done') {
     // refused: the tool's own rule said no on this machine, the same on every machine: not a failure
@@ -35,8 +36,28 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
   return ctx.out.fail(r.reason ?? 'the command failed', r.fix ?? `machine distribute result ${id}`, EXIT.failure);
 }
 
+function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string): number | undefined {
+  // D-LOG-14: what the other machines said they allow this one, no network. A machine that would refuse stops the submit; one that sent nothing is only a warning
+  // (the apply side of each machine checks anyway).
+  let predicted;
+  try {
+    predicted = port.precheck(ctx.configDir, text);
+  } catch (e) {
+    return ctx.out.fail((e as Error).message, 'fix the file named above, then run the command again', EXIT.failure);
+  }
+  if (predicted.refused.length > 0) {
+    const lines = predicted.refused.map((r) => `  - ${r.name}: ${r.cause}`).join('\n');
+    const fixes = predicted.refused.map((r) => r.fix).filter((f): f is string => f !== undefined);
+    return ctx.out.fail(`${predicted.refused.length} machine${predicted.refused.length === 1 ? '' : 's'} would not allow "${text}" (from the allow lists they sent): nothing was submitted.\n${lines}`, fixes.length > 0 ? fixes.join('\n     ') : 'see the cause of each machine above', EXIT.failure);
+  }
+  if (predicted.unknown.length > 0) {
+    ctx.out.warn(`not checked on ${predicted.unknown.join(', ')}: no allow list received from ${predicted.unknown.length === 1 ? 'it' : 'them'} yet, so the command may be refused there`, `${predicted.unknown.length === 1 ? 'its' : 'their'} daemon sends it when it starts or when its allow list changes (machine daemon); the command is submitted anyway and each machine checks it again`);
+  }
+  return undefined;
+}
+
 /** Submits one command, waits up to `waitSeconds` for the result and prints it. */
-async function submitAndWait(ctx: CommandContext, port: DistributePort, topic: string, args: unknown): Promise<number> {
+async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { text: string; stdin?: string }): Promise<number> {
   let settings;
   try {
     settings = readDistributeSettings(ctx.configDir);
@@ -47,9 +68,11 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, topic: s
   if (!port.daemonRunning(ctx.configDir)) {
     return ctx.out.fail('the daemon is not running: it accepts the commands and applies them in order, so nothing was submitted.', DAEMON_FIX, EXIT.failure);
   }
+  const refused = precheckRefusal(ctx, port, args.text);
+  if (refused !== undefined) return refused;
   let id: string;
   try {
-    id = (await port.submit(ctx.configDir, { topic, args })).id;
+    id = (await port.submit(ctx.configDir, { topic: CMD_TOPIC, args })).id;
   } catch (e) {
     return ctx.out.fail(`the daemon did not accept the command: ${(e as Error).message}`, `${DAEMON_FIX} (check it runs), then retry`, EXIT.failure);
   }
@@ -97,7 +120,7 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   if (size > max) {
     return usageFail(ctx, problem(`the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, bounded by the 16 KiB message). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (16 KiB at most) in log-settings.json on every machine'));
   }
-  return submitAndWait(ctx, port, CMD_TOPIC, args);
+  return submitAndWait(ctx, port, args);
 }
 
 export async function runDistribute(ctx: CommandContext, port: DistributePort): Promise<number> {

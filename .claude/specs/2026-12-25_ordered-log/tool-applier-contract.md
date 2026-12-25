@@ -50,6 +50,14 @@ Limits of this machine, `log-settings.json` (every field optional, a damaged fil
 
 The command topic needs NO message right: only the seven log topics have handlers (`LOG_TOPICS` in `logWiring.ts`) and a command travels inside their payload. The seven log topics need NO message-rights entry either (D-LOG-13): enrolment implies them (`impliedByEnrolment` in machine-core), a revoked or unregistered machine is refused before the check. What protects a command is the `allow` list of each machine, not a message right.
 
+### Pre-check before submit (D-LOG-14)
+
+`machine distribute -- <command>` checks, with no network, whether each other registered machine would allow it, then submits only if none clearly refuses.
+
+- Source: each machine sends every peer the view of what it allows THAT peer (topic `allow-sync`, implied by enrolment, sent on policy install and at daemon start); the receiver keeps the highest `body.version` per sender in `allow-cache.json`. Unsigned, prediction only: the apply side re-checks.
+- Same decision as the apply (`authorizeInShells`, alias expansion with the aliases the view carries). Refused: exit 1, nothing submitted, cause and `machine admin allow <machine> ...` per machine. No view held: warning, submitted anyway.
+- Not predicted: `times` counters, the OS of the target (shells tried are this machine's), a view above 16 KiB (the sender logs it, the receiver sees `unknown`). A stale view stays until a newer version arrives.
+
 ## 6. Not provided
 
 - No claims, no leases, no locks: a "first claim wins" rule is the tool's own state, decided by command order.

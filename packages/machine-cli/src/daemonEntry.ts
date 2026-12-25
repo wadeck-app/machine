@@ -14,7 +14,7 @@ import { readMachine } from './identity.js';
 import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, type Network } from './network.js';
 import { HandledIds } from './handledIds.js';
 import { startInboxLoop, type InboxLoop, type InboxTimer } from './inboxLoop.js';
-import { AUDIT_RETENTION_DAYS, HoldTable, keyId } from '@wadeck-app/machine-core';
+import { ALLOW_SYNC_TOPIC, AUDIT_RETENTION_DAYS, HoldTable, keyId } from '@wadeck-app/machine-core';
 import { networkInterfaces } from 'node:os';
 import { createCategoryReader } from './discoveryCategories.js';
 import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, type DiscoverySocketFactory } from './discoveryService.js';
@@ -49,7 +49,9 @@ import { makeAppMessageDeps } from './appMessageDeps.js';
 import { APP_INBOX_TOPICS, AppMessageHandlers, taskInboxHandler } from './appMessageHandlers.js';
 import { appMessageOutboxFile } from './appMessageOutbox.js';
 import { createWakeForDelivery } from './wakeForDelivery.js';
-import type { AppMessageSenderDeps } from './appMessageSend.js';
+import { sendAppMessage, type AppMessageSenderDeps } from './appMessageSend.js';
+import { acceptAllowView } from './allowCache.js';
+import { syncAllowViews } from './allowSync.js';
 import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from './outboxFlusher.js';
 import { reloadingOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
@@ -151,6 +153,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let outboxFlusher: OutboxFlusher | undefined;
   // The ordered log (log/logService.ts): created with the app-message handlers, started last.
   let logNode: LogNode | undefined;
+  // D-LOG-14: tells every peer what this machine allows it (after a policy or a registration is installed, and at start). Set once the app-message sender exists.
+  let syncAllow: (() => void) | undefined;
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
@@ -229,7 +233,10 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       log,
     }),
     // ordered log: the two local commands of the CLI (`submitViaDaemon`, `resultViaDaemon`, log/logClient.ts)
-    ...logCommands(() => logNode),
+    ...logCommands(() => logNode, (record) => {
+      if (auditLog === undefined) throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+      auditLog.write(record);
+    }),
     },
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
@@ -325,6 +332,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       // A new peer or a new policy applies at once, like for a document of the inbox: no cache delay.
       onInstalled: () => {
         cached = undefined;
+        syncAllow?.();
       },
       onRevocationInstalled: () => {
         cached = undefined;
@@ -412,6 +420,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         return connectPeer(p);
       },
     });
+    // D-LOG-14: the views other machines send of what they allow this one (display and prediction data, grants nothing). A bad payload fails the handler: the sender is told.
+    appHandlers.register(ALLOW_SYNC_TOPIC, (m) => void acceptAllowView(configDir, m.origin, m.payload));
+    syncAllow = (): void => {
+      syncAllowViews({ selfName: self.name, policy: () => network().policy, peers: () => network().directory.machines(), send: (to, payload) => sendAppMessage(senderDeps(), { to, topic: ALLOW_SYNC_TOPIC, payload }), log }).catch((e: unknown) => log(`[warn] allow-sync: ${(e as Error).message}`));
+    };
     // The ordered log (log/): seven topics with their OWN handlers (not the inbox-keeping one); the senders need message rights in the manifest. A corrupt log file throws here, naming it.
     logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log });
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
@@ -561,6 +574,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     outboxFlusher?.start();
     // The ordered log applies and catches up only now: the appliers are registered and the listener is up.
     logNode?.start();
+    // A new or late machine catches up on what each peer allows it.
+    syncAllow?.();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
     updateCheck = startUpdates(configDir, options.version, options.updates, log);
     // The admin page module is offered to app-core after the daemon is up. Never awaited, never a stop: a failure is a log line.
@@ -616,6 +631,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // A new peer or a new policy applies at once too: `machine run` right after `machine admin allow` must not be refused by a cache.
         onInstalled: () => {
           cached = undefined;
+          syncAllow?.();
         },
         log: (line) => log(line),
         // Decision 70: no policy yet (mode admin: it comes through this very inbox) -> the inbox is read every 10 s for the first 5 minutes.

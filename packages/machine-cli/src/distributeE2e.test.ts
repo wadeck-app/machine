@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readAllowViews } from './allowCache.js';
 import { readMachine } from './identity.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
 import { cli, ok } from './testing.js';
@@ -187,6 +188,23 @@ async function installPolicy(n: Name, body: { aliases?: Array<{ name: string; te
   await ok(dirs[n], ['policy', 'install', signed]);
 }
 
+/** Entries decided on one machine (files of its log/decided folder). */
+const decidedCount = (n: Name): number => {
+  try {
+    return readdirSync(join(dirs[n], 'log', 'decided')).filter((f) => /^\d+\.json$/.test(f)).length;
+  } catch {
+    return 0;
+  }
+};
+/** Waits (bounded) until `n` holds the allow view that `from` sent it (D-LOG-14). */
+async function waitView(n: Name, from: Name, ms = 15_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (readAllowViews(dirs[n])[uuidOf(from)] === undefined) {
+    if (Date.now() > end) throw new Error(`${n} did not receive the allow view of ${from} within ${ms} ms: the allow-sync of the daemon of ${from} did not arrive`);
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
 const runCmd = (n: Name, text: string, stdin?: string) =>
   cli(dirs[n], ['distribute', ...(stdin === undefined ? [] : ['--stdin']), '--json', '--', ...text.split(' ')], undefined, stdin === undefined ? undefined : { readStdin: async () => Buffer.from(stdin), stdinIsTty: false });
 type Doc = { id: string; state: string; kind?: string; reason?: string; fix?: string; index?: number };
@@ -227,7 +245,7 @@ describe('replicated alias command between three real daemons (D-LOG-12)', () =>
     expect(seenOn('carol').map((s) => s.origin)).toEqual([uuidOf('desktop'), uuidOf('laptop')]);
   }, 120_000);
 
-  it('scenario 5: a machine without the alias, and a machine that does not allow the PROPOSER, record failed with the fix; the others applied', async () => {
+  it('scenario 5: the pre-check refuses before submit when a machine that sent its allow list would not allow the command: exit 1, every machine and its fix, nothing decided', async () => {
     const probe = `node ${slash(writeProbe())}`;
     const alias = [{ name: 'probe', text: probe }];
     const cmds = ['<@probe> apply d1', '<@probe> apply c1'];
@@ -236,24 +254,53 @@ describe('replicated alias command between three real daemons (D-LOG-12)', () =>
     await installPolicy('laptop', { aliases: alias, defaults: [], peers: { carol: cmds } });
     await installPolicy('carol', { defaults: ['echo unused'] });
     for (const n of NAMES) await start(n);
-    const d1 = JSON.parse((await runCmd('desktop', '<@probe> apply d1')).out) as Doc;
-    const c1 = JSON.parse((await runCmd('carol', '<@probe> apply c1')).out) as Doc;
-    // desktop proposed d1: allowed on desktop (default list), NOT allowed on laptop (desktop has no list there), unknown alias on carol
-    expect(await outcome('desktop', d1.id)).toMatchObject({ state: 'done' });
-    const onLaptop = await outcome('laptop', d1.id);
+    // each daemon sends its view at start: the submitter holds both before it submits
+    await waitView('desktop', 'laptop');
+    await waitView('desktop', 'carol');
+    const before = NAMES.map(decidedCount);
+    const r = await runCmd('desktop', '<@probe> apply d1');
+    expect(r.code, r.out).toBe(1);
+    expect(r.err).toContain('2 machines would not allow');
+    expect(r.err).toMatch(/laptop: .*not allowed/s);
+    expect(r.err).toContain('machine admin allow laptop');
+    expect(r.err).toMatch(/carol: unknown command alias <@probe> on carol.*machine admin cmd-alias set carol probe/s);
+    // nothing was submitted: no slot decided on any machine, nothing applied
+    expect(NAMES.map(decidedCount)).toEqual(before);
+    expect(before).toEqual([0, 0, 0]);
+    for (const n of NAMES) expect(seenOn(n)).toEqual([]);
+  }, 120_000);
+
+  it('scenario 6: a machine whose view the submitter does not hold (asleep) is only a warning; when it starts, its apply records failed with the fix; the others applied', async () => {
+    const probe = `node ${slash(writeProbe())}`;
+    const alias = [{ name: 'probe', text: probe }];
+    const cmds = ['<@probe> apply d1', '<@probe> apply c1'];
+    // desktop: everybody; laptop: ONLY carol has its own list there (so it does not allow desktop); carol: alias and everybody
+    await installPolicy('desktop', { aliases: alias, defaults: cmds });
+    await installPolicy('laptop', { aliases: alias, defaults: [], peers: { carol: cmds } });
+    await installPolicy('carol', { aliases: alias, defaults: cmds });
+    // laptop is asleep: desktop never receives its view
+    await start('desktop');
+    await start('carol');
+    await waitView('desktop', 'carol');
+    const d1 = await runCmd('desktop', '<@probe> apply d1');
+    expect(d1.code, d1.err).toBe(0);
+    expect(d1.err).toMatch(/\[warn\] not checked on laptop/);
+    const d1Doc = JSON.parse(d1.out) as Doc;
+    expect(await outcome('desktop', d1Doc.id)).toMatchObject({ state: 'done' });
+    expect(await outcome('carol', d1Doc.id)).toMatchObject({ state: 'done' });
+    // laptop wakes, catches up and applies d1: desktop is not allowed there
+    await start('laptop');
+    const onLaptop = await outcome('laptop', d1Doc.id);
     expect(onLaptop.state).toBe('failed');
     expect(onLaptop.reason).toMatch(/not allowed here.*proposer desktop.*laptop/s);
     expect(onLaptop.reason).toMatch(/Fix: .*machine admin allow laptop/s);
-    const onCarol = await outcome('carol', d1.id);
-    expect(onCarol.state).toBe('failed');
-    expect(onCarol.reason).toMatch(/unknown command alias <@probe> on carol.*machine admin cmd-alias set carol probe/s);
-    // carol proposed c1: desktop (default list) and laptop (its own list for carol) apply it; carol itself still has no alias
-    expect(await outcome('desktop', c1.id)).toMatchObject({ state: 'done' });
-    expect(await outcome('laptop', c1.id)).toMatchObject({ state: 'done' });
-    expect((await outcome('carol', c1.id)).state).toBe('failed');
+    // carol proposes c1: the own list of carol on laptop allows it
+    const c1 = await runCmd('carol', '<@probe> apply c1');
+    expect(c1.code, c1.err).toBe(0);
+    const c1Doc = JSON.parse(c1.out) as Doc;
+    for (const n of NAMES) expect(await outcome(n, c1Doc.id), n).toMatchObject({ state: 'done' });
     expect(seenOn('desktop').map((s) => s.args[1])).toEqual(['d1', 'c1']);
     expect(seenOn('laptop').map((s) => s.args[1])).toEqual(['c1']);
     expect(seenOn('laptop')[0]).toMatchObject({ proposer: uuidOf('carol'), index: '2' });
-    expect(seenOn('carol')).toEqual([]);
   }, 120_000);
 });
