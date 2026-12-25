@@ -80,7 +80,10 @@ export function aliasInUseMessage(name: string, uses: readonly CommandAliasUse[]
 /** The definitions of a policy for `machine allowed`: the full text and how many entries use each. */
 export function aliasListLines(view: readonly CommandAliasView[], indent: string): string[] {
   if (view.length === 0) return [`${indent}(no command alias)`];
-  return view.map((a) => `${indent}<@${a.name}> = ${a.text}  (${a.uses === 0 ? 'not used' : `used by ${plural(a.uses, 'entry', 'entries')}`})`);
+  return view.flatMap((a) => [
+    `${indent}<@${a.name}> = ${a.text}  (${a.uses === 0 ? 'not used' : `used by ${plural(a.uses, 'entry', 'entries')}`})`,
+    ...(a.warning === undefined ? [] : [`${indent}  [warn] <@${a.name}>: ${a.warning}`]),
+  ]);
 }
 
 /**

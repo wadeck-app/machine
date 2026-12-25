@@ -86,3 +86,13 @@ The REMOTE transport plugins exist (task: `plugins/machine` / `TaskWire`, `task/
 - `skipped` does not exist as a state: not allowed / unknown alias are `failed`.
 - Body is UTF-8 text only (carried in JSON).
 - Not verified: `machine log` / `requests` display of the `accepted` audit lines (`via: ordered-log`); the `catchup` flag after a restart with decided-but-unapplied entries (only the live/fetch cases are tested); a real run on Linux/macOS.
+
+## 10. Program path of an alias: junction rule
+
+The program (first word) of an alias text must be one fixed word: letters, digits and `. _ / : @ + -`. No space (the text is split on spaces), no `~` (8.3 name), no `\`. Anything else never matches a typed entry.
+
+- `machine admin cmd-alias set` and `machine policy cmd-alias set` refuse such a program before the question and the passphrase (`aliasProgramProblem`, machine-core) and print the link to create and the text to use instead. Windows: `mklink /J C:\ProgramData\machine\nodejs "C:\Program Files\nodejs"`, then `C:/ProgramData/machine/nodejs/node.exe ...`. Unix: a symbolic link from `/opt/machine/<name>` to the real folder.
+- `cmd-alias list` and the `admin allow` review print a `[warn]` under an already signed alias that breaks the rule; nothing is refused there.
+- Task and queue aliases follow this rule: the text names the link, never the real path.
+- Not covered: a link target writable by a non-admin user (it replaces the program the admin approved).
+- Heuristic: a space is detected only in a Windows drive path (`C:/...`).

@@ -85,6 +85,11 @@ describe('aliasListLines', () => {
     expect(text).toContain(`<@flow> = ${FLOW}  (used by 2 entries)`);
     expect(text).toContain('<@sbx> = /usr/bin/sbx  (not used)');
   });
+  it('prints the warning of an alias whose program can never match, under it', () => {
+    const lines = aliasListLines([{ name: 'q', text: 'C:/PROGRA~1/nodejs/node.exe', uses: 0, warning: 'the program is bad' }], '  ');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toBe('    [warn] <@q>: the program is bad');
+  });
   it('says there is none', () => {
     expect(aliasListLines([], '  ')).toEqual(['  (no command alias)']);
   });

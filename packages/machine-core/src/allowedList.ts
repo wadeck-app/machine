@@ -1,3 +1,4 @@
+import { aliasProgramProblem } from './aliasProgram.js';
 import type { CommandAlias } from './commandAlias.js';
 import { describeLimits } from './lifetime.js';
 import { denyText, entryExpansion, entryKey, entryText, isTyped, isTypedDeny, type DenyEntry, type PolicyBody, type PolicyEntry, type Shell } from './policy.js';
@@ -85,6 +86,8 @@ export interface CommandAliasView {
   name: string;
   text: string;
   uses: number;
+  /** The program of the text can never match a typed entry (aliasProgramProblem): a warning, an alias signed before this rule is never refused. */
+  warning?: string;
 }
 
 /** The command aliases of a body in the signed order (sorted by name); empty when it has none. Read-only. */
@@ -95,5 +98,8 @@ export function commandAliasView(body: Pick<PolicyBody, 'defaults' | 'peers' | '
   for (const entry of entries) {
     for (const name of entryExpansion(entry, table)?.uses ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return table.map((a): CommandAliasView => ({ name: a.name, text: a.text, uses: counts.get(a.name) ?? 0 }));
+  return table.map((a): CommandAliasView => {
+    const warning = aliasProgramProblem(a.text);
+    return { name: a.name, text: a.text, uses: counts.get(a.name) ?? 0, ...(warning === undefined ? {} : { warning }) };
+  });
 }
