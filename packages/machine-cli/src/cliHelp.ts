@@ -108,7 +108,7 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow',
-        usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>]] -- <command...> | allow <machine> --prune-expired [--out <file>]',
+        usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>[,<n>...]]] -- <command...> | allow <machine> --prune-expired [--out <file>] | allow <machine> --max-entries <n> [--out <file>]',
         text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed',
         options: [
           '--allow-msys-paths   sign a text that REALLY names the Git for Windows folder (C:/Program Files/Git/...); without it such a text is refused: Git Bash on Windows rewrites an argument "/Users/me/x" into that folder before machine starts (fix: MSYS_NO_PATHCONV=1 before the command, or a doubled leading slash)',
@@ -128,6 +128,10 @@ const GROUPS: GroupHelp[] = [
           '--list   show what is allowed on the machine, numbered (no command)',
           '--remove   withdraw the command (by its text, --shell narrows it) or --index <n>, the number shown by --list or `machine allowed`. For a machine known to hold restrictions, a removal by text is ONE signed increment sent WITHOUT reading the machine (every shell when --shell is absent; it needs no base version and reaches a sleeping machine); --index, --out and a text with <@alias> need the list, so they go as a whole policy built on a read (said). `machine admin policy ops <machine>` shows what became of it',
           '--prune-expired   sign the policy WITHOUT its expired entries and nothing else (no command; y/N and passphrase as for an allow); every allow already drops them before the 16 KiB size check and says how many',
+          '--index <n>,<n>,...   with --remove: several entries leave in ONE signature, by the numbers --list shows',
+          '--max-entries <n>   how many entries ONE list of the policy may hold: 201 to 1000 (default 200; 200 resets)',
+          'max-entries   signs a whole policy at version 7: an older build refuses it by name and keeps its list',
+          'max-entries   on such a build run `machine cli update`; the 64 KiB sealed policy stays the real limit',
         ],
         examples: [
           'machine admin allow laptop -- "ipconfig /all"',
@@ -138,6 +142,8 @@ const GROUPS: GroupHelp[] = [
           'machine admin allow laptop --list',
           'machine admin allow laptop --remove --index 2',
           'machine admin allow laptop --prune-expired',
+          'machine admin allow laptop --max-entries 500',
+          'machine admin allow laptop --remove --index 176,175,31',
         ],
       },
       {

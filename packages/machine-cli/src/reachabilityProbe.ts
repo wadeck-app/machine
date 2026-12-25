@@ -59,6 +59,8 @@ export interface ReachabilitySnapshot {
 export interface ReachabilityProbe {
   /** Marks that somebody wants the answer (starts the probing when it was idle) and returns what is known now; never waits for the network. */
   ask(): ReachabilitySnapshot;
+  /** Probes ONE trusted machine now (a wake just worked: do not wait for the next round) and updates what `ask` returns. False when that machine is not trusted (nothing is probed). */
+  refreshPeer(uuid: string): Promise<boolean>;
   /** Resolves when the probing in progress (and its scheduling) is over. Tests, and the one-shot form of the CLI. */
   settled(): Promise<void>;
   stop(): void;
@@ -190,6 +192,14 @@ export function createReachabilityProbe(deps: ReachabilityProbeDeps): Reachabili
           return { ...base, state: 'not-direct', checkedAt: known.checkedAt, ...(seen > 0 ? { lastSeenAt: seen } : {}), ...(known.cause !== undefined ? { cause: known.cause } : {}) };
         }),
       };
+    },
+    async refreshPeer(uuid) {
+      const entry = deps.peers().slice(0, PROBE_MAX_PEERS).find((p) => p.peer.peerId === uuid);
+      if (entry === undefined) {
+        return false;
+      }
+      await probeOne(entry);
+      return true;
     },
     async settled() {
       // A round may schedule the next one: wait for the one in progress only.

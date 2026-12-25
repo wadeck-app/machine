@@ -84,7 +84,7 @@ describe('nextPolicyBodyMany: one policy version carrying several entries', () =
 
   it('refuses more entries than a list can hold, with the numbers and the fix', () => {
     const full = current({ defaults: Array.from({ length: POLICY_MAX_ENTRIES_PER_LIST - 1 }, (_, i) => exact(`echo ${i}`)) });
-    expect(() => nextPolicyBodyMany(full, ctx, [exact('echo x'), exact('echo y')])).toThrow(new RegExp(`at most ${POLICY_MAX_ENTRIES_PER_LIST}.*allow fewer`));
+    expect(() => nextPolicyBodyMany(full, ctx, [exact('echo x'), exact('echo y')])).toThrow(new RegExp(`at most ${POLICY_MAX_ENTRIES_PER_LIST}.*--max-entries.*Nothing was signed`));
     expect(nextPolicyBodyMany(full, ctx, [exact('echo x')]).changed).toBe(true);
   });
 

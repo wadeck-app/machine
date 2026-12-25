@@ -6,7 +6,7 @@ import { useNetworkMachines } from './useNetworkMachines.js';
 const THINK = { uuid: 'u-think', name: 'thinkcentre' };
 const MAC = { uuid: 'u-mac', name: 'mac-m2' };
 const PC = { uuid: 'u-pc', name: 'pc-wfollonier' };
-const remote = (over: Partial<RemoteRequests>): RemoteRequests => ({ loaded: null, pulling: true, reading: true, asked: true, answered: [], slow: false, readOnce: false, skipped: [], pinNeeded: false, enterPin: () => undefined, error: null, unlocked: false, refresh: () => undefined, unlockAndPull: async () => undefined, ...over });
+const remote = (over: Partial<RemoteRequests>): RemoteRequests => ({ loaded: null, pulling: true, retrying: [], retry: () => undefined, reading: true, asked: true, answered: [], slow: false, readOnce: false, skipped: [], pinNeeded: false, enterPin: () => undefined, error: null, unlocked: false, refresh: () => undefined, unlockAndPull: async () => undefined, ...over });
 const loadingOf = (over: Partial<RemoteRequests>): Record<string, boolean | undefined> => {
   const { result } = renderHook(() => useNetworkMachines({ peers: [THINK, MAC, PC], reachability: { 'u-pc': { state: 'not-direct', text: 'offline' } }, remoteState: remote(over), held: {} }));
   return Object.fromEntries(result.current.machines.map((m) => [m.name, m.loading]));

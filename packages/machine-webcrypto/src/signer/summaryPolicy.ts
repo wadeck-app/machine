@@ -222,6 +222,8 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
   out.add('field', 0, `Issued ${iso(body.issuedAt)}; can be applied from ${iso(body.notBefore)} until ${iso(body.notAfter)}`);
   out.add('field', 0, `Policy format version ${body.v}`);
   addReadsAndResets(out, body, max);
+  // Version 7: the cap of a list. It is signed, so it is on screen; it allows no command by itself (an entry still needs its own signature), so it is not a widening line.
+  if (body.maxEntriesPerList !== undefined) out.add('field', 0, `Cap of a list: ${body.maxEntriesPerList} entries (the default is 200; an older build refuses this policy and keeps its list)`);
   const table = body.aliases ?? NO_ALIASES;
   if (options.baseline !== undefined) return summarizeAgainst(out, body, options.baseline, options, max);
   const peerIds = Object.keys(body.peers).sort();

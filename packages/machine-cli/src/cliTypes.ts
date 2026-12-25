@@ -2,7 +2,7 @@ import type { Prompt } from './admin.js';
 import type { PromptTimer } from './prompt.js';
 import type { CliMetaDeps } from './cliMeta.js';
 import type { StartupContext } from './startup.js';
-import type { AddressEntry, Candidate, ConnectFailureKind, LocalInterface } from '@wadeck-app/machine-core';
+import { POLICY_HARD_MAX_ENTRIES_PER_LIST, type AddressEntry, type Candidate, type ConnectFailureKind, type LocalInterface } from '@wadeck-app/machine-core';
 import type { WakeSender } from './wakeSender.js';
 import type { InstallEnv } from './installEnv.js';
 import type { CliLog } from './cliLog.js';
@@ -244,6 +244,8 @@ export interface Parsed {
   renew: boolean;
   /** `machine admin allow <machine> --prune-expired`: sign the policy without its expired entries, nothing else changes. */
   pruneExpired?: boolean;
+  /** `machine admin allow <machine> --max-entries <n>`: the cap of one policy list (D-257-1). Text, validated by the command. */
+  maxEntries?: string;
   /** `machine audit prune --keep <n>` (raw text, validated by the command), `machine audit verify --segment <firstSeq>` and `--active`. */
   keep?: string;
   segment?: string;
@@ -296,16 +298,34 @@ export class UsageError extends Error {
 
 export type ParsedIndex = { ok: true; index: number | undefined } | { ok: false; message: string };
 
-/** The number of `--index <n>` (undefined when the flag is absent), or the message when it is not a number from 1 to 200 (the entries of a list). */
+/** The number of `--index <n>` (undefined when the flag is absent), or the message when it is not a number from 1 to 1000 (the entries of a list: the cap of a list is at most 1000). */
 export function parseIndex(text: string | undefined): ParsedIndex {
   if (text === undefined) {
     return { ok: true, index: undefined };
   }
   const n = Number(text);
-  if (!/^[1-9][0-9]{0,2}$/.test(text) || n > 200) {
-    return { ok: false, message: `--index must be the number shown before an entry, from 1 to 200, got ${JSON.stringify(text)}` };
+  if (!/^[1-9][0-9]{0,3}$/.test(text) || n > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
+    return { ok: false, message: `--index must be the number shown before an entry, from 1 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}, got ${JSON.stringify(text)}` };
   }
   return { ok: true, index: n };
+}
+
+export type ParsedIndexList = { ok: true; indexes: number[] | undefined } | { ok: false; message: string };
+
+/**
+ * `--index 176,175,31` (`machine admin allow --remove`): entry numbers separated by commas, each from 1 to 1000, none twice, in the order given. One number is a list of
+ * one. Undefined when the flag is absent; the message (cause only, the caller adds the fix) when an item is not a number or an entry is named twice.
+ */
+export function parseIndexList(text: string | undefined): ParsedIndexList {
+  if (text === undefined) return { ok: true, indexes: undefined };
+  const indexes: number[] = [];
+  for (const item of text.split(',')) {
+    const one = parseIndex(item);
+    if (!one.ok || one.index === undefined) return { ok: false, message: `--index must be entry numbers shown by --list, separated by commas (176,175,31), each from 1 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}, got ${JSON.stringify(text)}` };
+    if (indexes.includes(one.index)) return { ok: false, message: `--index names #${one.index} twice: name each entry once (${JSON.stringify(text)})` };
+    indexes.push(one.index);
+  }
+  return { ok: true, indexes };
 }
 
 export interface CommandContext {

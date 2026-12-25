@@ -166,7 +166,7 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
 
   const withAliases = base?.aliases !== undefined && base.aliases.length > 0 ? { aliases: clone(base.aliases) } : {};
   const body: PolicyBody = {
-    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, base?.aliases),
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, base?.aliases, { maxEntriesPerList: base?.maxEntriesPerList }),
     target: base?.target ?? ctx.target,
     version: base?.version ?? 1,
     baseVersion: base?.baseVersion ?? 0,
@@ -178,6 +178,7 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
     peers,
     ...(deny.length > 0 ? { deny } : {}),
     ...withAliases,
+    ...(base?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: base.maxEntriesPerList }),
   };
   try {
     assertPolicyBody(body);

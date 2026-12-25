@@ -234,6 +234,7 @@ function parse(argv: string[]): Parsed {
       out.renew = true;
     }
     else if (a === '--prune-expired') out.pruneExpired = true;
+    else if (a === '--max-entries') out.maxEntries = valueOf('--max-entries');
     else if (a === '--follow' || a === '-f') out.follow = true;
     else if (a === '--log') out.log = true;
     else if (a === '--force-register') out.forceRegister = true;

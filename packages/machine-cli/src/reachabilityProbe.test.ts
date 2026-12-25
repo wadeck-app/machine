@@ -138,3 +138,25 @@ describe('reachability probe', () => {
     expect(w.timers.size).toBe(0);
   });
 });
+
+// MACH-258: a wake that worked proves the machine answers now: the probe asks THAT machine again at once instead of waiting for the next round.
+describe('reachability probe: refreshPeer', () => {
+  it('re-probes only that machine at once, so a machine just woken is direct without waiting for the next round', async () => {
+    let m1Up = false;
+    const w = world({ connect: async (name) => { if (name === 'm1' && !m1Up) throw new Error('timeout'); } });
+    w.probe.ask();
+    await w.probe.settled();
+    expect(w.probe.ask().machines.map((m) => [m.name, m.state])).toEqual([['m1', 'not-direct'], ['m2', 'direct']]);
+    const before = [...w.state.connects];
+    m1Up = true;
+    expect(await w.probe.refreshPeer('uuid-1')).toBe(true);
+    expect(w.state.connects.slice(before.length)).toEqual(['m1']);
+    expect(w.probe.ask().machines.map((m) => [m.name, m.state])).toEqual([['m1', 'direct'], ['m2', 'direct']]);
+  });
+
+  it('a machine that is not trusted (any more) is told, never invented', async () => {
+    const w = world();
+    expect(await w.probe.refreshPeer('uuid-9')).toBe(false);
+    expect(w.state.connects).toEqual([]);
+  });
+});

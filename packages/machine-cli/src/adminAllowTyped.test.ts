@@ -278,7 +278,7 @@ describe('--remove by number, and ambiguity', () => {
     await twoMachines();
     expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '1', '--', 'uptime'])).err).toMatch(/--index replaces the command/);
     expect((await cli(a, ['admin', 'allow', 'laptop', '--index', '1', '--', 'uptime'])).err).toMatch(/--index only applies with --remove/);
-    expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', 'x'])).err).toMatch(/^\[fail\] --index must be the number shown before an entry, from 1 to 200, got "x"\.\nFix: machine allowed laptop\n/);
+    expect((await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', 'x'])).err).toMatch(/^\[fail\] --index must be the number shown before an entry, from 1 to 1000, got "x"\.\nFix: machine allowed laptop\n/);
   });
 });
 

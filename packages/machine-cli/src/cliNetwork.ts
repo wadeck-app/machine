@@ -1,7 +1,7 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { msysGuard } from './msysGuard.js';
-import { askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { maxEntriesCapProblem, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -38,7 +38,7 @@ import { runPolicyOps } from './policyOps.js';
 import { runPolicyReset } from './policyReset.js';
 import { sessionRunnerFor } from './editAccess.js';
 import { runAliasAdmin } from './adminAlias.js';
-import { EXIT, editExit, parseIndex, type CommandContext, type UsageProblem } from './cliTypes.js';
+import { EXIT, editExit, parseIndex, parseIndexList, type CommandContext, type UsageProblem } from './cliTypes.js';
 import { runRemoteRequests } from './cliRequestsRemote.js';
 import { chooseCallShell } from './callShell.js';
 import { patternAllowCommand, runExplainPattern } from './runPattern.js';
@@ -241,21 +241,38 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'allow') {
-      const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>]';
+      const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>[,<n>...]) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>] | machine admin allow <machine> --max-entries <n> [--out <file>]';
       if (first === undefined) return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
       if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', `machine admin allow ${first} --list`, usage));
       if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, `machine admin allow ${first}`, '-- <command>'));
       // The command is what follows "--", or the words after the machine; sent byte for byte like `machine run`.
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
-      const parsedIndex = parseIndex(args.index);
+      // One number is the entry of `machine allowed`; several, separated by commas, leave in ONE signature (MACH-256).
+      const many = args.index !== undefined && args.index.includes(',');
+      const parsedIndex = many ? ({ ok: true, index: undefined } as const) : parseIndex(args.index);
       const index = parsedIndex.ok ? parsedIndex.index : undefined;
       if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
-      if (index !== undefined && words.length > 0) {
-        return bad(problem('--index replaces the command: give one or the other.', `machine admin allow ${first} --remove --index ${index}`, usage));
+      const parsedList = many ? parseIndexList(args.index) : undefined;
+      if (parsedList !== undefined && !parsedList.ok) return bad(problem(`${parsedList.message}.`, `machine admin allow ${first} --list`, usage));
+      const indexes = parsedList?.ok === true ? parsedList.indexes : undefined;
+      if (args.index !== undefined && words.length > 0) {
+        return bad(problem('--index replaces the command: give one or the other.', `machine admin allow ${first} --remove --index ${args.index}`, usage));
+      }
+      // `--max-entries <n>` (D-257-1): the cap of one list of the policy. A value the policy could never hold is refused here, before anything is read.
+      let maxEntries: number | undefined;
+      if (args.maxEntries !== undefined) {
+        const fix = `machine admin allow ${first} --max-entries 500`;
+        if (!/^[0-9]{1,6}$/.test(args.maxEntries)) {
+          return bad(problem(`--max-entries must be a whole number from 201 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (200 puts the default back), got ${JSON.stringify(args.maxEntries)}.`, fix, usage));
+        }
+        maxEntries = Number(args.maxEntries);
+        const capProblem = maxEntries === 200 ? undefined : maxEntriesCapProblem(maxEntries);
+        if (capProblem !== undefined) return bad(problem(`--max-entries: ${capProblem}.`, fix, usage));
+        if (words.length > 0) return bad(problem('--max-entries takes no command.', fix, usage));
       }
       // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": signing it is refused before anything is read (and before the quoting check, whose
       // message would hide the cause), unless acknowledged.
-      if (!args.list && args.pruneExpired !== true && index === undefined && words.length > 0) {
+      if (!args.list && args.pruneExpired !== true && args.index === undefined && words.length > 0) {
         const msys = msysGuard(words.join(' '), { verb: 'allow', reference: first, acknowledged: args.allowMsysPaths === true });
         if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
         if (msys.kind === 'warn') io.stderr(msys.text);
@@ -264,14 +281,14 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         if (words.length > 0) return bad(problem('--list takes no command.', `machine admin allow ${first} --list`, usage));
       } else if (args.pruneExpired === true) {
         if (words.length > 0) return bad(problem('--prune-expired takes no command.', `machine admin allow ${first} --prune-expired`, usage));
-      } else if (index === undefined) {
+      } else if (args.index === undefined && maxEntries === undefined) {
         if (words.length === 0) return bad(problem('`machine admin allow` needs a command.', `machine admin allow ${first} -- <command>`, usage));
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
           return bad(quotingProblem(`machine admin allow ${first}`, 'allowed'));
         }
       }
       if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
-      const mode = args.list ? 'list' : args.pruneExpired === true ? 'prune' : args.remove ? 'remove' : 'allow';
+      const mode = args.list ? 'list' : args.pruneExpired === true ? 'prune' : maxEntries !== undefined ? 'max-entries' : args.remove ? 'remove' : 'allow';
       let declared: ReturnType<typeof inputOf>;
       try {
         declared = inputOf(args);
@@ -283,8 +300,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const r = await runAllow(configDir, {
           reference: first,
           mode,
-          ...(mode !== 'list' && mode !== 'prune' && index === undefined ? { command: words.join(' ') } : {}),
+          ...(mode !== 'list' && mode !== 'prune' && mode !== 'max-entries' && args.index === undefined ? { command: words.join(' ') } : {}),
           ...(index !== undefined ? { index } : {}),
+          ...(indexes !== undefined ? { indexes } : {}),
+          ...(maxEntries !== undefined ? { maxEntries } : {}),
           ...(mode === 'allow' ? { lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) } } : {}),
           ...(mode === 'allow' && args.renew ? { renew: true } : {}),
           ...(declared !== undefined ? { input: declared.declaration, inputAdded: declared.added } : {}),

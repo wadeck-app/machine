@@ -115,3 +115,8 @@ export function policyReadsBody(): Record<string, unknown> {
 export function policyResetsBody(): Record<string, unknown> {
   return { ...policyBody(), v: 6, resets: 'R'.repeat(22) };
 }
+
+/** A version 7 policy that sets the cap of a list (`maxEntriesPerList`, MACH-257). */
+export function policyCapBody(): Record<string, unknown> {
+  return { ...policyBody(), v: 7, maxEntriesPerList: 500 };
+}

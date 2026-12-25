@@ -54,7 +54,7 @@ describe('policy body v2: the format', () => {
   });
 
   it('an unknown version is refused with the same fix', () => {
-    expect(() => assertPolicyBody(body([], { v: 7 as never }))).toThrow(/unsupported version 7.*machine cli update/);
+    expect(() => assertPolicyBody(body([], { v: 8 as never }))).toThrow(/unsupported version 8.*machine cli update/);
   });
 
   it('refuses a malformed template at load, naming the list and the cause', () => {
@@ -255,7 +255,7 @@ describe('limits of a policy, at the boundary', () => {
   it('200 entries per list accepted, 201 refused', () => {
     const list = (n: number) => Array.from({ length: n }, (_, i) => exact('sh', `c${i}`));
     expect(() => assertPolicyBody(body(list(200), { v: 1 }))).not.toThrow();
-    expect(() => assertPolicyBody(body(list(201), { v: 1 }))).toThrow(/more than 200 entries/);
+    expect(() => assertPolicyBody(body(list(201), { v: 1 }))).toThrow(/has 201 entries, the cap of this policy is 200/);
   });
 
   it('64 peers accepted, 65 refused', () => {

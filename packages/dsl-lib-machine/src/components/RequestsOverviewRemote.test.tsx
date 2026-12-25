@@ -49,6 +49,9 @@ let elevate: ReturnType<typeof vi.fn>;
 let remoteAnswer: (machine: string) => unknown;
 let peekAnswer: (machine: string) => unknown;
 let wakeAnswer: unknown;
+// MACH-258: a pending wake or read (the person sees the wait): released by the test.
+let wakeGate: Promise<void> | undefined;
+let peekGates: Record<string, Promise<void>>;
 const posts = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/remote');
 const peeks = () => calls.filter((c) => c.url === 'POST /api/modules/machine/requests/peek');
 
@@ -59,6 +62,8 @@ beforeEach(() => {
   remoteAnswer = (machine) => (machine === THINK ? pageOf(THINK, 'thinkcentre', [heldRow('bbbb2222-0000-4000-8000-000000000000', 'hostname')]) : pageOf(LAPTOP, 'laptop', []));
   peekAnswer = remoteAnswer;
   wakeAnswer = { ok: true, woke: true, address: '10.0.0.2:4000' };
+  wakeGate = undefined;
+  peekGates = {};
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
     if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
@@ -68,6 +73,7 @@ beforeEach(() => {
       return answer;
     }
     if (url === 'POST /api/modules/machine/requests/peek') {
+      await peekGates[(body as { machine: string }).machine];
       const answer = peekAnswer((body as { machine: string }).machine);
       if (answer instanceof Error) throw answer;
       return answer;
@@ -76,6 +82,7 @@ beforeEach(() => {
     if (url === `GET /api/modules/machine/allow/${THINK}`) return { ok: true, target: { uuid: THINK, name: 'thinkcentre', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, policyMode: 'admin', adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey, current: null, source: 'the last one signed here', delivery: 'inbox', noticeRecipients: { selfUuid: SELF, current: null } };
     if (url === 'POST /api/modules/machine/deny') return { ok: true };
     if (url === 'POST /api/modules/machine/wake') {
+      await wakeGate;
       if (wakeAnswer instanceof Error) throw wakeAnswer;
       return wakeAnswer;
     }
@@ -603,5 +610,118 @@ describe('a machine that does not answer but whose requests are kept here (MACH-
     await userEvent.click(within(group).getByRole('button', { name: 'Wake' }));
     expect(await screen.findByText(/no MAC address is configured/)).toBeVisible();
     expect(screen.queryByText(/asleep or off/)).toBeNull();
+  });
+});
+
+// MACH-258 / MACH-259: one busy state per button, and the wake told as it goes.
+describe('the buttons of the machines that did not answer (MACH-258, MACH-259)', () => {
+  const down = (name: string) => new Error(`cannot reach ${name}: cannot connect to "${name}" at 10.0.0.2:4000 (timeout)`);
+  const bothDown = () => {
+    peekAnswer = (machine) => down(machine === THINK ? 'thinkcentre' : 'laptop');
+  };
+  const group = (name: string) => screen.findByRole('group', { name: `${name} did not answer` });
+  const busy = (el: HTMLElement) => el.getAttribute('aria-busy') === 'true';
+  const gate = () => {
+    let open: () => void = () => undefined;
+    const promise = new Promise<void>((resolve) => (open = resolve));
+    return { promise, open };
+  };
+
+  it('Retry of one machine animates only that Retry: not Refresh, not the other Retry, not any Wake', async () => {
+    bothDown();
+    render(<RequestsOverview {...props()} />);
+    const think = await group('thinkcentre');
+    const laptop = await group('laptop');
+    const g = gate();
+    peekGates[THINK] = g.promise;
+    await userEvent.click(within(think).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(busy(within(think).getByRole('button', { name: 'Retry' }))).toBe(true));
+    expect(busy(within(laptop).getByRole('button', { name: 'Retry' }))).toBe(false);
+    expect(busy(screen.getByRole('button', { name: 'Refresh' }))).toBe(false);
+    expect(busy(within(think).getByRole('button', { name: 'Wake' }))).toBe(false);
+    expect(busy(within(laptop).getByRole('button', { name: 'Wake' }))).toBe(false);
+    g.open();
+    await waitFor(() => expect(busy(within(think).getByRole('button', { name: 'Retry' }))).toBe(false));
+  });
+
+  it('Retry asks that machine only, and two machines can be retried at the same time, each with its own state', async () => {
+    bothDown();
+    render(<RequestsOverview {...props()} />);
+    const think = await group('thinkcentre');
+    const laptop = await group('laptop');
+    const before = peeks().length;
+    const gThink = gate();
+    const gLaptop = gate();
+    peekGates[THINK] = gThink.promise;
+    peekGates[LAPTOP] = gLaptop.promise;
+    await userEvent.click(within(think).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(within(laptop).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(busy(within(laptop).getByRole('button', { name: 'Retry' }))).toBe(true));
+    expect(busy(within(think).getByRole('button', { name: 'Retry' }))).toBe(true);
+    expect(peeks().slice(before).map((p) => (p.body as { machine: string }).machine).sort()).toEqual([LAPTOP, THINK].sort());
+    gThink.open();
+    await waitFor(() => expect(busy(within(think).getByRole('button', { name: 'Retry' }))).toBe(false));
+    expect(busy(within(laptop).getByRole('button', { name: 'Retry' }))).toBe(true);
+    gLaptop.open();
+    await waitFor(() => expect(busy(within(laptop).getByRole('button', { name: 'Retry' }))).toBe(false));
+  });
+
+  it('Refresh animates only Refresh: no Retry and no Wake', async () => {
+    bothDown();
+    render(<RequestsOverview {...props()} />);
+    const think = await group('thinkcentre');
+    const laptop = await group('laptop');
+    const g = gate();
+    peekGates[THINK] = g.promise;
+    peekGates[LAPTOP] = g.promise;
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(busy(screen.getByRole('button', { name: 'Refresh' }))).toBe(true));
+    for (const g2 of [think, laptop]) {
+      expect(busy(within(g2).getByRole('button', { name: 'Retry' }))).toBe(false);
+      expect(busy(within(g2).getByRole('button', { name: 'Wake' }))).toBe(false);
+    }
+    g.open();
+    await waitFor(() => expect(busy(screen.getByRole('button', { name: 'Refresh' }))).toBe(false));
+  });
+
+  it('Wake of one machine animates only that Wake, says "Waking <machine>..." with a progress indicator, and the Retry of that machine waits', async () => {
+    bothDown();
+    render(<RequestsOverview {...props()} />);
+    const think = await group('thinkcentre');
+    const laptop = await group('laptop');
+    const g = gate();
+    wakeGate = g.promise;
+    await userEvent.click(within(think).getByRole('button', { name: 'Wake' }));
+    expect(await within(think).findByText(/^Waking thinkcentre\.\.\. \(usually a few seconds\)/)).toBeVisible();
+    expect(within(think).getByRole('status')).toBeVisible();
+    expect(busy(within(think).getByRole('button', { name: 'Wake' }))).toBe(true);
+    expect(within(think).getByRole('button', { name: 'Retry' })).toBeDisabled();
+    expect(busy(within(laptop).getByRole('button', { name: 'Wake' }))).toBe(false);
+    expect(within(laptop).getByRole('button', { name: 'Retry' })).toBeEnabled();
+    expect(busy(screen.getByRole('button', { name: 'Refresh' }))).toBe(false);
+    g.open();
+    await waitFor(() => expect(within(think).queryByText(/^Waking thinkcentre/)).toBeNull());
+  });
+
+  it('a wake that worked refreshes what the page knows of the machines (the chips) and reads the requests again', async () => {
+    bothDown();
+    const onRefresh = vi.fn(async () => undefined);
+    render(<RequestsOverview {...props({ onRefresh })} />);
+    const think = await group('thinkcentre');
+    const reads = peeks().length;
+    await userEvent.click(within(think).getByRole('button', { name: 'Wake' }));
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledWith('machines'));
+    await waitFor(() => expect(peeks().length).toBeGreaterThan(reads));
+  });
+
+  it('a wake answered not-found (the server of the page does not know the Wake action) says so in plain words with the fix, never the raw code', async () => {
+    bothDown();
+    wakeAnswer = new Error('not-found');
+    render(<RequestsOverview {...props()} />);
+    const think = await group('thinkcentre');
+    await userEvent.click(within(think).getByRole('button', { name: 'Wake' }));
+    expect(await within(think).findByText(/The server that shows this page does not know the Wake action yet.*Restart app-core.*reload this page/)).toBeVisible();
+    expect(screen.queryByText(/^not-found$/)).toBeNull();
+    expect(within(think).getByRole('button', { name: 'Wake' })).toBeEnabled();
   });
 });

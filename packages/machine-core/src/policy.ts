@@ -4,6 +4,7 @@ import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } f
 import { NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, formatDuration } from './clockSkew.js';
 import { InputDeclarationError, assertInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
+import { MAX_DOCUMENT_BYTES } from './document.js';
 import { signDocument, verifyDocument } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, matchTemplate, parseTemplate, type Template } from './template.js';
 import { TemplateError, type Platform } from './typedParams.js';
@@ -111,9 +112,12 @@ export const OP_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 
 /**
  * The lowest body version that can hold these lists: 1 exact entries only, 2 a typed entry or a renewal, 3 an input declaration, 4 a non-empty deny list,
- * 5 a non-empty table of command aliases, 6 reads or resets (version 6 exists only for them). Older targets keep reading what they can.
+ * 5 a non-empty table of command aliases, 6 reads or resets (version 6 exists only for them), 7 a per-list cap above the default (version 7 exists only for it).
+ * Older targets keep reading what they can.
  */
-export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[], extras: { reads?: unknown; resets?: unknown } = {}): 1 | 2 | 3 | 4 | 5 | 6 {
+export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[], extras: { reads?: unknown; resets?: unknown; maxEntriesPerList?: unknown } = {}): 1 | 2 | 3 | 4 | 5 | 6 | 7 {
+  // Version 7 exists only for the cap and is the highest: a body that holds it is a superset of every lower feature (each check below tests `version >= n`).
+  if (extras.maxEntriesPerList !== undefined) return 7;
   if (extras.reads !== undefined || extras.resets !== undefined) return 6;
   if (aliases !== undefined && aliases.length > 0) return 5;
   if (deny !== undefined && deny.length > 0) return 4;
@@ -122,13 +126,13 @@ export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEn
 }
 
 /** The highest policy body version this build reads. */
-export const POLICY_MAX_VERSION = 6;
+export const POLICY_MAX_VERSION = 7;
 export const UPDATE_HINT = 'run `machine cli update` on this machine';
 
 export type { CommandAlias } from './commandAlias.js';
 
 export interface PolicyBody {
-  v: 1 | 2 | 3 | 4 | 5 | 6;
+  v: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   /** UUID of the ONE machine this policy is written for. */
   target: string;
   version: number;
@@ -156,6 +160,39 @@ export interface PolicyBody {
   reads?: PolicyReads;
   /** Version 6 only: the reset token (bound to the digest of the damaged store file) this policy answers (2.3). Never together with `reads`. */
   resets?: string;
+  /**
+   * Version 7 only, omitted when the default (200) applies: the most entries ONE list of this policy may hold (D-257-1). It travels with the signed body so that
+   * every machine judges a list by the same number; an older build refuses the whole document by name and keeps its previous list.
+   */
+  maxEntriesPerList?: number;
+}
+
+/** The most entries one list of a policy holds when the body does not say otherwise. */
+export const POLICY_DEFAULT_MAX_ENTRIES_PER_LIST = 200;
+/**
+ * The highest value of `maxEntriesPerList`. The real ceiling is the sealed document (64 KiB, `MAX_DOCUMENT_BYTES`): the shortest possible entry is about 40 bytes
+ * sealed, so 1000 of them (about 40 KiB) always fit, and a list of longer entries reaches the document ceiling first (said when the policy is sized).
+ */
+export const POLICY_HARD_MAX_ENTRIES_PER_LIST = 1000;
+
+/** The cap of a policy: its field, else the default. */
+export const entryCapOf = (body: { maxEntriesPerList?: number | undefined }): number => body.maxEntriesPerList ?? POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
+
+/** The sealed size of the shortest valid entry as it sits in a list (`{"command":"x","shell":"sh"},` is 29 characters, a third bigger once sealed, rounded up). */
+const SHORTEST_ENTRY_SEALED_BYTES = 40;
+
+/**
+ * Why `value` cannot be the cap of a list, or undefined. The rule: a whole number from 201 (200 is the default: it is written by OMITTING the field) to
+ * POLICY_HARD_MAX_ENTRIES_PER_LIST, and a ceiling whose shortest possible entries (about 40 bytes sealed each) could not fit one sealed document is refused with the
+ * largest value that does. `documentBytes` is the document limit (default 64 KiB; a parameter so the rule is testable).
+ */
+export function maxEntriesCapProblem(value: unknown, documentBytes: number = MAX_DOCUMENT_BYTES): string | undefined {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return `the cap must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${String(value)})`;
+  if (value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST) return `${value} is not above the default: ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST} is the default and needs no setting; the cap is a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}`;
+  if (value > POLICY_HARD_MAX_ENTRIES_PER_LIST) return `a list holds at most ${POLICY_HARD_MAX_ENTRIES_PER_LIST} entries whatever the setting (got ${value}): one sealed policy document is limited to 64 KiB, so a larger list could not be sent`;
+  const fits = Math.floor(documentBytes / SHORTEST_ENTRY_SEALED_BYTES);
+  if (value > fits) return `a list of ${value} entries could not fit one sealed policy document (${documentBytes / 1024} KiB): at most ${fits} entries of the shortest form fit, so use a cap of ${fits} or less`;
+  return undefined;
 }
 
 export interface SignedPolicy {
@@ -170,7 +207,6 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const KEY_ID = /^[0-9a-f]{32}$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 const MAX_COMMAND = 2048;
-const MAX_ENTRIES_PER_LIST = 200;
 const MAX_PEERS = 64;
 /** The whole body as JSON: 200 entries of 2048 characters are about 400 KiB. */
 const MAX_BODY_CHARS = 512 * 1024;
@@ -284,9 +320,12 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   }
 }
 
-export function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[]): asserts list is PolicyEntry[] {
+export function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[], cap: number = POLICY_DEFAULT_MAX_ENTRIES_PER_LIST): asserts list is PolicyEntry[] {
   if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
-  if (list.length > MAX_ENTRIES_PER_LIST) throw new Error(`policy: ${where} has more than ${MAX_ENTRIES_PER_LIST} entries`);
+  if (list.length > cap) {
+    const raise = cap < POLICY_HARD_MAX_ENTRIES_PER_LIST ? ` (raise it with machine admin allow <machine> --max-entries <n>, up to ${POLICY_HARD_MAX_ENTRIES_PER_LIST})` : '';
+    throw new Error(`policy: ${where} has ${list.length} entries, the cap of this policy is ${cap}${raise}: remove entries (machine admin allow <machine> --remove --index <n>,<n>)`);
+  }
   const seen = new Set<string>();
   for (const raw of list as unknown[]) {
     const entry = raw as Record<string, unknown>;
@@ -364,6 +403,21 @@ function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): 
   if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
 }
 
+/** `maxEntriesPerList` (body version 7): strict, and version 7 exists only for it. Returns the cap of the body. */
+function assertMaxEntries(r: Record<string, unknown>, bodyVersion: number): number {
+  const has = 'maxEntriesPerList' in r;
+  if (has && bodyVersion < 7) throw new Error(`policy: maxEntriesPerList needs body version 7 but the body is version ${bodyVersion}: write the policy at version 7 (an older build refuses it by name, never ignores it)`);
+  if (!has) {
+    if (bodyVersion === 7) throw new Error('policy: a version 7 body must hold maxEntriesPerList (version 7 exists only for it): write the lowest version that holds the lists, or add the cap');
+    return POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
+  }
+  const value = r.maxEntriesPerList;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST || value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
+    throw new Error(`policy: maxEntriesPerList must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${JSON.stringify(value)}): omit the field for the default of ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST}`);
+  }
+  return value;
+}
+
 export interface PolicyReadOptions {
   /** The highest body version the reader knows (default POLICY_MAX_VERSION). A lower value simulates an older build. */
   readsUpTo?: number;
@@ -379,14 +433,14 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value as Record<string, unknown>;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
   }
   for (const key of fields) {
     if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
   }
-  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6) {
+  if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6 && r.v !== 7) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
   }
   if (r.v > readsUpTo) {
@@ -405,6 +459,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     throw new Error('policy: a version 5 body must hold aliases (version 5 exists only for them): write the lowest version that holds the lists, or add the aliases');
   }
   assertReadsAndResets(r, bodyVersion);
+  const cap = assertMaxEntries(r, bodyVersion);
   if ('deny' in r) {
     assertDeny(r.deny, bodyVersion, aliases);
     if (bodyVersion < 4) {
@@ -422,7 +477,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     if (!posInt(r[key])) throw new Error(`policy: ${key} must be epoch seconds`);
   }
   if ((r.notAfter as number) <= (r.notBefore as number)) throw new Error('policy: notAfter must be after notBefore');
-  assertEntries(r.defaults, 'defaults', bodyVersion, aliases);
+  assertEntries(r.defaults, 'defaults', bodyVersion, aliases, cap);
   if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) throw new Error('policy: peers must be an object keyed by peer UUID');
   const peerLists = Object.entries(r.peers);
   if (peerLists.length > MAX_PEERS) {
@@ -430,7 +485,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   }
   for (const [id, list] of peerLists) {
     if (!UUID_V4.test(id)) throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
-    assertEntries(list, `peers.${id}`, bodyVersion, aliases);
+    assertEntries(list, `peers.${id}`, bodyVersion, aliases, cap);
   }
 }
 

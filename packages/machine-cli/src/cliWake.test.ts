@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startMachineDaemon } from './daemonEntry.js';
 import { connectionsFile } from './connectionsStore.js';
 import { readMachine } from './identity.js';
 import type { CliLog } from './cliLog.js';
@@ -373,5 +374,41 @@ describe('machine wake <machine>', () => {
     expect(r.err).toMatch(/nothing was sent/);
     expect(sent).toEqual([]);
     expect(existsSync(wakeAuditFile(a))).toBe(false);
+  });
+});
+
+// MACH-258: `machine wake` and the running daemon share what is known about a machine: after a wake that worked the daemon is told (its reachability is the one the pages and `machine list` read);
+// when it cannot be told the output says so, never silently.
+describe('machine wake <machine> tells the daemon (MACH-258)', () => {
+  const idleTimer = { set: () => 0, clear: () => undefined };
+  const stoppers: Array<() => Promise<void>> = [];
+  afterEach(async () => {
+    while (stoppers.length > 0) await stoppers.pop()?.();
+  });
+  const startPeer = async (): Promise<number> => {
+    const d = await startMachineDaemon(b, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', inbox: { timer: idleTimer }, log: () => undefined });
+    stoppers.push(d.stop);
+    await connect(['laptop', '--address', `127.0.0.1:${d.peerPort}`, '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    return d.peerPort;
+  };
+  const wake = { sender: { send: async () => ({ destinations: [] }) }, interfaces: () => [], sleep: async () => undefined, nowMs: () => 0 };
+  const wakeOk = () => cli(a, ['wake', 'laptop'], undefined, { wake, allowLoopbackPeers: true } as never);
+
+  it('no daemon running here: exit 0 and a [warn] that says nothing was refreshed and how to start it', async () => {
+    await startPeer();
+    const r = await wakeOk();
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\[warn\] laptop answers.*daemon.*not running.*machine startup enable/s);
+  });
+
+  it('a daemon running here is refreshed: the line says so and its reachability lists the machine as direct', async () => {
+    await startPeer();
+    const mine = await startMachineDaemon(a, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', inbox: { timer: idleTimer }, log: () => undefined, notices: { allowLocal: true } } as never);
+    stoppers.push(mine.stop);
+    const r = await wakeOk();
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\[ok\] the daemon of this machine now knows laptop as reachable/);
+    const listed = await cli(a, ['list', '--json']);
+    expect(listed.out).toMatch(/direct/);
   });
 });

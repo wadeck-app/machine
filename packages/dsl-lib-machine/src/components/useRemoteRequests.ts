@@ -27,6 +27,10 @@ export interface RemoteRequests {
   loaded: RemoteLoaded | null;
   /** The person asked (Refresh, Unlock) and is waiting: the button shows its loading state. Never true for the timer's pulls. */
   pulling: boolean;
+  /** The uuids of the machines whose Retry is running (each reads that machine only; Refresh and the other Retry buttons are not affected). */
+  retrying: string[];
+  /** Reads ONE machine again (its Retry button). */
+  retry: (uuid: string) => void;
   /** Any pull runs, the person's or the timer's (the names of the machines being read). */
   reading: boolean;
   /** The running pull was asked for by the person (Unlock, Refresh), not by the timer: the page then says it is waiting for the peers. */
@@ -89,6 +93,9 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   // One pull of the timer and one of the person may run at the same time: Refresh is never refused because the timer is waiting for a slow machine.
   const inFlightAuto = useRef(false);
   const inFlightAsked = useRef(false);
+  // The machines the person is retrying one by one (the Retry of a machine), each with its own read.
+  const inFlightOne = useRef(new Set<string>());
+  const [retrying, setRetrying] = useState<string[]>([]);
   const running = useRef(0);
   // The latest pull started: only it drives the line (answered, slow).
   const latestRun = useRef(0);
@@ -141,16 +148,19 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   }, [publish]);
 
   // `viaExtension`: the person asked for a SIGNED pull and the extension signs (setting ON): one click in its window per machine, never from the timer.
-  const pull = useCallback((passphrase: string | null, automatic: boolean, onSigned?: () => void, viaExtension = false): Promise<void> => {
-    const { api, selfUuid, peers, offline = [] } = latest.current;
+  // `only`: the Retry of ONE machine (MACH-259). It asks that machine alone, has its own busy state (`retrying`) and never touches the state of Refresh or of the timer's pull.
+  const pull = useCallback((passphrase: string | null, automatic: boolean, onSigned?: () => void, viaExtension = false, only?: string): Promise<void> => {
+    const { api, selfUuid, peers: allPeers, offline = [] } = latest.current;
+    const single = only !== undefined;
+    const peers = single ? allPeers.filter((p) => p.uuid === only) : allPeers;
     const flag = automatic ? inFlightAuto : inFlightAsked;
-    if (selfUuid === undefined || peers.length === 0 || flag.current) {
+    if (selfUuid === undefined || peers.length === 0 || (single ? inFlightOne.current.has(only) : flag.current)) {
       return Promise.resolve();
     }
     const startedAt = Date.now();
     // The timer leaves a machine the page knows offline alone (its attempt takes 12 s) except once in a while; the person's Refresh asks everybody.
     const asking = automatic ? peers.filter((p) => !offline.includes(p.uuid) || startedAt - (lastDialled.current.get(p.uuid) ?? 0) >= OFFLINE_RETRY_MS) : peers;
-    if (mounted.current) {
+    if (mounted.current && !single) {
       setSkipped(peers.filter((p) => !asking.includes(p)));
     }
     if (asking.length === 0) {
@@ -158,6 +168,32 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     }
     for (const p of asking) {
       lastDialled.current.set(p.uuid, startedAt);
+    }
+    if (single) {
+      inFlightOne.current.add(only);
+      if (mounted.current) {
+        setRetrying([...inFlightOne.current]);
+      }
+      const done = (): void => {
+        inFlightOne.current.delete(only);
+        if (mounted.current) {
+          setRetrying([...inFlightOne.current]);
+        }
+      };
+      const signedOne = adminKeyHolder.current() !== null;
+      const one = signedOne ? fetchRemoteRequests(api, { selfUuid, peers: asking, passphrase: null, now: Math.floor(Date.now() / 1000), automatic: false, onPeerDone: (_peer, outcome) => merge(outcome, startedAt) }) : peekRemoteRequests(api, { peers: asking, onPeerDone: (_peer, outcome) => merge(outcome, startedAt) });
+      return one.then(
+        (outcomes) => {
+          for (const o of outcomes) {
+            merge(o, startedAt);
+          }
+          done();
+        },
+        (e: unknown) => {
+          done();
+          throw e;
+        },
+      );
     }
     flag.current = true;
     lastStart.current = startedAt;
@@ -268,6 +304,10 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     void pull(null, false).catch(() => undefined);
   }, [pull]);
 
+  const retry = useCallback((uuid: string) => {
+    void pull(null, false, undefined, false, uuid).catch(() => undefined);
+  }, [pull]);
+
   // The PIN of app-core, on the person's click (never from the timer), then a pull.
   const enterPin = useCallback(() => {
     latest.current.api.elevate().then(
@@ -313,5 +353,5 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     [pull],
   );
 
-  return { loaded, pulling, reading, asked, answered, slow, readOnce, skipped, pinNeeded, enterPin, error, unlocked, refresh, unlockAndPull };
+  return { loaded, pulling, retrying, retry, reading, asked, answered, slow, readOnce, skipped, pinNeeded, enterPin, error, unlocked, refresh, unlockAndPull };
 }

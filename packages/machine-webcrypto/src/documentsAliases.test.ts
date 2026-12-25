@@ -117,7 +117,7 @@ const CASES: Array<[string, Record<string, unknown>, number | undefined]> = [
 
 describe('assertPolicyBody of the browser equals the one of machine-core on command aliases', () => {
   it('reads up to the same body version', () => {
-    expect(POLICY_MAX_VERSION).toBe(6);
+    expect(POLICY_MAX_VERSION).toBe(7);
     expect(POLICY_MAX_VERSION).toBe(CORE_MAX);
   });
 

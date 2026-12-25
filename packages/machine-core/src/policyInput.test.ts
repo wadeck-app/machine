@@ -29,8 +29,8 @@ describe('the policy body with an input declaration is version 3', () => {
   it('a reader that knows versions 1 and 2 refuses version 3 loudly and names `machine cli update`', () => {
     expect(() => assertPolicyBody(body([withInput()]), { readsUpTo: 2 })).toThrow(/unsupported version 3.*machine cli update/);
   });
-  it('version 7 does not exist (version 6 is reads and resets)', () => {
-    expect(() => assertPolicyBody(body([], { v: 7 as never }))).toThrow(/unsupported version 7.*machine cli update/);
+  it('version 8 does not exist (version 7 is the per-list cap)', () => {
+    expect(() => assertPolicyBody(body([], { v: 8 as never }))).toThrow(/unsupported version 8.*machine cli update/);
   });
   it('a malformed declaration is refused at load, naming the list', () => {
     expect(() => assertPolicyBody(body([withInput('x', { format: 'json', maxBytes: 10, chars: ['letters'] })]))).toThrow(/json family.*defaults|defaults.*json family/);

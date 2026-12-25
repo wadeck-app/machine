@@ -58,3 +58,14 @@ export function peerFailureKind(message: string): PeerFailureKind {
   }
   return 'other';
 }
+
+/** The answer of a server that has no route for the Wake action (app-core's generic "not-found"): the server of the page is older than the page. Never shown raw. */
+const UNKNOWN_ROUTE = /^(?:not-found|404(?: not found)?)$/i;
+
+/** What the person reads after a wake that failed with `message`: the message itself, except the answer of a server that does not know the action (cause and fix in plain words). */
+export function wakeFailureText(message: string): string {
+  if (UNKNOWN_ROUTE.test(message.trim())) {
+    return 'The server that shows this page does not know the Wake action yet (it is older than this page). Restart app-core, then reload this page and press Wake again.';
+  }
+  return message;
+}

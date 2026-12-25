@@ -2,14 +2,18 @@ import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, t
 import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
 import {
   MAX_DENY_ENTRIES,
+  POLICY_DEFAULT_MAX_ENTRIES_PER_LIST,
+  POLICY_HARD_MAX_ENTRIES_PER_LIST,
   POLICY_MAX_WINDOW_SECONDS,
   SHELLS,
   assertPolicyBody,
   commandTextProblem,
   denyReasonProblem,
   denyText,
+  entryCapOf,
   entryExpansion,
   entryText,
+  maxEntriesCapProblem,
   isTyped,
   isTypedDeny,
   matchDeny,
@@ -221,6 +225,23 @@ const denyField = (deny: DenyEntry[] | undefined): { deny?: DenyEntry[] } => (de
 const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAlias[] | undefined =>
   current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
 const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
+/** Every constructor of a body keeps the per-list cap of the policy it edits (D-257-1): one that dropped it would silently put the cap back to 200 and refuse the lists. */
+const capField = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number } => (current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList });
+const capExtras = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number | undefined } => ({ maxEntriesPerList: current?.maxEntriesPerList });
+
+/**
+ * The refusal of a list that would pass the cap of its policy: N, M, the command that raises the cap (not offered at the ceiling), the removal route and the
+ * promise that nothing was signed. One text for the CLI and the page.
+ */
+export function listCapMessage(count: number, cap: number, machineName: string | undefined): string {
+  const machine = machineName ?? '<machine>';
+  const over = count - cap;
+  const raise =
+    cap >= POLICY_HARD_MAX_ENTRIES_PER_LIST
+      ? `${cap} is already the maximum (one sealed policy document is limited to 64 KiB)`
+      : `raise the cap with machine admin allow ${machine} --max-entries <n> (${cap + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}; an older build of ${machine} refuses a policy that sets it: machine cli update there)`;
+  return `the list would hold ${count} entries and a policy list holds at most ${cap}: ${raise}, or remove at least ${over} ${over === 1 ? 'entry' : 'entries'} in one signature (machine admin allow ${machine} --list numbers them, then machine admin allow ${machine} --remove --index <n>,<n>,... ; the Allowed page does the same by selection; --prune-expired drops the expired ones). Nothing was signed`;
+}
 
 /**
  * The deny entry that blocks this allow entry, or undefined. An exact entry is blocked when a deny matches its text; a typed entry when a deny matches one of
@@ -261,7 +282,7 @@ function assertNotBlocked(current: Pick<PolicyBody, 'deny' | 'aliases'> | undefi
 }
 
 /** The next version of the policy of `ctx.target`: version + 1, edited from the current version (0 when there is none). */
-export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext, change: PolicyChange): PolicyEdit {
+export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext, change: PolicyChange, options: { skipCapCheck?: boolean } = {}): PolicyEdit {
   if (current !== undefined && current.target !== ctx.target) {
     throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
   }
@@ -347,6 +368,10 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     if (peerId !== change.peer) peers[peerId] = pruneList(peers[peerId] as PolicyEntry[]);
   }
   if (change.peer !== undefined) peers[change.peer] = copy;
+  // An allow that makes the edited list pass the cap of its policy is refused here, with the way out, not at the signature with a bare count.
+  if (options.skipCapCheck !== true && change.kind === 'allow' && (added.length > 0 || renewed.length > 0) && copy.length > entryCapOf(current ?? {})) {
+    throw new Error(listCapMessage(copy.length, entryCapOf(current ?? {}), ctx.machineName));
+  }
   const base = current?.version ?? 0;
   const newDefaults = change.peer === undefined ? copy : (JSON.parse(JSON.stringify(pruneList(defaults))) as PolicyEntry[]);
   // Every constructor of a body keeps the deny list (DL-10): an editor that rebuilt the body without it would lift every block when the person only meant to allow or remove one entry.
@@ -355,7 +380,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   const aliases = aliasCopy(current);
   const body: PolicyBody = {
     // The lowest version that can hold the lists (typed or renewed entry: 2, input declaration: 3, deny list: 4, command aliases: 5): an exact-only policy stays readable by an older target.
-    v: policyBodyVersion([newDefaults, ...Object.values(peers)], deny, aliases),
+    v: policyBodyVersion([newDefaults, ...Object.values(peers)], deny, aliases, capExtras(current)),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -367,6 +392,7 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     peers,
     ...denyField(deny),
     ...aliasField(aliases),
+    ...capField(current),
   };
   return { changed: true, body, added, removed, renewed, peersWithOwnList: Object.keys(peers), seededPeerList, leftOut, prunedExpired, prunedEntries };
 }
@@ -390,8 +416,11 @@ function withAddedAliases(current: PolicyBody | undefined, ctx: EditContext, add
   return { start: { ...seed, v: 5, aliases: table }, added };
 }
 
-/** The most entries one list of a policy holds (policy.ts `assertPolicyBody`): a batch that would exceed it is refused before anything is signed. */
-export const POLICY_MAX_ENTRIES_PER_LIST = 200;
+/**
+ * The DEFAULT cap of one list of a policy (policy.ts `assertPolicyBody`). The cap of a given policy is its `maxEntriesPerList` field (`entryCapOf`): a batch that would
+ * exceed it is refused before anything is signed.
+ */
+export const POLICY_MAX_ENTRIES_PER_LIST = POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
 
 export type PolicyEditMany =
   | { changed: false; reason: 'already-allowed' }
@@ -431,7 +460,7 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
   let prunedExpired = 0;
   const prunedEntries: PolicyEntry[] = [];
   for (const entry of entries) {
-    const edit = nextPolicyBody(working, ctx, { kind: 'allow', entry });
+    const edit = nextPolicyBody(working, ctx, { kind: 'allow', entry }, { skipCapCheck: true });
     if (!edit.changed) {
       skipped.push(entry);
       continue;
@@ -446,8 +475,8 @@ export function nextPolicyBodyMany(current: PolicyBody | undefined, ctx: EditCon
   if (working === undefined || (working === start && addedAliases.length === 0)) {
     return { changed: false, reason: 'already-allowed' };
   }
-  if (working.defaults.length > POLICY_MAX_ENTRIES_PER_LIST) {
-    throw new Error(`the list would hold ${working.defaults.length} entries and a policy list holds at most ${POLICY_MAX_ENTRIES_PER_LIST}: allow fewer requests at once, or remove entries first (machine allowed lists them). Nothing was signed`);
+  if (working.defaults.length > entryCapOf(working)) {
+    throw new Error(listCapMessage(working.defaults.length, entryCapOf(working), ctx.machineName));
   }
   const base = current?.version ?? 0;
   return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, added, renewed, skipped, addedAliases, peersWithOwnList, prunedExpired, prunedEntries };
@@ -527,7 +556,7 @@ function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry
   const deny = denyCopy(current);
   const aliases = aliasCopy(current);
   return {
-    v: policyBodyVersion(lists, deny, aliases),
+    v: policyBodyVersion(lists, deny, aliases, capExtras(current)),
     target: ctx.target,
     version: current.version + 1,
     baseVersion: current.version,
@@ -539,6 +568,7 @@ function editedBody(current: PolicyBody, ctx: EditContext, defaults: PolicyEntry
     peers,
     ...denyField(deny),
     ...aliasField(aliases),
+    ...capField(current),
   };
 }
 
@@ -642,6 +672,62 @@ export function nextPolicyBodyPruneExpired(current: PolicyBody | undefined, ctx:
   return { changed: true, body: editedBody(current, ctx, defaults, peers), removed, prunedExpired: removed.length };
 }
 
+export type PolicyCapEdit =
+  | { changed: false; reason: 'same' }
+  | {
+      changed: true;
+      /** ONE version (current + 1): the same lists and blocks, the cap changed (field written at version 7, or omitted when it is back to the default). */
+      body: PolicyBody;
+      from: number;
+      to: number;
+    };
+
+/**
+ * `machine admin allow <machine> --max-entries <n>` (D-257-1): the next version with the per-list cap set to `value` (201 to 1000), or back to the default with 200 (the field
+ * is omitted and the lowest version is written). A cap lower than the longest list is refused with the removal route: a signed policy is never one its own cap refuses.
+ * Raising the cap widens what the machine may be allowed to hold, so it needs the signature like every change (hard rule 4); it grants no command by itself.
+ */
+export function nextPolicyBodySetMaxEntries(current: PolicyBody | undefined, ctx: EditContext, value: number): PolicyCapEdit {
+  if (current !== undefined && current.target !== ctx.target) {
+    throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
+  }
+  const machine = ctx.machineName ?? '<machine>';
+  if (value !== POLICY_DEFAULT_MAX_ENTRIES_PER_LIST) {
+    const problem = maxEntriesCapProblem(value);
+    if (problem !== undefined) throw new Error(`${problem}. Nothing was signed`);
+  }
+  const from = current === undefined ? POLICY_DEFAULT_MAX_ENTRIES_PER_LIST : entryCapOf(current);
+  if (from === value) return { changed: false, reason: 'same' };
+  const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
+  const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
+  const named: Array<[string, PolicyEntry[]]> = [['defaults', defaults], ...Object.entries(peers).map(([peer, list]) => [`the own list of ${peer}`, list] as [string, PolicyEntry[]])];
+  for (const [name, list] of named) {
+    if (list.length > value) {
+      throw new Error(`${name} holds ${list.length} entries, more than the new cap of ${value}: remove at least ${list.length - value} first in one signature (machine admin allow ${machine} --list numbers them, then machine admin allow ${machine} --remove --index <n>,<n>,...), then set the cap. Nothing was signed`);
+    }
+  }
+  const deny = denyCopy(current);
+  const aliases = aliasCopy(current);
+  const cap = value === POLICY_DEFAULT_MAX_ENTRIES_PER_LIST ? undefined : value;
+  const base = current?.version ?? 0;
+  const body: PolicyBody = {
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases, { maxEntriesPerList: cap }),
+    target: ctx.target,
+    version: base + 1,
+    baseVersion: base,
+    adminKeyId: ctx.adminKeyId,
+    issuedAt: ctx.now,
+    notBefore: ctx.now,
+    notAfter: ctx.now + applyWindow(ctx),
+    defaults,
+    peers,
+    ...denyField(deny),
+    ...aliasField(aliases),
+    ...(cap === undefined ? {} : { maxEntriesPerList: cap }),
+  };
+  return { changed: true, body, from, to: value };
+}
+
 /** A change of the deny list (deny-list.md): `block` adds an entry, `unblock` removes one by its 1-based place or by its text. */
 export type DenyChange =
   | { kind: 'block'; entry: DenyEntry }
@@ -733,7 +819,7 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
   const deny = JSON.parse(JSON.stringify(next)) as DenyEntry[];
   const aliases = aliasCopy(current);
   const body: PolicyBody = {
-    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases),
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases, capExtras(current)),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -745,6 +831,7 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
     peers,
     ...denyField(deny),
     ...aliasField(aliases),
+    ...capField(current),
   };
   return { changed: true, body, added, removed, overlap: added.length === 0 ? { blockedAllows: [], otherShells: [] } : denyOverlap(current, added[0] as DenyEntry) };
 }
@@ -844,7 +931,7 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
   const deny = denyCopy(current);
   const aliases = next.length === 0 ? undefined : next;
   const body: PolicyBody = {
-    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases),
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases, capExtras(current)),
     target: ctx.target,
     version: base + 1,
     baseVersion: base,
@@ -856,6 +943,7 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
     peers,
     ...denyField(deny),
     ...aliasField(aliases),
+    ...capField(current),
   };
   try {
     assertPolicyBody(body);

@@ -2,7 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
 import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
-import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { tryRestrictionOp } from './adminRestrictionOp.js';
@@ -21,6 +21,7 @@ import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { readOpsCapability } from './opsCapabilityStore.js';
 
 // `machine admin allow` (decision 54): the next policy of ONE machine, built from the current one, shown as a difference, confirmed,
 // signed with the admin passphrase and sent like `admin sign-policy` does. The admin signature, the human y/N and the
@@ -31,7 +32,7 @@ import { policyPendingFile } from './policyRecord.js';export { policiesDir, poli
 export interface AllowOptions {
   reference: string;
   /** `prune`: sign the policy without its expired entries, no other change (`--prune-expired`). */
-  mode: 'allow' | 'remove' | 'list' | 'prune';
+  mode: 'allow' | 'remove' | 'list' | 'prune' | 'max-entries';
   /** The command line (or the template), for `allow` and `remove`. */
   command?: string;
   /** `allow`: --times, --for or --until (permanent when none). */
@@ -43,6 +44,10 @@ export interface AllowOptions {
   inputAdded?: readonly string[];
   /** `remove`: the 1-based place in the list shown by `machine allowed`, instead of the command. */
   index?: number;
+  /** `remove`: several 1-based places in ONE signature (`--index 176,175,31`, MACH-256); the same list as `index`, which stays the single form. */
+  indexes?: number[];
+  /** `max-entries`: the new cap of one list (201 to 1000), or 200 for the default (`--max-entries <n>`, D-257-1). */
+  maxEntries?: number;
   /** Absent: the known platform of the target (said) or a failure, for `allow`; every shell, for `remove`. */
   shell?: Shell;
   /** Also write the signed policy to this file (the only delivery without an admin relay token). */
@@ -70,7 +75,7 @@ export interface AllowOptions {
 
 export type AllowResult =
   | { kind: 'listed'; uuid: string; version: number; blocked?: BlockedEntryView[] }
-  | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' }
+  | { kind: 'unchanged'; reason: 'already-allowed' | 'not-allowed' | 'bad-index' | 'ambiguous' | 'nothing-expired' | 'same-cap' }
   | { kind: 'signed-op'; uuid: string; name: string; opId: string; delivery: 'inbox' | 'direct' | 'offline'; failed: boolean; out: string }
   | { kind: 'signed'; uuid: string; name: string; version: number; delivery: 'inbox' | 'direct' | 'installed' | 'file' | 'offline'; failed: boolean; out: string; /** The audit line of this signed policy could not be written (MACH-149): the policy IS signed and sent. */ auditWarning?: string };
 
@@ -107,6 +112,19 @@ export function unchangedMessage(edit: Extract<PolicyEdit, { changed: false }>, 
     case 'ambiguous':
       return `${JSON.stringify(command)} matches several entries of ${what}: nothing was signed. Say which one: add --shell <shell>, or ${removeCommand} --index <number> with one of:\n${edit.candidates.map((c) => `  #${c.index} ${entryLine(c.entry, now)}`).join('\n')}\n`;
   }
+}
+
+/**
+ * `--remove --index 176,175,31`: the entries of the default list, named by their number, out in ONE version (machine-core `nextPolicyBodyRemoveMany`). The shell and the text of
+ * every ref come from the very list the edit starts from, so nothing can have moved. A number past the end is said with the size of the list and the command that numbers it.
+ */
+function removeMany(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number; machineName?: string }, indexes: number[], name: string, reference: string): { kind: 'ok'; edit: PolicyEditEntries } | { kind: 'bad-index'; message: string } {
+  const list = current?.defaults ?? [];
+  const missing = indexes.filter((i) => i > list.length);
+  if (current === undefined || missing.length > 0) {
+    return { kind: 'bad-index', message: `there is no entry number ${missing.join(', ')} in the list of "${name}" (it holds ${list.length} ${list.length === 1 ? 'entry' : 'entries'}): nothing to remove, nothing was signed. \`machine admin allow ${reference} --list\` numbers the entries\n` };
+  }
+  return { kind: 'ok', edit: nextPolicyBodyRemoveMany(current, ctx, indexes.map((index) => ({ index, shell: (list[index - 1] as PolicyEntry).shell, text: entryText(list[index - 1] as PolicyEntry) }))) };
 }
 
 /** What every edit of the policy of ONE machine starts from (`admin allow`, `admin block`): the admin key, the target, and the policy it is edited from. */
@@ -210,7 +228,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     throw new Error(`this machine manages its own allow list (policy mode local): an admin signature would be refused here. Use \`machine policy allow -- <command>\` on this machine (\`machine requests --full\` lists what waits), or \`machine policy delegate\` to give the list back to the admin first. Nothing was signed`);
   }
   guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow', local: '`machine policy allow -- <command>` for one command, `machine policy allow-set <set-id> --entries <numbers>` for a set', now: o.now(), warn: o.warn ?? o.say });
-  const command = o.mode === 'prune' ? '' : (o.command as string);
+  const command = o.mode === 'prune' || o.mode === 'max-entries' ? '' : (o.command ?? '');
   // A removal is a RESTRICTION: for a target known to hold ops it is one signed op with no read (hybrid decision); anything an op cannot carry goes on as a whole policy, said.
   let unreachable: string | undefined;
   if (o.mode === 'remove' && !toSelf) {
@@ -219,7 +237,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       target,
       adminKeyId: pin.adminKeyId,
       request: { kind: 'remove', command: o.command ?? '', shell: o.shell },
-      unsupported: o.index !== undefined ? '--index names an entry by its number in the list of the machine, which only a read of it gives' : o.out !== undefined ? '--out writes a whole signed policy to a file' : undefined,
+      unsupported: o.index !== undefined || o.indexes !== undefined ? '--index names an entry by its number in the list of the machine, which only a read of it gives' : o.out !== undefined ? '--out writes a whole signed policy to a file' : undefined,
       verb: 'Remove',
       prompt: o.prompt,
       ask: o.ask,
@@ -285,7 +303,23 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     o.say(`no expired entry in the policy of "${target.name}": nothing to remove, nothing was signed\n`);
     return { kind: 'unchanged', reason: 'nothing-expired' };
   }
-  const edit: PolicyEdit = pruned?.changed === true
+  // `--max-entries <n>` (D-257-1): the same lists and blocks with another cap on a list; it grants no command by itself.
+  const capEdit = o.mode === 'max-entries' ? nextPolicyBodySetMaxEntries(current, editContext, o.maxEntries as number) : undefined;
+  if (capEdit !== undefined && !capEdit.changed) {
+    o.say(`the cap of a list of "${target.name}" is already ${o.maxEntries as number}: nothing to sign, nothing was signed\n`);
+    return { kind: 'unchanged', reason: 'same-cap' };
+  }
+  // `--remove --index 176,175,31` (MACH-256): the entries of the list read from the machine, taken out in ONE version. Numbers past the end are said, never skipped.
+  const multi = o.mode === 'remove' && o.indexes !== undefined ? removeMany(current, editContext, o.indexes, target.name, o.reference) : undefined;
+  if (multi !== undefined && multi.kind === 'bad-index') {
+    (o.warn ?? o.say)(multi.message);
+    return { kind: 'unchanged', reason: 'bad-index' };
+  }
+  const edit: PolicyEdit = capEdit?.changed === true
+    ? { changed: true, body: capEdit.body, added: [], removed: [], renewed: [], peersWithOwnList: [], seededPeerList: false, leftOut: [], prunedExpired: 0, prunedEntries: [] }
+    : multi !== undefined
+    ? { changed: true, body: multi.edit.body, added: [], removed: multi.edit.removed, renewed: [], peersWithOwnList: multi.edit.peersWithOwnList, seededPeerList: false, leftOut: [], prunedExpired: 0, prunedEntries: [] }
+    : pruned?.changed === true
     ? { changed: true, body: pruned.body, added: [], removed: [], renewed: [], peersWithOwnList: [], seededPeerList: false, leftOut: [], prunedExpired: pruned.prunedExpired, prunedEntries: pruned.removed }
     : nextPolicyBody(
     current,
@@ -309,6 +343,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       ...edit.removed.flatMap((e) => [`- ${entryLine(e, o.now())}`, ...expansionLines(e, aliases, '    ')]),
       ...renewalLines(edit.renewed, o.now()).map((l) => l.trimStart()),
       ...prunedLines(edit.prunedEntries, o.now()).map((l) => l.trimStart()),
+      ...(capEdit?.changed === true ? [`~ cap of a list: ${capEdit.from} -> ${capEdit.to} entries`] : []),
     ].join('\n') + '\n',
   );
   o.detail?.(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version}, ${body.defaults.length} default entr${body.defaults.length === 1 ? 'y' : 'ies'}, may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
@@ -331,6 +366,21 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   if (needs !== undefined) {
     o.say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
   }
+  if (body.v === 7) {
+    o.say(`[info] a list cap above 200 entries is policy version 7: an older build of "${target.name}" refuses the whole policy by name and keeps its previous list; if it does, run \`machine cli update\` there\n`);
+  }
+  if (capEdit?.changed === true) {
+    const size = checkPolicySize(body, target.name);
+    if (size.over) throw new Error(`${size.error as string}. Nothing was signed`);
+    const total = body.defaults.length + Object.values(body.peers).reduce((n, list) => n + list.length, 0);
+    // The cap is a ceiling, not room: the sealed document (64 KiB) is the real limit, and long entries reach it first.
+    o.say(`[info] ${size.line}${total > 0 ? `; at this average of about ${Math.round(size.bytes / total)} bytes per entry about ${Math.floor(size.limit / (size.bytes / total))} entries fit one policy` : ''} (the cap is a ceiling: the 64 KiB document is the real limit)\n`);
+    // What THIS machine knows of the build of the target: only a target that said it takes allow writes is known to be recent; nothing is inferred from silence.
+    const known = toSelf ? undefined : readOpsCapability(configDir).targets[target.uuid];
+    if (!toSelf && known?.writes !== true) {
+      o.say(`[warn] nothing recorded here says that "${target.name}" runs a build that reads policy version 7${known === undefined ? '' : ` (it reported restriction level ${known.level}: ${known.level === 0 ? 'an older build, or a file system without hard links' : 'no allow writes'})`}: an older build refuses this policy by name and its previous list stays, so the cap is NOT in force there until it is updated: run \`machine cli update\` ON ${target.name} first (machine admin policy refresh ${o.reference} records what it answers)\n`);
+    }
+  }
   for (const n of notes) o.say(`${n}\n`);
   if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
   if (edit.peersWithOwnList.length > 0) {
@@ -339,7 +389,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
 
   let answer: string;
   try {
-    answer = await o.ask(`${o.mode === 'allow' ? 'Allow' : 'Remove'} this on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
+    answer = await o.ask(`${o.mode === 'max-entries' ? `Set the cap of a list to ${o.maxEntries as number}` : o.mode === 'allow' ? 'Allow this' : 'Remove this'} on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
     if (e instanceof PromptTimeoutError) throw e;
     throw new Error(`no terminal to confirm the policy: run \`machine admin allow ${o.reference} ...\` in a terminal window. Nothing was signed`);

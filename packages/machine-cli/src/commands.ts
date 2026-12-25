@@ -366,8 +366,18 @@ export function makeCommands(configDir: string, version: string | (() => string)
     },
 
     /** The Wake button of the Requests page (MACH-250): the same wake as `machine wake <machine>` for ONE peer, only when the person clicks. The daemon never wakes by itself. */
-    wakePeer(payload?: unknown): Promise<WakePeerAnswer> {
-      return wakePeerCommand(configDir, payload, now(), { ...(hooks.wake !== undefined ? { wake: hooks.wake } : {}), ...(hooks.allowLoopbackPeers === true ? { allowLoopbackPeers: true } : {}) });
+    async wakePeer(payload?: unknown): Promise<WakePeerAnswer> {
+      const answer = await wakePeerCommand(configDir, payload, now(), { ...(hooks.wake !== undefined ? { wake: hooks.wake } : {}), ...(hooks.allowLoopbackPeers === true ? { allowLoopbackPeers: true } : {}) });
+      // The machine answered: the reachability the page and `machine list` read is refreshed now, not at the next round of the probe.
+      if (answer.ok) await reachability?.refreshPeer(answer.peer.uuid);
+      return answer;
+    },
+
+    /** After `machine wake` ran in a terminal: the same refresh of the reachability of ONE machine, for the running daemon. In-process (no daemon) there is nothing to refresh. */
+    async peerAwake(payload?: unknown): Promise<{ ok: boolean; refreshed: boolean }> {
+      const peer = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown }).peer : undefined;
+      if (typeof peer !== 'string') return { ok: false, refreshed: false };
+      return { ok: true, refreshed: reachability === undefined ? false : await reachability.refreshPeer(peer) };
     },
 
     /** The Requests page when a peer does not answer (MACH-250): the last good read of that peer and what this machine asked it for, from local files only. No connection, no wake. */

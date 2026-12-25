@@ -116,6 +116,15 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return p(`--prune-expired cannot be combined with ${clash}.`, 'machine admin allow <machine> --prune-expired', '--prune-expired signs the policy without its expired entries and changes nothing else');
     }
   }
+  if (args.maxEntries !== undefined) {
+    if (!adminAllow) {
+      return p('--max-entries only applies to `machine admin allow`.', 'machine admin allow <machine> --max-entries 500', 'it sets how many entries ONE list of the policy of that machine may hold (201 to 1000, default 200)');
+    }
+    const clash = args.list ? '--list' : args.remove ? '--remove' : args.renew ? '--renew' : args.pruneExpired === true ? '--prune-expired' : lifetimeFlag !== undefined ? lifetimeFlag[0] : args.stdin !== undefined ? '--stdin' : args.passthrough.length > 0 ? 'a command' : undefined;
+    if (clash !== undefined) {
+      return p(`--max-entries cannot be combined with ${clash}.`, 'machine admin allow <machine> --max-entries 500', '--max-entries signs the policy of that machine with a new cap on its lists and changes nothing else');
+    }
+  }
   if (args.renew && !adminAllow && !policyAllow) {
     return p('--renew only applies to `machine admin allow` and `machine policy allow`.', 'machine admin allow <machine> --renew -- <command>', 'it replaces an entry that is used up or expired, even with the same limits, and starts its counter again');
   }

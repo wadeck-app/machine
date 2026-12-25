@@ -1,5 +1,6 @@
 import {
-  POLICY_MAX_ENTRIES_PER_LIST,
+  entryCapOf,
+  listCapMessage,
   commandTextProblem,
   describeLimits,
   effectiveTable,
@@ -734,7 +735,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
       entry: entryOf(e.shell, e.command, e.renewal, limits === undefined ? undefined : { ...limits }, e.input, e.typed, table),
       ...(e.renewal !== undefined ? { renew: true } : {}),
       ...(e.renewal?.own === true ? { peer: e.renewal.peer as string } : {}),
-    });
+    }, { skipCapCheck: true });
     if (edit.changed) {
       working = edit.body;
       prunedExpired += edit.prunedExpired;
@@ -745,8 +746,8 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
     return { changed: false };
   }
   const longest = Math.max(working.defaults.length, ...Object.values(working.peers).map((l) => l.length));
-  if (longest > POLICY_MAX_ENTRIES_PER_LIST) {
-    throw new Error(`the list would hold ${longest} entries and a policy list holds at most ${POLICY_MAX_ENTRIES_PER_LIST}: allow fewer requests at once, or remove entries first (machine allowed lists them). Nothing was signed`);
+  if (longest > entryCapOf(working)) {
+    throw new Error(listCapMessage(longest, entryCapOf(working), ctx.machineName));
   }
   const base = current?.version ?? 0;
   return { changed: true, body: { ...working, version: base + 1, baseVersion: base }, prunedExpired, prunedEntries, addedAliases };

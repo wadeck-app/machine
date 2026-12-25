@@ -27,8 +27,8 @@ const body = (over: Partial<PolicyBody> = {}): PolicyBody => ({
 });
 
 describe('policy body version 6: reads and resets', () => {
-  it('this build reads up to version 6', () => {
-    expect(POLICY_MAX_VERSION).toBe(6);
+  it('this build reads up to version 7 (6 is the one of reads and resets)', () => {
+    expect(POLICY_MAX_VERSION).toBe(7);
   });
 
   it('the lowest version is 6 only when reads or resets are present', () => {

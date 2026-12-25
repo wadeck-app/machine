@@ -286,17 +286,17 @@ describe('machine ping --wake and machine wake', () => {
     const logged = fakeLog();
     const r = await cli(a, ['wake', 'laptop'], undefined, { ...world.io, log: logged.log });
     expect(r.code).toBe(0);
-    // Two lines: the feedback (stderr) and the result (stdout).
-    expect(r.err).toMatch(/^\[info\] "laptop" does not answer: sending Wake-on-LAN, waiting up to 90 s\n$/);
+    // The feedback (stderr) and the result (stdout). No daemon runs for this machine here, so a [warn] says the daemon could not be told (MACH-258).
+    expect(r.err).toMatch(/^\[info\] "laptop" does not answer: sending Wake-on-LAN, waiting up to 90 s\n\[warn\] laptop answers, but the daemon of this machine is not running, so it could not be told \(start it with `machine startup enable`[^\n]*\n$/);
     expect(r.out).toMatch(/^\[ok\] "laptop" answered after [\d.]+ s\n$/);
     expect(logged.details.join('\n')).toMatch(/woken by broadcast \(probe window 1, [\d.]+ s into its 5 s\)/);
     expect(world.sent).toEqual(['broadcast']);
     const awake = wakeWorld({ asleep: false });
     const again = await cli(a, ['wake', 'laptop'], undefined, awake.io);
     expect(again.code).toBe(0);
-    // One line, nothing on stderr.
+    // One line on stdout; stderr only says the daemon could not be told (no daemon runs for this machine here).
     expect(again.out).toMatch(/^\[ok\] "laptop" already answers on 127\.0\.0\.1:\d+: no packet was sent\n$/);
-    expect(again.err).toBe('');
+    expect(again.err).toMatch(/^\[warn\] laptop answers, but the daemon of this machine is not running[^\n]*\n$/);
     expect(awake.sent).toEqual([]);
   });
 

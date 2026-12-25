@@ -10,7 +10,7 @@ import { RemoteUnlockModal } from './RemoteUnlockModal.js';
 import { RequestsControls } from './RequestsControls.js';
 import { agoText } from '../lib/agoText.js';
 import { peerFailureLines } from '../lib/peerFailureLines.js';
-import { peerFailureKind } from '../lib/peerFailureWording.js';
+import { peerFailureKind, wakeFailureText } from '../lib/peerFailureWording.js';
 import { PeerFailureLines } from './PeerFailureLines.js';
 import { NetworkStrip } from './NetworkStrip.js';
 import { useNetworkMachines } from './useNetworkMachines.js';
@@ -103,12 +103,15 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   const wakeMachine = async (uuid: string): Promise<void> => {
     const name = peers.find((p) => p.uuid === uuid)?.name ?? 'The machine';
     setWaking((w) => [...w, uuid]);
-    setWakeResults((r) => ({ ...r, [uuid]: `Sending the wake signal to ${name}: this can take up to 90 s.` }));
+    // The wake request itself is the wait: the daemon answers when the machine answers, or when its wake window (60 s or more, up to 90 s) ends with the cause.
+    setWakeResults((r) => ({ ...r, [uuid]: `Waking ${name}... (usually a few seconds)` }));
     try {
       await api.elevate();
       await api.post('/wake', { machine: uuid });
       setWakeCauses(({ [uuid]: _gone, ...rest }) => rest);
       setWakeResults((r) => ({ ...r, [uuid]: `${name} answered the wake signal. Reading its requests...` }));
+      // The machine answers now: the chips of the machines (the page's Machines source) and its requests are read again.
+      void onRefresh?.('machines').catch(() => undefined);
       remoteState.refresh();
     } catch (e) {
       const message = (e as Error).message;
@@ -116,7 +119,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         setWakeCauses((c) => ({ ...c, [uuid]: message }));
         setWakeResults(({ [uuid]: _gone, ...rest }) => rest);
       } else {
-        setWakeResults((r) => ({ ...r, [uuid]: message }));
+        setWakeResults((r) => ({ ...r, [uuid]: wakeFailureText(message) }));
       }
     } finally {
       setWaking((w) => w.filter((u) => u !== uuid));
@@ -164,7 +167,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       />
       <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
-      <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, uuid: f.peer.uuid, message: wakeCauses[f.peer.uuid] ?? f.message, ...(f.kept === undefined ? {} : { kept: f.kept.cacheAt === undefined ? {} : { asOf: agoText(Math.floor(Date.now() / 1000) - f.kept.cacheAt) } }) })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={remoteState.refresh} onWake={(uuid) => void wakeMachine(uuid)} waking={waking} wakeResults={wakeResults} retrying={remoteState.pulling} />
+      <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, uuid: f.peer.uuid, message: wakeCauses[f.peer.uuid] ?? f.message, ...(f.kept === undefined ? {} : { kept: f.kept.cacheAt === undefined ? {} : { asOf: agoText(Math.floor(Date.now() / 1000) - f.kept.cacheAt) } }) })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={(uuid) => (uuid === undefined ? remoteState.refresh() : remoteState.retry(uuid))} onWake={(uuid) => void wakeMachine(uuid)} waking={waking} wakeResults={wakeResults} retrying={remoteState.retrying} />
 
       <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} badge={sourceErrors?.['requests'] !== undefined ? undefined : data.badge} />
 

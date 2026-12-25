@@ -179,6 +179,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     commands: makeCommands(configDir, options.version, undefined, holds, {
       // The probe needs the machine identity and the network: it is created when the daemon is up, the first question finds it.
       ask: () => started().ask(),
+      refreshPeer: (uuid) => started().refreshPeer(uuid),
       settled: () => started().settled(),
       stop: () => reachability?.stop(),
     }, {

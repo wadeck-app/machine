@@ -184,7 +184,7 @@ describe('verifyFetchedBase (the checks of the admin before it builds on what a 
   it('a body version above what this build reads says to update THIS machine', () => {
     const doc = signedPolicy(admin.privateKeyPkcs8, admin.publicKey);
     // Signed by the real admin key but of a newer body version: the signature holds, the reader cannot parse it.
-    const body = { ...doc.body, v: 7 };
+    const body = { ...doc.body, v: 8 };
     const future = { body, signature: signDocument('machine/policy/v1', body as never, admin.privateKeyPkcs8) };
     const r = verifyFetchedBase(answer({ document: future }), base());
     expect(r).toMatchObject({ ok: false, reason: 'unsupported-body-version' });

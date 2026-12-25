@@ -91,10 +91,10 @@ const CASES: Array<[string[], string, string]> = [
   [['policy', 'cmd-alias', 'set', 'say'], '`machine policy cmd-alias set` needs the text of <@say>.', 'machine policy cmd-alias set say "<text>"'],
   [['policy', 'cmd-alias', 'set', 'say', 'echo', 'hi'], 'the text of <@say> must be ONE quoted argument (got 2 words).', 'machine policy cmd-alias set say "echo hi"'],
   // --index and words with spaces or quotes
-  [['admin', 'allow', 'laptop', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 200, got "x".', 'machine allowed laptop'],
-  [['admin', 'block', 'laptop', '--remove', '--index', '0'], '--index must be the number shown before an entry, from 1 to 200, got "0".', 'machine allowed laptop'],
-  [['policy', 'allow', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 200, got "x".', 'machine policy allow --list'],
-  [['policy', 'block', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 200, got "x".', 'machine policy allow --list'],
+  [['admin', 'allow', 'laptop', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 1000, got "x".', 'machine allowed laptop'],
+  [['admin', 'block', 'laptop', '--remove', '--index', '0'], '--index must be the number shown before an entry, from 1 to 1000, got "0".', 'machine allowed laptop'],
+  [['policy', 'allow', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 1000, got "x".', 'machine policy allow --list'],
+  [['policy', 'block', '--remove', '--index', 'x'], '--index must be the number shown before an entry, from 1 to 1000, got "x".', 'machine policy allow --list'],
   [['admin', 'allow', 'laptop', '--', 'echo', 'a b'], QUOTE, 'machine admin allow laptop -- "<the whole command>"'],
   [['admin', 'block', 'laptop', '--', 'echo', 'a b'], QUOTE, 'machine admin block laptop -- "<the whole command>"'],
   [['policy', 'allow', '--', 'echo', 'a b'], QUOTE, 'machine policy allow -- "<the whole command>"'],
@@ -125,7 +125,7 @@ describe('the commands that printed `usage: ...` and the two cause-only errors',
 
 describe('the pure parts', () => {
   it('parseIndex: the cause has no trailing dot (the caller adds it)', () => {
-    expect(parseIndex('x')).toEqual({ ok: false, message: '--index must be the number shown before an entry, from 1 to 200, got "x"' });
+    expect(parseIndex('x')).toEqual({ ok: false, message: '--index must be the number shown before an entry, from 1 to 1000, got "x"' });
   });
 
   it('cmdAliasWords returns the usage problem', () => {

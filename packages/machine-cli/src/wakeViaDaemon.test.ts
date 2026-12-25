@@ -90,3 +90,29 @@ describe('wakePeer (daemon command behind the Wake button)', () => {
     expect(world.packets.length).toBeGreaterThan(0);
   });
 });
+
+// MACH-258: after a wake that worked, the daemon knows the machine answers: its reachability is re-probed at once (the page and `machine list` read it).
+describe('wakePeer marks the woken machine reachable (MACH-258)', () => {
+  const fakeProbe = () => {
+    const refreshed: string[] = [];
+    return { refreshed, probe: { ask: () => ({ machines: [], intervalSeconds: 30 }), settled: async () => undefined, stop: () => undefined, refreshPeer: async (uuid: string) => (refreshed.push(uuid), true) } };
+  };
+
+  it('a wake that worked re-probes that machine (and no other)', async () => {
+    const daemon = await startMachineDaemon(b, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', inbox: { timer: idleTimer }, log: () => undefined });
+    stoppers.push(daemon.stop);
+    await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`, '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    const { refreshed, probe } = fakeProbe();
+    const r = await makeCommands(a, 'e2e', undefined, undefined, probe, { wake: fakeWake(true).wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop' });
+    expect(r).toMatchObject({ ok: true });
+    expect(refreshed).toEqual([r.ok ? r.peer.uuid : 'never']);
+  });
+
+  it('a wake that failed re-probes nothing', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1', '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    const { refreshed, probe } = fakeProbe();
+    const r = await makeCommands(a, 'e2e', undefined, undefined, probe, { wake: fakeWake(false).wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop' });
+    expect(r.ok).toBe(false);
+    expect(refreshed).toEqual([]);
+  });
+});

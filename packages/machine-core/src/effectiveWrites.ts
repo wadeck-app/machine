@@ -128,7 +128,7 @@ export function composePolicy(base: PolicyBody | null, retained: readonly { body
       message: `the folded deny list would hold ${deny.length} entries, the limit is ${MAX_DENY_ENTRIES}: remove blocks that are not needed (machine admin block <machine> --remove), or cover several commands with one typed block`,
     };
   }
-  const body: PolicyBody = { ...folded.body, v: policyBodyVersion([defaults, ...Object.values(peers)], deny, folded.body.aliases), defaults, peers };
+  const body: PolicyBody = { ...folded.body, v: policyBodyVersion([defaults, ...Object.values(peers)], deny, folded.body.aliases, { maxEntriesPerList: folded.body.maxEntriesPerList }), defaults, peers };
   if (deny.length > 0) body.deny = deny;
   else delete body.deny;
   try {

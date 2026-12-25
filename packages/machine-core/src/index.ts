@@ -60,6 +60,10 @@ export {
   isTyped,
   renewalNote,
   POLICY_MAX_VERSION,
+  POLICY_DEFAULT_MAX_ENTRIES_PER_LIST,
+  POLICY_HARD_MAX_ENTRIES_PER_LIST,
+  entryCapOf,
+  maxEntriesCapProblem,
   MAX_DENY_ENTRIES,
   MAX_DENY_REASON,
   denyReasonProblem,
@@ -91,7 +95,7 @@ export {
 } from './policy.js';
 export { readExpansion, readRenewalExpansion, type ExpansionReading, type ReadNotice } from './aliasReading.js';
 export { ALIAS_LINE_MAX, ALIAS_MAX_COUNT, ALIAS_MAX_USES, ALIAS_TEXT_MAX, aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, hasAliasMarker, type AliasRefusalKind, type CommandAlias, type ExpandResult } from './commandAlias.js';
-export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromText, nextPolicyBody, unallowableCommand, type UnallowableCommand, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, nextDenyBody, nextCommandAliasBody, commandAliasUses, type CommandAliasChange, type CommandAliasEdit, type CommandAliasUse, type DenyChange, type DenyEdit, type DenyOverlap, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
+export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryFromText, nextPolicyBody, unallowableCommand, type UnallowableCommand, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, nextPolicyBodySetMaxEntries, listCapMessage, type PolicyCapEdit, nextDenyBody, nextCommandAliasBody, commandAliasUses, type CommandAliasChange, type CommandAliasEdit, type CommandAliasUse, type DenyChange, type DenyEdit, type DenyOverlap, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
 export { SIZE_WARNING_PERCENT, checkPolicySize, sealedSizeEstimate, type PolicySize } from './policyBudget.js';
 export { MAX_ASK_WHY, ASK_LARGE_TIMES, askAllowFlags, askFromFlags, askRisk, askSummary, parseCallerAsk, type AskFlags, type AskResult, type CallerAsk } from './callerAsk.js';
 export { describeLimits, limitsEqual, MAX_LIFETIME_SECONDS, MAX_TIMES, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';

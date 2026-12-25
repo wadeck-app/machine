@@ -40,6 +40,7 @@ import { WakeStateError } from './wakeState.js';
 import { WakeAuditError } from './wakeAudit.js';
 import { connectWithWake, settingsFromConfig, WakeError, wakeEnabled, type WakeEnv, type WakeSettings } from './wakeConnect.js';
 import { createWakeSender } from './wakeSender.js';
+import { tellDaemonAwake } from './wakeNotifyDaemon.js';
 import { selfMachineMessage, SELF_ADVICE, type SelfAdvice } from './selfAdvice.js';
 import { arityProblem, invalidAddressProblem, problem, unknownShellProblem, usageFail } from './usageFail.js';
 
@@ -421,6 +422,7 @@ export async function runWake(ctx: CommandContext): Promise<number> {
     result.connected.session.close();
     if (result.wake === undefined) sinks.ok(`"${peer.name}" already answers on ${describeAddress(result.connected.address)}: no packet was sent`);
     emit({ name: peer.name, uuid: peer.peerId, awake: true, address: describeAddress(result.connected.address), wake: result.wake ?? null }, '');
+    await tellDaemonAwake(ctx, { uuid: peer.peerId, name: peer.name });
     return EXIT.ok;
   } catch (e) {
     if (e instanceof WakeError || e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) return fail(e.message);
