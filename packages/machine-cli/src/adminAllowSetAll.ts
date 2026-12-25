@@ -8,6 +8,7 @@ import {
   nextPolicyBodyMany,
   parseManifest,
   pickSetEntries,
+  planSetAliases,
   planSetEntries,
   setEntryLifetime,
   signPolicy,
@@ -111,10 +112,13 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number): Verdict
   const { base, manifest, lifetimes } = row as Required<Row>;
   const plan = manifest.entries.flatMap((e) => planSetEntries([e], [], current, now, platformOfShell(e.shell), manifest.aliases));
   const picked = pickSetEntries({ kind: 'all' }, plan);
-  if (!picked.ok) return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them), then \`${RERUN(base.target.name)}\``);
-  const defined = aliasesToSign(plan, picked.indices, manifest.aliases);
+  // A definition an entry uses and the machine lacks is signed even when the entry, once expanded, is already allowed: the entry is stored in alias form, the machine must hold the alias.
+  const wanted = planSetAliases(manifest.entries, manifest.aliases, current).filter((r) => r.status === 'new' && r.usedBy.length > 0).map((r) => r.name);
+  if (!picked.ok && wanted.length === 0) return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them), then \`${RERUN(base.target.name)}\``);
+  const indices = picked.ok ? picked.indices : [];
+  const defined = aliasesToSign(plan, indices, manifest.aliases, wanted);
   const aliases = effectiveTable(current?.aliases, defined);
-  const entries = picked.indices.map((i) => {
+  const entries = indices.map((i) => {
     const p = plan[i - 1] as SetEntryPlan;
     const built = buildAllowEntry(p.text, p.shell, (lifetimes[i - 1] as { input: LifetimeInput }).input, now, manifest.entries[i - 1]?.stdin, aliases);
     refuseUnsafePathTokens(built, aliases);
@@ -315,7 +319,7 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       o.say(sent.out);
       if (sent.err !== '') o.warn(sent.err);
       const state: AllowSetAllState = sent.failed || sent.delivery === 'file' ? 'failed' : sent.delivery === 'inbox' || sent.delivery === 'offline' ? 'queued' : 'installed';
-      results[i] = machine(row, state, state === 'failed' ? { cause: sent.err.trim() || 'the policy was written to a file only, nothing was sent', fix: `\`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` sends the signed policy again` } : {});
+      results[i] = machine(row, state, state === 'failed' ? { cause: sent.err.trim() || 'the policy was written to a file only, nothing was sent', fix: `\`machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}\` sends the signed policy again` } : {});
     } catch (e) {
       results[i] = machine(row, 'failed', { cause: (e as Error).message, fix: `\`${RERUN(target.name)}\` (nothing else was changed on ${target.name})` });
     }

@@ -336,6 +336,16 @@ describe('machine admin allow-set-all --alias-defs: the same commands everywhere
     expect(alone.run.prompts).toHaveLength(0);
   });
 
+  it('an alias that an entry uses is signed even when the entry, once expanded, is already allowed (the machine then holds the alias)', async () => {
+    const covered = { v: 1, name: 'x', entries: [{ id: 'pc', text: '<@pc> command', for: '30d' }] };
+    const { run, call } = setup({ manifest: JSON.stringify(covered), machines: ['laptop'], aliasDefs: JSON.stringify({ laptop: [{ name: 'pc', text: 'plain' }] }) });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed' });
+    expect(run.signed[0]?.body.aliases).toEqual([{ name: 'pc', text: 'plain' }]);
+    expect(run.signed[0]?.body.version).toBe(2);
+    expect(screen(run)).toMatch(/version 1 -> 2: 0 entries added, 1 alias/);
+  });
+
   it('a name that is not a machine of the command fails BEFORE the passphrase, naming it', async () => {
     const { run, call } = setup({ machines: ['laptop'], aliasDefs: defs({ ghost: [{ name: 'flow', text: '/x/flow' }] }) });
     await expect(call()).rejects.toThrow(/"ghost"/);
