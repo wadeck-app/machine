@@ -245,7 +245,7 @@ export function splitConnectFailure(reason: string, name: string): { cause: stri
   if (/no answer from .* within/.test(reason)) return fix(`The address may be wrong, "${name}" off or asleep, or a firewall drops the packets silently (open the peer port on "${name}"; \`machine status\` there shows it)`);
   if (/presented key/.test(reason)) return fix(`Another machine (or a reinstalled one) answers at this address: its key is not the one registered for "${name}". Check the address (--address), or ask the admin to enroll it again`);
   if (/closed the connection during authentication/.test(reason)) return fix(`The peer refused the proof: this machine may not be registered there, may have been revoked there, or its registration may be outside its validity dates (check the clock of both machines), or the pair secret differs; ${peerLog}`);
-  if (/failed the pair secret proof/.test(reason)) return fix(`Ask the admin to send the pair secret again: \`machine admin distribute ${name}\``);
+  if (/failed the pair secret proof/.test(reason)) return fix(`Ask the admin to send the pair secret again: \`machine admin resend ${name}\``);
   if (/incompatible version|not valid JSON|empty frame|machine framing/.test(reason)) return fix(`The peer runs an incompatible version of machine, or another service listens there: update machine on both machines (\`machine cli update\`)`);
   if (/wrong version number|ssl|tls|alert|EPROTO/i.test(reason)) return fix('The port does not speak the machine channel (mutual TLS 1.3): another service listens there, or the peer runs an incompatible version');
   return fix(`${peerLog[0]?.toUpperCase()}${peerLog.slice(1)}`);

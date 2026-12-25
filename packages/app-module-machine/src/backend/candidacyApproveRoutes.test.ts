@@ -318,7 +318,7 @@ describe('POST /approve-distribute (lot 5): the documents for the other peers', 
   const DIST = 'POST /approve-distribute';
   const doc = (to: string): Record<string, unknown> => ({ body: { v: 2, kind: 'peer', to, id: 'AAAAAAAAAAAAAAAAAAAAAA', issuedAt: 1, expiresAt: 2, payload: { sealed: 'x' } }, signature: 'sig' });
   const body = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ candidateUuid: CANDIDATE_UUID, documents: [doc(ADMIN_UUID)], noticeRecipients: null, ...extra });
-  const DELIVERED = { ok: true, subject: { uuid: CANDIDATE_UUID, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, retry: `machine admin distribute ${CANDIDATE_UUID}` };
+  const DELIVERED = { ok: true, subject: { uuid: CANDIDATE_UUID, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, retry: `machine admin resend ${CANDIDATE_UUID}` };
 
   it('is a sensitive route (the app-core PIN): it makes the relay and the other machines learn a machine', () => {
     expect(routes().get(DIST)?.options).toEqual({ effect: 'sensitive' });

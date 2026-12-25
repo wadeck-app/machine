@@ -41,7 +41,7 @@ export function layoutSignedHere(rows: readonly SignedHereRow[]): string[] {
     lines.push(`${head}${cut(c.label, Math.max(12, WIDTH - head.length - tail.length))}${tail}`.trimEnd());
   }
   if (rows.some((r) => r.pendingState === 'not-delivered')) {
-    lines.push('A policy that is not delivered is NOT in force.', 'Read what the machine holds: `machine admin policy refresh <machine>`', 'Send the recorded one again: `machine admin distribute --policy <file>`');
+    lines.push('A policy that is not delivered is NOT in force.', 'Read what the machine holds: `machine admin policy refresh <machine>`', 'Send the recorded one again: `machine admin resend --policy <file>`');
   }
   return lines;
 }

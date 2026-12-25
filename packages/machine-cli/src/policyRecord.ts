@@ -7,7 +7,7 @@ import { auditLinesNewestFirst } from './activityLogs.js';
 // What this machine holds about the policy of ANOTHER machine (policy-read-from-target.md, section 3, work package 1). Three files per target in `<configDir>/policies/`:
 //   <uuid>.json            the CACHE: the last policy this machine KNOWS the target installed (acknowledged by the target, or installed on this machine). The only base of an edit.
 //   <uuid>.confirmed.json  { version, signature } of the cache: proof that the delivery was acknowledged (written together with the cache).
-//   <uuid>.pending.json    the last policy SIGNED here and not acknowledged (queued, offline, refused, handed over): never a base, not in force. `machine admin distribute --policy` sends it again.
+//   <uuid>.pending.json    the last policy SIGNED here and not acknowledged (queued, offline, refused, handed over): never a base, not in force. `machine admin resend --policy` sends it again.
 // A signed policy is written to pending BEFORE its delivery; it becomes the cache only once the delivery is acknowledged (or it is installed here).
 
 export const policiesDir = (configDir: string): string => join(configDir, 'policies');
@@ -183,7 +183,7 @@ export function pendingNotice(configDir: string, uuid: string, name: string, adm
   }
   if (pending === undefined) return undefined;
   const base = cache === undefined ? 'version 0 (nothing known)' : `version ${cache.body.version}`;
-  return `[warn] a signed policy v${pending.body.version} for ${name} is pending delivery: it is NOT in force (the target never confirmed it). The next edit is built on ${base}, not on it: if the new one installs first, the pending one becomes obsolete. It is never resent by itself; \`machine admin distribute --policy ${policyPendingFile(configDir, uuid)}\` sends it`;
+  return `[warn] a signed policy v${pending.body.version} for ${name} is pending delivery: it is NOT in force (the target never confirmed it). The next edit is built on ${base}, not on it: if the new one installs first, the pending one becomes obsolete. It is never resent by itself; \`machine admin resend --policy ${policyPendingFile(configDir, uuid)}\` sends it`;
 }
 
 /** The sentence before the passphrase when this machine holds no copy of the policy of a machine: the edit is built on version 0. */

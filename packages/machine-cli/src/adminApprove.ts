@@ -564,7 +564,7 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
 
   // Only after the decision went through: the other peers are told about the new machine (and it about them). A failure is reported
   // loudly with the retry command and never undoes the approval.
-  const retry = `machine admin distribute ${uuid}`;
+  const retry = `machine admin resend ${uuid}`;
   // The approved machine is reached over the introduction session it is still connected with (it has no address here and its key is not pinned yet); the others directly.
   const direct = directFor(configDir, o.now, view.source === 'introduction' ? { intro: intro as IntroductionSource, id: view.id, uuid } : undefined);
   // A delivery can take seconds: say at once who is being tried, before the first result.

@@ -185,8 +185,8 @@ export function validitySentence(name: string, informed: string[]): string {
   return `Enrolls ${name} until you revoke it: ${who}.`;
 }
 
-/** `machine admin distribute <uuid>`: finishes what a failed or partial delivery left. */
-const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}`;
+/** `machine admin resend <uuid>`: finishes what a failed or partial delivery left. */
+const retryCommand = (uuid: string): string => `machine admin resend ${uuid}`;
 
 /**
  * Unlock the admin key with `passphrase` (once), sign the approval, the import for the admin machine and the documents for the other peers, lock the key, then post.

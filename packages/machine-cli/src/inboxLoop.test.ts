@@ -323,7 +323,7 @@ describe('the inbox loop: documents from the admin', () => {
       expect(machineNames('laptop')).toEqual([]);
       expect(auditText('laptop')).toMatch(/"reason":"cannot-open"/);
       expect(relay.inbox(uuidOf('laptop'))).toHaveLength(0);
-      expect(logs.join('\n')).toMatch(/machine admin distribute/);
+      expect(logs.join('\n')).toMatch(/machine admin resend/);
 
       // The retry of the admin (same id, now sealed to the right key) is installed: the refused one was not remembered.
       await adminClient().putInboxDocument(uuidOf('laptop'), real.document);
@@ -726,7 +726,7 @@ describe('the inbox loop: transient causes are kept, permanent ones are refused'
 
     // The clock was the problem: nothing about the expired document was remembered, so the same document can be sent again.
     clockOverride = undefined;
-    const retry = await cli(adminDir, ['admin', 'distribute', 'server'], pass);
+    const retry = await cli(adminDir, ['admin', 'resend', 'server'], pass);
     expect(retry.code, retry.err).toBe(0);
     await loop.runOnce();
     expect(machineNames('laptop')).toEqual(['server']);

@@ -9,7 +9,7 @@ const facts = (over: Partial<DeliveryFailureFacts> & Pick<DeliveryFailureFacts, 
 describe('the table', () => {
   it('has one row per kind, each with a line, a next step and an action that can work', () => {
     for (const kind of DELIVERY_FAILURE_KINDS) {
-      const view = deliveryFailureOf(facts({ kind, cause: 'connect ETIMEDOUT', remoteVersion: 7, reason: 'install-refused', command: `machine admin distribute --policy ${FILE}` }));
+      const view = deliveryFailureOf(facts({ kind, cause: 'connect ETIMEDOUT', remoteVersion: 7, reason: 'install-refused', command: `machine admin resend --policy ${FILE}` }));
       expect(view.kind).toBe(kind);
       expect(view.line, kind).not.toMatch(/See Details/i);
       expect(view.line.length, kind).toBeGreaterThan(10);
@@ -41,7 +41,7 @@ describe('the table', () => {
   });
 
   it('relay refused and no route: the command that sends the recorded policy again, from the facts', () => {
-    const command = `machine admin distribute --policy ${FILE}`;
+    const command = `machine admin resend --policy ${FILE}`;
     for (const kind of ['relay-refused', 'no-route'] as const) {
       const view = deliveryFailureOf(facts({ kind, command, cause: 'HTTP 503' }));
       expect(view.action).toEqual({ kind: 'copy-command', label: 'Copy command', command });
@@ -55,7 +55,7 @@ describe('the table', () => {
 
 describe('the sentence of the daemon and its parser', () => {
   it.each(DELIVERY_FAILURE_KINDS.filter((k) => k !== 'offline' && k !== 'asleep'))('%s: what the daemon writes is what the page reads back', (kind) => {
-    const f = facts({ kind, cause: kind === 'stale-base' ? 'stale-base' : 'HTTP 503', remoteVersion: 50, reason: 'install-refused', command: `machine admin distribute --policy ${FILE}` });
+    const f = facts({ kind, cause: kind === 'stale-base' ? 'stale-base' : 'HTTP 503', remoteVersion: 50, reason: 'install-refused', command: `machine admin resend --policy ${FILE}` });
     const sentence = deliveryFailureSentence(f);
     const parsed = parseDeliveryFailure(sentence);
     expect(parsed, sentence).toBeDefined();

@@ -438,11 +438,11 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     } else if (c.record && status === 400) {
       message = `the relay ${baseUrl} refused the address record of machine ${c.record.uuid} (${code ?? '400'})${detail}: the relay and this machine disagree on the record format, tell the relay owner and update machine`;
     } else if (c.inbox && status === 409 && code === 'id_conflict') {
-      message = `the inbox of machine ${c.inbox.uuid} already holds a DIFFERENT document under the id ${c.inbox.id ?? '(unknown)'} (id_conflict)${detail}: the same document was built again with other bytes (a sealed secret is random). It is already on the relay; if the machine consumed it and you need it again, run \`machine admin distribute\``;
+      message = `the inbox of machine ${c.inbox.uuid} already holds a DIFFERENT document under the id ${c.inbox.id ?? '(unknown)'} (id_conflict)${detail}: the same document was built again with other bytes (a sealed secret is random). It is already on the relay; if the machine consumed it and you need it again, run \`machine admin resend\``;
     } else if (c.inbox && status === 429 && code === 'too_many_documents') {
       message = `the inbox of machine ${c.inbox.uuid} is full${detail}: that machine is not draining it (its daemon is stopped, or it cannot read its inbox). Start the daemon there and check \`machine status\`; if the machine is gone run \`machine admin revoke <machine>\`, which also removes its inbox`;
     } else if (c.inbox && status === 429 && code === 'relay_inbox_full') {
-      message = `the relay ${baseUrl} has no room left for inbox documents (relay_inbox_full)${detail}: this is the relay as a whole, not this machine; tell the relay owner, then run \`machine admin distribute <machine>\` again`;
+      message = `the relay ${baseUrl} has no room left for inbox documents (relay_inbox_full)${detail}: this is the relay as a whole, not this machine; tell the relay owner, then run \`machine admin resend <machine>\` again`;
     } else if (c.inbox && status === 403 && code === 'not_owner') {
       message = `this token does not own the inbox of machine ${c.inbox.uuid} (not_owner)${detail}: another token is bound to this uuid (the binding is made when the admin approves a candidacy). If the token of this machine was replaced, run \`machine join --resume\` (same token) or \`machine join <code> --force\` (new token) and ask the admin to approve the new candidacy: approving replaces the binding`;
     } else if (c.inbox && status === 413) {

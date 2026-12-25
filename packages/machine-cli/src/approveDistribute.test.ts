@@ -19,7 +19,7 @@ import { cli, makeAdmin, ok, type TestAdmin } from './testing.js';
 
 // Approve from the page, lot 5: the documents that tell the other peers about the new machine. The BROWSER builds and signs them (machine-webcrypto
 // `buildDistribution`, with the same unlocked key as the approval); the daemon of the admin machine verifies them against the pinned admin key and the
-// ids it derives itself, then delivers them through the same code as `machine admin distribute`. Nothing here asks for a passphrase of the daemon.
+// ids it derives itself, then delivers them through the same code as `machine admin resend`. Nothing here asks for a passphrase of the daemon.
 
 let root: string;
 let adminDir: string;
@@ -134,7 +134,7 @@ describe('approveContext carries what the page needs to inform the other peers',
   });
 });
 
-describe('approveDistribute: verify what the page signed, deliver it like machine admin distribute', () => {
+describe('approveDistribute: verify what the page signed, deliver it like machine admin resend', () => {
   it('delivers a peer document to each side and the list of notice recipients to both, sealed to the right keys with the pair secret V2 of the admin key', async () => {
     await laptopEnrolled();
     const before = inboxOf('laptop').length;
@@ -269,11 +269,11 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.failed).toBe(true);
     expect(answer.report.failures.map((f) => f.toUuid)).toEqual([uuidOf('laptop')]);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.text.err).toMatch(/laptop/);
     const laptop = answer.machines.find((m) => m.uuid === uuidOf('laptop'));
     expect(laptop).toMatchObject({ state: 'failed', code: 'not-stored' });
-    expect(laptop?.next).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(laptop?.next).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.machines.find((m) => m.uuid === uuidOf('server'))?.state).toBe('inbox');
   });
 
@@ -284,7 +284,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds(), { client });
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.failed).toBe(true);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.text.err).toMatch(/nothing was undone/);
   });
 
@@ -322,7 +322,7 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
     expect(answer.failed).toBe(true);
     expect(answer.text.err).toMatch(/no relay is configured/);
-    expect(answer.text.err).toMatch(/machine admin distribute/);
+    expect(answer.text.err).toMatch(/machine admin resend/);
     expect(newPuts()).toHaveLength(0);
   });
 });
@@ -409,7 +409,7 @@ describe('the stored network aliases ride the approval from the page', () => {
     const answer = failure(await approveDistribute(adminDir, run.payload, nowSeconds()));
     expect(answer.reason).toBe('stale-aliases');
     expect(answer.message).toMatch(/changed since the page read/);
-    expect(answer.message).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.message).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(aliasPuts()).toHaveLength(0);
   });
 
@@ -422,7 +422,7 @@ describe('the stored network aliases ride the approval from the page', () => {
     if (!answer.ok) throw new Error(answer.message);
     expect(answer.failed).toBe(true);
     expect(answer.report.failures.map((f) => [f.toUuid, f.kind])).toEqual([[uuidOf('server'), 'aliases']]);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.machines.find((m) => m.uuid === uuidOf('server'))).toMatchObject({ state: 'failed', code: 'not-stored' });
   });
 

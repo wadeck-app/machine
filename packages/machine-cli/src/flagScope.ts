@@ -11,7 +11,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 // The order of the checks is part of the behaviour: the first one that applies wins.
 
 /** The `machine admin` subcommands that send a signed document to a machine (wake: --wake and --no-wake apply). */
-const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'allow-set-all','block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
+const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'allow-set-all','block', 'cmd-alias', 'sign-policy', 'resend', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
 const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1, send: 2, outbox: 1, inbox: 2 }; // run-log
@@ -217,9 +217,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     const problem = checkHint(args.hint);
     if (!problem.ok) return p(`--hint: ${problem.message}.`, 'machine admin init --hint "<up to 80 printable ASCII characters>"');
   }
-  // --policy is a signed file for `admin distribute --policy <file>` and admin|local for join and setup (decision 70): nowhere else.
-  if (args.policy !== undefined && !(command === 'join' || command === 'setup' || (command === 'admin' && rest[0] === 'distribute'))) {
-    return p('--policy only applies to `machine join`, `machine setup` and `machine admin distribute`.', 'machine join <relay> --policy local', 'admin|local says who manages the allow list of this machine; `admin distribute --policy <signed.json>` sends a signed policy');
+  // --policy is a signed file for `admin resend --policy <file>` and admin|local for join and setup (decision 70): nowhere else.
+  if (args.policy !== undefined && !(command === 'join' || command === 'setup' || (command === 'admin' && rest[0] === 'resend'))) {
+    return p('--policy only applies to `machine join`, `machine setup` and `machine admin resend`.', 'machine join <relay> --policy local', 'admin|local says who manages the allow list of this machine; `admin resend --policy <signed.json>` sends a signed policy');
   }
   if (args.policy !== undefined && (command === 'join' || command === 'setup') && args.policy !== 'admin' && args.policy !== 'local') {
     return p(`--policy must be "admin" or "local", got "${args.policy}".`, `machine ${command} --policy admin`, '"admin": the admin signs the allow list (the default); "local": this machine manages its own');
@@ -258,7 +258,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return p(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}".`, `machine ${[command, ...rest].join(' ')} --prompt-timeout 120`);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'allow-set-all', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'allow-set-all', 'approve', 'revoke', 'alias', 'sign-policy', 'resend', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) {
       return p('--prompt-timeout only applies to the commands that ask a question.', `machine admin approve --prompt-timeout ${args.promptTimeout}`, 'those are join, setup, admin init, approve, allow, revoke, rename, alias, sign-policy, distribute, register, login, forget-relay-record, block, policy allow, block, delegate, local enable, and requests <machine>');
     }

@@ -126,6 +126,6 @@ describe('request notices between two daemons', () => {
     }
     const lines = await until('the audit line', async () => readFileSync(join(b, 'audit.log'), 'utf8').split('\n').filter((l) => l.includes('notice-no-recipient')), (l) => l.length > 0);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('machine admin distribute laptop');
+    expect(lines[0]).toContain('machine admin resend laptop');
   });
 });

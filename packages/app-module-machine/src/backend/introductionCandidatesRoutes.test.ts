@@ -316,7 +316,7 @@ describe('POST /introduction/candidates/:id/reject', () => {
 describe('POST /approve-distribute with an introductionId', () => {
   const documents = [{ body: { id: 'a', to: CANDIDATE_UUID }, signature: 's' }];
   const body = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ candidateUuid: CANDIDATE_UUID, documents, noticeRecipients: null, ...extra });
-  const REPORT = { ok: true, subject: { uuid: CANDIDATE_UUID, name: 'mac-m2' }, failed: false, report: {}, text: { out: '', err: '' }, machines: [], retry: 'machine admin distribute x' };
+  const REPORT = { ok: true, subject: { uuid: CANDIDATE_UUID, name: 'mac-m2' }, failed: false, report: {}, text: { out: '', err: '' }, machines: [], retry: 'machine admin resend x' };
 
   it('passes the id of the introduction candidate to the daemon, which delivers the documents of the new machine over its session', async () => {
     const seen = await h.startDaemon({ approveDistribute: REPORT });

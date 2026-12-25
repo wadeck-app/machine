@@ -45,7 +45,7 @@ export interface RevokeResult {
   distribution: { report: DistributionReport; formatted: FormattedDistribution } | undefined;
 }
 
-export const retryDistribution = (uuid: string): string => `machine admin distribute ${uuid}`;
+export const retryDistribution = (uuid: string): string => `machine admin resend ${uuid}`;
 
 export interface RevokeIntro {
   name: string;

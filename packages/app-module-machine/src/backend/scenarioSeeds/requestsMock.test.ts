@@ -130,7 +130,7 @@ describe('requests scenarios', () => {
     const answer = call(routes, 'POST /allow', { body: { policy: { body: { target: MAC, defaults: [{ shell: 'sh', command: 'queue --version' }] }, signature: 'x' } } });
     expect(answer.status ?? 200).toBe(200);
     expect(answer.body).toMatchObject({ ok: true, version: 1, delivery: 'offline', target: { name: 'mac-m2' }, fallback: { code: 'unreachable' } });
-    expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you press Retry delivery, or run `machine admin distribute --policy .+\.json`, while it is online$/) });
+    expect(answer.body.deliveryText).toEqual({ tone: 'warning', text: expect.stringMatching(/^Signed and recorded here \(version 1\), not delivered yet: mac-m2 cannot be reached \(.+\)\. It gets the policy when you press Retry delivery, or run `machine admin resend --policy .+\.json`, while it is online$/) });
     // Nothing was installed there: no held request of mac-m2 was released.
     expect(call(routes, 'POST /requests/remote', { body: { machine: MAC } }).status).toBe(502);
   });
@@ -207,7 +207,7 @@ describe('requests scenarios', () => {
       const none = retry(routes);
       expect(none.status).toBe(409);
       expect(none.body.kind).toBe('nothing-retained');
-      expect(none.body.message).toMatch(/machine admin distribute/);
+      expect(none.body.message).toMatch(/machine admin resend/);
     });
 
     it('requests-allow-offline-restarted: the Allow is offline but the daemon forgets the policy: the first retry is the 409', () => {

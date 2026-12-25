@@ -129,10 +129,10 @@ describe('machine admin rename: the trust store of the admin machine', () => {
     expect((await cli(adminDir, ['admin', 'alias', 'set', 'lap', 'laptop'], pass, { ask: yes })).code).toBe(0);
     baseline = relay.requests.length;
     await rename(['laptop', 'mac-m2']);
-    expect((await cli(adminDir, ['admin', 'distribute', 'laptop'], pass)).code).toBe(3);
-    expect((await cli(adminDir, ['admin', 'distribute', 'lap'], pass)).code).toBe(0);
-    expect((await cli(adminDir, ['admin', 'distribute', 'mac-m2'], pass)).code).toBe(0);
-    expect((await cli(adminDir, ['admin', 'distribute', uuidOf('laptop').slice(0, 8)], pass)).code).toBe(0);
+    expect((await cli(adminDir, ['admin', 'resend', 'laptop'], pass)).code).toBe(3);
+    expect((await cli(adminDir, ['admin', 'resend', 'lap'], pass)).code).toBe(0);
+    expect((await cli(adminDir, ['admin', 'resend', 'mac-m2'], pass)).code).toBe(0);
+    expect((await cli(adminDir, ['admin', 'resend', uuidOf('laptop').slice(0, 8)], pass)).code).toBe(0);
   });
 
   it('says precisely what changes and what does not', async () => {

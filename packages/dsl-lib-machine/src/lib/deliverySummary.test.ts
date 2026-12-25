@@ -11,7 +11,7 @@ const inbox = (fallback: AllowResult['fallback'], text: string): AllowResult => 
 
 describe('deliverySummary: offline (signed and recorded here, not delivered yet)', () => {
   it('a warning line naming the machine, the cause on its own line, the long sentence (with the exact fix) for Details', () => {
-    const text = 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online';
+    const text = 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online';
     const s = deliverySummary({ ok: true, target, version: 1, delivery: 'offline', fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning', text } });
     expect(s).toEqual({ tone: 'warning', text: 'Not delivered yet (thinkcentre is offline)', cause: 'connect timed out', explanation: text });
   });
@@ -20,7 +20,7 @@ describe('deliverySummary: offline (signed and recorded here, not delivered yet)
     const s = deliverySummary({ ok: true, target, version: 1, delivery: 'offline' });
     expect(s.text).toBe('Not delivered yet (thinkcentre is offline)');
     expect(s.cause).toBeUndefined();
-    expect(s.explanation).toContain('machine admin distribute --policy');
+    expect(s.explanation).toContain('machine admin resend --policy');
   });
 });
 
@@ -76,7 +76,7 @@ describe('deliverySummary', () => {
 
 // The row of the Requests page (variant B, #334): ONE plain line, the technical detail only in the Details fold.
 describe('offlineLine and offlineDetails (the row of an offline Allow)', () => {
-  const text = 'Signed and recorded here (version 3), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online';
+  const text = 'Signed and recorded here (version 3), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online';
   const offline: AllowResult = { ok: true, target, version: 3, delivery: 'offline', fallback: { code: 'unreachable', cause: 'connect ETIMEDOUT 10.0.0.5:7000' }, deliveryText: { tone: 'warning', text } };
 
   it('the line names the machine and says signed, not delivered: no address, port, flag or command', () => {

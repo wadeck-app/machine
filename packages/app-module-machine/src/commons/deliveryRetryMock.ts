@@ -39,7 +39,7 @@ export const nothingRetained = (uuid: string): RouteAnswer<never> =>
   refuse(
     409,
     'nothing-retained',
-    `this machine keeps no documents to send again for ${uuid}: the daemon keeps them only in memory, they are lost when the daemon restarts and after a run that delivered everything. Run \`machine admin distribute ${uuid}\` in a terminal (it asks the admin passphrase)`,
+    `this machine keeps no documents to send again for ${uuid}: the daemon keeps them only in memory, they are lost when the daemon restarts and after a run that delivered everything. Run \`machine admin resend ${uuid}\` in a terminal (it asks the admin passphrase)`,
   );
 
 /**

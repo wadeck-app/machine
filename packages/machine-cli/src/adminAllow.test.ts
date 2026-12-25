@@ -260,7 +260,7 @@ describe('machine admin allow <machine> <command>', () => {
     expect(written.code, written.err).toBe(0);
     expect(written.out).toMatch(/not told yet: laptop/);
     expect(written.err).not.toMatch(/machine admin login <code> --relay/);
-    expect(written.out + written.err).toContain(`machine admin distribute --policy ${out}`);
+    expect(written.out + written.err).toContain(`machine admin resend --policy ${out}`);
     expect((await cli(b, ['policy', 'install', out])).code).toBe(0);
   });
 

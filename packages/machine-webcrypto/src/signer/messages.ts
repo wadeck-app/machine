@@ -406,7 +406,7 @@ function parseDistribute(raw: Record<string, unknown>): ParsedMessage {
   if (typeof raw.selfRegistration !== 'boolean') return refuse('wrong-type', 'selfRegistration', 'selfRegistration must be true or false');
   if (!Array.isArray(raw.others)) return refuse('wrong-type', 'others', 'others must be a list of the signed registrations of the other trusted machines');
   if (raw.others.length > MAX_DISTRIBUTE_PEERS) {
-    return refuse('too-large', 'others', `${raw.others.length} other machines is more than the ${MAX_DISTRIBUTE_PEERS} the extension window can show: run \`machine admin distribute <machine>\` in a terminal`);
+    return refuse('too-large', 'others', `${raw.others.length} other machines is more than the ${MAX_DISTRIBUTE_PEERS} the extension window can show: run \`machine admin resend <machine>\` in a terminal`);
   }
   // Plain JSON, bounded in depth and size, before anything is looked at: the same walk as the body of a `sign` message.
   for (const field of ['subject', 'others', 'noticeRecipients', 'aliases']) {
@@ -414,7 +414,7 @@ function parseDistribute(raw: Record<string, unknown>): ParsedMessage {
     if (problem !== undefined) return problem;
   }
   const size = new TextEncoder().encode(canonicalize({ subject: raw.subject, others: raw.others, noticeRecipients: raw.noticeRecipients, aliases: raw.aliases } as Json)).length;
-  if (size > MAX_DISTRIBUTE_BYTES) return refuse('too-large', 'message', `the registrations and lists are ${size} bytes once canonical, above the limit of ${MAX_DISTRIBUTE_BYTES}: run \`machine admin distribute <machine>\` in a terminal`);
+  if (size > MAX_DISTRIBUTE_BYTES) return refuse('too-large', 'message', `the registrations and lists are ${size} bytes once canonical, above the limit of ${MAX_DISTRIBUTE_BYTES}: run \`machine admin resend <machine>\` in a terminal`);
   const badSubject = checkSigned('subject', raw.subject, assertRegistrationBody, 'the registration');
   if (badSubject !== undefined) return badSubject;
   for (let i = 0; i < raw.others.length; i++) {

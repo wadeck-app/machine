@@ -175,7 +175,7 @@ describe('POST /allow (the signed policy)', () => {
       version: 3,
       delivery: 'offline',
       fallback: { code: 'unreachable', cause: 'connect timed out' },
-      deliveryText: { tone: 'warning', text: 'Signed and recorded here (version 3), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' },
+      deliveryText: { tone: 'warning', text: 'Signed and recorded here (version 3), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online' },
     };
     await withDaemon({ submitPolicy: offline });
     const out = await call(routes(), 'POST /allow', { headers: HEADER, body: { policy: SIGNED_POLICY, document: SIGNED_DOCUMENT } });

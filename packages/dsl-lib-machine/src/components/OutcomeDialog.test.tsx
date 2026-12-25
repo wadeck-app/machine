@@ -9,7 +9,7 @@ import { OutcomeDialog } from './OutcomeDialog.js';
 // The shared result dialog (admin-ui.md, "Result and progress UX", UX review 7): ONE sentence, coloured only when something needs attention; a plain list of the machines
 // that need attention; [Close] and the primary [Retry delivery] when the page can retry; the raw report behind "Details", only when the list has a line.
 
-const RETRY = 'machine admin distribute 22222222-2222-4222-8222-222222222222';
+const RETRY = 'machine admin resend 22222222-2222-4222-8222-222222222222';
 const m = (over: Partial<DeliveryMachine>): DeliveryMachine => ({ uuid: 'u', name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do', ...over });
 const waiting = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => m({ uuid: 'w', name: 'nas', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself when it is back, nothing to do', ...over });
 const refused = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => m({ uuid: 'r', name: 'desktop', state: 'inbox', code: 'refused', reason: 'refused', next: 'nothing to do', ...over });

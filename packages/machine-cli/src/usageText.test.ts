@@ -59,7 +59,7 @@ const CASES: Array<[string[], string, string]> = [
   [['list', '--stdin-format', 'json'], '--stdin-format only applies to `machine run`.', 'machine run <machine> --stdin <file> --stdin-format json --stdin-chars letters -- <command>'],
   [['list', '--stdin-max', '8k'], '--stdin-max only applies with --stdin on `machine admin allow`, `machine policy allow` and `machine run`.', 'machine admin allow <machine> --stdin json --stdin-chars letters+digits+space -- <command>'],
   [['admin', 'allow', 'm', '--stdin', 'json', '--list'], '--stdin cannot be combined with --list or --remove.', 'machine admin allow <machine> --list'],
-  [['list', '--manifest', 'm.json'], '--manifest only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest m.json --check'],
+  [['list', '--manifest', 'm.json'], '--manifest only applies to `machine batch-allow` and `machine admin allow-set-all`.', 'machine batch-allow <machine> --manifest m.json --check'],
   [['list', '--status'], '--status only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest <file> --status'],
   [['list', '--withdraw', 'ab12cd34'], '--withdraw only applies to `machine batch-allow`.', 'machine batch-allow <machine> --withdraw ab12cd34'],
   [['list', '--ttl', '1h'], '--ttl only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest <file> --ttl 1h'],
@@ -94,7 +94,7 @@ const CASES: Array<[string[], string, string]> = [
   [['list', '--generate'], '--generate only applies to `machine admin init` and `machine setup`.', 'machine admin init --generate'],
   [['list', '--hint', 'x'], '--hint only applies to `machine admin init`, `machine setup` and `machine policy local enable`.', 'machine admin init --hint "<text>"'],
   [['admin', 'init', '--hint', '   '], '--hint: the hint is empty (only spaces): give a text that helps you remember the passphrase, or leave the hint out.', 'machine admin init --hint "<up to 80 printable ASCII characters>"'],
-  [['list', '--policy', 'local'], '--policy only applies to `machine join`, `machine setup` and `machine admin distribute`.', 'machine join <relay> --policy local'],
+  [['list', '--policy', 'local'], '--policy only applies to `machine join`, `machine setup` and `machine admin resend`.', 'machine join <relay> --policy local'],
   [['join', '--policy', 'x'], '--policy must be "admin" or "local", got "x".', 'machine join --policy admin'],
   [['list', '--count', '3'], '--count only applies to `machine ping`.', 'machine ping <machine> --count 3'],
   [['list', '--advertise', 'h'], '--advertise only applies to `machine daemon`.', 'machine daemon --advertise h'],
@@ -136,7 +136,7 @@ describe('usage errors: [fail] cause, Fix: the command to type, at most three li
   });
 
   it('"--" on a command that takes no command line: the fix is the command line without it', async () => {
-    expectUsage(await usage(['list', '--', 'x']), '"--" only introduces a command line on `machine run`, `machine admin|policy allow` and `machine admin|policy block`.', `machine list --config-dir ${root}`);
+    expectUsage(await usage(['list', '--', 'x']), '"--" only introduces a command line on `machine run`, `machine distribute`, `machine admin|policy allow` and `machine admin|policy block`.', `machine list --config-dir ${root}`);
   });
 
   it('--advertise: the cause is the first sentence of the validator, the expected form is the fix', async () => {

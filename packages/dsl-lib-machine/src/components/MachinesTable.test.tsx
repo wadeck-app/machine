@@ -28,7 +28,7 @@ const registration = (m: { uuid: string; name: string; identity: { publicKey: st
   return coreSignRegistration(body, admin.privateKeyPkcs8);
 };
 
-const RETRY = `machine admin distribute ${LAPTOP.uuid}`;
+const RETRY = `machine admin resend ${LAPTOP.uuid}`;
 const answers: { context: unknown; revoke: unknown; retry: unknown } = { context: undefined, revoke: undefined, retry: undefined };
 const contextOk = () => ({
   ok: true,

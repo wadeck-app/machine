@@ -96,7 +96,7 @@ export function chooseCarriers(input: CarryPlanInput): CarryPlan {
     };
     if (TAKEN.includes(d.outcome)) skip('delivered', `document ${d.id} was taken by ${d.to} (${d.outcome}): nothing to carry`);
     else if (input.isRevoked(d.to)) skip('revoked-addressee', `${d.to} is revoked: no document is carried for it (the revocation goes to the other machines)`);
-    else if (NOT_CARRIED_KINDS.includes(d.kind)) skip('not-carried-kind', `${d.kind} documents are not carried (a copy is human-initiated): run \`machine admin distribute\` again when ${d.to} is online`);
+    else if (NOT_CARRIED_KINDS.includes(d.kind)) skip('not-carried-kind', `${d.kind} documents are not carried (a copy is human-initiated): run \`machine admin resend\` again when ${d.to} is online`);
     else if (!CARRIABLE.includes(d.outcome)) skip('refused', `document ${d.id} was refused by ${d.to} (${d.outcome}): carrying it would be refused again, fix the cause and distribute again`);
     else {
       const peers = eligible.filter((u) => u !== d.to).slice(0, CARRY_MAX_CARRIERS);
@@ -108,7 +108,7 @@ export function chooseCarriers(input: CarryPlanInput): CarryPlan {
         origin: input.origin,
         holders: peers.length + 1,
         noPeer: peers.length === 0,
-        message: peers.length === 0 ? `no other machine answered: only this machine holds the document for ${d.to}, run \`machine admin distribute\` when another machine is online` : '',
+        message: peers.length === 0 ? `no other machine answered: only this machine holds the document for ${d.to}, run \`machine admin resend\` when another machine is online` : '',
       });
     }
   }

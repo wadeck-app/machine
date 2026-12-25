@@ -162,7 +162,7 @@ describe('the pending policy is said before the passphrase (open question 3, int
     expect(pendingNotice(a, uuid, 'laptop', readAdminPin(a).adminPublicKey, cache())).toBeUndefined();
     await allow('echo one', offline);
     const line = pendingNotice(a, uuid, 'laptop', readAdminPin(a).adminPublicKey, cache()) as string;
-    expect(line).toContain(`machine admin distribute --policy ${policyPendingFile(a, uuid)}`);
+    expect(line).toContain(`machine admin resend --policy ${policyPendingFile(a, uuid)}`);
   });
 });
 

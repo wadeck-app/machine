@@ -8,7 +8,7 @@ const base = { name: 'yoga6', uuid: '33fb1c98-0000-4000-8000-0000000d2884', keyI
 
 const report = (over: Partial<DistributionReport> = {}): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 0, ...over });
 
-const RETRY = 'machine admin distribute 33fb1c98-0000-4000-8000-0000000d2884';
+const RETRY = 'machine admin resend 33fb1c98-0000-4000-8000-0000000d2884';
 const peers = [
   { uuid: 'u-think', name: 'thinkcentre' },
   { uuid: 'u-mac', name: 'mac-m2' },

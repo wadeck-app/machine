@@ -251,7 +251,7 @@ describe('the clock', () => {
 
 describe('distribute', () => {
   const body = { candidateUuid: CAND, documents: [], noticeRecipients: null };
-  const answer = { ok: true as const, subject: { uuid: CAND, name: 'mac-m2' }, failed: false, report: {}, text: { out: '[ok] done\n', err: '' }, machines: [], retry: `machine admin distribute ${CAND}` };
+  const answer = { ok: true as const, subject: { uuid: CAND, name: 'mac-m2' }, failed: false, report: {}, text: { out: '[ok] done\n', err: '' }, machines: [], retry: `machine admin resend ${CAND}` };
 
   it('before the approval the candidate is not trusted here: 409 not-imported', () => {
     error(distribute(base({ distributions: { [CAND]: answer } }), body).answer, 409, 'not-imported');

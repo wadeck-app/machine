@@ -82,14 +82,14 @@ Target: the dialog (or card) always shows, in this order: machine, shell, exact 
 Observed with `requests-allow-offline` (Allow midgard2 -> thinkcentre, then Details, then Retry delivery):
 
 - Row becomes `Not delivered`, line "thinkcentre is offline: signed, not delivered", buttons `Retry delivery` / `Dismiss`, fold `Details`.
-- Details (verbatim): "Cause: connect ETIMEDOUT" / "Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect ETIMEDOUT). It gets the policy when you press Retry delivery, or run `machine admin distribute --policy ~/.machine/policies/2222....json`, while it is online" / "Policy version 1. `machine allowed thinkcentre` lists it."
+- Details (verbatim): "Cause: connect ETIMEDOUT" / "Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect ETIMEDOUT). It gets the policy when you press Retry delivery, or run `machine admin resend --policy ~/.machine/policies/2222....json`, while it is online" / "Policy version 1. `machine allowed thinkcentre` lists it."
 - Retry while still offline: the line becomes "thinkcentre is still offline: signed, not delivered" (no spinner or timestamp seen between click and text; unverified whether a progress state exists).
 - Good: cause + next step IN the row for the offline case. Remaining gaps:
   1. The row keeps a selection checkbox and loses its lifetime and countdown: the granted lifetime ("Once") is no longer visible anywhere.
   2. "Asked 2 min ago" now counts from the request, not from the signature.
   3. Other failure kinds (target refused, stale-base, asleep, relay refused, relay inbox) have NO scenario: the page text for them was not observed. MACH-174 (user's screenshot): "Not delivered. See Details." with the cause only in Details and in a long red banner ("...mac-m2 refused the document (install-refused): policy refused (stale-base): policy changed, reload: this machine is at version 50, the document was edited from version 0) and this machine has no relay to keep it for later. Run..."). That is the dead end to remove.
   4. Stale-base (code): the page's base is `readPolicyRecord(...)` = "the last one signed here" (`packages/machine-cli/src/policyWeb.ts:164-171`, `:395-412`); an admin machine that never signed for mac-m2 has base 0, so the first Allow is signed from version 0 and the target (at 50) refuses (`packages/machine-core/src/policy.ts:466`). It is recorded as pending version 1 on the admin machine before the target answered (`policyWeb.ts:447`). Whether this leaves the admin record inconsistent with the target is the question of MACH-174 (d): not verified here. Fix direction: `policy-read-from-target.md`.
-  5. The CLI side of "signed but pending, NOT in force" (`policyWeb.ts:497`) names `machine admin distribute --policy <file>`; for a stale-base refusal that command can never succeed, yet the same text is used.
+  5. The CLI side of "signed but pending, NOT in force" (`policyWeb.ts:497`) names `machine admin resend --policy <file>`; for a stale-base refusal that command can never succeed, yet the same text is used.
 
 ### 8. Target installs
 

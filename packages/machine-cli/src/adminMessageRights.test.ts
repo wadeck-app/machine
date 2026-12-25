@@ -140,13 +140,13 @@ describe('machine admin message-rights distribution', () => {
     answer = () => report({ offline: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', cause: 'no route' }] });
     const r = await run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
     expect(r.out).toMatch(/laptop\s+waiting: offline, not told yet/);
-    expect(r.out).toContain('Fix: when it is back online, run `machine admin distribute <machine>`');
+    expect(r.out).toContain('Fix: when it is back online, run `machine admin resend <machine>`');
     expect(held()?.body.rights).toHaveLength(1);
   });
 
   it('a failed delivery keeps the signed manifest, names the machine and the fix, and fails the command (non-zero)', async () => {
     answer = () => report({ failures: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', id: undefined, message: 'the relay refused it' }] });
-    await expect(run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done).rejects.toThrow(/laptop\s+failed: the relay refused it[\s\S]*Fix: fix the cause above, then run `machine admin distribute <machine>`/);
+    await expect(run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done).rejects.toThrow(/laptop\s+failed: the relay refused it[\s\S]*Fix: fix the cause above, then run `machine admin resend <machine>`/);
     // Never undone: the manifest is signed and stored here.
     expect(held()?.body.rights).toHaveLength(1);
   });

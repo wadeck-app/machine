@@ -13,7 +13,7 @@ const offlineReport = (): DistributionReport => ({ ...emptyReport(), machines: 1
 describe('sendDetail', () => {
   it('sends every detail line to the sink, in order, and returns the formatted distribution unchanged', () => {
     const lines: string[] = [];
-    const formatted = formatDistribution(offlineReport(), 'the approval', 'machine admin distribute u-nas');
+    const formatted = formatDistribution(offlineReport(), 'the approval', 'machine admin resend u-nas');
     const same = sendDetail(formatted, (t) => lines.push(t));
     expect(same).toBe(formatted);
     expect(lines).toEqual(formatted.detail);
@@ -28,14 +28,14 @@ describe('sendDetail', () => {
 
 describe('formatDistribution: relay joined, no admin token', () => {
   it('gives ONE Fix line that names the login command and the retry, only when something is offline', () => {
-    const text = formatDistribution(offlineReport(), 'the approval', 'machine admin distribute u-nas', undefined, { joinedRelayWithoutAdminToken: 'https://relay.example.com' });
+    const text = formatDistribution(offlineReport(), 'the approval', 'machine admin resend u-nas', undefined, { joinedRelayWithoutAdminToken: 'https://relay.example.com' });
     const fixes = text.out.split('\n').filter((l) => l.startsWith('Fix:'));
-    expect(fixes).toEqual(['Fix: run `machine admin login --relay https://relay.example.com` so that the relay can hold it for them, or when it is back online run `machine admin distribute u-nas` (safe to run again)']);
+    expect(fixes).toEqual(['Fix: run `machine admin login --relay https://relay.example.com` so that the relay can hold it for them, or when it is back online run `machine admin resend u-nas` (safe to run again)']);
   });
 
   it('keeps the plain retry line without the situation', () => {
-    const text = formatDistribution(offlineReport(), 'the approval', 'machine admin distribute u-nas');
-    expect(text.out.split('\n').filter((l) => l.startsWith('Fix:'))).toEqual(['Fix: when it is back online, run `machine admin distribute u-nas` (safe to run again)']);
+    const text = formatDistribution(offlineReport(), 'the approval', 'machine admin resend u-nas');
+    expect(text.out.split('\n').filter((l) => l.startsWith('Fix:'))).toEqual(['Fix: when it is back online, run `machine admin resend u-nas` (safe to run again)']);
   });
 
   it('says nothing about the login when nothing is offline', () => {
@@ -86,14 +86,14 @@ describe('formatForCli', () => {
   it('sends the detail to the sink and gives the login Fix when a relay is joined without an admin token', () => {
     writeFileSync(relayFile(dir), JSON.stringify({ relayUrl: 'https://relay.example.com', token: 't', label: 'l', claimedAt: '2026-01-01T00:00:00.000Z' }));
     const lines: string[] = [];
-    const text = formatForCli(offlineReport(), 'the approval', 'machine admin distribute u-nas', { configDir: dir, detail: (t) => lines.push(t) });
+    const text = formatForCli(offlineReport(), 'the approval', 'machine admin resend u-nas', { configDir: dir, detail: (t) => lines.push(t) });
     expect(lines[0]).toBe('nas: connect ECONNREFUSED 10.0.0.5:47921');
-    expect(text.out).toContain('Fix: run `machine admin login --relay https://relay.example.com` so that the relay can hold it for them, or when it is back online run `machine admin distribute u-nas` (safe to run again)\n');
+    expect(text.out).toContain('Fix: run `machine admin login --relay https://relay.example.com` so that the relay can hold it for them, or when it is back online run `machine admin resend u-nas` (safe to run again)\n');
   });
 
   it('keeps the plain retry line when no relay is joined', () => {
-    const text = formatForCli(offlineReport(), 'the approval', 'machine admin distribute u-nas', { configDir: dir, detail: undefined });
-    expect(text.out).toContain('Fix: when it is back online, run `machine admin distribute u-nas` (safe to run again)\n');
+    const text = formatForCli(offlineReport(), 'the approval', 'machine admin resend u-nas', { configDir: dir, detail: undefined });
+    expect(text.out).toContain('Fix: when it is back online, run `machine admin resend u-nas` (safe to run again)\n');
   });
 });
 

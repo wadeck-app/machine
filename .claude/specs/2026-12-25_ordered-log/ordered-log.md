@@ -204,7 +204,7 @@ Hard rules: 3, 4, 8 (audit: index, topic, alias name, origin, proposalId, outcom
 | O-6 | Multi-entry atomicity: other commands can interleave between i and i+1 | open |
 | O-7 | Distribution of the manifest and alias table as admin documents (block D) | open, blocks shipping |
 | O-8 | Real values of the settings | open |
-| O-9 | Verb name: `machine distribute` vs `machine admin distribute` | open |
+| O-9 | Verb name: `machine distribute` vs `machine admin resend` | open |
 | O-11 | How a verifier establishes "enrolled and not revoked at that time" for a signer in R; values of `log.probeTimeoutMs`, `log.reachWaitMs` | UNVERIFIED |
 | O-10 | Network id source (`adminKeyId`?) and behaviour across an admin key change | UNVERIFIED |
 

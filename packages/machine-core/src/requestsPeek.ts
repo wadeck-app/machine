@@ -68,7 +68,7 @@ export function authorizeRequestsPeek(input: { selfName: string; peer: string; p
     return { ok: false, reason: 'recipients-unreadable', message: `${name} cannot read its notice-recipients list (${(e as Error).message}), so it cannot tell whether you may read its requests: fix that file on ${name} (see the message), or unlock the admin key to list them with a signed request` };
   }
   if (list === undefined) {
-    return { ok: false, reason: 'not-a-recipient', message: `${name} holds no notice-recipients list, so no machine may read its requests without the admin key: run \`machine admin notify-to <machines>\` then \`machine admin distribute ${name}\` on the admin machine, or unlock the admin key to list them with a signed request` };
+    return { ok: false, reason: 'not-a-recipient', message: `${name} holds no notice-recipients list, so no machine may read its requests without the admin key: run \`machine admin notify-to <machines>\` then \`machine admin resend ${name}\` on the admin machine, or unlock the admin key to list them with a signed request` };
   }
   if (!list.includes(input.peer)) {
     return { ok: false, reason: 'not-a-recipient', message: `${name} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: ${notifyToFix(input.peerName)}, or unlock the admin key to list them with a signed request` };

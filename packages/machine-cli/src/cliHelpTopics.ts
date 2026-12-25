@@ -363,7 +363,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      machine (25 digits): the one comparison. On the new machine it must read exactly the same; if not, run
                                      \`admin revoke\`. Then the other peers are told about the new machine through the
                                      relay (a failure is reported and exits 1, the approval stands; finish with
-                                     \`admin distribute\`). --reject refuses a candidacy (no passphrase)
+                                     \`admin resend\`). --reject refuses a candidacy (no passphrase)
   admin revoke <machine>             revoke a trusted machine (name, alias, uuid or prefix): shows it, asks y/N,
                                      admin passphrase, installs the signed revocation, then (with the admin relay
                                      token) sends it to every other machine through the relay and removes the revoked
@@ -379,10 +379,10 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      everywhere): asks y/N, admin passphrase. \`rm <alias>\` removes one, \`list\` shows them (no
                                      passphrase), \`send\` sends the stored list again (the retry of a failed sending). An alias
                                      is a label, never a right: it must not equal or look like a machine name or another alias.
-  admin distribute <machine|uuid>    send again what an approval or a revocation sends: the peer documents of a trusted
+  admin resend <machine|uuid>    send again what an approval or a revocation sends: the peer documents of a trusted
                                      machine (to it and to each other peer), or the revocation of a machine revoked
                                      here (by uuid). Safe to run again: same ids, nothing duplicated. Admin passphrase
-  admin distribute --policy <signed.json>
+  admin resend --policy <signed.json>
                                      send a policy signed earlier (admin sign-policy --out) to its target machine
   admin notify-to <machine>...       choose the machines that receive notices of the requests other peers hold or
                                      get refused on a machine (the Requests page shows them without a passphrase).
@@ -395,7 +395,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      the relay (y/N, needs the admin relay token, no passphrase): the way to make room when
                                      the relay answers \`too_many_machines\` (the relay limit: 10 per token by default, configurable on the relay) at \`admin approve\`, for
                                      machines that are gone. A machine that comes back must run \`join --resume\` and be
-                                     approved again; what waited in its inbox is gone (admin distribute sends it again).
+                                     approved again; what waited in its inbox is gone (admin resend sends it again).
                                      After a token change it is not needed: a new join and an approval rebind the uuid
   admin init [--generate] [--hint <text>]
                                      create the admin key on this machine. You choose its passphrase (hidden prompt, typed
@@ -584,7 +584,7 @@ Getting started (one command per machine; the name of a machine is the computer 
   --verbose              also show the candidacy code (join, setup, admin approve): internal by default, the admin machine recomputes
                          and checks it itself; the security code is the one to compare
   --prompt-timeout <s>   limit for every question to a person (y/N, passphrase, security code): 1 to 3600 s, default 120; on expiry the
-                         question is cancelled, nothing is assumed and nothing is signed, pinned or revoked (join, admin approve|revoke|sign-policy|distribute|register|login)
+                         question is cancelled, nothing is assumed and nothing is signed, pinned or revoked (join, admin approve|revoke|sign-policy|resend|register|login)
   --out <file>           write a signed document or bundle to a file (--force to overwrite)
   --name <name>          machine name for init, join, setup when the identity is created (normalised: lowercase letters, digits, hyphens)
   --generate             random admin passphrase for admin init and setup (no question)

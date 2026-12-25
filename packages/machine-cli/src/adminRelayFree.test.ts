@@ -36,7 +36,7 @@ describe('adminRelayAccess without an admin relay token', () => {
     const error = await (access?.client as RelayClient).putInboxDocument(nas.uuid, doc('d1')).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(RelayError);
     expect((error as RelayError).code).toBe('no_relay');
-    expect((error as Error).message).toMatch(/machine admin distribute/);
+    expect((error as Error).message).toMatch(/machine admin resend/);
   });
 
   it('an injected client is NOT used when there is no token (a double that throws must never be called)', async () => {
@@ -53,9 +53,9 @@ describe('adminRelayAccess without an admin relay token', () => {
     const sender = (code: 'unreachable' | 'refused') => ({ client: (access as NonNullable<typeof access>).client, adminUuid: 'admin', now: () => 1000, configDir: join(root, 'a'), direct: async () => ({ ok: false as const, code, cause: `cause-${code}`, ms: 1 }) });
     const off = emptyReport();
     await put(sender('unreachable'), off, nas, 'policy', () => doc('d1'));
-    const offline = formatDistribution(off, 'the policy', `machine admin distribute ${nas.uuid}`);
+    const offline = formatDistribution(off, 'the policy', `machine admin resend ${nas.uuid}`);
     expect(offline.failed).toBe(false);
-    expect(offline.out).toContain(`machine admin distribute ${nas.uuid}`);
+    expect(offline.out).toContain(`machine admin resend ${nas.uuid}`);
     const refused = emptyReport();
     await put(sender('refused'), refused, nas, 'policy', () => doc('d1'));
     expect(formatDistribution(refused, 'the policy', 'retry').failed).toBe(true);
@@ -75,13 +75,13 @@ describe('adminRelayAccess without an admin relay token', () => {
     const report = emptyReport();
     await removeRevokedFromRelay((access as NonNullable<typeof access>).client, report, nas.uuid, 'nas');
     expect(report.failures).toEqual([]);
-    expect(report.warnings?.join('\n')).toMatch(/relay may still hold the record of "nas".*machine admin login.*machine admin distribute 11111111/);
+    expect(report.warnings?.join('\n')).toMatch(/relay may still hold the record of "nas".*machine admin login.*machine admin resend 11111111/);
   });
 
   it('the screen does not claim "no relay is configured" when a relay exists but the admin token is missing; the detail names both fixes', () => {
     const report = emptyReport();
     report.offline = [{ toUuid: nas.uuid, toName: 'nas', kind: 'peer', cause: 'refused' }];
-    const formatted = formatDistribution(report, 'the policy', 'machine admin distribute nas');
+    const formatted = formatDistribution(report, 'the policy', 'machine admin resend nas');
     expect(formatted.out).not.toMatch(/relay/i);
     expect(formatted.detail?.join('\n')).toMatch(/no relay is configured, or this machine has no admin relay token: `machine admin login`/);
   });

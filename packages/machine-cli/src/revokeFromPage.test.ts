@@ -149,7 +149,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     expect(newPuts().some((p) => p.path.includes(uuidOf('laptop')))).toBe(false);
     expect(answer.machines.map((m) => [m.name, m.state, m.code])).toEqual([['server', 'inbox', 'inbox']]);
     expect(answer.text.out).toMatch(/server +waiting: stored by the relay, it reads it at its next inbox check/);
-    expect(answer.retry).toBe(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(answer.retry).toBe(`machine admin resend ${uuidOf('laptop')}`);
     expect(JSON.stringify(answer)).not.toContain(relay.adminToken);
   });
 
@@ -158,10 +158,10 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     expect(await makeCommands(adminDir, 'test', nowSeconds).revokeApply(run.payload)).toMatchObject({ ok: true, failed: false });
   });
 
-  it('the CLI retry `machine admin distribute <uuid>` finds the page list as its own: nothing new is signed, the relay already holds the documents', async () => {
+  it('the CLI retry `machine admin resend <uuid>` finds the page list as its own: nothing new is signed, the relay already holds the documents', async () => {
     const run = await pageRevokes('laptop');
     applied(await revokeApply(adminDir, run.payload, nowSeconds()));
-    const retry = await cli(adminDir, ['admin', 'distribute', uuidOf('laptop')], pass);
+    const retry = await cli(adminDir, ['admin', 'resend', uuidOf('laptop')], pass);
     expect(retry.code, retry.err).toBe(0);
     expect(installedRevocations(adminDir)).toEqual([{ uuid: uuidOf('laptop'), serial: run.context.revoked.serial }]);
   });
@@ -171,7 +171,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     applied(await revokeApply(adminDir, run.payload, nowSeconds()));
     const again = failure(await revokeApply(adminDir, run.payload, nowSeconds()));
     expect(again.reason).toBe('not-trusted');
-    expect(again.message).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(again.message).toContain(`machine admin resend ${uuidOf('laptop')}`);
   });
 
   it('with no peer left to tell: the list is installed and the relay record removed, no document', async () => {
@@ -243,7 +243,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     const documents = run.built.documents.filter((d) => d.body.kind !== 'revocation');
     const answer = applied(await revokeApply(adminDir, { ...run.payload, documents }, nowSeconds()));
     expect(answer.failed).toBe(true);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(answer.text.err).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(answer.machines.find((m) => m.uuid === uuidOf('server'))).toMatchObject({ state: 'failed', code: 'not-stored' });
     expect(installedRevocations(adminDir)).toHaveLength(1);
   });
@@ -253,7 +253,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     const client = { putInboxDocument: async () => { throw new RelayError({ status: 500, message: 'boom' }); }, deleteMachine: async () => undefined } as unknown as RelayClient;
     const answer = applied(await revokeApply(adminDir, run.payload, nowSeconds(), { client }));
     expect(answer.failed).toBe(true);
-    expect(answer.text.err).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(answer.text.err).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(answer.text.err).toMatch(/nothing was undone/);
     expect(installedRevocations(adminDir)).toHaveLength(1);
   });
@@ -266,7 +266,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     expect(answer.failed).toBe(true);
     const line = answer.machines.find((m) => m.uuid === uuidOf('laptop'));
     expect(line).toMatchObject({ state: 'failed', reason: 'not removed from the relay' });
-    expect(line?.next).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(line?.next).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(answer.machines.find((m) => m.uuid === uuidOf('server'))?.state).toBe('inbox');
   });
 
@@ -277,7 +277,7 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
     const answer = applied(await revokeApply(adminDir, run.payload, nowSeconds(), { direct: down }));
     expect(answer.failed).toBe(false);
     expect(answer.text.out).toMatch(/not told yet/);
-    expect(answer.text.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(answer.text.out).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(installedRevocations(adminDir)).toHaveLength(1);
     expect(answer.machines.map((m) => [m.state, m.code])).toEqual([['offline', 'unreachable']]);
     expect(newPuts()).toHaveLength(0);

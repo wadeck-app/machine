@@ -27,7 +27,7 @@ export function noticeRecipientsStatus(configDir: string, self: { uuid: string; 
       return {
         state: 'none',
         recipients: [],
-        line: `[warn] request notices: no recipient list yet, so this machine tells nobody about held or refused requests: run \`machine admin distribute ${self.name}\` on the admin machine`,
+        line: `[warn] request notices: no recipient list yet, so this machine tells nobody about held or refused requests: run \`machine admin resend ${self.name}\` on the admin machine`,
       };
     }
     const directory = loadNetwork(configDir, now).directory;

@@ -12,9 +12,9 @@ describe('distributionFailedText', () => {
   });
 
   it('an approval: [fail] with the cause, then one Fix line with the retry', () => {
-    expect(distributionFailedText({ about: '"laptop"', cause: 'connect ECONNREFUSED', retry: 'machine admin distribute 1b4e28ba' })).toBe(
+    expect(distributionFailedText({ about: '"laptop"', cause: 'connect ECONNREFUSED', retry: 'machine admin resend 1b4e28ba' })).toBe(
       '[fail] the other peers could not be informed about "laptop": connect ECONNREFUSED\n' +
-        'Fix: the approval stands (nothing was undone): run `machine admin distribute 1b4e28ba` to send what is missing (safe to run again)\n',
+        'Fix: the approval stands (nothing was undone): run `machine admin resend 1b4e28ba` to send what is missing (safe to run again)\n',
     );
   });
 });

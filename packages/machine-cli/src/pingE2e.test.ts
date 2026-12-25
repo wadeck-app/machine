@@ -60,7 +60,8 @@ async function startDaemon(dir: string, advertise: Array<{ host: string; port?: 
   return daemon;
 }
 
-const auditOfB = (): string => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '');
+// The daemon's own start-up flush of the allow-sync view (D-LOG-14) is an audit entry too, but it is not caused by the ping: only the other events count.
+const auditOfB = (): string => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '').split('\n').filter((l) => l !== '' && !l.includes('"event":"app-message-flush"')).join('\n');
 const ping = (args: string[], extra = {}) => cli(a, ['ping', ...args], undefined, { timing: fakeTiming, allowLoopbackPeers: true, ...extra });
 
 describe('machine ping <machine> over a real channel', () => {
@@ -200,7 +201,7 @@ describe('machine ping <machine> over a real channel', () => {
       const r = await ping(['laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
       expect(r.code).toBe(1);
       expect(r.err).toMatch(/pair secret/);
-      expect(r.err).toMatch(/machine admin distribute laptop|machine cli logs/);
+      expect(r.err).toMatch(/machine admin resend laptop|machine cli logs/);
     });
 
     it('--count out of range, --count without a machine, --address without a machine and a bad --address are usage errors (2)', async () => {

@@ -26,7 +26,7 @@ import type { RelayClient } from './relayClient.js';
 
 // Approve from the page, lot 5 (admin-ui.md): the other peers learn the new machine. The BROWSER signs the peer documents and the list of notice recipients with the
 // same unlocked key as the approval (machine-webcrypto `buildDistribution`); this machine, which holds the admin key file, only verifies and delivers them. It never
-// receives a passphrase or an unlocked key and signs nothing. The delivery is `put` of distribute.ts, the code of `machine admin distribute`: direct first, then the
+// receives a passphrase or an unlocked key and signs nothing. The delivery is `put` of distribute.ts, the code of `machine admin resend`: direct first, then the
 // relay inbox, the same report and the same words, so the page and the CLI cannot drift apart.
 //
 // Hard rule 4: the documents are sealed to their addressee, so this machine cannot read them. What it CAN check, it does: the admin signature against the pinned key,
@@ -95,7 +95,7 @@ export async function approveDistribute(
     );
   }
   const others = registrations.filter((r) => r.body.uuid !== candidateUuid);
-  const retry = `machine admin distribute ${subject.body.uuid}`;
+  const retry = `machine admin resend ${subject.body.uuid}`;
   const retryText = `Nothing was delivered. The approval stands: run \`${retry}\` to tell the other machines`;
 
   // The list of notice recipients: the one the page signed because this machine had none, else the stored one. Never replaces a stored one by an older or other one.

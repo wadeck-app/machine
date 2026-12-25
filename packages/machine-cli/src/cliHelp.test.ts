@@ -9,7 +9,7 @@ import type { CliMetaDeps } from './cliMeta.js';
 // (no configuration directory needed), refuses an unknown subcommand with the list, and shows a read-only view when invoked bare.
 
 const GROUPS: Record<string, string[]> = {
-  admin: ['init', 'login', 'approve', 'revoke', 'rename', 'alias', 'allow', 'distribute', 'forget-relay-record', 'pin', 'register', 'sign-policy'],
+  admin: ['init', 'login', 'approve', 'revoke', 'rename', 'alias', 'allow', 'resend', 'forget-relay-record', 'pin', 'register', 'sign-policy'],
   peer: ['info', 'import', 'connect', 'forget-record'],
   startup: ['status', 'enable', 'disable'],
   cli: ['version', 'update', 'rollback', 'self-check', 'logs', 'post-update', 'register'],
@@ -197,7 +197,7 @@ describe('machine admin revoke --help', () => {
     const r = await run(['admin', 'revoke', '--help']);
     expect(r.code).toBe(0);
     expect(r.out).toContain('"told now" (reached directly), "will be told when it is back" (the relay inbox holds it, the machine takes it at its next inbox check)');
-    expect(r.out).toContain('"offline, not told yet" (not reachable and no relay inbox: run `machine admin distribute <uuid>` when it is back, safe to run again)');
+    expect(r.out).toContain('"offline, not told yet" (not reachable and no relay inbox: run `machine admin resend <uuid>` when it is back, safe to run again)');
     expect(r.out).toContain('"not told: failed (details below)" (the error lines below name the cause and the fix, exit 1)');
     expect(r.out).toContain('The cause of each machine is kept in the command log (`machine cli logs`); --verbose also shows it on stderr as [detail] lines');
     expect(r.out).not.toContain('within 60 s of coming online');

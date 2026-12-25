@@ -67,7 +67,7 @@ const context = (over: Partial<ApproveContext> = {}): ApproveContext => ({
 // What the daemon answers per machine: one delivered directly, one waiting in the relay inbox (offline).
 const DELIVERED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
 const INBOX_LAPTOP = { uuid: CANDIDATE.uuid, name: 'laptop', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself when it is back, nothing to do' };
-const RETRY = `machine admin distribute ${CANDIDATE.uuid}`;
+const RETRY = `machine admin resend ${CANDIDATE.uuid}`;
 const REPORT = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   ok: true,
   subject: { uuid: CANDIDATE.uuid, name: 'laptop' },

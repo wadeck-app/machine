@@ -5,7 +5,7 @@ import { offlineRetryCommand, retryOfflineAllow } from './offlineRetry.js';
 // Retry delivery of a policy Allow whose target was offline (#279): the daemon retained the signed policy in memory; the page asks it again, without a passphrase.
 
 const U = '22222222-2222-4222-8222-222222222222';
-const CMD = 'machine admin distribute --policy C:/cfg/policies/laptop.json';
+const CMD = 'machine admin resend --policy C:/cfg/policies/laptop.json';
 const result = (over: Partial<AllowResult> = {}): AllowResult => ({
   ok: true,
   target: { uuid: U, name: 'laptop' },
@@ -46,7 +46,7 @@ describe('retryOfflineAllow', () => {
 
   it('a 409 nothing-retained (daemon restarted) is its own answer with the daemon message and the CLI command of the Allow', async () => {
     const a = api(async () => {
-      throw Object.assign(new Error('this machine keeps no documents to send again for x: restarted. Run `machine admin distribute x` in a terminal'), { kind: 'nothing-retained' });
+      throw Object.assign(new Error('this machine keeps no documents to send again for x: restarted. Run `machine admin resend x` in a terminal'), { kind: 'nothing-retained' });
     });
     const out = await retryOfflineAllow(a, result());
     expect(out.kind).toBe('nothing-retained');
@@ -58,7 +58,7 @@ describe('retryOfflineAllow', () => {
 
   it('the REAL fetcher of the shell throws an Error with {status} only (no reason, no kind): a 409 with the daemon wording of "nothing retained" is still recognised', async () => {
     const a = api(async () => {
-      throw Object.assign(new Error(`this machine keeps no documents to send again for ${U}: the daemon keeps them only in memory, they are lost when the daemon restarts. Run \`machine admin distribute ${U}\` in a terminal`), { status: 409 });
+      throw Object.assign(new Error(`this machine keeps no documents to send again for ${U}: the daemon keeps them only in memory, they are lost when the daemon restarts. Run \`machine admin resend ${U}\` in a terminal`), { status: 409 });
     });
     const out = await retryOfflineAllow(a, result());
     expect(out.kind).toBe('nothing-retained');

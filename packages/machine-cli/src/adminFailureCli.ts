@@ -7,7 +7,7 @@ import { PromptTimeoutError } from './prompt.js';
 import { RelayError } from './relayClient.js';
 import { appVersion } from './version.js';
 
-// Where the CLI reports a FAILED admin action (decision 125): ONE central place for `machine admin allow | revoke | rename | alias | approve | notify-to | distribute | sign-policy`,
+// Where the CLI reports a FAILED admin action (decision 125): ONE central place for `machine admin allow | revoke | rename | alias | approve | notify-to | resend | sign-policy`,
 // so that no command repeats it. The audit log is the daemon's: the report goes to the running daemon (the only writer that holds the chain head), or is appended in-process
 // when none runs (adminFailureAudit.ts). A usage error is not reported (nothing was derived, signed or sent), nor is a read-only `--list`.
 
@@ -47,7 +47,7 @@ export function watchedAction(command: string, rest: string[], args: { list: boo
       return args.reject ? undefined : { action: 'approve', ...named };
     case 'notify-to':
       return args.list ? undefined : { action: 'notice-recipients' };
-    case 'distribute':
+    case 'resend':
       return { action: 'distribute', ...named };
     case 'sign-policy':
       return { action: 'sign-policy' };

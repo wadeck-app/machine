@@ -74,7 +74,7 @@ const GROUPS: GroupHelp[] = [
         options: [
           '<machine>   name, alias, uuid or unique uuid prefix',
           'a copy of the admin key   a machine that was sent one keeps the file: revoking stops its peer rights but cannot recall it, and does NOT rotate the admin key. With a passphrase of 20 or more random characters (or a generated one) nothing more is needed; with a shorter one, re-initialize (a new `machine admin init`, then enroll every machine again). Changing the passphrase does NOT help: the stolen file and the old passphrase still open the same key',
-          'the result   one line per machine: "told now" (reached directly), "will be told when it is back" (the relay inbox holds it, the machine takes it at its next inbox check), "offline, not told yet" (not reachable and no relay inbox: run `machine admin distribute <uuid>` when it is back, safe to run again), "not told: failed (details below)" (the error lines below name the cause and the fix, exit 1); the revocation itself always stands. The cause of each machine is kept in the command log (`machine cli logs`); --verbose also shows it on stderr as [detail] lines and in each line, --json adds it too',
+          'the result   one line per machine: "told now" (reached directly), "will be told when it is back" (the relay inbox holds it, the machine takes it at its next inbox check), "offline, not told yet" (not reachable and no relay inbox: run `machine admin resend <uuid>` when it is back, safe to run again), "not told: failed (details below)" (the error lines below name the cause and the fix, exit 1); the revocation itself always stands. The cause of each machine is kept in the command log (`machine cli logs`); --verbose also shows it on stderr as [detail] lines and in each line, --json adds it too',
         ],
         examples: ['machine admin revoke laptop', 'machine admin revoke laptop --verbose'],
       },
@@ -85,7 +85,7 @@ const GROUPS: GroupHelp[] = [
         options: [
           '<machine>   name, alias, uuid or unique uuid prefix; this machine (the admin machine) too: it signs ONE new registration with no expiry that replaces the one each peer holds (this RENEWS its trust on every peer, the prompt says so), and keeps every pair secret',
           '<new-name>   lowercase letters, digits and hyphens, at most 32 (a typed name is normalised, and said); refused when another machine has it, when it only differs from one by hyphens, or when it is a network alias of another machine',
-          'asks y/N, then the admin passphrase (typed once, never kept); the others are told directly when online, else through the relay inbox (no admin relay token: the offline ones are named with `machine admin distribute`)',
+          'asks y/N, then the admin passphrase (typed once, never kept); the others are told directly when online, else through the relay inbox (no admin relay token: the offline ones are named with `machine admin resend`)',
           'when the machine already has that name, the documents of the last rename are sent again (the retry of a failed sending, nothing is signed again)',
           'policies, aliases and connection settings follow the machine through its uuid; references by the OLD name stop working',
         ],
@@ -195,7 +195,7 @@ const GROUPS: GroupHelp[] = [
           '--aliases <names>   the proposed command aliases to sign, by name (flow,sbx or <@flow>): an alias is allowable like a command, ALONE (no entry is signed, the set keeps waiting: allow its entries after the alias is in force) or together with --entries/--all-entries. An alias that a picked entry uses is signed anyway (an entry never comes before its alias); one the policy already defines is not listed',
           '--all-entries   every entry that can be signed (new, renewed, or allowed for another shell or with another stdin rule); no per-entry review: read the table first with `machine requests <machine>`',
           '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY picked entry; without it each entry uses the lifetime hint of the caller (said as asked by the caller, not decided by you); an entry with no hint and no flag is refused (--for permanent says explicitly that it never expires)',
-          '--out <file>   also write the signed policy to a file (`machine admin distribute --policy <file>` sends it again)',
+          '--out <file>   also write the signed policy to a file (`machine admin resend --policy <file>` sends it again)',
           '--deny   refuse the whole set: no signature, no passphrase; the machine must list this one as a notice recipient (`machine admin notify-to`); the caller reads denied and the reason, and `machine batch-allow --wait` exits 5',
           '--reason <text>   with --deny: the words the caller reads (printable ASCII, at most 200 characters)',
           'what happens   the table, the policy difference (adds, already allowed, renews, declines), the size of the sealed policy (refused before the passphrase when over the cap), y/N, then the passphrase; the signed policy is delivered like `machine admin allow`; the entries you did not pick are then marked declined on the machine (it must list this one as a notice recipient: a failure to mark is said, the policy stays signed)',
@@ -257,11 +257,11 @@ const GROUPS: GroupHelp[] = [
         examples: ['machine admin cmd-alias set thinkcentre flow "/home/me/.nvm/versions/node/v24.22.2/bin/node /home/me/.nvm/versions/node/v24.22.2/bin/flow"', 'machine admin cmd-alias set thinkcentre sbx "/home/me/.local/bin/sbx"', 'machine admin allow thinkcentre --shell sh -- \'<@flow> show <id:name>\'', 'machine admin cmd-alias list thinkcentre'],
       },
       {
-        name: 'distribute',
-        usage: 'distribute <machine|uuid> | distribute --policy <signed.json>',
+        name: 'resend',
+        usage: 'resend <machine|uuid> | resend --policy <signed.json>',
         text: 'send again what an approval, a revocation or a signed policy sends (safe to repeat)',
         options: ['<machine|uuid>   a trusted machine, or the uuid of a machine revoked here', '--policy <file>   a policy signed earlier (admin sign-policy --out)'],
-        examples: ['machine admin distribute laptop', 'machine admin distribute --policy policy-laptop.json'],
+        examples: ['machine admin resend laptop', 'machine admin resend --policy policy-laptop.json'],
       },
       {
         name: 'notify-to',
@@ -273,7 +273,7 @@ const GROUPS: GroupHelp[] = [
       {
         name: 'message-rights',
         usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | set --file <manifest.json>',
-        text: 'sign who may send which topic of application messages to which machine (admin passphrase, typed, never sent). A message never grants a right: only this signature does. There is no quorum number to set: the ordered log decides with the strict majority of the awake machines. Every change is then sent to the other machines (directly, else through the relay) and a machine not told is named with the command to run (machine admin distribute <machine>)',
+        text: 'sign who may send which topic of application messages to which machine (admin passphrase, typed, never sent). A message never grants a right: only this signature does. There is no quorum number to set: the ordered log decides with the strict majority of the awake machines. Every change is then sent to the other machines (directly, else through the relay) and a machine not told is named with the command to run (machine admin resend <machine>)',
         options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'set --file <json>   the COMPLETE target manifest { "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }: replaces every right in one signature (a file that still has a "k" key is refused: remove it) (an empty rights list removes all); the diff is shown before signing', '--list   show the manifest (no passphrase, no signature)'],
         examples: ['machine admin message-rights set --file manifest.json', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
       },
@@ -330,7 +330,7 @@ const GROUPS: GroupHelp[] = [
         name: 'sign-policy',
         usage: 'sign-policy <draft.json> [--out <file>]',
         text: 'sign a policy draft after showing it; sent to its target machine when an admin token exists',
-        options: ['<draft.json>   the policy draft', '--out <file>   write the signed policy to a file (default: stdout)', '--no-distribute   sign for a file only: the target is NOT told (said in the output, exit 0); without it the target gets it directly when online; with no admin relay token an offline target is named (exit 0) with `machine admin distribute --policy <file>`'],
+        options: ['<draft.json>   the policy draft', '--out <file>   write the signed policy to a file (default: stdout)', '--no-distribute   sign for a file only: the target is NOT told (said in the output, exit 0); without it the target gets it directly when online; with no admin relay token an offline target is named (exit 0) with `machine admin resend --policy <file>`'],
         examples: ['machine admin sign-policy draft.json --out signed.json'],
       },
     ],
@@ -620,7 +620,8 @@ export function unknownSubcommandMessage(group: string, sub: string | undefined)
   const g = find(group);
   if (g === undefined) throw new Error(`no help for the command group "${group}"`);
   // `machine peer wake` was renamed `machine wake`: a user of the old form is told, not left with a bare "unknown".
-  const renamed = group === 'peer' && sub === 'wake' ? ' (`machine peer wake` was renamed: use `machine wake <machine>`)' : '';
+  // `machine admin distribute` was renamed `machine admin resend` (the name now belongs to the top-level `machine distribute`).
+  const renamed = group === 'admin' && sub === 'distribute' ? ' (`machine admin distribute` was renamed: use `machine admin resend`)' : group === 'peer' && sub === 'wake' ? ' (`machine peer wake` was renamed: use `machine wake <machine>`)' : '';
   const what = sub === undefined ? `${group} needs a subcommand` : `unknown ${group} subcommand "${sub}"${renamed}`;
   return `${what}: machine ${group} ${g.subs.map((s) => s.name).join(' | ')}; see \`machine ${group} --help\``;
 }
@@ -629,6 +630,7 @@ export function unknownSubcommandMessage(group: string, sub: string | undefined)
 export function unknownSubcommandProblem(group: string, sub: string | undefined): UsageProblem {
   const detail = unknownSubcommandMessage(group, sub);
   // `machine peer wake` was renamed `machine wake`: the fix is the new command.
+  if (group === 'admin' && sub === 'distribute') return { cause: 'unknown admin subcommand "distribute": it was renamed.', fix: 'machine admin resend <machine|uuid>', detail };
   if (group === 'peer' && sub === 'wake') return { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>', detail };
   return { cause: sub === undefined ? `\`machine ${group}\` needs a subcommand.` : `unknown ${group} subcommand "${sub}".`, fix: `machine ${group} --help`, detail };
 }

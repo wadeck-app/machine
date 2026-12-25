@@ -84,7 +84,7 @@ describe('revoked machines are still named', () => {
     expect(r.out).toMatch(/"laptop" \(revoked/);
     // The advice for a machine that is still in use (distribute its documents again) does not apply to a revoked one.
     expect(r.out).toMatch(/stays revoked on this machine/);
-    expect(r.out).not.toMatch(/admin distribute/);
+    expect(r.out).not.toMatch(/admin resend/);
     expect(r.err).not.toMatch(/no machine is registered yet/);
   });
 
@@ -118,9 +118,9 @@ describe('revoked machines are still named', () => {
     expect(deletedSince()).toHaveLength(0);
   });
 
-  it('admin distribute takes a revoked machine by name as well', async () => {
+  it('admin resend takes a revoked machine by name as well', async () => {
     await revoke('laptop');
-    const r = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass, { ask: yes });
+    const r = await cli(adminDir, ['admin', 'resend', 'laptop'], pass, { ask: yes });
     expect(r.code, r.err).toBe(0);
     // The revocation is sent again: the revoked machine is removed from the relay once more.
     expect(deletedSince()).toEqual([`/api/machines/${uuidOf('laptop')}`]);

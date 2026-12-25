@@ -99,7 +99,7 @@ export function openCarryStore(o: CarryFileOptions): CarryOpened {
       } catch (e) {
         throw new Error(`carry: ${file} is damaged (${why}) and cannot be moved to ${bad} (${(e as Error).message}): move or delete it by hand, then restart the daemon (an empty store would overwrite it)`);
       }
-      warn(`carry: ${file} is damaged (${why}): moved to ${bad}; this machine holds no documents for other machines until they are handed over again (the admin machine can send them again with \`machine admin distribute <machine>\`)`);
+      warn(`carry: ${file} is damaged (${why}): moved to ${bad}; this machine holds no documents for other machines until they are handed over again (the admin machine can send them again with \`machine admin resend <machine>\`)`);
     };
     let data: unknown;
     let failure: string | undefined;

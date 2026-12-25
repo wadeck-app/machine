@@ -145,7 +145,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     expect(result.code).toBe(1);
     expect(result.err).toContain('laptop');
     expect(result.err).toMatch(/disk full|failed \(500\)/);
-    expect(result.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(result.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(result.err).toMatch(/approval (stands|is kept|was not undone)/i);
     // The approval stands and the final code was printed.
     expect(relay.candidacies.get(id)?.status).toBe('approved');
@@ -154,7 +154,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     expect(inboxOf('server')).toHaveLength(1);
     expect(inboxOf('laptop')).toHaveLength(0);
 
-    const retry = await cli(adminDir, ['admin', 'distribute', uuidOf('server')], pass, { ask: yes });
+    const retry = await cli(adminDir, ['admin', 'resend', uuidOf('server')], pass, { ask: yes });
     expect(retry.code, retry.err).toBe(0);
     expect(inboxOf('laptop')).toHaveLength(1);
     expect(inboxOf('server')).toHaveLength(1);
@@ -166,7 +166,7 @@ describe('machine admin approve distributes the new machine to the existing peer
     await enroll('laptop');
     await enroll('server');
     const before = inboxOf('laptop').map((d) => d.id);
-    const again = await cli(adminDir, ['admin', 'distribute', 'server'], pass);
+    const again = await cli(adminDir, ['admin', 'resend', 'server'], pass);
     expect(again.code, again.err).toBe(0);
     expect(inboxOf('laptop').map((d) => d.id)).toEqual(before);
     expect(inboxOf('server')).toHaveLength(1);
@@ -179,28 +179,28 @@ describe('machine admin approve distributes the new machine to the existing peer
     expect(result.code).toBe(1);
     expect(inboxPuts()).toHaveLength(1);
     expect(result.err).toMatch(/machine admin login/);
-    expect(result.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(result.err).toContain(`machine admin resend ${uuidOf('server')}`);
   });
 });
 
-describe('machine admin distribute', () => {
+describe('machine admin resend', () => {
   it('needs the machine, a known one; with no admin relay token it still signs and names the machines it could not reach (exit 0)', async () => {
-    expect((await cli(adminDir, ['admin', 'distribute'])).code).toBe(2);
-    const unknown = await cli(adminDir, ['admin', 'distribute', 'nobody'], pass);
+    expect((await cli(adminDir, ['admin', 'resend'])).code).toBe(2);
+    const unknown = await cli(adminDir, ['admin', 'resend', 'nobody'], pass);
     expect(unknown.code).toBe(3);
     await enroll('laptop');
     rmSync(join(adminDir, '_secrets_', 'relay-admin.json'));
-    const noToken = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass);
+    const noToken = await cli(adminDir, ['admin', 'resend', 'laptop'], pass);
     expect(noToken.code, noToken.err).toBe(0);
     expect(noToken.out).toMatch(/not told yet/);
-    expect(noToken.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(noToken.out).toContain(`machine admin resend ${uuidOf('laptop')}`);
   });
 
   it('a wrong passphrase sends nothing', async () => {
     await enroll('laptop');
     await enroll('server');
     const before = inboxPuts().length;
-    const r = await cli(adminDir, ['admin', 'distribute', 'server'], async () => 'wrong passphrase');
+    const r = await cli(adminDir, ['admin', 'resend', 'server'], async () => 'wrong passphrase');
     expect(r.code).toBe(1);
     expect(inboxPuts().length).toBe(before);
   });
@@ -208,19 +208,19 @@ describe('machine admin distribute', () => {
   it('the passphrase prompt obeys --prompt-timeout like the other admin commands', async () => {
     await enroll('laptop');
     await enroll('server');
-    const r = await cli(adminDir, ['admin', 'distribute', 'server', '--prompt-timeout', '5'], pass);
+    const r = await cli(adminDir, ['admin', 'resend', 'server', '--prompt-timeout', '5'], pass);
     expect(r.code, r.err).toBe(0);
-    const never = await cli(adminDir, ['admin', 'distribute', 'server', '--prompt-timeout', '0'], pass);
+    const never = await cli(adminDir, ['admin', 'resend', 'server', '--prompt-timeout', '0'], pass);
     expect(never.code).toBe(2);
   });
 });
 
-describe('machine admin distribute on the admin machine itself', () => {
+describe('machine admin resend on the admin machine itself', () => {
   it('says there is nothing to distribute to itself, exit 0, nothing sent, by name or by uuid', async () => {
     await enroll('laptop');
     const mark = relay.requests.length;
     for (const ref of ['desktop', uuidOf('desktop')]) {
-      const r = await cli(adminDir, ['admin', 'distribute', ref], pass);
+      const r = await cli(adminDir, ['admin', 'resend', ref], pass);
       expect(r.code, r.err).toBe(0);
       expect(r.out).toMatch(/this is the admin machine itself: nothing to send/);
     }
@@ -362,13 +362,13 @@ describe('machine admin revoke distributes the revocation', () => {
     const r = await cli(adminDir, ['admin', 'revoke', 'server'], pass, { ask: yes });
     expect(r.code).toBe(1);
     expect(r.err).toContain('laptop');
-    expect(r.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(r.err).toContain(`machine admin resend ${uuidOf('server')}`);
     // Revoked locally all the same.
     expect(loadNetwork(adminDir, nowSeconds()).revocations.map((e) => e.uuid)).toEqual([uuidOf('server')]);
     expect(inboxOf('laptop').filter((d) => (d.document as { body: { kind: string } }).body.kind === 'revocation')).toHaveLength(0);
 
     // The revoked machine is not in the directory any more: the retry takes its uuid.
-    const retry = await cli(adminDir, ['admin', 'distribute', uuidOf('server')], pass);
+    const retry = await cli(adminDir, ['admin', 'resend', uuidOf('server')], pass);
     expect(retry.code, retry.err).toBe(0);
     expect(inboxOf('laptop').filter((d) => (d.document as { body: { kind: string } }).body.kind === 'revocation')).toHaveLength(1);
     expect(relay.requests.some((q) => q.method === 'DELETE' && q.path === `/api/machines/${uuidOf('server')}`)).toBe(true);
@@ -385,7 +385,7 @@ describe('machine admin revoke distributes the revocation', () => {
     expect(relay.requests.length).toBe(mark);
     expect(r.out + r.err).toMatch(/laptop +offline, not told yet/);
     expect(r.out + r.err).not.toMatch(/NOT distributed/);
-    expect(r.out + r.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(r.out + r.err).toContain(`machine admin resend ${uuidOf('server')}`);
   });
 });
 
@@ -424,12 +424,12 @@ describe('policies signed by the admin', () => {
     expect(relay.requests.length).toBe(mark);
     const lines = (r.err + r.out).split('\n').filter((l) => l.startsWith('Fix:'));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`machine admin distribute --policy ${out}`);
+    expect(lines[0]).toContain(`machine admin resend --policy ${out}`);
     // No relay: nothing about a relay on the screen (the technical reason is detail).
     expect(r.err + r.out).not.toMatch(/relay inbox/);
   });
 
-  it('`admin distribute --policy <file>` sends a policy that was signed earlier, and the same file again is idempotent (byte for byte)', async () => {
+  it('`admin resend --policy <file>` sends a policy that was signed earlier, and the same file again is idempotent (byte for byte)', async () => {
     // The pairing code of the fake relay is single-use: the stored token is put aside and put back.
     const tokenFile = join(adminDir, '_secrets_', 'relay-admin.json');
     const saved = readFileSync(tokenFile, 'utf8');
@@ -438,10 +438,10 @@ describe('policies signed by the admin', () => {
     await ok(adminDir, ['admin', 'sign-policy', draft(), '--no-distribute', '--out', out], pass);
     expect(inboxOf('laptop')).toHaveLength(0);
     writeFileSync(tokenFile, saved);
-    const r = await cli(adminDir, ['admin', 'distribute', '--policy', out], pass);
+    const r = await cli(adminDir, ['admin', 'resend', '--policy', out], pass);
     expect(r.code, r.err).toBe(0);
     expect(inboxOf('laptop')).toHaveLength(1);
-    const again = await cli(adminDir, ['admin', 'distribute', '--policy', out], pass);
+    const again = await cli(adminDir, ['admin', 'resend', '--policy', out], pass);
     expect(again.code, again.err).toBe(0);
     expect(inboxOf('laptop')).toHaveLength(1);
   });
@@ -453,7 +453,7 @@ describe('policies signed by the admin', () => {
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
     expect(r.err).toMatch(/not told yet: laptop/);
-    expect(r.err).toContain(`machine admin distribute --policy ${out}`);
+    expect(r.err).toContain(`machine admin resend --policy ${out}`);
     expect(r.err).not.toMatch(/\[fail\]/);
     expect(inboxOf('laptop')).toHaveLength(0);
   });
@@ -465,7 +465,7 @@ describe('policies signed by the admin', () => {
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
     expect(r.err).toMatch(/^\[info\] not sent \(--no-distribute\)/m);
-    expect(r.err).toContain('machine admin distribute --policy');
+    expect(r.err).toContain('machine admin resend --policy');
     expect(relay.requests.length).toBe(mark);
     expect(inboxOf('laptop')).toHaveLength(0);
     const other = await cli(adminDir, ['admin', 'allow', 'laptop', '--no-distribute', '--', 'echo hi'], pass);
@@ -587,8 +587,8 @@ describe('what the relay can read (decision 78: every document is sealed to its 
 describe('HELP', () => {
   it('names distribute, and says that approve, revoke and sign-policy use the relay', async () => {
     const r = await cli(adminDir, ['help', 'admin-reference']);
-    expect(r.out).toMatch(/admin distribute <machine\|uuid>/);
-    expect(r.out).toMatch(/admin distribute --policy <signed\.json>/);
+    expect(r.out).toMatch(/admin resend <machine\|uuid>/);
+    expect(r.out).toMatch(/admin resend --policy <signed\.json>/);
     expect(r.out).toMatch(/other peers are told about the new machine through the\s+relay/);
     expect(r.out).toMatch(/removes the revoked\s+machine from the relay/);
   });

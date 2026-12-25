@@ -440,7 +440,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       if (target === undefined || target.id !== id) return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}": nothing was sent` };
       if (target.status !== 'approved') return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved yet: documents can only follow an approval` };
       const session = target.session;
-      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected (its connection ended): the documents were not delivered, send them again later with \`machine admin distribute\`` };
+      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected (its connection ended): the documents were not delivered, send them again later with \`machine admin resend\`` };
       const documentId = (document as { body?: { id?: unknown } } | null)?.body?.id;
       if (typeof documentId !== 'string') return { ok: false, reason: 'bad-request', message: 'a document has a body.id: this one has none, nothing was sent' };
       const limit = deps.deliverTimeoutMs ?? DEFAULT_DELIVER_TIMEOUT_MS;
@@ -454,7 +454,7 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       } catch (e) {
         clearTimeout(timer);
         target.waiting.delete(documentId);
-        return { ok: false, reason: 'not-connected', message: `the document could not be sent to "${target.frame.name}" (${(e as Error).message}): send it again later with \`machine admin distribute\`` };
+        return { ok: false, reason: 'not-connected', message: `the document could not be sent to "${target.frame.name}" (${(e as Error).message}): send it again later with \`machine admin resend\`` };
       }
       const done = await acknowledged;
       clearTimeout(timer);

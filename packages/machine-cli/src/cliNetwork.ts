@@ -428,7 +428,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       try {
         previous = readPolicyRecord(configDir, signed.body.target, readAdminPin(configDir).adminPublicKey)?.body;
       } catch (e) {
-        io.stderr(`[warn] the policy on record for ${signed.body.target} could not be read (${(e as Error).message}): the audit line counts every entry as new. Fix: check that file, or run \`machine admin distribute --policy <file>\` after repairing it\n`);
+        io.stderr(`[warn] the policy on record for ${signed.body.target} could not be read (${(e as Error).message}): the audit line counts every entry as new. Fix: check that file, or run \`machine admin resend --policy <file>\` after repairing it\n`);
       }
       // Pending, never the base of the next `machine admin allow`: only an acknowledgement by the target makes it the cache (below).
       recordPending(configDir, signed);
@@ -455,7 +455,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         io.stdout(text);
       }
       // The file is written first: a distribution problem never loses the signed policy.
-      const how = args.out ? `run \`machine admin distribute --policy ${args.out}\`` : 'save it with --out <file>, then run `machine admin distribute --policy <file>`';
+      const how = args.out ? `run \`machine admin resend --policy ${args.out}\`` : 'save it with --out <file>, then run `machine admin resend --policy <file>`';
       // --no-distribute: the owner asked for the file alone (offline file mode); the target is NOT told, which is said, and it is not a failure.
       if (args.noDistribute) {
         await auditPolicy('offline', 'not sent (--no-distribute): signed and recorded only');
@@ -465,7 +465,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // No admin relay token: the policy goes straight to the target when it can be dialled, else it is named as offline with the command that sends it later (relay-free.md section 10).
       const access = adminRelayAccess(configDir);
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir, { wake: currentDeliveryWake() }) });
-      const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin distribute --policy ${args.out}` : 'machine admin distribute --policy <file>', { configDir, detail: ctx.out.detail });
+      const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin resend --policy ${args.out}` : 'machine admin resend --policy <file>', { configDir, detail: ctx.out.detail });
       if (formatted.out) io.stderr(formatted.out);
       const outcome = deliveryFromReport(report, { failed: formatted.failed, toSelf: false, errText: formatted.failed ? formatted.err : '' });
       await auditPolicy(outcome.delivery, outcome.cause);
@@ -476,12 +476,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
       return EXIT.ok;
     }
-    if (sub === 'distribute') {
+    if (sub === 'resend') {
       if (second !== undefined || (first === undefined) === (args.policy === undefined)) {
-        const detail = 'usage: machine admin distribute <machine|uuid> | machine admin distribute --policy <signed-policy.json>';
-        if (second !== undefined) return bad(arityProblem('admin distribute', '<machine|uuid>', undefined, second, detail));
-        if (first === undefined) return bad(problem('`machine admin distribute` needs a machine or --policy.', 'machine admin distribute <machine|uuid>', detail));
-        return bad(problem('`machine admin distribute` takes a machine or --policy, not both.', `machine admin distribute --policy ${args.policy}`, detail));
+        const detail = 'usage: machine admin resend <machine|uuid> | machine admin resend --policy <signed-policy.json>';
+        if (second !== undefined) return bad(arityProblem('admin resend', '<machine|uuid>', undefined, second, detail));
+        if (first === undefined) return bad(problem('`machine admin resend` needs a machine or --policy.', 'machine admin resend <machine|uuid>', detail));
+        return bad(problem('`machine admin resend` takes a machine or --policy, not both.', `machine admin resend --policy ${args.policy}`, detail));
       }
       try {
         const r = await runDistribute(configDir, {

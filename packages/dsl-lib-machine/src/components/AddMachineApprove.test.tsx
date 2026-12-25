@@ -64,7 +64,7 @@ const REPORT = (over: Record<string, unknown> = {}): Record<string, unknown> => 
     { uuid: PEER.uuid, name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' },
     { uuid: CANDIDATE.uuid, name: 'mac-m2', state: 'delivered', code: 'direct', reason: 'handed over on its introduction connection', next: 'nothing to do' },
   ],
-  retry: `machine admin distribute ${CANDIDATE.uuid}`,
+  retry: `machine admin resend ${CANDIDATE.uuid}`,
   ...over,
 });
 
@@ -220,8 +220,8 @@ describe('Add a machine: Approve', () => {
   it('a failed delivery to the new machine is shown in the result with Retry delivery and the exact command (the approval stands)', async () => {
     const failed = REPORT({
       failed: true,
-      text: { out: '', err: '[error] mac-m2: its introduction connection ended\n[warn] the approval stands: nothing was undone. Run `machine admin distribute ' + CANDIDATE.uuid + '` to send what is missing' },
-      machines: [{ uuid: CANDIDATE.uuid, name: 'mac-m2', state: 'failed', code: 'unreachable', reason: 'its introduction connection ended', cause: 'no longer connected', next: `Run \`machine admin distribute ${CANDIDATE.uuid}\`` }],
+      text: { out: '', err: '[error] mac-m2: its introduction connection ended\n[warn] the approval stands: nothing was undone. Run `machine admin resend ' + CANDIDATE.uuid + '` to send what is missing' },
+      machines: [{ uuid: CANDIDATE.uuid, name: 'mac-m2', state: 'failed', code: 'unreachable', reason: 'its introduction connection ended', cause: 'no longer connected', next: `Run \`machine admin resend ${CANDIDATE.uuid}\`` }],
     });
     mount(stubApi({ post: { '/approve-distribute': failed } }));
     await userEvent.click(await within(await joined()).findByRole('button', { name: 'Approve' }));
@@ -233,7 +233,7 @@ describe('Add a machine: Approve', () => {
     expect(within(region).getByRole('button', { name: 'Retry delivery' })).toBeEnabled();
     // The exact command is in the details of the result.
     await userEvent.click(within(region).getByText('Details'));
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Approval of mac-m2' }).textContent).toContain(`machine admin distribute ${CANDIDATE.uuid}`));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Approval of mac-m2' }).textContent).toContain(`machine admin resend ${CANDIDATE.uuid}`));
   }, 60_000);
 
   it('a refusal of the window when the approval is handed over (the machine is gone) is shown in the panel with its cause and fix; nothing is said to be approved, the panel can sign again', async () => {

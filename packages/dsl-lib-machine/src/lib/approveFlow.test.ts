@@ -76,7 +76,7 @@ const context = (over: Partial<ApproveContext> = {}): ApproveContext => ({
 // What the daemon answers per machine (machine-cli `deliveryMachines`): the structure the page shows, so it never parses the text of the CLI.
 const DELIVERED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
 const INBOX_LAPTOP = { uuid: CANDIDATE.uuid, name: 'laptop', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself when it is back, nothing to do' };
-const FAILED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'failed', code: 'not-stored', reason: 'documents not stored', next: `run \`machine admin distribute ${CANDIDATE.uuid}\`` };
+const FAILED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'failed', code: 'not-stored', reason: 'documents not stored', next: `run \`machine admin resend ${CANDIDATE.uuid}\`` };
 
 interface Sent { method: string; path: string; body?: unknown }
 function stubApi(answers: { post?: Record<string, unknown | Error>; get?: Record<string, unknown | Error> } = {}): AllowApi & { sent: Sent[]; elevated: number } {
@@ -96,7 +96,7 @@ function stubApi(answers: { post?: Record<string, unknown | Error>; get?: Record
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
       if (recordAuditReport(path, body)) return { ok: true };
       sent.push({ method: 'POST', path, body });
-      const answer = answers.post?.[path] ?? (path.endsWith('/approve') ? { ok: true, id: 'cand-1', message: 'approved' } : { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` });
+      const answer = answers.post?.[path] ?? (path.endsWith('/approve') ? { ok: true, id: 'cand-1', message: 'approved' } : { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` });
       if (answer instanceof Error) throw answer;
       return answer;
     },
@@ -295,40 +295,40 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(result.finalCode).toMatch(/\d/);
     expect(result.distribution.status).toBe('failed');
     expect(result.distribution.text).toMatch(/the daemon is not running/);
-    expect(result.distribution.text).not.toContain('machine admin distribute');
-    expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
+    expect(result.distribution.text).not.toContain('machine admin resend');
+    expect(result.distribution.retryCommand).toBe(`machine admin resend ${CANDIDATE.uuid}`);
     expect(result.distribution.text).toMatch(/approval stands/);
-    expect(result.distribution).toMatchObject({ status: 'failed', machines: [], waiting: 0, said: '', retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(result.distribution).toMatchObject({ status: 'failed', machines: [], waiting: 0, said: '', retryCommand: `machine admin resend ${CANDIDATE.uuid}` });
   });
 
   it('a delivery that partly failed keeps the report of the daemon and says so', async () => {
-    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n[warn] the approval stands: nothing was undone. Run `machine admin distribute y`\n' }, machines: [FAILED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n[warn] the approval stands: nothing was undone. Run `machine admin resend y`\n' }, machines: [FAILED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` };
     const result = await signAndApprove(stubApi({ post: { '/approve-distribute': answer } }), context(), row(), PASSPHRASE, NOW, {});
     expect(result.distribution.status).toBe('partial');
     expect(result.distribution.text).toContain('relay down');
     expect(result.distribution.machines).toEqual([FAILED_SERVER, INBOX_LAPTOP]);
-    expect(result.distribution).toMatchObject({ waiting: 1, retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(result.distribution).toMatchObject({ waiting: 1, retryCommand: `machine admin resend ${CANDIDATE.uuid}` });
   });
 
   it('the structure of the daemon answer is what the page shows: the machines, how many wait in the inbox; the raw text is kept for the Details, without repeated lines', async () => {
-    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] a\n[info] sealed\n', err: '[info] sealed\n' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] a\n[info] sealed\n', err: '[info] sealed\n' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` };
     const result = await signAndApprove(stubApi({ post: { '/approve-distribute': answer } }), context(), row(), PASSPHRASE, NOW, {});
     expect(result.distribution).toMatchObject({ status: 'delivered', waiting: 1, machines: [DELIVERED_SERVER, INBOX_LAPTOP] });
     expect(result.distribution.text).toBe('[ok] a\n[info] sealed');
   });
 
   it('an answer without the list of machines (an older daemon or module) is loud: the page and the module are not the same version, the documents are reported as NOT confirmed with the retry command', async () => {
-    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] x\n', err: '' }, retry: 'machine admin distribute z' };
+    const answer = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] x\n', err: '' }, retry: 'machine admin resend z' };
     const result = await signAndApprove(stubApi({ post: { '/approve-distribute': answer } }), context(), row(), PASSPHRASE, NOW, {});
     expect(result.distribution.status).toBe('failed');
     expect(result.distribution.text).toMatch(/unexpected answer.*update the machine module/s);
-    expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
-    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin distribute');
+    expect(result.distribution.retryCommand).toBe(`machine admin resend ${CANDIDATE.uuid}`);
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin resend');
   });
 
   describe('retryDelivery: the same documents again, no passphrase (UX review 4, e)', () => {
-  const PARTIAL = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n' }, machines: [FAILED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` };
-  const RETRIED = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 1 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+  const PARTIAL = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] server (x): peer document not stored: relay down\n' }, machines: [FAILED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` };
+  const RETRIED = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 1 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` };
 
   it('a partial delivery: the retry asks the daemon route with the uuid ONLY (the documents are held there), no key file is read, and the new report replaces the old one', async () => {
     const api = stubApi({ post: { '/approve-distribute': PARTIAL, '/delivery-retry': RETRIED } });
@@ -337,7 +337,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     const before = api.sent.length;
     const again = await (result.retryDelivery as () => Promise<unknown>)();
     expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
-    expect(again).toMatchObject({ status: 'delivered', machines: [DELIVERED_SERVER, INBOX_LAPTOP], retryCommand: `machine admin distribute ${CANDIDATE.uuid}` });
+    expect(again).toMatchObject({ status: 'delivered', machines: [DELIVERED_SERVER, INBOX_LAPTOP], retryCommand: `machine admin resend ${CANDIDATE.uuid}` });
   });
 
   it('a retry that still fails stays partial with the new report, and can be asked again', async () => {
@@ -378,7 +378,7 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
   });
 
   it('a refusal of the daemon (nothing retained: it restarted) is the error, as it is worded, so the dialog can show it with the command', async () => {
-    const api = stubApi({ post: { '/approve-distribute': PARTIAL, '/delivery-retry': new Error('the daemon holds nothing to retry for this machine (it restarted): run machine admin distribute') } });
+    const api = stubApi({ post: { '/approve-distribute': PARTIAL, '/delivery-retry': new Error('the daemon holds nothing to retry for this machine (it restarted): run machine admin resend') } });
     const result = await signAndApprove(api, context(), row(), PASSPHRASE, NOW, {});
     await expect((result.retryDelivery as () => Promise<unknown>)()).rejects.toThrow(/holds nothing to retry/);
   });
@@ -447,10 +447,10 @@ describe('a machine of the acceptance window of this machine (source "introducti
   });
 
   it('the delivery report of a window candidate keeps the retry command and the offline reading of the daemon', async () => {
-    const offline = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] laptop: no longer connected' }, machines: [{ uuid: CANDIDATE.uuid, name: 'laptop', state: 'failed', code: 'unreachable', reason: 'its introduction connection ended', next: `run \`machine admin distribute ${CANDIDATE.uuid}\`` }], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+    const offline = { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: true, report: {}, text: { out: '', err: '[error] laptop: no longer connected' }, machines: [{ uuid: CANDIDATE.uuid, name: 'laptop', state: 'failed', code: 'unreachable', reason: 'its introduction connection ended', next: `run \`machine admin resend ${CANDIDATE.uuid}\`` }], retry: `machine admin resend ${CANDIDATE.uuid}` };
     const result = await signAndApprove(stubApi({ post: { '/approve-distribute': offline } }), context({ others: [] }), intro(), PASSPHRASE, NOW, {});
     expect(result.distribution.status).toBe('partial');
-    expect(result.distribution.retryCommand).toBe(`machine admin distribute ${CANDIDATE.uuid}`);
+    expect(result.distribution.retryCommand).toBe(`machine admin resend ${CANDIDATE.uuid}`);
   });
 });
 

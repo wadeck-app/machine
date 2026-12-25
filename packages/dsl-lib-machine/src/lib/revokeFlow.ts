@@ -71,7 +71,7 @@ export interface RevokeDistribution extends DistributionLike {
   machines: DeliveryMachine[];
   /** The peers whose documents wait in the relay inbox (no direct connection when sent). */
   waiting: number;
-  /** `machine admin distribute <uuid>`: the terminal way to finish the job (it asks the admin passphrase). Said once, folded, never in the headline. */
+  /** `machine admin resend <uuid>`: the terminal way to finish the job (it asks the admin passphrase). Said once, folded, never in the headline. */
   retryCommand: string;
 }
 
@@ -90,8 +90,8 @@ export interface RevokeHooks {
   onSigned?: () => void;
 }
 
-/** `machine admin distribute <uuid>`: finishes what a failed or partial delivery left (it also removes the machine from the relay). */
-const retryCommand = (uuid: string): string => `machine admin distribute ${uuid}`;
+/** `machine admin resend <uuid>`: finishes what a failed or partial delivery left (it also removes the machine from the relay). */
+const retryCommand = (uuid: string): string => `machine admin resend ${uuid}`;
 
 /**
  * Unlock the admin key with `passphrase` (once), sign the list and the documents for the peers, lock the key, then post. Throws with the actionable sentence of whoever

@@ -73,7 +73,7 @@ describe('machine admin forget-relay-record', () => {
     expect(r.out).toMatch(/not registered|approved again/);
     expect(r.out).toContain('machine join --resume');
     expect(r.out).toMatch(/machine admin approve/);
-    expect(r.out).toContain('machine admin distribute');
+    expect(r.out).toContain('machine admin resend');
   });
 
   it('the binding goes with the record: the machine is not_registered afterwards until a new candidacy is approved (rebind)', async () => {

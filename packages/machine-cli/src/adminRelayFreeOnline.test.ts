@@ -83,10 +83,10 @@ describe('no admin relay token, the target is online', () => {
     const first = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'later'], async () => passphrase, { ask: yes });
     expect(first.code, first.err).toBe(0);
     expect(first.out).toMatch(/not told yet: laptop/);
-    expect(first.out).toContain(`machine admin distribute --policy ${out}`);
+    expect(first.out).toContain(`machine admin resend --policy ${out}`);
     // The machine is back (the address is pinned again).
     await ok(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`]);
-    const again = await cli(a, ['admin', 'distribute', '--policy', out], async () => passphrase);
+    const again = await cli(a, ['admin', 'resend', '--policy', out], async () => passphrase);
     expect(again.code, again.err).toBe(0);
     expect(again.out).toMatch(/laptop +delivered\n/);
     expect(relayWrites()).toEqual([]);

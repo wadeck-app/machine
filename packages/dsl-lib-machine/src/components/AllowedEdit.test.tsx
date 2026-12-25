@@ -564,7 +564,7 @@ describe('failures say the cause and the fix', () => {
   it('a delivery that failed AFTER the signature is said on the page with the exact retry command, and the page is read again (the policy is recorded)', async () => {
     const user = userEvent.setup();
     await unlock();
-    const retry = 'the policy is signed and recorded (version 3) but the relay did not store it for "laptop": relay down. Run `machine admin distribute --policy C:/cfg/policies/33.json` to send it again; it is safe to run again';
+    const retry = 'the policy is signed and recorded (version 3) but the relay did not store it for "laptop": relay down. Run `machine admin resend --policy C:/cfg/policies/33.json` to send it again; it is safe to run again';
     postAnswer = new Error(retry);
     render(<Host />);
     await opened();
@@ -573,7 +573,7 @@ describe('failures say the cause and the fix', () => {
     await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     const line = within(await screen.findByRole('group', { name: 'Last change' })).getByRole('alert');
     expect(line).toHaveTextContent('Signed version 3 for laptop');
-    expect(line).toHaveTextContent('machine admin distribute --policy C:/cfg/policies/33.json');
+    expect(line).toHaveTextContent('machine admin resend --policy C:/cfg/policies/33.json');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.url === 'GET /api/modules/machine/allowed').length).toBe(2));
   });

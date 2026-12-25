@@ -169,7 +169,7 @@ describe('the routes of the Machines page', () => {
     const refused = call(routes, 'GET /revoke-context/:uuid', { uuid: MAC });
     expect([refused.status, (refused.body as ErrorBody).kind]).toEqual([409, 'not-trusted']);
     expect((refused.body as ErrorBody).error).toContain('already revoked on this machine (serial 3)');
-    expect((refused.body as ErrorBody).error).toContain(`machine admin distribute ${MAC}`);
+    expect((refused.body as ErrorBody).error).toContain(`machine admin resend ${MAC}`);
   });
 
   it('Revoke changes the next GET: the peer is gone from the list, the held list grows, and revoking it again is refused', () => {
@@ -228,7 +228,7 @@ describe('the routes of the Machines page', () => {
   it('revoke-failed: the relay refuses the documents, the revocation stands, the retry command is in the report', () => {
     const out = call(make('revoke-failed'), 'POST /revoke', {}, apply(MAC)).body as RevokeApplyAnswer;
     expect([out.failed, out.machines.map((m) => [m.name, m.state])]).toEqual([true, [['thinkcentre', 'failed']]]);
-    expect(out.retry).toBe(`machine admin distribute ${MAC}`);
+    expect(out.retry).toBe(`machine admin resend ${MAC}`);
     expect(out.text.err).toContain(out.retry);
     expect(out.text.err).toContain('the revocation stands');
     expect(names(make('revoke-failed'))).toHaveLength(3);

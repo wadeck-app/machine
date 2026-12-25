@@ -47,6 +47,7 @@ describe('the pure builders', () => {
       detail: 'unknown peer subcommand "frob": machine peer info | import | connect | forget-record; see `machine peer --help`',
     });
     expect(unknownSubcommandProblem('admin', undefined).cause).toBe('`machine admin` needs a subcommand.');
+    expect(unknownSubcommandProblem('admin', 'distribute')).toMatchObject({ cause: 'unknown admin subcommand "distribute": it was renamed.', fix: 'machine admin resend <machine|uuid>' });
     expect(unknownSubcommandProblem('peer', 'wake')).toMatchObject({ cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>' });
   });
 });
@@ -56,6 +57,8 @@ const CASES: Array<[string[], string, string]> = [
   // Unknown or missing subcommands.
   [['admin', 'frob'], 'unknown admin subcommand "frob".', 'machine admin --help'],
   [['peer', 'frob'], 'unknown peer subcommand "frob".', 'machine peer --help'],
+  [['admin', 'distribute', 'laptop'], 'unknown admin subcommand "distribute": it was renamed.', 'machine admin resend <machine|uuid>'],
+  [['admin', 'resend'], '`machine admin resend` needs a machine or --policy.', 'machine admin resend <machine|uuid>'],
   [['peer', 'wake'], 'unknown peer subcommand "wake": it was renamed.', 'machine wake <machine>'],
   [['policy', 'frob'], 'unknown policy subcommand "frob".', 'machine policy --help'],
   [['policy', 'local', 'frob'], 'unknown policy local subcommand "frob".', 'machine policy local enable'],
@@ -74,9 +77,9 @@ const CASES: Array<[string[], string, string]> = [
   [['admin', 'pin'], '`machine admin pin` needs the admin.json file.', 'machine admin pin <admin.json>'],
   [['admin', 'pin', 'a', 'b'], 'unexpected argument "b" for `machine admin pin`.', 'machine admin pin <admin.json>'],
   [['admin', 'sign-policy'], '`machine admin sign-policy` needs the draft.json file.', 'machine admin sign-policy <draft.json>'],
-  [['admin', 'distribute'], '`machine admin distribute` needs a machine or --policy.', 'machine admin distribute <machine|uuid>'],
-  [['admin', 'distribute', 'a', '--policy', 'p.json'], '`machine admin distribute` takes a machine or --policy, not both.', 'machine admin distribute --policy p.json'],
-  [['admin', 'distribute', 'a', 'b'], 'unexpected argument "b" for `machine admin distribute`.', 'machine admin distribute <machine|uuid>'],
+  [['admin', 'resend'], '`machine admin resend` needs a machine or --policy.', 'machine admin resend <machine|uuid>'],
+  [['admin', 'resend', 'a', '--policy', 'p.json'], '`machine admin resend` takes a machine or --policy, not both.', 'machine admin resend --policy p.json'],
+  [['admin', 'resend', 'a', 'b'], 'unexpected argument "b" for `machine admin resend`.', 'machine admin resend <machine|uuid>'],
   [['admin', 'notify-to'], '`machine admin notify-to` needs a machine or --list.', 'machine admin notify-to <machine>'],
   [['admin', 'notify-to', '--list', 'laptop'], '--list takes no machine.', 'machine admin notify-to --list'],
   [['admin', 'forget-relay-record'], '`machine admin forget-relay-record` needs a machine or uuid.', 'machine admin forget-relay-record <machine|uuid>'],

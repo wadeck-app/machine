@@ -97,7 +97,7 @@ export async function runForgetRelayRecord(configDir: string, o: ForgetOptions):
   o.say(
     `[ok] the relay forgot ${label}: record, owner binding and inbox removed.\n` +
       `If this machine is still in use: it is not registered on the relay any more (not_registered). Run \`machine join --resume\` on it, then \`machine admin approve\` here to approve the new candidacy: only then does it publish its record and read its inbox again. ` +
-      `What waited in its inbox is gone: run \`machine admin distribute ${name ?? uuid}\` to send the peer documents again, and \`machine admin distribute --policy <signed.json>\` for its policy\n`,
+      `What waited in its inbox is gone: run \`machine admin resend ${name ?? uuid}\` to send the peer documents again, and \`machine admin resend --policy <signed.json>\` for its policy\n`,
   );
   return { uuid, name };
 }

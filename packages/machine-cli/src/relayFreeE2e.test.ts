@@ -107,7 +107,7 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(approved.out).not.toMatch(SECURITY_CODE);
     expect(approved.out).toMatch(/handed over/);
     expect(approved.out).toMatch(/not told yet: \w+/);
-    expect(approved.out).toMatch(/machine admin distribute/);
+    expect(approved.out).toMatch(/machine admin resend/);
     expect(approved.err).toBe('');
     // the documents for the NEW machine came over the introduction session: b is known there (peer document), with the notice list
     expect(loadNetwork(c, Math.floor(Date.now() / 1000)).directory.find(readMachine(b).uuid)).toBeDefined();

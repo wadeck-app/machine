@@ -191,7 +191,7 @@ describe('plaintext documents (envelope version 1) are refused', () => {
     if (!result.ok) {
       expect(result.message).toMatch(/PLAINTEXT/);
       expect(result.message).toMatch(/machine cli update/);
-      expect(result.message).toMatch(/machine admin distribute/);
+      expect(result.message).toMatch(/machine admin resend/);
       // The refusal never echoes the content.
       expect(result.message).not.toContain(SECRET_COMMAND);
     }

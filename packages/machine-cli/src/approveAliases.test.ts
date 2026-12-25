@@ -107,10 +107,10 @@ describe('machine admin approve delivers the stored network aliases to the new m
     expect(r.out + r.err).not.toMatch(/alias/i);
   });
 
-  it('`machine admin distribute <machine>` sends it again idempotently (same id, no duplicate)', async () => {
+  it('`machine admin resend <machine>` sends it again idempotently (same id, no duplicate)', async () => {
     await setAlias();
     expect((await enroll('server')).code).toBe(0);
-    const again = await cli(adminDir, ['admin', 'distribute', 'server', '--relay', relay.url], pass, { ask: yes });
+    const again = await cli(adminDir, ['admin', 'resend', 'server', '--relay', relay.url], pass, { ask: yes });
     expect(again.code, again.err).toBe(0);
     expect(aliasDocs('server')).toHaveLength(1);
   });
@@ -122,7 +122,7 @@ describe('machine admin approve delivers the stored network aliases to the new m
     expect(r.code).toBe(1);
     expect(r.err).toContain('aliases.json');
     expect(r.err).toContain('server');
-    expect(r.err).toContain('machine admin distribute');
+    expect(r.err).toContain('machine admin resend');
     expect(aliasDocs('server')).toHaveLength(0);
   });
 });

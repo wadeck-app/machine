@@ -416,7 +416,7 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
   if (version === 1) {
     return fail(
       'plaintext',
-      `document ${body.id} (${body.kind}) arrived in PLAINTEXT (envelope version 1): the relay could read it, so this machine refuses it and never installs it. The admin machine runs an older build: run \`machine cli update\` there, then \`machine admin distribute\` again (for a policy: \`machine admin distribute --policy <file>\`)`,
+      `document ${body.id} (${body.kind}) arrived in PLAINTEXT (envelope version 1): the relay could read it, so this machine refuses it and never installs it. The admin machine runs an older build: run \`machine cli update\` there, then \`machine admin resend\` again (for a policy: \`machine admin resend --policy <file>\`)`,
     );
   }
   if (body.to !== ctx.selfUuid) return fail('wrong-recipient', `document ${body.id} is addressed to machine ${body.to}, not to this machine (${ctx.selfUuid})`);
@@ -426,7 +426,7 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
     return fail('not-yet-valid', `document ${body.id} is dated ${new Date(body.issuedAt * 1000).toISOString()}, in the future; check the clocks of this machine and of the admin machine`);
   }
   if (ctx.now - skew > body.expiresAt) {
-    return fail('expired', `document ${body.id} expired at ${new Date(body.expiresAt * 1000).toISOString()}; ask the admin to distribute it again (\`machine admin distribute\`), or check the clock of this machine`);
+    return fail('expired', `document ${body.id} expired at ${new Date(body.expiresAt * 1000).toISOString()}; ask the admin to distribute it again (\`machine admin resend\`), or check the clock of this machine`);
   }
   try {
     assertSealedPayload(body.payload);
@@ -462,7 +462,7 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
   } catch (e) {
     return fail(
       'cannot-open',
-      `document ${body.id} (${body.kind}) cannot be opened, ask the admin to run \`machine admin distribute\` again: it is not sealed to the identity key of this machine, was altered, or is bound to another type, addressee or id (${(e as Error).message})`,
+      `document ${body.id} (${body.kind}) cannot be opened, ask the admin to run \`machine admin resend\` again: it is not sealed to the identity key of this machine, was altered, or is bound to another type, addressee or id (${(e as Error).message})`,
     );
   }
   try {
@@ -560,7 +560,7 @@ export function openPairSecret(document: Extract<VerifiedDocument, { kind: 'peer
     secret = openSealed(identityPrivateKeyPkcs8, document.sealedPairSecret, context);
   } catch (e) {
     throw new Error(
-      `cannot open the sealed pair secret of document ${document.body.id}: it is not sealed to the identity key of this machine, was altered, or is bound to another admin machine, addressee or peer (${(e as Error).message}). Ask the admin to run \`machine admin distribute\` again`,
+      `cannot open the sealed pair secret of document ${document.body.id}: it is not sealed to the identity key of this machine, was altered, or is bound to another admin machine, addressee or peer (${(e as Error).message}). Ask the admin to run \`machine admin resend\` again`,
     );
   }
   if (secret.length !== 32) throw new Error(`the pair secret of document ${document.body.id} has ${secret.length} bytes after opening, expected 32: do not trust this document`);

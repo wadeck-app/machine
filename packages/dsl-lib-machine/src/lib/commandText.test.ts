@@ -10,9 +10,9 @@ describe('splitCommandText', () => {
   });
 
   it('the sentence that holds a command leaves the prose, in order, and the others stay', () => {
-    expect(splitCommandText('Documents NOT delivered to 2 machines. Run `machine admin distribute 123`. It is safe to run again.')).toEqual({
+    expect(splitCommandText('Documents NOT delivered to 2 machines. Run `machine admin resend 123`. It is safe to run again.')).toEqual({
       prose: 'Documents NOT delivered to 2 machines. It is safe to run again.',
-      withCommands: ['Run `machine admin distribute 123`.'],
+      withCommands: ['Run `machine admin resend 123`.'],
     });
   });
 

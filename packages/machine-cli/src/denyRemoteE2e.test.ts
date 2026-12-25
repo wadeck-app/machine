@@ -88,7 +88,7 @@ describe('machine requests <machine> --deny (decision 85)', () => {
     const id = await waitingIdAtB();
     const r = await cli(a, ['requests', 'laptop', '--address', addressB, '--deny', id.slice(0, 8)], undefined, { allowLoopbackPeers: true });
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/machine admin distribute laptop/);
+    expect(r.err).toMatch(/machine admin resend laptop/);
     expect(r.err).toMatch(/machine requests --deny <id>\W+ON laptop/);
     // The request is still held: it is answered locally, then the caller returns.
     await cli(b, ['requests', '--deny', id.slice(0, 8)]);

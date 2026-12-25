@@ -153,11 +153,11 @@ describe('deliveryNotice: which path the policy took, in the words of the CLI (d
   });
 
   it('offline (signed and recorded, target unreachable, no relay): the sentence of the daemon in a warning; without it the page never says "Installed", it names the machine and the fix', () => {
-    const text = { tone: 'warning' as const, text: 'Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' };
+    const text = { tone: 'warning' as const, text: 'Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online' };
     expect(deliveryNotice({ ok: true, target, version: 2, delivery: 'offline', deliveryText: text })).toEqual(text);
     const own = deliveryNotice({ ok: true, target, version: 2, delivery: 'offline' });
     expect(own.tone).toBe('warning');
-    expect(own.text).toBe('Signed and recorded here, not delivered yet: thinkcentre cannot be reached. It gets the policy when you press Retry delivery, or run `machine admin distribute --policy ...` with the recorded policy file, while it is online');
+    expect(own.text).toBe('Signed and recorded here, not delivered yet: thinkcentre cannot be reached. It gets the policy when you press Retry delivery, or run `machine admin resend --policy ...` with the recorded policy file, while it is online');
     expect(own.text).not.toMatch(/</);
   });
 });

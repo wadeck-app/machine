@@ -50,7 +50,7 @@ const api = (): AllowApi => ({
     sent.push({ method: 'POST', path, body });
     if (path.endsWith('/approve')) return { ok: true, id: 'cand-1', message: 'Candidacy cand-1 approved' };
     if (path === '/approval-codes') return { ok: true };
-    return { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] done\n', err: '' }, machines: [DELIVERED], retry: `machine admin distribute ${CANDIDATE.uuid}` };
+    return { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] done\n', err: '' }, machines: [DELIVERED], retry: `machine admin resend ${CANDIDATE.uuid}` };
   },
 });
 

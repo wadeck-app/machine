@@ -244,7 +244,7 @@ describe('summaryOf: the one line a finished or running request is read from', (
   });
 
   it('offline (signed and recorded here, target unreachable): a WARNING "Not delivered yet", finished at once even for a held request, never a success and never a failure', () => {
-    const offline = { ok: true as const, delivery: 'offline' as const, target: { uuid: 'u', name: 'thinkcentre' }, version: 1, fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' } };
+    const offline = { ok: true as const, delivery: 'offline' as const, target: { uuid: 'u', name: 'thinkcentre' }, version: 1, fallback: { code: 'unreachable', cause: 'connect timed out' }, deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 1), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online' } };
     const r = withResult(signed(held()), offline as never);
     expect(r.finishedAt).toBe(T0 + 400);
     expect(labels(r, T0 + 400)).toEqual(['done:Signed', 'skipped:Signed and recorded here, not delivered: thinkcentre is offline', 'skipped:thinkcentre installs the policy when it receives it', 'skipped:The held command is not released']);

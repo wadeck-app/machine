@@ -61,7 +61,7 @@ export function listNoticeRecipients(configDir: string, now: number): NotifyToRe
   const signed = readNoticeRecipients(configDir, readAdminPin(configDir).adminPublicKey);
   if (signed === undefined) {
     return {
-      out: `no notice recipients are known on this machine (${noticeRecipientsFile(configDir)} does not exist): peers that hold a request do not notify anybody. Run \`machine admin distribute <machine>\` on the admin machine, or \`machine admin notify-to <machine>...\`\n`,
+      out: `no notice recipients are known on this machine (${noticeRecipientsFile(configDir)} does not exist): peers that hold a request do not notify anybody. Run \`machine admin resend <machine>\` on the admin machine, or \`machine admin notify-to <machine>...\`\n`,
       recipients: [],
     };
   }
@@ -122,7 +122,7 @@ function holdersOf(configDir: string, currentSerial: number, recipientNames: str
   const fix =
     missing.length === 0
       ? 'every trusted machine holds the current list\n'
-      : `To send the list to the machines that do not hold it: machine admin notify-to ${recipientNames.length > 0 ? recipientNames.join(' ') : '<machine>...'} (signs a new list with the same recipients and sends it to every trusted machine; any \`machine admin allow\` also carries the current one). To confirm what a machine holds: machine requests <machine>. \`machine admin distribute <machine>\` tells the OTHER machines about it, it is not the way to send the list to that machine alone\n`;
+      : `To send the list to the machines that do not hold it: machine admin notify-to ${recipientNames.length > 0 ? recipientNames.join(' ') : '<machine>...'} (signs a new list with the same recipients and sends it to every trusted machine; any \`machine admin allow\` also carries the current one). To confirm what a machine holds: machine requests <machine>. \`machine admin resend <machine>\` tells the OTHER machines about it, it is not the way to send the list to that machine alone\n`;
   return { text: `\nWho holds the list (recorded on this machine; a machine is confirmed only when it answered \`machine requests\` or the Requests page):\n${lines.join('\n')}\n${fix}`, machines };
 }
 

@@ -106,7 +106,7 @@ describe('machine admin allow: the result', () => {
     const result = await r.done;
     const text = r.said.join('');
     expect(text).toContain('  laptop   waiting: offline, not told yet\n');
-    expect(text).toMatch(/\[warn\] the signed policy stands; not told yet: laptop\nFix: when it is back online, run `machine admin distribute --policy /);
+    expect(text).toMatch(/\[warn\] the signed policy stands; not told yet: laptop\nFix: when it is back online, run `machine admin resend --policy /);
     expect(text).not.toContain('Then:');
     expect(result).toMatchObject({ kind: 'signed', delivery: 'offline', failed: false });
   });

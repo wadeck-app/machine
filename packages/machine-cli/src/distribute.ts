@@ -71,7 +71,7 @@ export interface DistributionReport {
   noticeDirectNames?: string[];
   /**
    * No relay and the machine could not be reached directly (relay-free.md section 10): nothing failed, the document was not delivered and is not stored anywhere. It is sealed to its
-   * addressee and safe to send again: `machine admin distribute` when the machine is online. Never set when a relay is configured (the inbox keeps the document).
+   * addressee and safe to send again: `machine admin resend` when the machine is online. Never set when a relay is configured (the inbox keeps the document).
    */
   offline?: Array<{ toUuid: string; toName: string; kind: DocumentKind; cause: string }>;
   /** Problems that do not fail the distribution (the record of what was sent could not be written): printed as `[warn]`. */
@@ -459,7 +459,7 @@ export async function removeRevokedFromRelay(client: RelayClient, report: Distri
   if (isNoRelayClient(client)) {
     const configDir = clientConfigDir.get(client);
     if (configDir !== undefined && readRelayConfig(configDir) !== undefined) {
-      (report.warnings ??= []).push(`the relay may still hold the record of "${revokedName}" (address, owner binding, inbox): it is NOT removed, this machine has no admin relay token. After \`machine admin login\`, run \`machine admin distribute ${revokedUuid}\` (it removes it)`);
+      (report.warnings ??= []).push(`the relay may still hold the record of "${revokedName}" (address, owner binding, inbox): it is NOT removed, this machine has no admin relay token. After \`machine admin login\`, run \`machine admin resend ${revokedUuid}\` (it removes it)`);
     }
     return;
   }
@@ -576,7 +576,7 @@ function aliasesDocument(sender: Sender, signed: SignedAliases, target: SignedRe
 }
 
 /**
- * Approval and `machine admin distribute <machine>` (decision 116, D-alias-on-approval): the STORED admin-signed list is sealed to `subject` so that a machine
+ * Approval and `machine admin resend <machine>` (decision 116, D-alias-on-approval): the STORED admin-signed list is sealed to `subject` so that a machine
  * enrolled after an alias was set resolves names like the rest of the network. It signs and changes nothing (hard rule 4); no stored list means nothing to send and
  * nothing said. The admin machine holds the file itself. A stored list that cannot be read is a failure line naming the file and the fix, never a silent skip.
  */
@@ -607,7 +607,7 @@ export async function distributeAliases(configDir: string, signed: SignedAliases
 }
 
 /** The command that sends the stored message rights again (to one machine) after a failed or partial sending: `distribute` sends the stored manifest with the rest. */
-export const RETRY_MESSAGE_RIGHTS = 'machine admin distribute <machine>';
+export const RETRY_MESSAGE_RIGHTS = 'machine admin resend <machine>';
 
 /**
  * The message-rights manifest (distributed-mode.md step 6, hard rules 3 and 4): the admin-signed manifest sealed to one machine. The id comes from the manifest
@@ -630,7 +630,7 @@ function messageRightsDocument(sender: Sender, signed: SignedMessageRights, targ
   );
 }
 
-/** The STORED manifest, sealed to `subject` (an approval, `machine admin distribute <machine>`): it signs and changes nothing. No stored manifest: nothing to send. An unreadable one is a failure line with the file and the fix. */
+/** The STORED manifest, sealed to `subject` (an approval, `machine admin resend <machine>`): it signs and changes nothing. No stored manifest: nothing to send. An unreadable one is a failure line with the file and the fix. */
 async function sendStoredMessageRights(configDir: string, sender: Sender, report: DistributionReport, subject: SignedRegistration): Promise<void> {
   if (sender.adminUuid === subject.body.uuid) return;
   let signed: SignedMessageRights | undefined;
@@ -791,7 +791,7 @@ export interface FormattedDistribution {
 }
 
 const SEALED_NOTICE =
-  'the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin distribute` (`machine --help` lists the forms)';
+  'the documents are sealed to each machine (the relay cannot read them). A machine on an older build deletes them unread and counts them as failed verification: run `machine cli update` on every machine, then send what they lost with `machine admin resend` (`machine --help` lists the forms)';
 
 /** What the caller knows about the relay of this machine (formatDistribution cannot read the configuration). */
 export interface DistributionRelayState {
@@ -909,7 +909,7 @@ export function formatDistribution(report: DistributionReport, what: string, ret
 
   // One carrier only: say how to widen it (the admin sees what a loss of that machine would mean).
   for (const [name, h] of heldNames) {
-    if (h.by.size === 1 && !h.relay && rows.get(name)?.state === 'held') out += `[warn] ${name} is held by 1 other machine only (${[...h.by][0]}): run \`machine admin distribute ${name}\` when another machine is online\n`;
+    if (h.by.size === 1 && !h.relay && rows.get(name)?.state === 'held') out += `[warn] ${name} is held by 1 other machine only (${[...h.by][0]}): run \`machine admin resend ${name}\` when another machine is online\n`;
   }
   const offline = ordered.filter((r) => r.state === 'offline').map((r) => r.name);
   if (offline.length > 0) {

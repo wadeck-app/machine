@@ -349,7 +349,7 @@ describe('submitPolicy: the signed document the browser produced', () => {
     const dead = createRelayClient({ baseUrl: 'http://127.0.0.1:9', token: 'x' });
     const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { client: dead });
     expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
-    expect((answer as { message: string }).message).toMatch(/machine admin distribute --policy .*policies/);
+    expect((answer as { message: string }).message).toMatch(/machine admin resend --policy .*policies/);
     // Signed and recorded as PENDING (not in force, never a base): the cache stays empty.
     expect(readPendingPolicy(a, readMachine(b).uuid, JSON.parse(readFileSync(join(a, 'admin.json'), 'utf8')).adminPublicKey)?.body.version).toBe(1);
     expect(readPolicyRecord(a, readMachine(b).uuid, JSON.parse(readFileSync(join(a, 'admin.json'), 'utf8')).adminPublicKey)).toBeUndefined();
@@ -598,7 +598,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
       const text = (answer as { deliveryText: { tone: string; text: string } }).deliveryText;
       expect(text.tone).toBe('warning');
       expect(text.text).toBe(
-        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}\`, while it is online`,
+        `Signed and recorded here (version 1), not delivered yet: laptop cannot be reached (connect timed out). It gets the policy when you press Retry delivery, or run \`machine admin resend --policy ${policyPendingFile(a, readMachine(b).uuid)}\`, while it is online`,
       );
       expect(readPendingPolicy(a, readMachine(b).uuid, adminPublicKey())?.body.version).toBe(1);
       expect(relay.requests.slice(mark).filter((q) => q.method === 'PUT')).toEqual([]);
@@ -675,7 +675,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
         const old: DirectDelivery = async () => ({ ok: false, code: 'peer-too-old', cause: 'laptop runs an older build', ms: 5 });
         const answer = await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: old });
         expect(answer).toMatchObject({ ok: false, reason: 'relay-error', recorded: true });
-        expect(parseDeliveryFailure((answer as { message: string }).message)).toMatchObject({ kind: 'no-route', machine: 'laptop', command: `machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
+        expect(parseDeliveryFailure((answer as { message: string }).message)).toMatchObject({ kind: 'no-route', machine: 'laptop', command: `machine admin resend --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
       });
     });
 
@@ -692,7 +692,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
       it('the signed policy is kept as a retained delivery of kind policy, with the exact CLI command as the way out', async () => {
         const signed = await offlineAnswer();
         const kept = retainedDelivery(a, readMachine(b).uuid);
-        expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin distribute --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
+        expect(kept).toMatchObject({ kind: 'policy', subject: { uuid: readMachine(b).uuid, name: 'laptop' }, retry: `machine admin resend --policy ${policyPendingFile(a, readMachine(b).uuid)}` });
         expect(kept?.items).toEqual([{ to: { uuid: readMachine(b).uuid, name: 'laptop' }, kind: 'policy', document: signed.document, policy: signed.policy.body }]);
       });
 
@@ -712,7 +712,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
         expect(retried).toMatchObject({ ok: true, stillOffline: [{ uuid: readMachine(b).uuid, name: 'laptop' }], machines: [{ name: 'laptop', state: 'offline' }] });
         const machine = (retried as { machines: Array<{ reason: string; next: string }> }).machines[0];
         expect(machine?.reason).toMatch(/still offline/);
-        expect(machine?.next).toMatch(/Retry delivery.*machine admin distribute --policy /);
+        expect(machine?.next).toMatch(/Retry delivery.*machine admin resend --policy /);
         expect((retried as { text: { out: string } }).text.out).toMatch(/still offline: laptop/);
         expect(retainedDelivery(a, readMachine(b).uuid)?.items).toHaveLength(1);
         // And it still delivers once the machine is back.
@@ -788,7 +788,7 @@ describe('the Allow button also sends the list of notice recipients (request-not
         rmSync(join(a, '_secrets_', 'relay-admin.json'));
         const uuid = readMachine(b).uuid;
         const peerDocument = { body: { id: 'p1', kind: 'peer' } } as unknown as SignedDocument;
-        keepForRetry(a, { kind: 'approval', subject: { uuid, name: 'laptop' }, told: [{ uuid, name: 'laptop' }], retry: `machine admin distribute ${uuid}`, items: [{ to: { uuid, name: 'laptop' }, kind: 'peer', document: peerDocument }], persistent: [], removal: undefined, machines: [{ uuid, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'x', next: 'y' }] });
+        keepForRetry(a, { kind: 'approval', subject: { uuid, name: 'laptop' }, told: [{ uuid, name: 'laptop' }], retry: `machine admin resend ${uuid}`, items: [{ to: { uuid, name: 'laptop' }, kind: 'peer', document: peerDocument }], persistent: [], removal: undefined, machines: [{ uuid, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'x', next: 'y' }] });
         const signed = await browserSigns('laptop', 'echo hello');
         await submitPolicy(a, { policy: signed.policy, document: signed.document }, now(), { direct: unreachable([]) });
         expect(retainedDelivery(a, uuid)?.kind).toBe('approval');
@@ -880,7 +880,7 @@ describe('the audit line and the log line of a policy signed from the page (MACH
     expect(s.audit).toHaveLength(1);
     expect(s.audit[0]).toMatchObject({ delivery: 'failed', version: 1, added: 1 });
     expect(s.audit[0]?.['cause']).toMatch(/^cannot reach the relay http:\/\/127\.0\.0\.1:9 /);
-    expect(JSON.stringify(s.audit)).not.toMatch(/machine admin distribute|signed and recorded/);
+    expect(JSON.stringify(s.audit)).not.toMatch(/machine admin resend|signed and recorded/);
   });
 
   it('a policy sent again (the page clicked twice, or Retry) is marked as such, not counted as a new edit', async () => {

@@ -138,7 +138,7 @@ describe('the report names the carriers as a claim', () => {
     const report = emptyReport();
     report.machines = 1;
     await put(sender, report, mac, 'peer', () => doc('d1'));
-    return { report, text: formatDistribution(report, 'the approval', 'machine admin distribute mac-m2') };
+    return { report, text: formatDistribution(report, 'the approval', 'machine admin resend mac-m2') };
   }
 
   it('exact text: held by the carriers and this machine, reported by them; clean exit, no Fix line', async () => {
@@ -151,12 +151,12 @@ describe('the report names the carriers as a claim', () => {
 
   it('one carrier only: a warning with the command that widens it', async () => {
     const { text } = await held(['thinkcentre']);
-    expect(text.out).toContain('[warn] mac-m2 is held by 1 other machine only (thinkcentre): run `machine admin distribute mac-m2` when another machine is online');
+    expect(text.out).toContain('[warn] mac-m2 is held by 1 other machine only (thinkcentre): run `machine admin resend mac-m2` when another machine is online');
   });
 
   it('the page rows: not "waiting in the relay inbox"; offline without a relay, with the carriers named and no right claimed', async () => {
     const { report } = await held(['thinkcentre', 'yoga6']);
-    const [row] = deliveryMachines(report, [mac], 'machine admin distribute mac-m2');
+    const [row] = deliveryMachines(report, [mac], 'machine admin resend mac-m2');
     expect(row).toMatchObject({ uuid: mac.uuid, state: 'offline', heldBy: ['thinkcentre', 'yoga6', 'this machine'] });
     expect(row?.reason).toBe('held by thinkcentre, yoga6, this machine (reported by them): not applied until it signs an acknowledgement');
     expect(row?.next).toMatch(/applies it when it is back/);

@@ -11,9 +11,9 @@ export type OfflineRetryOutcome =
   | { kind: 'still-offline'; distribution: PageDistribution; names: string[] }
   | { kind: 'nothing-retained'; message: string; command?: string };
 
-/** The terminal command the daemon put in the offline sentence ("... or run `machine admin distribute --policy <file>` ..."). Undefined from an older daemon: the page does not invent a path. */
+/** The terminal command the daemon put in the offline sentence ("... or run `machine admin resend --policy <file>` ..."). Undefined from an older daemon: the page does not invent a path. */
 export function offlineRetryCommand(result: AllowResult): string | undefined {
-  return /run `(machine admin distribute --policy [^`]+)`/.exec(result.deliveryText?.text ?? '')?.[1];
+  return /run `(machine admin resend --policy [^`]+)`/.exec(result.deliveryText?.text ?? '')?.[1];
 }
 
 const reasonOf = (e: unknown): unknown => (typeof e === 'object' && e !== null ? ((e as { reason?: unknown }).reason ?? (e as { kind?: unknown }).kind) : undefined);

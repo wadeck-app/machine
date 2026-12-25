@@ -7,7 +7,7 @@ import { RowDeliveryNotice } from './RowDeliveryNotice.js';
 
 // The notice of a row whose Allow was signed but not delivered (variant B, #334): ONE plain line, Retry delivery, a Details fold with everything technical.
 
-const CMD = 'machine admin distribute --policy C:/cfg/policies/thinkcentre.json';
+const CMD = 'machine admin resend --policy C:/cfg/policies/thinkcentre.json';
 const result: AllowResult = {
   ok: true,
   delivery: 'offline',
@@ -42,11 +42,11 @@ describe('RowDeliveryNotice', () => {
     expect(screen.getByRole('button', { name: 'Retry delivery' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.queryByText(/ETIMEDOUT/)).toBeNull();
-    expect(screen.queryByText(/machine admin distribute/)).toBeNull();
+    expect(screen.queryByText(/machine admin resend/)).toBeNull();
     await userEvent.click(screen.getByText('Details'));
     expect(screen.getByText('Cause: connect ETIMEDOUT 10.0.0.5:7000')).toBeInTheDocument();
     expect(screen.getByText(/Policy version 2\. `machine allowed thinkcentre` lists it\./)).toBeInTheDocument();
-    expect(screen.getByText(/run `machine admin distribute --policy/)).toBeInTheDocument();
+    expect(screen.getByText(/run `machine admin resend --policy/)).toBeInTheDocument();
   });
 
   it('delivered: posts the uuid of the target, tells the owner (the row leaves), no second post', async () => {
@@ -73,7 +73,7 @@ describe('RowDeliveryNotice', () => {
   });
 
   it('nothing retained (the daemon restarted): one line, the terminal command in Details, Copy command instead of Retry delivery', async () => {
-    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin distribute u` in a terminal'), { status: 409 });
+    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin resend u` in a terminal'), { status: 409 });
     mount(stub(restarted).api);
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
     expect(await screen.findByText('thinkcentre is offline and the daemon restarted: nothing to send again.')).toBeInTheDocument();

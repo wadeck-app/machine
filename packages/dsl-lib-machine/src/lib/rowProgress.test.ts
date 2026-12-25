@@ -80,9 +80,9 @@ describe('rowProgressOf: the end', () => {
     });
 
     it('the relay refused, or no route: Copy command with the exact command', () => {
-      const relay = rowProgressOf(failedWith({ ...base, kind: 'relay-refused', cause: 'HTTP 503', command: 'machine admin distribute --policy /p.json' }), T0 + 300);
-      expect(relay.delivery?.action).toMatchObject({ kind: 'copy-command', command: 'machine admin distribute --policy /p.json' });
-      const route = rowProgressOf(failedWith({ ...base, kind: 'no-route', cause: 'unknown peer', command: 'machine admin distribute --policy /p.json' }), T0 + 300);
+      const relay = rowProgressOf(failedWith({ ...base, kind: 'relay-refused', cause: 'HTTP 503', command: 'machine admin resend --policy /p.json' }), T0 + 300);
+      expect(relay.delivery?.action).toMatchObject({ kind: 'copy-command', command: 'machine admin resend --policy /p.json' });
+      const route = rowProgressOf(failedWith({ ...base, kind: 'no-route', cause: 'unknown peer', command: 'machine admin resend --policy /p.json' }), T0 + 300);
       expect(route.line).toBe('thinkcentre could not be reached and no relay keeps the policy: signed, not delivered');
     });
 

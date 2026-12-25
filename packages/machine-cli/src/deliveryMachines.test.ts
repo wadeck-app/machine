@@ -5,7 +5,7 @@ import { emptyReport, formatDistribution, type DistributionReport } from './dist
 // The per-machine view of a distribution report (what the Candidacies page shows instead of the raw CLI text): one entry per machine told, with a state, a cause code,
 // ONE short reason and ONE next action. It is derived from the very same report as `formatDistribution`, which stays byte-identical.
 
-const RETRY = 'machine admin distribute 22222222-2222-4222-8222-222222222222';
+const RETRY = 'machine admin resend 22222222-2222-4222-8222-222222222222';
 const A = { uuid: '11111111-1111-4111-8111-111111111111', name: 'server' };
 const B = { uuid: '33333333-3333-4333-8333-333333333333', name: 'laptop' };
 

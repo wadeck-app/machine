@@ -161,7 +161,7 @@ describe('request notifier', () => {
     expect(t.frames).toEqual([]);
     const lines = t.audit.filter((e) => e.event === 'notice-no-recipient');
     expect(lines).toHaveLength(1);
-    expect(String(lines[0]?.message)).toContain('machine admin distribute laptop');
+    expect(String(lines[0]?.message)).toContain('machine admin resend laptop');
     expect(String(lines[0]?.message)).toContain('machine cli update');
   });
 

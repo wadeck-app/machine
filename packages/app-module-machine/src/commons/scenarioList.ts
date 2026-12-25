@@ -391,7 +391,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-peer-unreachable',
     label: 'Requests: a peer unreachable',
-    hint: `mac-m2 cannot be reached: one line "mac-m2 is unreachable: its requests are not shown." with Retry, the addresses and the fix in its Details; thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin distribute --policy" command), never a delivery. ${SIGN}`,
+    hint: `mac-m2 cannot be reached: one line "mac-m2 is unreachable: its requests are not shown." with Retry, the addresses and the fix in its Details; thinkcentre and this machine are still listed (no unlock needed). No relay is configured: an Allow addressed to mac-m2 (Allowed page, a batch) is signed and recorded here and answers OFFLINE (a warning that names mac-m2 and the "machine admin resend --policy" command), never a delivery. ${SIGN}`,
   },
   {
     id: 'requests-allow-offline',

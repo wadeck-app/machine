@@ -242,7 +242,7 @@ export type DeliveryPlan = 'delivered' | 'partial' | 'offline' | 'failed' | 'ref
  * text and the per-machine states come from the REAL `formatDistribution` and `deliveryMachines` of the CLI, so their wording cannot drift.
  */
 export function distributionAnswer(plan: DeliveryPlan, subject: { uuid: string; name: string }, others: Array<{ uuid: string; name: string }>): DistributeAnswer {
-  const retry = `machine admin distribute ${subject.uuid}`;
+  const retry = `machine admin resend ${subject.uuid}`;
   const told: Recipient[] = [];
   for (const other of others) told.push(other);
   told.push(subject);

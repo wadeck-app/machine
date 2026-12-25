@@ -91,7 +91,7 @@ describe('distributeMessageRights', () => {
     expect(inbox).toHaveLength(1);
     expect(apply(inbox[0]?.document)).toMatchObject({ status: 'installed', kind: 'message-rights' });
     expect(held()).toEqual(signed);
-    const text = formatDistribution(report, 'the message rights', 'machine admin distribute <machine>');
+    const text = formatDistribution(report, 'the message rights', 'machine admin resend <machine>');
     expect(text.out).toContain('waiting: not reachable, the relay holds it until it returns');
   });
 
@@ -122,12 +122,12 @@ describe('distributeMessageRights', () => {
     expect(report.failures[0]).toMatchObject({ toName: 'laptop', kind: 'message-rights' });
     expect(report.failures[0]?.message).toMatch(/256 entries.*machine admin message-rights remove/s);
     expect(held()).toBeUndefined();
-    const text = formatDistribution(report, 'the message rights', 'machine admin distribute <machine>');
+    const text = formatDistribution(report, 'the message rights', 'machine admin resend <machine>');
     expect(text.failed).toBe(true);
     expect(text.err).toContain('Fix:');
   });
 
-  it('the stored manifest follows an approval or `machine admin distribute <machine>`: sent to the subject, nothing when none is stored', async () => {
+  it('the stored manifest follows an approval or `machine admin resend <machine>`: sent to the subject, nothing when none is stored', async () => {
     const withNone = await distributeMachine(adminDir, uuidOf('laptop'), await sender(laptopPeer()));
     expect(withNone.direct?.some((d) => d.kind === 'message-rights') ?? false).toBe(false);
     const signed = await manifest();

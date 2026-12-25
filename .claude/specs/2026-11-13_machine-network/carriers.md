@@ -14,7 +14,7 @@ The admin line `held by ...` is true only once a carrier can hand the document o
 2. **My admin machine goes off.** The admin machine hands the signed documents to the machines that are online (thinkcentre, yoga6) and may then be switched off or restarted: nothing is lost (today a restart loses them, `deliveryRetry.ts:17-18,45`).
 3. **Two machines hold it.** Each holds a sealed copy it can neither read nor change. If one is switched off, the other still has it.
 4. **The target wakes.** mac-m2 starts, asks its peers (and the relay if any) what they hold for it, checks the admin signature itself, applies it, and tells them to drop their copies.
-5. **I see where it is.** `machine status` and the Documents page show, per machine and document: `sent` (signed here, no one confirmed), `held by thinkcentre, yoga6` (those machines said so), `delivered` (the target has it but cannot apply it yet, with the reason), `applied` (the target signed that it applied it), `refused` (cause and fix), `expired` (30 days passed, fix: `machine admin distribute <machine>`).
+5. **I see where it is.** `machine status` and the Documents page show, per machine and document: `sent` (signed here, no one confirmed), `held by thinkcentre, yoga6` (those machines said so), `delivered` (the target has it but cannot apply it yet, with the reason), `applied` (the target signed that it applied it), `refused` (cause and fix), `expired` (30 days passed, fix: `machine admin resend <machine>`).
 6. **A restriction.** A restriction I signed for a sleeping machine reaches it as soon as it meets any holder, within the document life (30 days). I am told when it is not applied yet and when it expired.
 
 ## 2. Facts read in the code (2026-12-24)
@@ -61,7 +61,7 @@ Frames are the built ones (section 9.1); mapping to the generic API of section 5
 
 **Ack outcomes (D-C14).** Ack only after the applier said `installed` or `already-installed` (for ops: after the read-back of the commit, decision 44). Never for `deferred`, `waiting`, `refused`. The reason of a held or refused document reaches the admin through the live `op-status` / `policy-read` frames (policy-deltas-candidate.md line 173, display only), not through acks (D-C24).
 
-**Offline 30 days or more.** The document expires at `expiresAt`; carriers drop it (+ skew); the origin marks the row `expired` with the fix `machine admin distribute <machine>` (passphrase, signs fresh documents). The envelope is not extended (v3 envelope refused in decision 174). What this means for restrictions is Q2.
+**Offline 30 days or more.** The document expires at `expiresAt`; carriers drop it (+ skew); the origin marks the row `expired` with the fix `machine admin resend <machine>` (passphrase, signs fresh documents). The envelope is not extended (v3 envelope refused in decision 174). What this means for restrictions is Q2.
 
 ### 3.4 Discovery, wake, gossip
 
@@ -105,7 +105,7 @@ The origin puts the document in the inbox AND hands it to carriers when a relay 
 - Guarantee: eventual application while the document is valid (at most 30 days) provided the target meets at least one holder (or the relay with the capability gate); not a time bound; not a guarantee against a machine offline longer than the life. Shown to the admin as `applied` / `not applied yet` / `expired`, never silently.
 - Restrictions beat concurrent allows once both are applied (fold, policy-deltas), so order of arrival does not matter between ops; whole policies keep `baseVersion` rules.
 - Fixes: protected eviction (D-C12), no deletion on refusal (T-179), expiry warning (T-172), start barrier option (Q3), `op-status` for live reasons (policy-deltas P5).
-- A restriction that expired unapplied needs a fresh signature (`machine admin distribute`, or a whole policy that reads the target's state first, `policy-read-from-target.md`).
+- A restriction that expired unapplied needs a fresh signature (`machine admin resend`, or a whole policy that reads the target's state first, `policy-read-from-target.md`).
 
 ### 5.3 Future distributed mode (MACH-171) and the generic API
 
@@ -168,7 +168,7 @@ Kept from v0: D-C1 (origin + answering peers, at most 8 peers), D-C2 (`carry.jso
 | D-C38 | The origin copy lives in `<configDir>/carry-origin.json` (`{ v: 1, entries }`, 0600, atomic, file lock), NOT in `carry.json` (changes D-C16): the CLI that signs and the daemon are two processes and the daemon rewrites `carry.json` from memory. Entry = meta, sealed document, sidecar (policy body or notice list), holders (claims with date), `applied`. The daemon ADOPTS the copies into its store at open and before and after every dial (`adoptOrigin`), so the origin is a carrier too. A store refusal `acked` (tombstone from a verified signed ack) closes the entry as `applied`: document and sidecar dropped, facts kept 7 days, the sidecar clears the notices (`clearNoticesAfterPolicyAck`, the same function as the direct path). Any other refusal is a `[warn]` once and the copy stays; hold switch off: nothing adopted, `[warn]` once; damaged file: `[warn]` naming file and fix, never an empty list; 512 entries at most, full of live ones refuses loudly | Never two copies of the logic; refused documents are never deleted without a signed ack |
 | D-C39 | ONE place: `put` of `distribute.ts`, after a failed direct attempt, via `CarryFanOut.handOver`. `directDeliveryFor` registers its fan-out for the function it returns (`registerCarry`), so every command and the page paths get it without editing the call sites; a fake `direct` has none; `directDeliveryFor(..., { carry: false })` opts out. Outcome mapping `carryOutcomeOf`: `unreachable`, `no-answer`, `peer-too-old`, a typed temporary refusal (`classifyCarryRefusal`) as `deferred`; a content refusal or `unexpected-answer` is passed to the planner and skipped; `unknown-peer` is not carried. The planner (`chooseCarriers`) chooses, at most 8 peers sequentially, one dial per document and carrier; a carrier that could not be connected is not dialed again in the same command. The own copy is written BEFORE the first dial | Crash while dialing loses nothing; no wake (D-C18) |
 | D-C40 | Report: `report.held[]` (`by` = machines that answered `carry-stored`, refusals with cause, `note` when nobody else holds it). With no relay, a machine held by at least one other machine is no longer `offline`; with none, today's `offline` line stays and the detail says only this machine keeps a copy. A fan-out that throws or an own copy that cannot be written is a `[warn]` in the report, never silent | `held by` is a claim (T-176) |
-| D-C41 | Text: row `held by thinkcentre, midgard2, this machine (reported by them)` (` and the relay` when the inbox took it too); `[warn]` when exactly one other machine holds it. Page rows keep the four `DeliveryState` values (the app module switches on them): held without relay is `offline` with `heldBy` and a reason that says it is not applied until the target signs. `machine admin policy ops`: a line under each not-final restriction names the holders; `machine status`: one `carry: for <machine>: ...` line per live document, `[warn]` for expired (fix `machine admin distribute <machine>`) and, for `policy-op` and `revocation`, after 24 h and within 10 days of the end; JSON `documentsSigned` | D-C23, T-172, T-176 |
+| D-C41 | Text: row `held by thinkcentre, midgard2, this machine (reported by them)` (` and the relay` when the inbox took it too); `[warn]` when exactly one other machine holds it. Page rows keep the four `DeliveryState` values (the app module switches on them): held without relay is `offline` with `heldBy` and a reason that says it is not applied until the target signs. `machine admin policy ops`: a line under each not-final restriction names the holders; `machine status`: one `carry: for <machine>: ...` line per live document, `[warn]` for expired (fix `machine admin resend <machine>`) and, for `policy-op` and `revocation`, after 24 h and within 10 days of the end; JSON `documentsSigned` | D-C23, T-172, T-176 |
 | D-C42 | `putToCarrier` (`carrySync.ts`): connect, revocation hello, `carry-put`, `carry-stored`; results `stored`, `duplicate`, `refused` (reason, message), `failed` (cause, `unreachable`). A build without carriers is `failed` with `machine cli update`. `stored` and `duplicate` count as holders | One dial per document and carrier is simple; a session per carrier for several documents is a later optimisation |
 
 ## 8. Product decisions (Q1 by the user; Q2-Q4 by the coordinator, to be confirmed by the user)
@@ -188,7 +188,7 @@ Recommendation (before the contact-trigger decision): A, with the timer only whi
 
 | Q | Decision | Consequence in this design |
 |---|---|---|
-| Q2. Restriction for a machine offline > 30 days | Option A: shown as `expired`, with a warning in `machine status` and on the page (24 h and 10 days before, and after) and the fix `machine admin distribute <machine>` | No protocol change. Option B (re-sign prompt on return) stays a later page prompt |
+| Q2. Restriction for a machine offline > 30 days | Option A: shown as `expired`, with a warning in `machine status` and on the page (24 h and 10 days before, and after) and the fix `machine admin resend <machine>` | No protocol change. Option B (re-sign prompt on return) stays a later page prompt |
 | Q3. Start window of a returning machine | Option B: runs wait up to 5 s at start or resume for the first round, only when a known peer was reachable last time | Barrier in the scheduler (WP-10). Still to check: how the daemon accepts runs at start (section 11) |
 | Q4. Holders waking machines | Option A: never (D-C18), matches "wake off by default" | No wake path in the carry code; a test asserts it |
 
@@ -216,7 +216,7 @@ Q1 is decided by the user (2026-12-24, relayed by the coordinator): option A, ev
 [ok] not online, held for them:
        mac-m2           held by thinkcentre, midgard2, this machine (reported by them)
        pc-wfollonier    held by thinkcentre, midgard2, this machine and the relay
-[warn] mac-m2 is held by 1 machine only (this machine): run `machine admin distribute mac-m2` when another machine is online
+[warn] mac-m2 is held by 1 machine only (this machine): run `machine admin resend mac-m2` when another machine is online
 ```
 
 A carrier is named only after `carry-stored`; a refusing or timed-out one is named with the cause. Zero carriers and no relay: today's `offline, not told yet` line.

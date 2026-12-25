@@ -54,7 +54,7 @@ export interface OriginCopyInput {
   sidecar?: OriginSidecar;
 }
 
-const fixFile = (file: string): string => `move it aside (it is only a copy of what was signed here; \`machine admin distribute <machine>\` signs the documents again)`;
+const fixFile = (file: string): string => `move it aside (it is only a copy of what was signed here; \`machine admin resend <machine>\` signs the documents again)`;
 
 function load(configDir: string, now: number): { entries: OriginEntry[]; pruned: boolean } {
   const file = originFile(configDir);
@@ -109,7 +109,7 @@ export function recordOriginCopy(configDir: string, input: OriginCopyInput, now:
     if (entries.length > ORIGIN_MAX_ENTRIES) {
       const room = entries.filter((e) => e.applied !== undefined || now > e.meta.expiresAt).sort((a, b) => a.meta.expiresAt - b.meta.expiresAt);
       while (entries.length > ORIGIN_MAX_ENTRIES && room.length > 0) entries.splice(entries.indexOf(room.shift() as OriginEntry), 1);
-      if (entries.length > ORIGIN_MAX_ENTRIES) throw new Error(`${originFile(configDir)} already holds ${ORIGIN_MAX_ENTRIES} documents that no machine acknowledged: this one was not kept. Fix: \`machine admin distribute <machine>\` for the machines that are online, or wait for the older ones to expire`);
+      if (entries.length > ORIGIN_MAX_ENTRIES) throw new Error(`${originFile(configDir)} already holds ${ORIGIN_MAX_ENTRIES} documents that no machine acknowledged: this one was not kept. Fix: \`machine admin resend <machine>\` for the machines that are online, or wait for the older ones to expire`);
     }
     save(configDir, entries);
     return entry;
@@ -161,7 +161,7 @@ export function originRows(entries: readonly OriginEntry[], now: number): Origin
     const base = { id: meta.id, to: meta.to, toName: meta.toName, kind: meta.kind, heldBy, expiresAt: meta.expiresAt };
     if (e.applied !== undefined) return { ...base, state: 'applied', text: `${meta.kind} applied (acknowledged with the signature of ${meta.toName})` };
     if (now > meta.expiresAt) {
-      return { ...base, state: 'expired', text: `${meta.kind} expired without an acknowledgement`, warn: `${meta.toName}: the ${meta.kind} signed here expired without an acknowledgement, so ${meta.toName} did not apply it. Fix: run \`machine admin distribute ${meta.toName}\` (it asks the admin passphrase and signs fresh documents)` };
+      return { ...base, state: 'expired', text: `${meta.kind} expired without an acknowledgement`, warn: `${meta.toName}: the ${meta.kind} signed here expired without an acknowledgement, so ${meta.toName} did not apply it. Fix: run \`machine admin resend ${meta.toName}\` (it asks the admin passphrase and signs fresh documents)` };
     }
     const state: OriginState = heldBy.length > 0 ? 'held' : 'sent';
     const text = state === 'held' ? `${meta.kind} held by ${heldBy.join(', ')} (reported by them), not applied yet` : `${meta.kind} signed here, no machine confirmed holding it, not applied yet`;
@@ -171,7 +171,7 @@ export function originRows(entries: readonly OriginEntry[], now: number): Origin
       const left = meta.expiresAt - now;
       if (left < 10 * DAY) parts.push(`expires in ${Math.max(1, Math.ceil(left / DAY))} day${Math.ceil(left / DAY) === 1 ? '' : 's'}`);
     }
-    return { ...base, state, text, ...(parts.length > 0 ? { warn: `the ${meta.kind} for ${meta.toName}: ${parts.join('; ')}. Fix: bring ${meta.toName} online, or run \`machine admin distribute ${meta.toName}\`` } : {}) };
+    return { ...base, state, text, ...(parts.length > 0 ? { warn: `the ${meta.kind} for ${meta.toName}: ${parts.join('; ')}. Fix: bring ${meta.toName} online, or run \`machine admin resend ${meta.toName}\`` } : {}) };
   });
 }
 
@@ -313,7 +313,7 @@ export function createCarryFanOut(deps: CarryFanOutDeps): CarryFanOut {
         holders,
         refusals,
         noPeer,
-        message: noPeer ? `no other machine took it: only this machine holds the document for ${to.name}, run \`machine admin distribute ${to.name}\` when another machine is online` : '',
+        message: noPeer ? `no other machine took it: only this machine holds the document for ${to.name}, run \`machine admin resend ${to.name}\` when another machine is online` : '',
         ...(problem !== undefined ? { problem } : {}),
       };
     },

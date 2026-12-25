@@ -458,7 +458,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     return { ok: true, target, version: policy.body.version, delivery: 'installed', deliveryText: withNoticesWarning(installedText(target.name), clearCoveredNotices(configDir, policy.body, now)) };
   }
 
-  // Pending first, like the CLI: `machine admin distribute --policy` can resend it. It is NOT the base of the next edit until the target acknowledges it.
+  // Pending first, like the CLI: `machine admin resend --policy` can resend it. It is NOT the base of the next edit until the target acknowledges it.
   recordPending(configDir, policy);
   trace.recorded = true;
   // Direct delivery first (decision 86): the very same sealed document, straight to the target. Only an acknowledged installation counts.
@@ -488,7 +488,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     // A machine that could not be dialled is OFFLINE (relay-free.md section 10): the decision stands, it gets the policy later. One that answered and refused, or no direct attempt at all, is a failure.
     if (attempt !== undefined && !attempt.ok && (attempt.code === 'unreachable' || attempt.code === 'no-answer')) {
       // Kept in memory for Retry delivery (#279): the document is the admin-signed one that was just verified, nothing is signed here.
-      const retry = `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}`;
+      const retry = `machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}`;
       const report = emptyReport();
       report.machines = 1;
       report.offline = [{ toUuid: target.uuid, toName: target.name, kind: 'policy', cause: attempt.cause }];
@@ -509,7 +509,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     }
     const why = attempt === undefined ? 'no direct delivery is available in this process' : attempt.ok ? 'it did not install it' : attempt.cause;
     trace.cause = why;
-    const facts = { machine: target.name, version: policy.body.version, cause: why, command: `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}` };
+    const facts = { machine: target.name, version: policy.body.version, cause: why, command: `machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}` };
     // The target ANSWERED and refused (T2): not "could not be reached". A refusal for the base can never succeed with this document (T1, decision Q3): its pending copy is dropped.
     if (attempt !== undefined && !attempt.ok && attempt.code === 'refused') {
       const text = attempt.refusal?.message ?? attempt.cause;
@@ -530,7 +530,7 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
     const message = (adminRelayError(raw) as Error).message;
     trace.cause = message;
-    return { ...fail('relay-error', deliveryFailureSentence({ kind: 'relay-refused', machine: target.name, version: policy.body.version, cause: message, command: `machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}` })), recorded: true };
+    return { ...fail('relay-error', deliveryFailureSentence({ kind: 'relay-refused', machine: target.name, version: policy.body.version, cause: message, command: `machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}` })), recorded: true };
   }
 }
 

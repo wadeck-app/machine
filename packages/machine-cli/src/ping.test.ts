@@ -419,7 +419,7 @@ describe('machine ping <machine> (short form)', () => {
     expect(r.ok).toBe(false);
     expect(shown(w)).toEqual({
       out: '',
-      err: ['  laptop   192.168.1.30:47921   FAILED', '    192.168.1.30:47921 failed the pair secret proof: the pair secret differs', '    Ask the admin to send the pair secret again: `machine admin distribute laptop`'].join('\n'),
+      err: ['  laptop   192.168.1.30:47921   FAILED', '    192.168.1.30:47921 failed the pair secret proof: the pair secret differs', '    Ask the admin to send the pair secret again: `machine admin resend laptop`'].join('\n'),
     });
   });
 
@@ -664,7 +664,7 @@ describe('machine ping <machine> (verbose facts, one by one)', () => {
   it('a wrong pair secret says who sends it again', async () => {
     const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 failed the pair secret proof: the pair secret differs, re-run the pairing from the admin console'); } });
     await pingPeer(w.deps);
-    expect(w.said.join('\n')).toMatch(/machine admin distribute laptop/);
+    expect(w.said.join('\n')).toMatch(/machine admin resend laptop/);
   });
 
   it('a timeout of the handshake is explained (firewall, wrong address, peer off)', async () => {

@@ -72,7 +72,7 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
     const r = await adminCli(['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     offlineLine(r.out, ['laptop']);
-    expect(r.out).toMatch(/machine admin distribute --policy /);
+    expect(r.out).toMatch(/machine admin resend --policy /);
     // The row of the machine, one warning and one Fix: the old [ok] sentence that repeated them is gone.
     expect(r.out).toMatch(/laptop +waiting: offline, not told yet/);
     expect(r.out).not.toMatch(/is signed and recorded here/);
@@ -86,7 +86,7 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
     const r = await adminCli(['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'x']);
     expect(r.code, r.err).toBe(0);
     expect(existsSync(out)).toBe(true);
-    expect(r.out).toContain(`machine admin distribute --policy ${out}`);
+    expect(r.out).toContain(`machine admin resend --policy ${out}`);
   });
 
   it('block: same, and says the block is NOT in force there yet', async () => {
@@ -112,7 +112,7 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
   it('distribute --policy: the same, and safe to run again', async () => {
     const out = join(root, 'p.json');
     await adminCli(['admin', 'allow', 'laptop', '--shell', SHELL, '--out', out, '--', 'echo', 'x']);
-    const again = await adminCli(['admin', 'distribute', '--policy', out]);
+    const again = await adminCli(['admin', 'resend', '--policy', out]);
     expect(again.code, again.err).toBe(0);
     offlineLine(again.out, ['laptop']);
   });
@@ -120,10 +120,10 @@ describe('policy family: allow, block, sign-policy, distribute --policy', () => 
 
 describe('machine family: distribute, rename, revoke', () => {
   it('distribute <machine>: tells the other machines and the machine, offline ones named, exit 0', async () => {
-    const r = await adminCli(['admin', 'distribute', 'laptop']);
+    const r = await adminCli(['admin', 'resend', 'laptop']);
     expect(r.code, r.err).toBe(0);
     offlineLine(r.out, ['laptop', 'server']);
-    expect(r.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(r.out).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(relayWrites()).toEqual([]);
   });
 
@@ -148,7 +148,7 @@ describe('machine family: distribute, rename, revoke', () => {
     expect(r.code, r.err).toBe(0);
     expect(loadNetwork(adminDir, nowSeconds()).directory.machines().map((m) => m.name)).toEqual(['server']);
     expect(r.out).toMatch(/server +offline, not told yet/);
-    expect(r.out).toContain(`machine admin distribute ${uuidOf('laptop')}`);
+    expect(r.out).toContain(`machine admin resend ${uuidOf('laptop')}`);
     expect(r.err).not.toMatch(/could not remove/);
     expect(relayWrites()).toEqual([]);
   });

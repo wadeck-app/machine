@@ -73,18 +73,18 @@ describe('formatted.detail reaches the command log, not stdout (one test per cal
     expect(details.some((l) => l.startsWith('Policy v2 signed from the cli for laptop'))).toBe(true);
   });
 
-  it('admin distribute --policy (adminDistribute, policy)', async () => {
+  it('admin resend --policy (adminDistribute, policy)', async () => {
     const signed = join(root, 'signed.json');
     expect((await run(['admin', 'sign-policy', draft(), '--no-distribute', '--out', signed])).code).toBe(0);
     details.length = 0;
-    const r = await run(['admin', 'distribute', '--policy', signed]);
+    const r = await run(['admin', 'resend', '--policy', signed]);
     expect(r.code, r.err).toBe(0);
     expectDetailInLogOnly('laptop', r);
   });
 
-  it('admin distribute <machine> (adminDistribute, approval)', async () => {
+  it('admin resend <machine> (adminDistribute, approval)', async () => {
     await addServer();
-    const r = await run(['admin', 'distribute', 'laptop']);
+    const r = await run(['admin', 'resend', 'laptop']);
     expect(r.code, r.err).toBe(0);
     expect(details.some((d) => /^(laptop|server): \S/.test(d))).toBe(true);
     expect(details).toContain(NO_INBOX);

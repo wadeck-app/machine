@@ -83,7 +83,7 @@ describe('createAdminFailureRecorder.record', () => {
 
 describe('createAdminFailureRecorder.deliveries (the admin machine records what a machine did not store)', () => {
   const machines = [
-    { uuid: UUID, name: 'mac-m2', state: 'failed', code: 'not-stored', reason: 'documents not stored', cause: 'relay answered 503', next: 'run `machine admin distribute mac-m2`' },
+    { uuid: UUID, name: 'mac-m2', state: 'failed', code: 'not-stored', reason: 'documents not stored', cause: 'relay answered 503', next: 'run `machine admin resend mac-m2`' },
     { uuid: '4f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5c', name: 'desk', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' },
     { uuid: '5f1c2a4e-5b6d-4e7f-8a9b-0c1d2e3f4a5d', name: 'nas', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself' },
   ];

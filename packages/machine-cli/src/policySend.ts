@@ -29,7 +29,7 @@ export interface SendPolicyInput {
   detail?: ((text: string) => void) | undefined;
   /** Also written here (the signed file, the only delivery without a relay or a reachable target). */
   outFile?: string | undefined;
-  /** Where the policy is recorded here: the file `machine admin distribute --policy` sends again. */
+  /** Where the policy is recorded here: the file `machine admin resend --policy` sends again. */
   recordFile: string;
   /** The last line when the policy is in force now (installed here or taken by the target): what to do next. */
   then?: string | undefined;
@@ -64,7 +64,7 @@ function clearNotices(i: SendPolicyInput): void {
  * cause and Fix in `err` and in `auditWarning`: the policy IS signed and delivered all the same, never reported as a failed delivery.
  */
 export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyResult> {
-  // The signed document is PENDING until the target acknowledges it (never the base of an edit before): written before the delivery so that `machine admin distribute --policy` can send it again.
+  // The signed document is PENDING until the target acknowledges it (never the base of an edit before): written before the delivery so that `machine admin resend --policy` can send it again.
   if (!i.toSelf) recordPending(i.configDir, i.signed);
   const { report, ...out } = await deliver(i);
   // No relay access and not this machine: only a file was written, nothing was delivered.
@@ -101,7 +101,7 @@ async function deliver(i: SendPolicyInput): Promise<SendPolicyResult & { report?
     const deliver = i.distribute ?? distributePolicy;
     const report = await deliver(i.signed, { client: i.access.client, adminPrivateKeyPkcs8: i.adminPrivateKeyPkcs8, adminUuid: adminMachineUuid(i.configDir), now: i.now, configDir: i.configDir, direct: directDeliveryFor(i.configDir, { now: i.now, wake: currentDeliveryWake() }) });
     distributed = report;
-    const retry = `machine admin distribute --policy ${i.outFile ?? i.recordFile}`;
+    const retry = `machine admin resend --policy ${i.outFile ?? i.recordFile}`;
     const formatted = formatForCli(report, 'the signed policy', retry, { configDir: i.configDir, detail: i.detail, deny: { denyPolicy: (i.signed.body.deny ?? []).length > 0, machine: i.target.name } });
     failed = formatted.failed;
     out += formatted.out;

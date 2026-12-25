@@ -46,9 +46,9 @@ describe('notice recipients store', () => {
   it('a damaged file stops the reader with the path and the fix', () => {
     const dir = tmp();
     writeFileSync(noticeRecipientsFile(dir), '{not json');
-    expect(() => readNoticeRecipients(dir, admin.publicKey)).toThrow(new RegExp(`${noticeRecipientsFile(dir).replace(/[\\.]/g, '\\$&')}.*machine admin distribute`));
+    expect(() => readNoticeRecipients(dir, admin.publicKey)).toThrow(new RegExp(`${noticeRecipientsFile(dir).replace(/[\\.]/g, '\\$&')}.*machine admin resend`));
     // The writer does not overwrite a damaged file silently.
-    expect(() => installNoticeRecipients(dir, signed(10, [A]), admin.publicKey)).toThrow(/machine admin distribute/);
+    expect(() => installNoticeRecipients(dir, signed(10, [A]), admin.publicKey)).toThrow(/machine admin resend/);
   });
 
   it('a stored list that no longer verifies against the pinned key is refused loudly', () => {

@@ -252,7 +252,7 @@ async function applyCollected(configDir: string, me: ReturnType<typeof readMachi
   await Promise.race([collected.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, COLLECT_GRACE_MS)))]);
   clearTimeout(timer);
   if (collected.documents.length === 0) {
-    o.say(`[warn] ${where} handed over no document: this machine does not know the other machines yet. Ask its admin to run \`machine admin distribute ${me.name}\` when they are online\n`);
+    o.say(`[warn] ${where} handed over no document: this machine does not know the other machines yet. Ask its admin to run \`machine admin resend ${me.name}\` when they are online\n`);
     return;
   }
   const apply = createDocumentApplier({ configDir, self: me, now: () => Math.floor((o.now?.() ?? new Date()).getTime() / 1000), log: (line) => o.say(`${line}\n`) });
@@ -264,7 +264,7 @@ async function applyCollected(configDir: string, me: ReturnType<typeof readMachi
     else problems.push(`${'kind' in result ? result.kind : 'document'}: ${'message' in result ? result.message : result.status}`);
   }
   if (kinds.length > 0) o.say(`[ok] ${kinds.length} document(s) from ${where} installed (${[...new Set(kinds)].join(', ')})\n`);
-  if (problems.length > 0) o.say(`[warn] ${problems.length} document(s) from ${where} were not installed (${problems.join('; ')}). Ask its admin to run \`machine admin distribute ${me.name}\`\n`);
+  if (problems.length > 0) o.say(`[warn] ${problems.length} document(s) from ${where} were not installed (${problems.join('; ')}). Ask its admin to run \`machine admin resend ${me.name}\`\n`);
 }
 
 async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: string, ownFingerprint: string): Promise<unknown> {

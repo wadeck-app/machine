@@ -7,7 +7,7 @@ import { DeliveryList } from './DeliveryList.js';
 // DEAD CODE: DeliveryList is replaced by OutcomeDialog (nothing renders it any more); delete this file and DeliveryList.tsx with `rm` (a hook blocked it for the agent).
 // One short line per machine: state, one reason, and a next action ONLY when there is something to do (UX review: no bare "nothing to do", no command said twice).
 
-const RETRY = 'machine admin distribute 22222222-2222-4222-8222-222222222222';
+const RETRY = 'machine admin resend 22222222-2222-4222-8222-222222222222';
 const m = (over: Partial<DeliveryMachine>): DeliveryMachine => ({ uuid: 'u', name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do', ...over });
 
 describe('DeliveryList', () => {

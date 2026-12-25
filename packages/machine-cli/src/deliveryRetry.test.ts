@@ -174,7 +174,7 @@ describe('retained deliveries after an approval from the page', () => {
     const second = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds()));
     expect(second.failed).toBe(false);
     expect(second.subject).toEqual({ uuid: uuidOf('server'), name: 'server' });
-    expect(second.retry).toBe(`machine admin distribute ${uuidOf('server')}`);
+    expect(second.retry).toBe(`machine admin resend ${uuidOf('server')}`);
     expect(second.machines.map((m) => [m.name, m.state, m.code])).toEqual([
       ['laptop', 'inbox', 'inbox'],
       ['server', 'inbox', 'inbox'],
@@ -234,7 +234,7 @@ describe('retained deliveries after an approval from the page', () => {
     expect(again.failed).toBe(true);
     expect(stateOf(again, 'laptop')).toMatchObject({ state: 'failed', code: 'not-stored' });
     expect(stateOf(again, 'server')).toMatchObject({ state: 'inbox' });
-    expect(again.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(again.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(retainedDelivery(adminDir, uuidOf('server'))?.items).toHaveLength(2);
     const last = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds()));
     expect(last.failed).toBe(false);
@@ -251,7 +251,7 @@ describe('retained deliveries after an approval from the page', () => {
     const second = retried(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds()));
     expect(second.failed).toBe(true);
     expect(second.report.failures.map((f) => f.toUuid)).toEqual([uuidOf('laptop')]);
-    expect(second.text.err).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(second.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(stateOf(second, 'laptop')).toMatchObject({ state: 'failed', code: 'not-stored' });
     expect(stateOf(second, 'server')).toMatchObject({ state: 'inbox' });
     // Everything that could be sent was sent: no retry is offered any more.
@@ -288,7 +288,7 @@ describe('retained deliveries after an approval from the page', () => {
     expect(answer.reason).toBe('nothing-retained');
     expect(answer.message).toMatch(/only in memory/);
     expect(answer.message).toMatch(/restarts/);
-    expect(answer.message).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.message).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.message).toMatch(/passphrase/);
   });
 
@@ -299,7 +299,7 @@ describe('retained deliveries after an approval from the page', () => {
     const before = inboxPuts().length;
     const answer = failure(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds() + 60 * 24 * 3600));
     expect(answer.reason).toBe('bad-document');
-    expect(answer.message).toContain(`machine admin distribute ${uuidOf('server')}`);
+    expect(answer.message).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(inboxPuts()).toHaveLength(before);
     expect(failure(await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds())).reason).toBe('nothing-retained');
   });

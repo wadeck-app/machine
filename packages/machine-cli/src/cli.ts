@@ -124,7 +124,7 @@ Commands:
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
   admin policy ops <machine>         what became of the restrictions signed here for a machine
   admin policy reset <machine>       repair a restriction store that cannot be read (drops what it held)
-  admin distribute <machine|uuid>    send again what an approval or a revocation sends
+  admin resend <machine|uuid>        send again what an approval or a revocation sends
   admin notify-to <machine>... | --list  machines that receive the notices of held requests
   admin message-rights ...           who may send which topic to whom (--list | allow | remove | set)
   admin forget-relay-record <machine|uuid>  free a place on the relay

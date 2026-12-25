@@ -162,7 +162,7 @@ export interface DistributionLike {
   machines: DeliveryMachine[];
   /** What was done, said first (empty when nothing). */
   said: string;
-  /** `machine admin distribute <uuid>` and the like: the terminal way to finish the job. */
+  /** `machine admin resend <uuid>` and the like: the terminal way to finish the job. */
   retryCommand: string;
   /** A revoked machine that stays in the relay (its name). */
   notRemoved?: string;

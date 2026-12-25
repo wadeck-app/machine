@@ -59,7 +59,7 @@ describe('machine status: request notices', () => {
     await ok(dirOf('laptop'), ['admin', 'pin', join(adminDir, 'admin.json')]);
     const r = await statusOf('laptop');
     expect(r.out).toMatch(/request notices: no recipient list yet/);
-    expect(r.out).toContain('machine admin distribute laptop');
+    expect(r.out).toContain('machine admin resend laptop');
     expect(r.out).toMatch(/on the admin machine/);
   });
 
@@ -104,7 +104,7 @@ describe('machine status: request notices', () => {
     await ok(dirOf('laptop'), ['admin', 'pin', join(adminDir, 'admin.json')]);
     writeFileSync(noticeRecipientsFile(dirOf('laptop')), '{not json');
     const r = await statusOf('laptop');
-    expect(r.out).toMatch(/\[warn\] .*notice-recipients\.json.*machine admin distribute/);
+    expect(r.out).toMatch(/\[warn\] .*notice-recipients\.json.*machine admin resend/);
   });
 
   it('a machine that is not enrolled prints no line (there is no admin to send a list)', async () => {

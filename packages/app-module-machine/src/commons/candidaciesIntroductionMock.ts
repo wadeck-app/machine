@@ -76,7 +76,7 @@ const initial = (seed: IntroductionSeedName, now: number): Window => {
 /** What the delivery of the documents of a machine that lost its introduction connection says (`machine-cli` deliveryMachines + formatDistribution): the approval stands, the retry command is exact. */
 const failedDelivery = (planned: DistributeAnswer): DistributeAnswer => {
   const retry = planned.retry;
-  const cause = '"mac-m2" is no longer connected (its connection ended): the documents were not delivered, send them again later with `machine admin distribute`';
+  const cause = '"mac-m2" is no longer connected (its connection ended): the documents were not delivered, send them again later with `machine admin resend`';
   return {
     ...planned,
     failed: true,

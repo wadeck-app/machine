@@ -186,7 +186,7 @@ describe('allow-set-resolve on the target', () => {
     const sent = await w.submit();
     const refused = await w.resolve(w.adminMachine, buildAllowSetResolve({ id: sent.setId, deny: true }));
     expect(refused).toMatchObject({ type: 'refused', reason: 'not-a-recipient' });
-    expect(refused.message).toMatch(/machine admin distribute/);
+    expect(refused.message).toMatch(/machine admin resend/);
   });
 
   it('the caller itself cannot resolve its own set (it is not a recipient)', async () => {

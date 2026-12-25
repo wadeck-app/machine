@@ -61,7 +61,7 @@ describe('overlayApproval', () => {
       const step = out.find((s) => s.id === 'distributed');
       expect(step?.status).toBe('current');
       // The command is said once, in the result of the dialog (as code): the step points to it instead of repeating it.
-      expect(step?.description).not.toContain('machine admin distribute');
+      expect(step?.description).not.toContain('machine admin resend');
       expect(step?.description).not.toContain('`');
       expect(step?.description).toMatch(/Not delivered to every machine/);
     }

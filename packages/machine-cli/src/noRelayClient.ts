@@ -14,7 +14,7 @@ export function noRelayClient(): RelayClient {
       new RelayError({
         status: 400,
         code: 'no_relay',
-        message: 'no relay is configured on this machine, and the machine could not be reached directly: the document was not delivered. It is sealed to its addressee and safe to send again: run the same command when that machine is online (`machine admin distribute <machine>`), or configure a relay (`machine join <relay>`)',
+        message: 'no relay is configured on this machine, and the machine could not be reached directly: the document was not delivered. It is sealed to its addressee and safe to send again: run the same command when that machine is online (`machine admin resend <machine>`), or configure a relay (`machine join <relay>`)',
       }),
     );
   const client = new Proxy({} as RelayClient, {

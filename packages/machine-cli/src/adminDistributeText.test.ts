@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runDistribute } from './adminDistribute.js';
 import { provision } from './testing.js';
 
-// The words of `machine admin distribute` before the result: no passphrase paragraph, the tries, the feedback. Machines are files in a temp folder: no relay, no daemon, no terminal.
+// The words of `machine admin resend` before the result: no passphrase paragraph, the tries, the feedback. Machines are files in a temp folder: no relay, no daemon, no terminal.
 
 const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 
@@ -28,7 +28,7 @@ function run(over: Partial<Parameters<typeof runDistribute>[1]> = {}) {
   return { done, said };
 }
 
-describe('machine admin distribute: before the result', () => {
+describe('machine admin resend: before the result', () => {
   it('a machine: Signing... and nothing else, no passphrase paragraph', async () => {
     const r = run();
     await r.done;

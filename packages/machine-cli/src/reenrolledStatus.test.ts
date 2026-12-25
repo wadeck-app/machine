@@ -110,7 +110,7 @@ describe('machine status after a re-enrollment', () => {
 });
 
 describe('the warning about a peer whose revocations differed at its last handshake', () => {
-  it('is accurate and actionable: says when, that the record may be stale, names `machine ping` and `machine admin distribute`; no claim that it trusts a revoked machine', async () => {
+  it('is accurate and actionable: says when, that the record may be stale, names `machine ping` and `machine admin resend`; no claim that it trusts a revoked machine', async () => {
     const t0 = Math.floor(Date.now() / 1000) - 2 * HOUR;
     await register('dave', t0, join(root, 'first.json'));
     await ok(a, ['peer', 'import', join(root, 'first.json')]);

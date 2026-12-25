@@ -461,7 +461,7 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     /**
      * Approve from the page, lot 5: after the approval, delivers the peer documents and the list of notice recipients the page signed, so the other peers learn the
-     * new machine. Verified against the pinned admin key and the ids derived here, then sent by the code of `machine admin distribute` (direct first, relay inbox
+     * new machine. Verified against the pinned admin key and the ids derived here, then sent by the code of `machine admin resend` (direct first, relay inbox
      * as fallback). Signs nothing; a failure never undoes the approval and names the retry command.
      */
     async approveDistribute(payload?: unknown): Promise<ApproveDistributeAnswer | { ok: false; reason: 'no-daemon'; message: string }> {
@@ -552,7 +552,7 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     /**
      * Retry delivery (admin-ui.md): sends again the documents an approval or a revocation from the page could not store. They are the ones the page signed and this daemon
-     * verified, kept in memory only (never on disk), verified again here. No passphrase, nothing signed; lost when the daemon restarts (then `machine admin distribute`).
+     * verified, kept in memory only (never on disk), verified again here. No passphrase, nothing signed; lost when the daemon restarts (then `machine admin resend`).
      */
     async retryDelivery(payload?: unknown): Promise<RetryDeliveryAnswer> {
       return withDeliveryRecord(await retryDelivery(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'delivery-retry');

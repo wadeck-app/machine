@@ -75,7 +75,7 @@ async function startDaemon(answers: Record<string, unknown>): Promise<Array<{ co
 }
 
 describe('POST /delivery-retry: send again what an approval or a revocation could not store', () => {
-  const DONE = { ok: true, subject: { uuid: SUBJECT, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, machines: [], retry: `machine admin distribute ${SUBJECT}` };
+  const DONE = { ok: true, subject: { uuid: SUBJECT, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, machines: [], retry: `machine admin resend ${SUBJECT}` };
 
   it('is a sensitive route (the app-core PIN): it spends the relay admin token', () => {
     expect(routes().get(RETRY)?.options).toEqual({ effect: 'sensitive' });
@@ -117,7 +117,7 @@ describe('POST /delivery-retry: send again what an approval or a revocation coul
   });
 
   it('a machine still offline after the retry stays in the answer as state offline (a 200, not an error)', async () => {
-    const stillOffline = { ...DONE, machines: [{ uuid: SUBJECT, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: 'laptop cannot be reached. It gets the documents when you press Retry delivery, or run `machine admin distribute x`, while it is online' }] };
+    const stillOffline = { ...DONE, machines: [{ uuid: SUBJECT, name: 'laptop', state: 'offline', code: 'unreachable', reason: 'signed and recorded here, not delivered yet', next: 'laptop cannot be reached. It gets the documents when you press Retry delivery, or run `machine admin resend x`, while it is online' }] };
     await startDaemon({ retryDelivery: stillOffline });
     const out = await call(RETRY, { headers: HEADER, body: { uuid: SUBJECT } });
     expect(out.status).toBe(200);

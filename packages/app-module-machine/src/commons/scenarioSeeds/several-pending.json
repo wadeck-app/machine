@@ -117,7 +117,7 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
+      "retry": "machine admin resend 33333333-3333-4333-8333-333333333333"
     },
     "22222222-2222-4222-8222-222222222222": {
       "ok": true,
@@ -160,7 +160,7 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 22222222-2222-4222-8222-222222222222"
+      "retry": "machine admin resend 22222222-2222-4222-8222-222222222222"
     }
   }
 }

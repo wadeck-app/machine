@@ -15,7 +15,7 @@ import type { RelayClient } from './relayClient.js';
 // signed them in the browser and the daemon already verified them, so the daemon can send them again WITHOUT a passphrase: nothing is signed here.
 //
 // The documents are kept in the MEMORY of this daemon process only, never on disk: they are sealed (the relay holds the same bytes in an inbox), but a file would outlive
-// the process for nothing. A restart, or a run that delivered everything, forgets them; `machine admin distribute <uuid>` (it asks the passphrase) is the way out then.
+// the process for nothing. A restart, or a run that delivered everything, forgets them; `machine admin resend <uuid>` (it asks the passphrase) is the way out then.
 
 /** One document still to deliver. A list of notice recipients also carries the list itself (what `putNoticeDocument` records). */
 export type RetainedItem =
@@ -159,7 +159,7 @@ export async function retryDelivery(
   if (!existsSync(adminKeyFile(configDir))) {
     return fail('no-admin-key', `this machine has no admin key (${adminKeyFile(configDir)} does not exist): the documents can only be delivered by the machine that holds the admin key (\`machine admin init\` creates the key). Nothing was delivered`);
   }
-  const cliRetry = `machine admin distribute ${uuid}`;
+  const cliRetry = `machine admin resend ${uuid}`;
   const entry = retainedDelivery(configDir, uuid);
   if (entry === undefined) {
     return fail(

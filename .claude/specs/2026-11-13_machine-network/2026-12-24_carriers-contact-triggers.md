@@ -91,7 +91,7 @@ The last row needs a one-shot timer: armed on the `deferred` answer, 10 min then
 - Optional (c'): hearing a silent peer on the LAN counts as (c).
 - Announce ("I hold N for you"): not built. Adds nothing over `carry-have` and costs a frame change in hello/ping (an old build answers `unknown-message`, `peerService.ts:1327`).
 
-**Decision for the user: none left to take.** The gap he doubted exists only for (e) and for `deferred` refusals; both are closed by an event (the document arrives) and a one-shot timer armed by a refusal, neither periodic. Residual, stated for the record: a document refused for content (old build, bad signature) is not retried on a clock, only when the addressee restarts or the admin re-signs (`machine admin distribute <machine>`), shown to the admin as `refused` with the fix.
+**Decision for the user: none left to take.** The gap he doubted exists only for (e) and for `deferred` refusals; both are closed by an event (the document arrives) and a one-shot timer armed by a refusal, neither periodic. Residual, stated for the record: a document refused for content (old build, bad signature) is not retried on a clock, only when the addressee restarts or the admin re-signs (`machine admin resend <machine>`), shown to the admin as `refused` with the fix.
 
 ## 6. Impact on carriers.md work package 10 (scheduler), if recommended
 

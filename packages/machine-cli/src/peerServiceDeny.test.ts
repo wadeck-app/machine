@@ -122,7 +122,7 @@ describe('request-deny: a notice recipient refuses a held request (decision 85)'
     const w = await world({ remoteDeny: () => undefined });
     const held = await w.holdOne();
     const answer = await w.exchange({ type: 'request-deny', id: held.id });
-    expect(answer).toMatchObject({ type: 'refused', reason: 'not-a-recipient', message: expect.stringMatching(/admin distribute/) });
+    expect(answer).toMatchObject({ type: 'refused', reason: 'not-a-recipient', message: expect.stringMatching(/admin resend/) });
     expect(w.table.list()).toHaveLength(1);
   });
 

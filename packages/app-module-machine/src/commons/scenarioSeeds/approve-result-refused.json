@@ -124,7 +124,7 @@
           "state": "inbox",
           "code": "peer-too-old",
           "reason": "runs an older build",
-          "next": "run `machine cli update` on thinkcentre, then `machine admin distribute 33333333-3333-4333-8333-333333333333`",
+          "next": "run `machine cli update` on thinkcentre, then `machine admin resend 33333333-3333-4333-8333-333333333333`",
           "cause": "thinkcentre runs a build that does not know the document kind aliases (it was sent by a newer machine): run `machine cli update` on thinkcentre"
         },
         {
@@ -136,7 +136,7 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
+      "retry": "machine admin resend 33333333-3333-4333-8333-333333333333"
     }
   }
 }

@@ -131,12 +131,12 @@ describe('originRows (what the admin sees per document)', () => {
     recordOriginCopy(dir, { document: doc(1, 'policy', TARGET, NOW + 10), toName: 'mac-m2', holders: [] }, NOW);
     const r = originRows(readOrigin(dir, NOW + 100), NOW + 100)[0];
     expect(r).toMatchObject({ state: 'expired' });
-    expect(r?.warn).toMatch(/expired without an acknowledgement.*machine admin distribute mac-m2/);
+    expect(r?.warn).toMatch(/expired without an acknowledgement.*machine admin resend mac-m2/);
   });
   it('a restriction or a revocation without an ack after 24 h, and 10 days before its end, warns', () => {
     recordOriginCopy(dir, { document: doc(1, 'policy-op', TARGET, NOW + 20 * 86_400), toName: 'mac-m2', holders: [] }, NOW);
     expect(originRows(readOrigin(dir, NOW + 3600), NOW + 3600)[0]?.warn).toBeUndefined();
-    expect(originRows(readOrigin(dir, NOW + 90_000), NOW + 90_000)[0]?.warn).toMatch(/no acknowledgement from mac-m2 after 24 h.*machine admin distribute mac-m2/);
+    expect(originRows(readOrigin(dir, NOW + 90_000), NOW + 90_000)[0]?.warn).toMatch(/no acknowledgement from mac-m2 after 24 h.*machine admin resend mac-m2/);
     expect(originRows(readOrigin(dir, NOW + 12 * 86_400), NOW + 12 * 86_400)[0]?.warn).toMatch(/expires in 8 days/);
   });
   it('a plain allow without an ack does not warn before its expiry', () => {
@@ -213,7 +213,7 @@ describe('the fan-out (hand-over at signing)', () => {
     const fx = fixture({ peers: [TARGET] });
     const r = await createCarryFanOut(fx.deps).handOver(ask(doc(1), 'unreachable'));
     expect(r).toMatchObject({ carried: true, noPeer: true, holders: [] });
-    expect(r.message).toMatch(/only this machine holds.*machine admin distribute/);
+    expect(r.message).toMatch(/only this machine holds.*machine admin resend/);
     expect(readOrigin(dir, NOW)).toHaveLength(1);
   });
 
@@ -273,7 +273,7 @@ describe('originStatus (machine status rows)', () => {
     const s = originStatus(dir, NOW + 100);
     expect(s.lines).toEqual([
       'carry: for mac-m2: policy held by thinkcentre (reported by them), not applied yet',
-      '[warn] mac-m2: the policy signed here expired without an acknowledgement, so mac-m2 did not apply it. Fix: run `machine admin distribute mac-m2` (it asks the admin passphrase and signs fresh documents)',
+      '[warn] mac-m2: the policy signed here expired without an acknowledgement, so mac-m2 did not apply it. Fix: run `machine admin resend mac-m2` (it asks the admin passphrase and signs fresh documents)',
     ]);
     expect(s.rows.map((r) => r.state).sort()).toEqual(['applied', 'expired', 'held']);
   });

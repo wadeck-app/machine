@@ -6,7 +6,7 @@ import { formatDistribution, type DistributionReport } from './distribute.js';
 
 const base: DistributionReport = { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 3 };
 const direct = (name: string): NonNullable<DistributionReport['direct']>[number] => ({ toUuid: `u-${name}`, toName: name, kind: 'peer', outcome: 'installed', ms: 412 });
-const RETRY = 'machine admin distribute thinkcentre';
+const RETRY = 'machine admin resend thinkcentre';
 
 describe('formatDistribution: the four cases', () => {
   it('ok: one line per machine, nothing else', () => {

@@ -17,7 +17,7 @@ export const noticeRecipientsFile = (configDir: string): string => join(configDi
 
 const unusable = (file: string, why: string): Error =>
   new Error(
-    `${file} cannot be used (${why}): it holds the list of machines that receive request notices, nothing secret. Delete it, then run \`machine admin distribute <this machine>\` on the admin machine (or \`machine admin notify-to <machine>...\`) to send it again`,
+    `${file} cannot be used (${why}): it holds the list of machines that receive request notices, nothing secret. Delete it, then run \`machine admin resend <this machine>\` on the admin machine (or \`machine admin notify-to <machine>...\`) to send it again`,
   );
 
 /** Undefined when no list is stored. A file that does not parse, or no longer verifies against the pinned admin key, stops the caller. */

@@ -105,7 +105,7 @@
       },
       "text": {
         "out": "",
-        "err": "  thinkcentre   failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n  mac-m2        failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining machines were not tried\n[error] the approval stands (nothing was undone); not told: thinkcentre, mac-m2\nFix: fix the cause above, then run `machine admin distribute 33333333-3333-4333-8333-333333333333` (safe to run again)\n"
+        "err": "  thinkcentre   failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n  mac-m2        failed: the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry\n[error] the relay or the admin token cannot be used: the remaining machines were not tried\n[error] the approval stands (nothing was undone); not told: thinkcentre, mac-m2\nFix: fix the cause above, then run `machine admin resend 33333333-3333-4333-8333-333333333333` (safe to run again)\n"
       },
       "machines": [
         {
@@ -115,7 +115,7 @@
           "code": "not-stored",
           "reason": "documents not stored",
           "cause": "the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry",
-          "next": "run `machine admin distribute 33333333-3333-4333-8333-333333333333`"
+          "next": "run `machine admin resend 33333333-3333-4333-8333-333333333333`"
         },
         {
           "uuid": "33333333-3333-4333-8333-333333333333",
@@ -124,10 +124,10 @@
           "code": "not-stored",
           "reason": "documents not stored",
           "cause": "the relay answered 503 to the store of the document (relay_unavailable): check the relay, then retry",
-          "next": "run `machine admin distribute 33333333-3333-4333-8333-333333333333`"
+          "next": "run `machine admin resend 33333333-3333-4333-8333-333333333333`"
         }
       ],
-      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
+      "retry": "machine admin resend 33333333-3333-4333-8333-333333333333"
     }
   }
 }

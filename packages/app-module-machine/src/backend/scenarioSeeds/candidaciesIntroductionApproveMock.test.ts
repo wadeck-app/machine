@@ -144,7 +144,7 @@ describe('the approval routes of Add a machine on mock data', () => {
     expect(sent.failed).toBe(true);
     expect(sent.machines.find((m) => m.name === 'mac-m2')).toMatchObject({ state: 'failed' });
     expect(sent.machines.find((m) => m.name === 'mac-m2')?.cause).toMatch(/no longer connected/);
-    expect(sent.retry).toBe(`machine admin distribute ${MAC_M2}`);
+    expect(sent.retry).toBe(`machine admin resend ${MAC_M2}`);
     expect(sent.text.err).toMatch(/the approval stands/);
     const retried = call(routes, 'POST /delivery-retry', {}, { uuid: MAC_M2 });
     expect(retried.status ?? 200).toBe(200);

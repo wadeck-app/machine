@@ -109,7 +109,7 @@
         ]
       },
       "text": {
-        "out": "  mac-m2        delivered\n  thinkcentre   waiting: offline, not told yet\n[warn] the approval stands; not told yet: thinkcentre\nFix: when it is back online, run `machine admin distribute 33333333-3333-4333-8333-333333333333` (safe to run again)\n",
+        "out": "  mac-m2        delivered\n  thinkcentre   waiting: offline, not told yet\n[warn] the approval stands; not told yet: thinkcentre\nFix: when it is back online, run `machine admin resend 33333333-3333-4333-8333-333333333333` (safe to run again)\n",
         "err": ""
       },
       "machines": [
@@ -120,7 +120,7 @@
           "code": "unreachable",
           "reason": "signed and recorded here, not delivered yet",
           "cause": "no connection in 3 s",
-          "next": "thinkcentre cannot be reached. It gets the documents when you press Retry delivery, or run `machine admin distribute 33333333-3333-4333-8333-333333333333`, while it is online"
+          "next": "thinkcentre cannot be reached. It gets the documents when you press Retry delivery, or run `machine admin resend 33333333-3333-4333-8333-333333333333`, while it is online"
         },
         {
           "uuid": "33333333-3333-4333-8333-333333333333",
@@ -131,7 +131,7 @@
           "next": "nothing to do"
         }
       ],
-      "retry": "machine admin distribute 33333333-3333-4333-8333-333333333333"
+      "retry": "machine admin resend 33333333-3333-4333-8333-333333333333"
     }
   }
 }

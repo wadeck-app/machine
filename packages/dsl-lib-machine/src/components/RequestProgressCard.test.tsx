@@ -240,7 +240,7 @@ describe('a policy signed and recorded for a machine that is OFFLINE (no relay k
     target: { uuid: 'u', name: 'thinkcentre' },
     version: 2,
     fallback: { code: 'unreachable', cause: 'connect timed out' },
-    deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin distribute --policy f` while it is online' },
+    deliveryText: { tone: 'warning' as const, text: 'Signed and recorded here (version 2), not delivered yet: thinkcentre cannot be reached (connect timed out). It gets the policy when you run `machine admin resend --policy f` while it is online' },
   };
   const offline = (): ProgressRecord => reduceProgress(reduceProgress(start(), { type: 'signed' }, T0), { type: 'result', result: offlineResult }, T0 + 500);
 
@@ -257,7 +257,7 @@ describe('a policy signed and recorded for a machine that is OFFLINE (no relay k
 });
 
 describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => {
-  const CMD = 'machine admin distribute --policy C:/cfg/policies/thinkcentre.json';
+  const CMD = 'machine admin resend --policy C:/cfg/policies/thinkcentre.json';
   const offlineResult = {
     ok: true as const,
     delivery: 'offline' as const,
@@ -352,7 +352,7 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
   });
 
   it('nothing retained (the daemon restarted): ONE notice with the cause, the CLI command shown, a Copy command button, no Retry delivery button any more', async () => {
-    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin distribute u` in a terminal'), { status: 409 });
+    const restarted = Object.assign(new Error('this machine keeps no documents to send again for u: the daemon keeps them only in memory, they are lost when the daemon restarts. Run `machine admin resend u` in a terminal'), { status: 409 });
     const { api } = stub(restarted);
     render(<RequestProgressCard {...props(offline(), { api })} />);
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));

@@ -154,7 +154,7 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
         noRecipientAudited = true;
         audit({
           event: 'notice-no-recipient',
-          message: `no notice-recipients list on this machine: nobody is told about held or refused requests. Run \`machine admin distribute ${deps.self.name}\` on the admin machine, or \`machine cli update\` here and on the admin machine (an older build does not send or keep the list)`,
+          message: `no notice-recipients list on this machine: nobody is told about held or refused requests. Run \`machine admin resend ${deps.self.name}\` on the admin machine, or \`machine cli update\` here and on the admin machine (an older build does not send or keep the list)`,
         });
       }
       return [];
@@ -287,7 +287,7 @@ export function createRequestNotifier(deps: RequestNotifierDeps): RequestNotifie
     if (peer === undefined) {
       if (!notPeerAudited.has(uuid)) {
         notPeerAudited.add(uuid);
-        audit({ event: 'notice-undelivered', recipient: uuid, id, kind, cause: 'recipient-not-a-peer', message: 'the notice-recipients list names a machine that is not a trusted peer of this machine: run `machine admin distribute` on the admin machine, or fix the list with `machine admin notify-to`' });
+        audit({ event: 'notice-undelivered', recipient: uuid, id, kind, cause: 'recipient-not-a-peer', message: 'the notice-recipients list names a machine that is not a trusted peer of this machine: run `machine admin resend` on the admin machine, or fix the list with `machine admin notify-to`' });
       }
       return;
     }

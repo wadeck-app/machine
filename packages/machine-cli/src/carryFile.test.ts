@@ -202,7 +202,7 @@ describe('openCarryStore: a file that cannot be trusted', () => {
     expect(fs.files.has(FILE)).toBe(false);
     const warn = logs.find((l) => l.startsWith('[warn]')) as string;
     expect(warn).toMatch(/carry\.json\.bad/);
-    expect(warn).toMatch(/machine admin distribute/);
+    expect(warn).toMatch(/machine admin resend/);
     if (r.status === 'ready') expect(r.store.count()).toBe(0);
   });
 

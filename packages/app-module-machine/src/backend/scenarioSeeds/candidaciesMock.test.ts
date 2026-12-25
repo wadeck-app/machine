@@ -161,7 +161,7 @@ describe('the routes of the Candidacies page', () => {
     expect(out.delayMs).toBeGreaterThan(0);
     const again = call(routes, 'POST /delivery-retry', {}, { uuid: c.uuid });
     expect([again.status, (again.body as ErrorBody).kind]).toEqual([409, 'nothing-retained']);
-    expect((again.body as ErrorBody).error).toContain(`machine admin distribute ${c.uuid}`);
+    expect((again.body as ErrorBody).error).toContain(`machine admin resend ${c.uuid}`);
   });
 
   it('POST /delivery-retry: a machine that refused (older build) is kept for the retry too: the retry delivers it directly, then nothing is retained (409)', () => {

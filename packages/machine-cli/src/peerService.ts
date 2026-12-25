@@ -1227,7 +1227,7 @@ class PeerService {
       return this.refuse(session, undefined, 'recipients-unreadable', `${name} cannot read its notice-recipients list (${(e as Error).message}), so it cannot tell whether you may deny: fix that file on ${name} (see the message), or ${manual}`);
     }
     if (recipients === undefined) {
-      return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may deny its requests remotely: run \`machine admin distribute ${name}\` on the admin machine (then deny again), or ${manual}`);
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may deny its requests remotely: run \`machine admin resend ${name}\` on the admin machine (then deny again), or ${manual}`);
     }
     if (!recipients.includes(session.peerId)) {
       return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not deny its requests: ${notifyToFix(this.nameOf(session))}, or ${manual}`);
@@ -1371,7 +1371,7 @@ class PeerService {
       return this.refuse(session, undefined, 'recipients-unreadable', `${name} cannot read its notice-recipients list (${safe((e as Error).message, 300)}), so it cannot tell whether you may resolve a set: fix that file on ${name} (see the message)`);
     }
     if (recipients === undefined) {
-      return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may resolve its sets: run \`machine admin distribute ${name}\` on the admin machine after \`machine admin notify-to <machines>\`, then resolve again`);
+      return this.refuse(session, undefined, 'not-a-recipient', `${name} holds no notice-recipients list, so no machine may resolve its sets: run \`machine admin resend ${name}\` on the admin machine after \`machine admin notify-to <machines>\`, then resolve again`);
     }
     if (!recipients.includes(session.peerId)) {
       return this.refuse(session, undefined, 'not-a-recipient', `${name} does not list you as a recipient of its request notices, so you may not resolve its sets: ${notifyToFix(this.nameOf(session))} (the policy you signed is not affected)`);

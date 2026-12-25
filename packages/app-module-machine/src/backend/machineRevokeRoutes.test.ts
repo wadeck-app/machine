@@ -124,7 +124,7 @@ describe('POST /revoke: the revocation the page signed', () => {
   const doc = (to: string): Record<string, unknown> => ({ body: { v: 2, kind: 'revocation', to, id: 'AAAAAAAAAAAAAAAAAAAAAA', issuedAt: 1, expiresAt: 2, payload: { sealed: 'x' } }, signature: 'sig' });
   const signed = { body: { v: 1, adminKeyId: 'k'.repeat(32), issuedAt: 5, entries: [{ uuid: PEER_UUID, serial: 3 }] }, signature: 'sig' };
   const body = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({ uuid: PEER_UUID, signed, documents: [doc(OTHER_UUID)], noticeRecipients: null, ...extra });
-  const DONE = { ok: true, revoked: { uuid: PEER_UUID, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, machines: [], retry: `machine admin distribute ${PEER_UUID}` };
+  const DONE = { ok: true, revoked: { uuid: PEER_UUID, name: 'laptop' }, failed: false, report: { delivered: 2, alreadyThere: 0, failures: [], aborted: false, machines: 1 }, text: { out: '[ok] 2 document(s)\n', err: '' }, machines: [], retry: `machine admin resend ${PEER_UUID}` };
 
   it('is a sensitive route (the app-core PIN): it makes this machine stop trusting a machine and spends the relay token', () => {
     expect(routes().get(APPLY)?.options).toEqual({ effect: 'sensitive' });

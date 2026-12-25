@@ -12,12 +12,12 @@ describe('CommandNotice', () => {
   });
 
   it('the command is monospace text, once, and no backtick is shown; the prose stays in the box', () => {
-    render(<CommandNotice variant="danger" label="Documents NOT delivered to 2 machines. Run `machine admin distribute 123`." />);
+    render(<CommandNotice variant="danger" label="Documents NOT delivered to 2 machines. Run `machine admin resend 123`." />);
     expect(screen.getByRole('alert')).toHaveTextContent('Documents NOT delivered to 2 machines.');
-    expect(screen.getByRole('alert')).not.toHaveTextContent('machine admin distribute');
-    expect(screen.getAllByText('machine admin distribute 123')).toHaveLength(1);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('machine admin resend');
+    expect(screen.getAllByText('machine admin resend 123')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('`');
-    expect(document.body.textContent).toContain('Run machine admin distribute 123.');
+    expect(document.body.textContent).toContain('Run machine admin resend 123.');
   });
 
   it('only a command: no empty box', () => {

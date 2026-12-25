@@ -41,7 +41,7 @@ describe('machine admin sign-policy', () => {
     const out = join(root, 'signed.json');
     const r = await cliRaw(a, ['admin', 'sign-policy', draft, '--no-distribute', '--out', out], async () => passphrase);
     expect(r.code, r.err).toBe(0);
-    expect(r.err).toContain(`[ok] signed policy written to ${out}\n[info] not sent (--no-distribute): run \`machine admin distribute --policy ${out}\` to send it\n`);
+    expect(r.err).toContain(`[ok] signed policy written to ${out}\n[info] not sent (--no-distribute): run \`machine admin resend --policy ${out}\` to send it\n`);
     expect(r.err).toContain('Signing...\n');
     expect(r.err).not.toMatch(/does not know it yet|machine policy install/);
   });

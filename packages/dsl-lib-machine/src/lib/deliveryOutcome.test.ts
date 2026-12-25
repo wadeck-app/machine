@@ -10,7 +10,7 @@ const inbox = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => machine(
 const failed = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => machine({ uuid: 'u-lap', name: 'laptop', state: 'failed', code: 'not-stored', reason: 'the relay did not store it', next: 'nothing to do', ...over });
 const refused = (over: Partial<DeliveryMachine> = {}): DeliveryMachine => inbox({ uuid: 'u-ref', name: 'desktop', code: 'refused', reason: 'it refused the document', ...over });
 
-const RETRY = 'machine admin distribute u-1';
+const RETRY = 'machine admin resend u-1';
 const base = { retry: true, retryCommand: RETRY };
 
 describe('describeOutcome: nothing needs attention', () => {

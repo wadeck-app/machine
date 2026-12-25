@@ -25,7 +25,7 @@ describe('layoutSignedHere', () => {
 
   it('a pending policy that is not delivered tells the next step once, under the table', () => {
     const lines = layoutSignedHere(rows);
-    expect(lines.slice(-3)).toEqual(['A policy that is not delivered is NOT in force.', 'Read what the machine holds: `machine admin policy refresh <machine>`', 'Send the recorded one again: `machine admin distribute --policy <file>`']);
+    expect(lines.slice(-3)).toEqual(['A policy that is not delivered is NOT in force.', 'Read what the machine holds: `machine admin policy refresh <machine>`', 'Send the recorded one again: `machine admin resend --policy <file>`']);
   });
 
   it('no next-step line when nothing is waiting', () => {

@@ -36,7 +36,7 @@ import type { RelayClient } from './relayClient.js';
 export type Failure = { ok: false; reason: string; message: string };
 const fail = (reason: string, message: string): Failure => ({ ok: false, reason, message });
 
-const retryOf = (uuid: string): string => `machine admin distribute ${uuid}`;
+const retryOf = (uuid: string): string => `machine admin resend ${uuid}`;
 
 export interface RevokeContextOk {
   ok: true;

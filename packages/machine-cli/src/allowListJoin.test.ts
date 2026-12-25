@@ -126,7 +126,7 @@ describe('Allow list step: --policy', () => {
   it('refused on other commands, with the commands it applies to', async () => {
     const r = await cliRaw(a, ['status', '--policy', 'admin']);
     expect(r.code).toBe(2);
-    expect(r.err).toContain('--policy only applies to `machine join`, `machine setup` and `machine admin distribute`');
+    expect(r.err).toContain('--policy only applies to `machine join`, `machine setup` and `machine admin resend`');
   });
 
   it('with --no-wait the answer is sent with the candidacy and the local key waits for the enrolment (decision 135)', async () => {

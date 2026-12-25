@@ -90,7 +90,7 @@ function parseDistribute(body: unknown): { candidateUuid: string; documents: unk
   if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) return `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`;
   if (!Array.isArray(documents) || !documents.every(isObject)) return `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`;
   if (noticeRecipients !== null && !isObject(noticeRecipients)) return `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`;
-  if (Buffer.byteLength(JSON.stringify(body)) > MAX_DISTRIBUTE_BYTES) return 'the documents are too large (more than 1 MiB for one approval): nothing was delivered. Retry from the terminal with the command shown after an approval (`machine admin distribute <machine>`)';
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_DISTRIBUTE_BYTES) return 'the documents are too large (more than 1 MiB for one approval): nothing was delivered. Retry from the terminal with the command shown after an approval (`machine admin resend <machine>`)';
   return { candidateUuid, documents, noticeRecipients, ...(withId ? { introductionId: introductionId as string } : {}) };
 }
 
@@ -123,7 +123,7 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
 
   // Lot 5: the page signed the peer documents and the list of notice recipients with the key it unlocked for the approval. They are sealed to their addressees and
   // signed: this route cannot read, change or sign them, it hands them to the daemon of the admin machine, which verifies them against the pinned key and the ids it
-  // derives itself, then delivers them with the code of `machine admin distribute`.
+  // derives itself, then delivers them with the code of `machine admin resend`.
   ctx.registerRoute('POST', '/approve-distribute', async (req, reply) => {
     const refusal = checkModuleHeader(req);
     if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));

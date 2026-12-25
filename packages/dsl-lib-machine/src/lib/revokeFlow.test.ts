@@ -50,7 +50,7 @@ const context = (over: Partial<RevokeContext> = {}): RevokeContext => ({
   ...over,
 });
 
-const RETRY = `machine admin distribute ${REVOKED.uuid}`;
+const RETRY = `machine admin resend ${REVOKED.uuid}`;
 const INBOX_SERVER = { uuid: PEER.uuid, name: 'server', state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' };
 const DELIVERED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
 const FAILED_SERVER = { uuid: PEER.uuid, name: 'server', state: 'failed', code: 'not-stored', reason: 'documents not stored', next: `run \`${RETRY}\`` };
@@ -176,7 +176,7 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
     expect(result.distribution.text).toContain('relay down');
     expect(result.distribution.retryCommand).toBe(RETRY);
     expect(outcomeOf(result.distribution, true).tone).toBe('danger');
-    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin distribute');
+    expect(outcomeOf(result.distribution, true).sentence).not.toContain('machine admin resend');
   });
 
   it('a partial delivery can be retried without the passphrase: the daemon route gets the uuid only, the new report replaces the old one', async () => {
@@ -210,7 +210,7 @@ describe('signAndRevoke: one passphrase, one unlock, the key locked before the n
 
   it('an answer without the list of machines (an older daemon or module) is loud: the revocation may be installed, the page says how to check and what to run', async () => {
     const answer = { ok: true, revoked: { uuid: REVOKED.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] x\n', err: '' }, retry: RETRY };
-    await expect(signAndRevoke(stubApi({ post: answer }), context(), PASSPHRASE, NOW)).rejects.toThrow(/unexpected answer.*Machines page.*update the machine module.*machine admin distribute/s);
+    await expect(signAndRevoke(stubApi({ post: answer }), context(), PASSPHRASE, NOW)).rejects.toThrow(/unexpected answer.*Machines page.*update the machine module.*machine admin resend/s);
   });
 });
 

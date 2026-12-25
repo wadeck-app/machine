@@ -233,7 +233,7 @@ describe('one command per machine', () => {
       expect(((await fetch(`${relay.url}/api/whoami`, { headers: { authorization: `Bearer ${relay.machineAdminToken}` } }).then((x) => x.json())) as { scopes: unknown }).scopes).toEqual(['machine-admin']);
       expect((await fetch(`${relay.url}/api/tokens`, { headers: { authorization: `Bearer ${relay.machineAdminToken}` } })).status).toBe(403);
       // The chosen passphrase really is the admin passphrase.
-      const again = await cli(a, ['admin', 'distribute', 'midgard2'], async () => chosen);
+      const again = await cli(a, ['admin', 'resend', 'midgard2'], async () => chosen);
       expect(again.err).not.toMatch(/wrong passphrase/);
     });
 
@@ -600,7 +600,7 @@ describe('relay with ownership bound at approval', () => {
       // The admin machine knows both by itself.
       expect(peersOf(a).map((p) => p.registration.body.uuid).sort()).toEqual([ub, uc].sort());
       // The admin machine is not a distribution subject for itself: a clear refusal, no document.
-      const self = await cli(a, ['admin', 'distribute', 'desktop'], async () => passphrase);
+      const self = await cli(a, ['admin', 'resend', 'desktop'], async () => passphrase);
       expect(self.code, self.err).toBe(0);
       expect(self.out).toMatch(/this is the admin machine itself: nothing to send/);
       expect(relay.inbox(ua)).toEqual([]);

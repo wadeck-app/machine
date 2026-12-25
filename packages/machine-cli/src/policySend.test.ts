@@ -44,7 +44,7 @@ describe('sendSignedPolicy', () => {
     expect(r.out).toBe(
       '  laptop   waiting: offline, not told yet\n' +
         '[warn] the signed policy stands; not told yet: laptop\n' +
-        `Fix: when it is back online, run \`machine admin distribute --policy ${join(dir, 'policies', 'uuid-laptop.json')}\` (safe to run again)\n`,
+        `Fix: when it is back online, run \`machine admin resend --policy ${join(dir, 'policies', 'uuid-laptop.json')}\` (safe to run again)\n`,
     );
   });
 
@@ -55,7 +55,7 @@ describe('sendSignedPolicy', () => {
     expect(r.err).toBe(
       '  laptop   failed: the policy is too large\n' +
         '[error] the signed policy stands (nothing was undone); not told: laptop\n' +
-        `Fix: fix the cause above, then run \`machine admin distribute --policy ${join(dir, 'policies', 'uuid-laptop.json')}\` (safe to run again)\n`,
+        `Fix: fix the cause above, then run \`machine admin resend --policy ${join(dir, 'policies', 'uuid-laptop.json')}\` (safe to run again)\n`,
     );
   });
 
@@ -76,7 +76,7 @@ describe('sendSignedPolicy', () => {
   it('--out names the file in the retry command', async () => {
     const file = join(dir, 'signed.json');
     const r = await send(offline(), { outFile: file });
-    expect(r.out).toContain(`machine admin distribute --policy ${file}`);
+    expect(r.out).toContain(`machine admin resend --policy ${file}`);
   });
 
   it('a block that is not in force yet says so, in one line (never when it is)', async () => {

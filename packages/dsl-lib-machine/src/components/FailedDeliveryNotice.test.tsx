@@ -7,7 +7,7 @@ import { FailedDeliveryNotice } from './FailedDeliveryNotice.js';
 
 // A policy that was signed and is NOT in force on its target, after a delivery that failed (T2): the cause and the next step are IN the row, the action is the one that can work.
 
-const view = (kind: Parameters<typeof deliveryFailureOf>[0]['kind']) => deliveryFailureOf({ kind, machine: 'thinkcentre', version: 6, cause: 'HTTP 503', remoteVersion: 50, reason: 'install-refused', command: 'machine admin distribute --policy /p.json' });
+const view = (kind: Parameters<typeof deliveryFailureOf>[0]['kind']) => deliveryFailureOf({ kind, machine: 'thinkcentre', version: 6, cause: 'HTTP 503', remoteVersion: 50, reason: 'install-refused', command: 'machine admin resend --policy /p.json' });
 const mount = (kind: Parameters<typeof view>[0], over: Partial<React.ComponentProps<typeof FailedDeliveryNotice>> = {}) => render(<FailedDeliveryNotice view={view(kind)} details={['Cause: HTTP 503']} onAllowAgain={vi.fn()} onDismiss={vi.fn()} {...over} />);
 
 describe('FailedDeliveryNotice', () => {
@@ -27,7 +27,7 @@ describe('FailedDeliveryNotice', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     mount('relay-refused');
     await userEvent.click(screen.getByRole('button', { name: 'Copy command' }));
-    expect(writeText).toHaveBeenCalledWith('machine admin distribute --policy /p.json');
+    expect(writeText).toHaveBeenCalledWith('machine admin resend --policy /p.json');
     expect(await screen.findByText('Command copied.')).toBeInTheDocument();
   });
 

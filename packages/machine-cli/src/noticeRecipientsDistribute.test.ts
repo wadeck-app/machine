@@ -120,7 +120,7 @@ describe('the admin machine records what it sent, and says it', () => {
 
   it('distribute of the only machine says it sent the list, even though there is no other peer to inform', async () => {
     await enroll('laptop');
-    const r = await cli(adminDir, ['admin', 'distribute', 'laptop'], pass);
+    const r = await cli(adminDir, ['admin', 'resend', 'laptop'], pass);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/no other peer to inform/);
     expect(r.out).toMatch(/\n  laptop +waiting: /);
@@ -219,7 +219,7 @@ describe('machine admin notify-to', () => {
     const r = await cli(adminDir, ['admin', 'notify-to', '--list'], pass);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/no notice recipients are known/);
-    expect(r.out).toMatch(/machine admin distribute/);
+    expect(r.out).toMatch(/machine admin resend/);
   });
 });
 
