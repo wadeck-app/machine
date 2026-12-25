@@ -13,7 +13,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const cmd = (index: number, args: unknown, over: Partial<AppliedCommand> = {}): AppliedCommand => ({ index, proposalId: `p${index}`, origin: 'a', self: 'b', at: 1000 + index, topic: 'tally', args, ...over });
+const cmd = (index: number, args: unknown, over: Partial<AppliedCommand> = {}): AppliedCommand => ({ index, proposalId: `p${index}`, origin: 'a', proposer: 'a', self: 'b', catchup: false, at: 1000 + index, topic: 'tally', args, ...over });
 const applier = (): LogApplier => {
   let got: LogApplier | undefined;
   registerTally({ registerApplier: (t: string, a: LogApplier) => void (t === 'tally' ? (got = a) : undefined) } as unknown as LogService, dir);

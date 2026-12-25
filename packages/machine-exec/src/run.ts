@@ -15,6 +15,8 @@ export interface RunOptions {
   maxOutputBytes: number;
   /** Environment to scrub; defaults to this process's. */
   env?: Record<string, string | undefined>;
+  /** Variables the CALLER of this function sets for the child, added AFTER the allow-list scrub of `env` (it wins over `env`): the daemon's own context (`MACHINE_LOG_*`), never a secret. */
+  extraEnv?: Record<string, string>;
   cwd?: string;
   /**
    * The payload of an entry that declares an input (stdin-input.md, R1): written to the stdin PIPE of the spawned process and the stream is ended; it is never
@@ -106,7 +108,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
 
   return new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
-      env: scrubEnv(sourceEnv, process.platform),
+      env: { ...scrubEnv(sourceEnv, process.platform), ...options.extraEnv },
       cwd: options.cwd ?? homedir(),
       // No stdin unless the entry declares an input: a command that waits for input gets end-of-file instead of hanging.
       stdio: [options.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] as ['ignore' | 'pipe', 'pipe', 'pipe'],

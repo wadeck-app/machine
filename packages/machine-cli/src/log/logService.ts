@@ -34,12 +34,20 @@ import type { AppliedOutcome, AppliedState, AppliedStore, PendingRecord, Pending
 export interface AppliedCommand {
   index: number;
   proposalId: string;
+  /** The machine that submitted the command, as the command says: NOT authenticated (anyone allowed to send the log topics can name another machine). */
   origin: string;
+  /** The machine whose ballot decided the slot (certificate.ballot.proposer): authenticated by the ballot signatures. Can differ from `origin`, and from the submitter when the ballot adopted another proposer's value. */
+  proposer: string;
   self: string;
   at: number;
+  /** True when this apply is a replay for the tool: the index was decided before this process started (applied after a restart or while the machine was off), or the entry was learned through a log fetch and not through the live decide round. False otherwise. */
+  catchup: boolean;
   topic: string;
   args: unknown;
 }
+
+/** The internal topic of a replicated alias command `{ text, stdin? }` (D-LOG-12): applied by the daemon itself (cmdApplier.ts), never by an external applier. */
+export const CMD_TOPIC = 'cmd';
 /** Called once per decided command, in index order, only after the decision. A crash between the call and the persisted cursor calls it AGAIN for the same index, but only when `idempotent` is true. */
 export interface LogApplier {
   /**
@@ -47,9 +55,12 @@ export interface LogApplier {
    * the proposalId). Declared by the tool, never guessed: without it a crash between the effect and the cursor records the command as failed (in doubt) instead of calling again.
    */
   idempotent?: boolean;
-  apply(cmd: AppliedCommand): void | Promise<void>;
+  apply(cmd: AppliedCommand): void | ApplyHint | Promise<void | ApplyHint>;
 }
-export type LogResult = { state: 'pending' | 'done' | 'failed'; reason?: string; fix?: string; index?: number };
+/** What an applier can return to end a command otherwise than done/failed: `refused` (the tool's own deterministic rule, recorded as done with the reason: not a failure) or `unsupported` (recorded failed, kind unsupported). */
+export type ApplyHint = { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string };
+export type OutcomeKind = 'refused' | 'unsupported';
+export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. */
   submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }>;
@@ -153,6 +164,10 @@ export class LogNode implements LogService {
   private readonly fetching = new Map<string, Promise<boolean>>();
   private readonly lastContact = new Map<string, number>();
   private applied: AppliedState;
+  /** Slots learned through `log-entries` (or an 'already decided' answer) in this process, not through a live decide round. */
+  private readonly fetchedSlots = new Set<number>();
+  /** The last decided index when this process started: an index up to it is applied after a restart or while this machine was off. */
+  private decidedAtStart: Promise<number> = Promise.resolve(0);
   private synced = false;
   private started = false;
   private stopped = false;
@@ -258,8 +273,9 @@ export class LogNode implements LogService {
   result(id: string): LogResult {
     const done = this.applied.results[id];
     if (done !== undefined) {
-      if (done.state === 'failed') return { state: 'failed', index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
-      return { state: 'done', index: done.index };
+      const kind = done.kind === undefined ? {} : { kind: done.kind };
+      if (done.state === 'failed') return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
+      return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), index: done.index };
     }
     const p = this.proposals.get(id);
     if (p === undefined) return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or its outcome is older than the last ${this.deps.settings().resultHistory} kept: log.resultHistory)`, fix: 'if the command matters, check its effect, then submit it again (a command is applied at most once per proposalId, a new submit is a new command); raise log.resultHistory in log-settings.json to remember more outcomes' };
@@ -271,6 +287,7 @@ export class LogNode implements LogService {
   start(): void {
     this.started = true;
     this.stopped = false;
+    this.decidedAtStart = this.deps.stores.decided.last();
     if (this.deps.stores.pending === undefined) this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
     // every proposal kept at the last stop is driven again with the SAME proposalId (a command decided elsewhere meanwhile is found in the log: no second slot)
     for (const p of this.proposals.values()) if (p.failed === undefined) this.launch(p);
@@ -351,7 +368,7 @@ export class LogNode implements LogService {
         for (const raw of m['entries'] as unknown[]) {
           const e = raw as Record<string, unknown>;
           need(isObject(e) && wholeSlot(e['index']) && isCertificate(e['certificate']) && isValue(e['value']), topic, 'an entry is not { index, value, certificate }');
-          await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue);
+          await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue, true);
         }
         this.settle(m['rid'] as string, origin, m);
         return;
@@ -426,8 +443,10 @@ export class LogNode implements LogService {
   // ---- decided slots ----
 
   /** Records a decided slot after the core checks (certificate against ITS reached set, index, prev chain). Out-of-order slots wait in memory and are fetched. */
-  private async learn(slot: number, certificate: Certificate, value: SlotValue): Promise<'decided' | 'known' | 'buffered' | 'rejected'> {
+  private async learn(slot: number, certificate: Certificate, value: SlotValue, fetched = false): Promise<'decided' | 'known' | 'buffered' | 'rejected'> {
     const cursor = await this.deps.stores.decided.last();
+    // not learned through a decide round: the apply of this slot is a replay for the applier (AppliedCommand.catchup)
+    if (fetched && slot > cursor) this.fetchedSlots.add(slot);
     try {
       if (slot <= cursor) {
         // `decide` is idempotent for the same value and throws loudly for another one
@@ -539,6 +558,8 @@ export class LogNode implements LogService {
       if (entry === undefined) return;
       const c = entry.value.command;
       const proposalId = c.proposalId;
+      const catchup = index <= (await this.decidedAtStart) || this.fetchedSlots.has(index);
+      this.fetchedSlots.delete(index);
       const first = await decided.findProposal(proposalId);
       let outcome: AppliedOutcome | undefined;
       if (first !== undefined && first !== index) {
@@ -562,8 +583,10 @@ export class LogNode implements LogService {
             this.deps.stores.applied.write(this.applied);
           }
           try {
-            await applier.apply({ index, proposalId, origin: String(c['origin']), self: this.deps.self.uuid, at: entry.value.at, topic, args: c['args'] });
-            outcome = { index, state: 'done' };
+            const hint = await applier.apply({ index, proposalId, origin: String(c['origin']), proposer: entry.certificate.ballot.proposer, self: this.deps.self.uuid, at: entry.value.at, catchup, topic, args: c['args'] });
+            if (hint === undefined) outcome = { index, state: 'done' };
+            else if (hint.kind === 'refused') outcome = { index, state: 'done', kind: 'refused', reason: hint.reason };
+            else outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix };
           } catch (e) {
             outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${errText(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on' };
           }
@@ -602,7 +625,7 @@ export class LogNode implements LogService {
       if (!isObject(reply)) return undefined;
       if (reply['kind'] === 'decided') {
         // someone decided this slot before: learn it (verified against ITS reached set) and tell the proposer nothing, it re-reads the log
-        if (isCertificate(reply['certificate']) && isValue(reply['value'])) await this.learn(slot, reply['certificate'], reply['value']);
+        if (isCertificate(reply['certificate']) && isValue(reply['value'])) await this.learn(slot, reply['certificate'], reply['value'], true);
         return undefined;
       }
       return reply as unknown as R;

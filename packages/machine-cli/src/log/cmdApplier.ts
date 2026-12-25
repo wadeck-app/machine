@@ -1,0 +1,185 @@
+import { authorize, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import type { Json } from '@wadeck-app/machine-core';
+import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
+import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
+import { noPolicyMessage } from '../noPolicy.js';
+import { readApplierSettings, oneLine } from './externalAppliers.js';
+import { CMD_TOPIC, type AppliedCommand, type ApplyHint, type LogApplier, type LogService } from './logService.js';
+
+// APPLIER OF THE REPLICATED ALIAS COMMAND (D-LOG-12, tool-applier-contract.md section 9): the topic `cmd` carries `{ text, stdin? }`, the text of an alias command
+// such as `<@queue> push build.done`. Every node does the SAME steps with ITS OWN files, through the code of `machine run` on the target side (`authorize` of
+// machine-core: alias expansion with the signed table of this node, deny list, the allow list that applies to the caller, limits; `inputRefusal` for the body;
+// `runCommand` to launch): nothing here is a second implementation of a rule. The caller is the PROPOSER of the slot (authenticated by the ballot), never `origin`.
+// The command text never travels as a shell string built here: the line that runs is the expansion of an entry the admin signed, launched with the shell of that entry.
+
+/** The exit code of a tool that refuses a command by its OWN deterministic rule (same answer on every node): recorded as refused, not as a failure. */
+export const EXIT_REFUSED = 10;
+/** The exit code of a tool that is too old for the command (BSD EX_TEMPFAIL, chosen by the contract): recorded as unsupported, with the fix to update the tool here. */
+export const EXIT_UNSUPPORTED = 75;
+const STDERR_CHARS = 200;
+
+export interface CmdApplierDeps {
+  /** For the limits of log-appliers.json (timeout, input and output size), read at each command. */
+  configDir: string;
+  self: { uuid: string; name: string };
+  policy: () => PolicyBody | undefined;
+  policyMode: () => PolicyMode;
+  usage: UsageStore;
+  audit: AuditSink;
+  /** Epoch seconds. */
+  now: () => number;
+  nameOf: (uuid: string) => string;
+  /** Registered on this machine (itself included). The allow list of an unknown uuid would be the default list: it is refused instead. */
+  isKnownMachine: (uuid: string) => boolean;
+  /** `cmdIdempotent` of log-settings.json, read when the daemon asks. */
+  idempotent: () => boolean;
+  platform?: 'windows' | 'posix';
+  /** The shells tried, in order, for the allow check (an alias command carries no shell: the first shell with an allowing entry is used). Default: this platform's. */
+  shells?: Shell[];
+  /** Tests: the launcher (default: the `runCommand` of `machine run`). */
+  run?: (options: RunOptions) => Promise<RunResult>;
+}
+
+type Decision = ReturnType<typeof authorize>;
+type Allowed = Extract<Decision, { allowed: true }>;
+
+const refuse = (why: string, fix: string): Error => new Error(`${why}. Fix: ${fix}`);
+
+/** The body of a `cmd` command, or the problem. */
+function readBody(args: unknown): { text: string; stdin?: string } | string {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'it is not an object';
+  const o = args as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin') return `unknown field "${k}"`;
+  if (typeof o['text'] !== 'string' || o['text'].length === 0) return '"text" must be a non-empty string';
+  if (o['stdin'] !== undefined && typeof o['stdin'] !== 'string') return '"stdin" must be a string when present';
+  return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }) };
+}
+
+export function cmdApplier(deps: CmdApplierDeps): LogApplier {
+  const platform = deps.platform ?? (process.platform === 'win32' ? 'windows' : 'posix');
+  const shells: Shell[] = deps.shells ?? (platform === 'windows' ? ['cmd', 'ps'] : ['sh', 'bash', 'ps']);
+  const run = deps.run ?? runCommand;
+  return {
+    // Declared by the owner of this machine in log-settings.json (cmdIdempotent): a stand-in for a per-entry declaration of the plugin.
+    get idempotent(): boolean {
+      return deps.idempotent();
+    },
+    async apply(cmd: AppliedCommand): Promise<void | ApplyHint> {
+      if (cmd.topic !== CMD_TOPIC) return;
+      const body = readBody(cmd.args);
+      if (typeof body === 'string') {
+        throw refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape');
+      }
+      const proposerName = deps.nameOf(cmd.proposer);
+      if (!deps.isKnownMachine(cmd.proposer)) {
+        throw refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it');
+      }
+      const policy = deps.policy();
+      const mode = deps.policyMode();
+      if (policy === undefined) throw new Error(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`);
+
+      // The same decision function as a request of a peer: expansion with the signed table of THIS node, deny list, the list of the PROPOSER, limits. The first shell that allows it.
+      let decision: Allowed | undefined;
+      let shell: Shell | undefined;
+      let firstRefusal: Decision | undefined;
+      for (const candidate of shells) {
+        const d = authorize(policy, cmd.proposer, { shell: candidate, command: body.text }, deps.now(), (key) => deps.usage.count(key), mode, deps.self.name, platform);
+        if (d.allowed) {
+          decision = d as Allowed;
+          shell = candidate;
+          break;
+        }
+        firstRefusal ??= d;
+        // a block, an unknown alias or an invalid request do not depend on the shell: stop here
+        if (d.reason === 'deny-listed' || d.reason === 'unknown-alias' || d.reason === 'invalid-alias' || d.reason === 'invalid-request') {
+          firstRefusal = d;
+          break;
+        }
+      }
+      if (decision === undefined || shell === undefined) {
+        const r = firstRefusal as Exclude<Decision, { allowed: true }>;
+        const fixAllow = mode === 'local' ? `machine policy allow --peer ${proposerName} --shell ${shells[0] as string} -- ${body.text}` : `on the admin machine: machine admin allow ${deps.self.name} --shell ${shells[0] as string} -- ${body.text} (the proposer ${proposerName} must be covered by the list that applies to it on this machine; the same entry is needed on every machine that applies this command)`;
+        if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') throw new Error(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`);
+        if (r.reason === 'invalid-request') throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters');
+        throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow);
+      }
+
+      // The body: only an entry that declares an input gets a pipe; the rule of the entry decides what it may hold (the same check as a payload of `machine run`)
+      let stdin: Uint8Array | undefined;
+      if (body.stdin !== undefined) {
+        const settings = readApplierSettings(deps.configDir);
+        stdin = Buffer.from(body.stdin, 'utf8');
+        if (stdin.length > settings.maxInputBytes) {
+          throw refuse(`the body is ${stdin.length} bytes, above maxInputBytes ${settings.maxInputBytes} of log-appliers.json: the command was not run`, `raise maxInputBytes on this machine, or submit a smaller body (a reference instead of the data)`);
+        }
+        const refused = inputRefusal(decision.entry, stdin, undefined);
+        if (refused !== undefined) throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`);
+      }
+      const settings = readApplierSettings(deps.configDir);
+
+      // Audit BEFORE the launch (as `machine run` does): the acceptance is recorded, the source is the PROPOSER. A call is counted when accepted.
+      const ts = new Date(deps.now() * 1000).toISOString();
+      const record: Record<string, Json> = { ts, event: 'accepted', source: cmd.proposer, id: cmd.proposalId, shell, command: body.text, via: 'ordered-log', index: cmd.index };
+      if (decision.template !== undefined) record['template'] = decision.template;
+      if (decision.aliases !== undefined) {
+        record['expanded'] = decision.command;
+        record['aliases'] = decision.aliases;
+      }
+      try {
+        deps.audit.write(record);
+      } catch (e) {
+        throw refuse(`cannot write the audit log (${(e as Error).message}): the command at index ${cmd.index} was not run`, 'fix the disk or the permissions of the audit log of this machine');
+      }
+      deps.usage.record(decision.entryKey);
+
+      const name = `"${decision.command}"`;
+      let r: RunResult;
+      try {
+        r = await run({
+          shell,
+          command: decision.command,
+          ...(decision.entry.input !== undefined ? { stdin: stdin ?? new Uint8Array(0) } : {}),
+          timeoutMs: settings.defaultTimeoutMs,
+          maxOutputBytes: settings.maxOutputBytes,
+          // the context of the command, set by the daemon: never part of the replicated text
+          extraEnv: {
+            MACHINE_LOG_INDEX: String(cmd.index),
+            MACHINE_LOG_PROPOSAL_ID: cmd.proposalId,
+            MACHINE_LOG_AT: String(cmd.at),
+            MACHINE_LOG_ORIGIN: cmd.origin,
+            MACHINE_LOG_PROPOSER: cmd.proposer,
+            MACHINE_LOG_SELF: cmd.self,
+            MACHINE_LOG_CATCHUP: cmd.catchup ? '1' : '0',
+          },
+        });
+      } catch (e) {
+        try {
+          deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'failed', id: cmd.proposalId, error: (e as Error).message });
+        } catch {
+          // the run already failed: the cause below is what the owner must read
+        }
+        throw refuse(`${name} could not be started: ${oneLine((e as Error).message, 300)}`, 'check the shell and the program of the alias on this machine (machine admin cmd-alias set ...), then submit the command again');
+      }
+      try {
+        deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs });
+      } catch (e) {
+        // the command ran: a bookkeeping failure is reported, never turned into "could not run"
+        throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');
+      }
+      if (r.timedOut) throw refuse(`${name} was killed after ${settings.defaultTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "defaultTimeoutMs" in log-appliers.json on this machine');
+      if (r.truncated) throw refuse(`${name} wrote more than ${settings.maxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "maxOutputBytes" in log-appliers.json on this machine');
+      const first = oneLine(r.stderr, STDERR_CHARS);
+      if (r.exitCode === 0) return;
+      if (r.exitCode === EXIT_REFUSED) return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
+      if (r.exitCode === EXIT_UNSUPPORTED) {
+        return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed' };
+      }
+      throw refuse(`${name} failed with exit code ${String(r.exitCode)}${first === '' ? ' (nothing on stderr)' : `: ${first}`}`, 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on');
+    },
+  };
+}
+
+/** Registers the applier of the internal topic `cmd` (before the log starts applying). */
+export function registerCmdApplier(service: Pick<LogService, 'registerApplier'>, deps: CmdApplierDeps): void {
+  service.registerApplier(CMD_TOPIC, cmdApplier(deps));
+}

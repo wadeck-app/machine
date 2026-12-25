@@ -100,6 +100,7 @@ Commands:
   distribute note add <text>|list    add a note replicated in order on every machine; result <id> checks one
   distribute tally incr [--by n]|reset|show    second demo tool: a replicated counter
   distribute submit --topic <t> --args-file <f>  submit a JSON object to the applier of a tool
+  distribute [--stdin] -- <command words...>  run a command on every machine, in the same order
   distribute applier add|list|remove|check   register, list, remove, check the local program applying a topic
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
@@ -299,7 +300,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--ttl') out.ttl = valueOf('--ttl');
     else if (a === '--stdin') {
       // `machine send <machine> <topic> --stdin` is a bare flag (the payload is the standard input); everywhere else it takes a value.
-      if (own[0] === 'send') out.sendStdin = true;
+      if (own[0] === 'send' || own[0] === 'distribute') out.sendStdin = true;
       else out.stdin = valueOf('--stdin');
     } else if (a === '--file') out.file = valueOf('--file');
     else if (a === '--key') out.key = valueOf('--key');

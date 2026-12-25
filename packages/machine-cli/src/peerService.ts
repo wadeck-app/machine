@@ -162,7 +162,7 @@ function decodeInputFrame(text: string): Uint8Array | undefined {
 }
 
 /** The refusal that tells the caller why the payload was not accepted: what the entry (the one the caller's command matched) declares, checked in the order of the spec. */
-function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array | undefined, declared?: InputDeclaration): { reason: string; message: string; detail?: string } | undefined {
+export function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array | undefined, declared?: InputDeclaration): { reason: string; message: string; detail?: string } | undefined {
   if (payload === undefined) {
     return undefined;
   }

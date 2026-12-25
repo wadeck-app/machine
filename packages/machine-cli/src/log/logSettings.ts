@@ -28,6 +28,11 @@ export interface LogSettings {
   maxCommandBytes: number;
   /** How many outcomes (`result(id)`) and failed proposals this machine remembers across restarts: the oldest are forgotten first (`log.resultHistory`). */
   resultHistory: number;
+  /**
+   * True: a replicated alias command (topic `cmd`) found `started` after a crash is run AGAIN (the tool dedupes on MACHINE_LOG_PROPOSAL_ID); false: it is recorded failed (in doubt)
+   * and never re-run. A stand-in for a per-entry declaration of the plugin (tool-applier-contract.md section 9.2 (b)): one flag for every alias command of this machine.
+   */
+  cmdIdempotent: boolean;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -43,6 +48,7 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   pageBytes: 12_000,
   maxCommandBytes: 6_000,
   resultHistory: 1000,
+  cmdIdempotent: true,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -70,7 +76,11 @@ export function readLogSettings(configDir: string): LogSettings {
   for (const key of Object.keys(o)) if (!known.has(key)) throw unusable(file, `unknown field "${key}"`);
   if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
   const out = { ...DEFAULT_LOG_SETTINGS };
-  for (const key of Object.keys(DEFAULT_LOG_SETTINGS) as (keyof LogSettings)[]) {
+  if (o['cmdIdempotent'] !== undefined) {
+    if (typeof o['cmdIdempotent'] !== 'boolean') throw unusable(file, 'field "cmdIdempotent" must be true or false');
+    out.cmdIdempotent = o['cmdIdempotent'];
+  }
+  for (const key of Object.keys(DEFAULT_LOG_SETTINGS).filter((k) => k !== 'cmdIdempotent') as Exclude<keyof LogSettings, 'cmdIdempotent'>[]) {
     const value = o[key];
     if (value === undefined) continue;
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);

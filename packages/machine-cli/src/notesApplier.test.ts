@@ -17,6 +17,8 @@ const cmd = (index: number, proposalId: string, text: unknown = 'hello', over: P
   index,
   proposalId,
   origin: 'uuid-a',
+  proposer: 'uuid-a',
+  catchup: false,
   self: 'uuid-b',
   at: 1000 + index,
   topic: 'note',

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { TOPIC_PATTERN } from '@wadeck-app/machine-core';
 import type { AppliedCommand, LogApplier, LogService } from '../distributeTypes.js';
-import { LOG_TOPICS } from './logService.js';
+import { CMD_TOPIC, LOG_TOPICS } from './logService.js';
 
 // EXTERNAL APPLIERS: a tool that lives in another program (task, flow, queue) handles a topic of the ordered log through a LOCAL executable. The mapping is
 // <configDir>/log-appliers.json, written by the machine owner and never carried by the network (hard rules 3 and 4): a message never creates or changes an
@@ -93,6 +93,7 @@ export function validateApplierDocument(file: string, raw: unknown): { settings:
 /** One topic of the file: the single validation of an applier, used by the daemon at start, by `machine distribute applier add` and by `check`. The executable must exist and be a file. */
 export function validateApplierTool(file: string, topic: string, tool: unknown, settings: ExternalApplierSettings): ExternalApplierEntry {
   if (!TOPIC_PATTERN.test(topic)) throw unusable(file, `topic "${topic}" must match ${String(TOPIC_PATTERN)}`);
+  if (topic === CMD_TOPIC) throw unusable(file, `topic "${topic}" is reserved: it carries the replicated alias commands (D-LOG-12), applied by the daemon itself from its signed aliases and allow list. Fix: submit such a command with machine distribute -- <command>, and give a tool of your own another topic name`);
   if (RESERVED.has(topic)) throw unusable(file, `topic "${topic}" is reserved (the log itself or an in-process tool)`);
   if (!isObject(tool)) throw unusable(file, `"${topic}" must be an object`);
   for (const key of Object.keys(tool)) if (!['command', 'args', 'timeoutMs'].includes(key)) throw unusable(file, `unknown field "${key}" in "${topic}"`);
@@ -109,6 +110,13 @@ export function validateApplierTool(file: string, topic: string, tool: unknown, 
 export function validateExternalAppliers(file: string, raw: unknown): ExternalApplierEntry[] {
   const { settings, appliers } = validateApplierDocument(file, raw);
   return Object.entries(appliers).map(([topic, tool]) => validateApplierTool(file, topic, tool, settings));
+}
+
+/** The settings of log-appliers.json (timeout, input and output limits); the defaults when the file does not exist. Throws an `ExternalAppliersError` naming the file when it is not valid. Read at each use: no restart needed for these. */
+export function readApplierSettings(configDir: string): ExternalApplierSettings {
+  const file = externalAppliersFile(configDir);
+  const raw = readApplierJson(file);
+  return raw === undefined ? { ...DEFAULT_EXTERNAL_APPLIER_SETTINGS } : validateApplierDocument(file, raw).settings;
 }
 
 /** An empty list when the file does not exist; throws an `ExternalAppliersError` naming the file and the fix otherwise. The executables are checked here, at load. */
@@ -129,8 +137,19 @@ function minimalEnv(): Record<string, string> {
   return env;
 }
 
+/** The context of a command for the child, set by the daemon (never a secret): the same MACHINE_LOG_* variables as an alias command (cmdApplier.ts). */
+export const logContext = (cmd: AppliedCommand): Record<string, string> => ({
+  MACHINE_LOG_INDEX: String(cmd.index),
+  MACHINE_LOG_PROPOSAL_ID: cmd.proposalId,
+  MACHINE_LOG_AT: String(cmd.at),
+  MACHINE_LOG_ORIGIN: cmd.origin,
+  MACHINE_LOG_PROPOSER: cmd.proposer,
+  MACHINE_LOG_SELF: cmd.self,
+  MACHINE_LOG_CATCHUP: cmd.catchup ? '1' : '0',
+});
+
 // Child text is shown in a result: one line, no control character, bounded. It is never executed.
-const oneLine = (text: string, max: number): string => {
+export const oneLine = (text: string, max: number): string => {
   const first = text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
   // eslint-disable-next-line no-control-regex
   const clean = first.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
@@ -146,7 +165,7 @@ interface ChildRun {
   spawnError?: string;
 }
 
-function runChild(e: ExternalApplierEntry, stdin: string): Promise<ChildRun> {
+function runChild(e: ExternalApplierEntry, stdin: string, context: Record<string, string>): Promise<ChildRun> {
   return new Promise((resolve) => {
     const done: ChildRun = { code: null, stdout: '', stderr: '', timedOut: false, overflow: false };
     let settled = false;
@@ -157,7 +176,7 @@ function runChild(e: ExternalApplierEntry, stdin: string): Promise<ChildRun> {
       resolve(done);
     };
     // shell: false and a fixed argv: the command text only ever travels on stdin
-    const child = spawn(e.command, e.args, { shell: false, windowsHide: true, cwd: dirname(e.command), env: minimalEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(e.command, e.args, { shell: false, windowsHide: true, cwd: dirname(e.command), env: { ...minimalEnv(), ...context }, stdio: ['pipe', 'pipe', 'pipe'] });
     const timer = setTimeout(() => {
       done.timedOut = true;
       child.kill();
@@ -213,11 +232,12 @@ export function externalApplier(e: ExternalApplierEntry): LogApplier {
     idempotent: true,
     async apply(cmd: AppliedCommand): Promise<void> {
       if (cmd.topic !== e.topic) return;
-      const input = JSON.stringify({ index: cmd.index, proposalId: cmd.proposalId, origin: cmd.origin, self: cmd.self, at: cmd.at, topic: cmd.topic, args: cmd.args });
+      // `origin` is forgeable (tool-applier-contract.md section 8); `proposer` is authenticated by the ballot
+      const input = JSON.stringify({ index: cmd.index, proposalId: cmd.proposalId, origin: cmd.origin, proposer: cmd.proposer, self: cmd.self, at: cmd.at, catchup: cmd.catchup, topic: cmd.topic, args: cmd.args });
       if (Buffer.byteLength(input) > e.maxInputBytes) {
         throw fail(`the command is ${Buffer.byteLength(input)} bytes, above maxInputBytes ${e.maxInputBytes} of log-appliers.json: the tool was not run`, 'raise maxInputBytes, or submit a smaller command (a reference instead of the data)');
       }
-      const r = await runChild(e, input);
+      const r = await runChild(e, input, logContext(cmd));
       const name = `external applier of "${e.topic}" (${e.command})`;
       if (r.spawnError !== undefined) throw fail(`${name} cannot be started: ${oneLine(r.spawnError, STDERR_CHARS)}`, 'check the "command" path and its permissions in log-appliers.json, then restart the daemon');
       if (r.timedOut) throw fail(`${name} timed out after ${e.timeoutMs} ms and was stopped`, 'make the tool answer faster, or raise "timeoutMs" for this topic in log-appliers.json');

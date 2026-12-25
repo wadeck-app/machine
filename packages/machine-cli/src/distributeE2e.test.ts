@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin } from './admin.js';
+import { readMachine } from './identity.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
 import { installMessageRights, readMessageRights } from './messageRightsStore.js';
 import { LOG_TOPICS } from './log/logService.js';
@@ -144,3 +145,121 @@ describe('ordered log between three real daemons', () => {
   }, 60_000);
 });
 
+
+// ---- D-LOG-12: the replicated alias command (`machine distribute -- <command>`), three real daemons, a REAL child process per node ----
+// Every node has its OWN signed policy (written with `admin sign-policy` + `policy install`, as in production): its alias table and its allow lists. The tool is a
+// node script (`node <script> apply <word>`, no native binary) that appends what it sees (arguments and MACHINE_LOG_*) to one file per node.
+
+const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
+const uuidOf = (n: Name): string => readMachine(dirs[n]).uuid;
+const slash = (p: string): string => p.replaceAll('\\', '/');
+type Seen = { args: string[]; index: string; proposer: string; origin: string; self: string; catchup: string; proposalId: string };
+
+function writeProbe(): string {
+  const script = join(root, 'probe.cjs');
+  writeFileSync(
+    script,
+    `const fs = require('node:fs'); const path = require('node:path'); const e = process.env;
+fs.mkdirSync(path.join(__dirname, 'seen'), { recursive: true });
+fs.appendFileSync(path.join(__dirname, 'seen', e.MACHINE_LOG_SELF + '.log'), JSON.stringify({ args: process.argv.slice(2), index: e.MACHINE_LOG_INDEX, proposer: e.MACHINE_LOG_PROPOSER, origin: e.MACHINE_LOG_ORIGIN, self: e.MACHINE_LOG_SELF, catchup: e.MACHINE_LOG_CATCHUP, proposalId: e.MACHINE_LOG_PROPOSAL_ID }) + '\\n');
+`,
+  );
+  return script;
+}
+const seenOn = (n: Name): Seen[] => {
+  try {
+    return readFileSync(join(root, 'seen', `${uuidOf(n)}.log`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Seen);
+  } catch {
+    return [];
+  }
+};
+
+/** Signs (on the admin machine) and installs the policy of one machine: this node's own alias table and allow lists. */
+async function installPolicy(n: Name, body: { aliases?: Array<{ name: string; text: string }>; defaults: string[]; peers?: Partial<Record<Name, string[]>> }): Promise<void> {
+  const entries = (list: string[]) => list.map((command) => ({ shell: SHELL, command }));
+  const draft = {
+    v: body.aliases === undefined ? 1 : 5,
+    target: uuidOf(n),
+    version: 1,
+    baseVersion: 0,
+    defaults: entries(body.defaults),
+    peers: Object.fromEntries(Object.entries(body.peers ?? {}).map(([p, list]) => [uuidOf(p as Name), entries(list as string[])])),
+    ...(body.aliases === undefined ? {} : { aliases: body.aliases }),
+  };
+  const draftFile = join(root, `draft-${n}.json`);
+  const signed = join(root, `policy-${n}.json`);
+  writeFileSync(draftFile, JSON.stringify(draft));
+  await ok(dirs.desktop, ['admin', 'sign-policy', draftFile, '--no-distribute', '--out', signed], pass);
+  await ok(dirs[n], ['policy', 'install', signed]);
+}
+
+const runCmd = (n: Name, text: string, stdin?: string) =>
+  cli(dirs[n], ['distribute', ...(stdin === undefined ? [] : ['--stdin']), '--json', '--', ...text.split(' ')], undefined, stdin === undefined ? undefined : { readStdin: async () => Buffer.from(stdin), stdinIsTty: false });
+type Doc = { id: string; state: string; kind?: string; reason?: string; fix?: string; index?: number };
+/** The outcome of one command on one node, once that node applied it (an applied outcome has its index). */
+async function outcome(n: Name, id: string, ms = 20_000): Promise<Doc> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const r = await cli(dirs[n], ['distribute', 'result', id, '--json']);
+    const doc = JSON.parse(r.out) as Doc;
+    if (doc.index !== undefined || Date.now() > end) return doc;
+    await new Promise((res) => setTimeout(res, 250));
+  }
+}
+
+describe('replicated alias command between three real daemons (D-LOG-12)', () => {
+  it('scenario 4: the command runs on all three machines, in the same order, with the proposer and the log context in the environment of the tool', async () => {
+    const probe = `node ${slash(writeProbe())}`;
+    const allowed = ['<@probe> apply one', '<@probe> apply two'];
+    for (const n of NAMES) await installPolicy(n, { aliases: [{ name: 'probe', text: probe }], defaults: allowed });
+    for (const n of NAMES) await start(n);
+    const a = await runCmd('desktop', '<@probe> apply one');
+    expect(a.code, a.err).toBe(0);
+    const b = await runCmd('laptop', '<@probe> apply two');
+    expect(b.code, b.err).toBe(0);
+    for (const n of NAMES) {
+      await outcome(n, (JSON.parse(a.out) as Doc).id);
+      await outcome(n, (JSON.parse(b.out) as Doc).id);
+    }
+    for (const n of NAMES) {
+      const seen = seenOn(n);
+      expect(seen.map((s) => s.args), n).toEqual([['apply', 'one'], ['apply', 'two']]);
+      expect(seen.map((s) => s.index), n).toEqual(['1', '2']);
+      expect(seen.map((s) => s.self), n).toEqual([uuidOf(n), uuidOf(n)]);
+      expect(seen.map((s) => s.catchup), n).toEqual(['0', '0']);
+    }
+    // the authenticated proposer is the machine that submitted (here the same as the origin)
+    expect(seenOn('carol').map((s) => s.proposer)).toEqual([uuidOf('desktop'), uuidOf('laptop')]);
+    expect(seenOn('carol').map((s) => s.origin)).toEqual([uuidOf('desktop'), uuidOf('laptop')]);
+  }, 120_000);
+
+  it('scenario 5: a machine without the alias, and a machine that does not allow the PROPOSER, record failed with the fix; the others applied', async () => {
+    const probe = `node ${slash(writeProbe())}`;
+    const alias = [{ name: 'probe', text: probe }];
+    const cmds = ['<@probe> apply d1', '<@probe> apply c1'];
+    // desktop: everybody (default list); laptop: ONLY carol has its own list there; carol: no alias at all
+    await installPolicy('desktop', { aliases: alias, defaults: cmds });
+    await installPolicy('laptop', { aliases: alias, defaults: [], peers: { carol: cmds } });
+    await installPolicy('carol', { defaults: ['echo unused'] });
+    for (const n of NAMES) await start(n);
+    const d1 = JSON.parse((await runCmd('desktop', '<@probe> apply d1')).out) as Doc;
+    const c1 = JSON.parse((await runCmd('carol', '<@probe> apply c1')).out) as Doc;
+    // desktop proposed d1: allowed on desktop (default list), NOT allowed on laptop (desktop has no list there), unknown alias on carol
+    expect(await outcome('desktop', d1.id)).toMatchObject({ state: 'done' });
+    const onLaptop = await outcome('laptop', d1.id);
+    expect(onLaptop.state).toBe('failed');
+    expect(onLaptop.reason).toMatch(/not allowed here.*proposer desktop.*laptop/s);
+    expect(onLaptop.reason).toMatch(/Fix: .*machine admin allow laptop/s);
+    const onCarol = await outcome('carol', d1.id);
+    expect(onCarol.state).toBe('failed');
+    expect(onCarol.reason).toMatch(/unknown command alias <@probe> on carol.*machine admin cmd-alias set carol probe/s);
+    // carol proposed c1: desktop (default list) and laptop (its own list for carol) apply it; carol itself still has no alias
+    expect(await outcome('desktop', c1.id)).toMatchObject({ state: 'done' });
+    expect(await outcome('laptop', c1.id)).toMatchObject({ state: 'done' });
+    expect((await outcome('carol', c1.id)).state).toBe('failed');
+    expect(seenOn('desktop').map((s) => s.args[1])).toEqual(['d1', 'c1']);
+    expect(seenOn('laptop').map((s) => s.args[1])).toEqual(['c1']);
+    expect(seenOn('laptop')[0]).toMatchObject({ proposer: uuidOf('carol'), index: '2' });
+    expect(seenOn('carol')).toEqual([]);
+  }, 120_000);
+});

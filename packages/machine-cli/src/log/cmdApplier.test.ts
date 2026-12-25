@@ -1,0 +1,199 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { PolicyBody, PolicyEntry, Shell } from '@wadeck-app/machine-core';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { AppliedCommand } from '../distributeTypes.js';
+import { externalAppliersFile } from './externalAppliers.js';
+import { cmdApplier, type CmdApplierDeps } from './cmdApplier.js';
+import { DEFAULT_LOG_SETTINGS, logSettingsFile, readLogSettings } from './logSettings.js';
+
+// The apply of a replicated alias command (D-LOG-12, tool-applier-contract.md section 9): THIS node expands the alias with its own signed table, matches the line
+// against ITS OWN allow list for the PROPOSER, launches it through the launch path of `machine run` and maps the exit code.
+
+const SHELL: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
+const SELF = 'self-uuid';
+const PROPOSER = 'proposer-uuid';
+const ORIGIN = 'origin-uuid';
+const entry = (command: string, over: Partial<PolicyEntry> = {}): PolicyEntry => ({ shell: SHELL, command, ...over }) as PolicyEntry;
+const policy = (o: { defaults?: PolicyEntry[]; peers?: Record<string, PolicyEntry[]>; aliases?: Array<{ name: string; text: string }>; deny?: PolicyEntry[] } = {}): PolicyBody =>
+  ({ v: 5, target: SELF, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: 0, notBefore: 0, notAfter: 9e9, defaults: o.defaults ?? [], peers: o.peers ?? {}, aliases: o.aliases ?? [{ name: 'tool', text: 'tool-exe' }], ...(o.deny ? { deny: o.deny } : {}) }) as unknown as PolicyBody;
+const cmd = (text: string, over: Partial<AppliedCommand> = {}, stdin?: string): AppliedCommand => ({ index: 7, proposalId: 'pid-1', origin: ORIGIN, proposer: PROPOSER, self: SELF, at: 1766620800, catchup: false, topic: 'cmd', args: { text, ...(stdin === undefined ? {} : { stdin }) }, ...over });
+const result = (over: Partial<RunResult> = {}): RunResult => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false, truncated: false, outputNotUtf8: false, durationMs: 1, ...over });
+
+let dir: string;
+let runs: RunOptions[];
+let audit: Array<Record<string, unknown>>;
+let recorded: string[];
+let answer: RunResult;
+let current: PolicyBody | undefined;
+let idempotent: boolean;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'machine-cmdapplier-'));
+  runs = [];
+  audit = [];
+  recorded = [];
+  answer = result();
+  current = policy({ peers: { [PROPOSER]: [entry('tool-exe push build.done')] } });
+  idempotent = true;
+});
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+const deps = (over: Partial<CmdApplierDeps> = {}): CmdApplierDeps => ({
+  configDir: dir,
+  self: { uuid: SELF, name: 'laptop' },
+  policy: () => current,
+  policyMode: () => 'admin',
+  usage: { count: () => 0, record: (k) => void recorded.push(k) },
+  audit: { write: (e) => void audit.push(e) },
+  now: () => 1766620800,
+  nameOf: (u) => (u === PROPOSER ? 'desktop' : u),
+  isKnownMachine: (u) => u === PROPOSER || u === ORIGIN || u === SELF,
+  idempotent: () => idempotent,
+  run: async (o) => {
+    runs.push(o);
+    return answer;
+  },
+  ...over,
+});
+const apply = (c: AppliedCommand, over: Partial<CmdApplierDeps> = {}) => Promise.resolve(cmdApplier(deps(over)).apply(c));
+
+describe('replicated alias command: allow check', () => {
+  it('expands the alias with this node table, matches the PROPOSER own list, launches the expanded line and gives the context in the environment', async () => {
+    const r = await apply(cmd('<@tool> push build.done', { catchup: true }));
+    expect(r).toBeUndefined();
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ shell: SHELL, command: 'tool-exe push build.done' });
+    expect(runs[0]?.stdin).toBeUndefined();
+    expect(runs[0]?.extraEnv).toEqual({
+      MACHINE_LOG_INDEX: '7',
+      MACHINE_LOG_PROPOSAL_ID: 'pid-1',
+      MACHINE_LOG_AT: '1766620800',
+      MACHINE_LOG_ORIGIN: ORIGIN,
+      MACHINE_LOG_PROPOSER: PROPOSER,
+      MACHINE_LOG_SELF: SELF,
+      MACHINE_LOG_CATCHUP: '1',
+    });
+    // the call is counted and audited with the PROPOSER as the source
+    expect(recorded).toHaveLength(1);
+    expect(audit.map((e) => e['event'])).toEqual(['accepted', 'completed']);
+    expect(audit[0]).toMatchObject({ source: PROPOSER, id: 'pid-1', command: '<@tool> push build.done', expanded: 'tool-exe push build.done' });
+  });
+
+  it('uses the proposer, never the origin: an origin that is allowed does not help a proposer that is not', async () => {
+    current = policy({ peers: { [ORIGIN]: [entry('tool-exe push build.done')], [PROPOSER]: [entry('something-else')] } });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/not allowed here.*desktop.*Fix: .*machine admin allow laptop/s);
+    expect(runs).toEqual([]);
+    current = policy({ peers: { [PROPOSER]: [entry('tool-exe push build.done')], [ORIGIN]: [] } });
+    await apply(cmd('<@tool> push build.done'));
+    expect(runs).toHaveLength(1);
+  });
+
+  it('a proposer without its own list uses the default list of this node (the rule of machine run)', async () => {
+    current = policy({ defaults: [entry('tool-exe push build.done')] });
+    await apply(cmd('<@tool> push build.done'));
+    expect(runs).toHaveLength(1);
+  });
+
+  it('local policy mode: the fix names machine policy allow --peer', async () => {
+    current = policy();
+    await expect(apply(cmd('<@tool> push x'), { policyMode: () => 'local' })).rejects.toThrow(/machine policy allow --peer desktop/);
+  });
+
+  it('an unknown alias fails here with the fix, nothing runs', async () => {
+    current = policy({ aliases: [] });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/unknown command alias <@tool>.*machine admin cmd-alias set laptop tool/s);
+    expect(runs).toEqual([]);
+  });
+
+  it('a typed entry matches the line this node expands (a changing value)', async () => {
+    current = policy({ peers: { [PROPOSER]: [{ shell: SHELL, template: 'tool-exe push <e:name(dot)>' } as unknown as PolicyEntry] } });
+    await apply(cmd('<@tool> push build.done'));
+    await expect(apply(cmd('<@tool> push BAD value'))).rejects.toThrow(/not allowed here/);
+  });
+
+  it('a proposer this node does not know is refused (never the default list)', async () => {
+    await expect(apply(cmd('<@tool> push build.done', { proposer: 'stranger' }))).rejects.toThrow(/proposer stranger is not a machine registered here.*Fix:/s);
+    expect(runs).toEqual([]);
+  });
+
+  it('a node without any policy fails loudly', async () => {
+    current = undefined;
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/no policy is installed/);
+  });
+
+  it('a deny entry wins', async () => {
+    current = policy({ peers: { [PROPOSER]: [entry('tool-exe push build.done')] }, deny: [{ shell: SHELL, command: 'tool-exe push build.done' } as unknown as PolicyEntry] });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/blocked/);
+  });
+
+  it('a body that is not {text, stdin?} fails with the shape', async () => {
+    await expect(apply(cmd('x', { args: { nope: 1 } }))).rejects.toThrow(/"text".*"stdin"\?.*Fix:/s);
+    await expect(apply(cmd('x', { args: { text: 'a', stdin: 5 } }))).rejects.toThrow(/stdin/);
+  });
+});
+
+describe('replicated alias command: stdin', () => {
+  it('passes the replicated body as stdin only to an entry that declares an input', async () => {
+    current = policy({ peers: { [PROPOSER]: [entry('tool-exe push build.done', { input: { format: 'text', maxBytes: 100, chars: ['letters', 'space'] } } as Partial<PolicyEntry>)] } });
+    await apply(cmd('<@tool> push build.done', {}, 'hello world'));
+    expect(Buffer.from(runs[0]?.stdin ?? new Uint8Array()).toString('utf8')).toBe('hello world');
+  });
+  it('refuses a body for an entry that declares no input, naming the fix', async () => {
+    await expect(apply(cmd('<@tool> push build.done', {}, 'hello'))).rejects.toThrow(/no payload is accepted/);
+    expect(runs).toEqual([]);
+  });
+  it('refuses a body above maxInputBytes of log-appliers.json before anything runs', async () => {
+    writeFileSync(externalAppliersFile(dir), JSON.stringify({ v: 1, maxInputBytes: 10, appliers: {} }));
+    await expect(apply(cmd('<@tool> push build.done', {}, 'x'.repeat(50)))).rejects.toThrow(/maxInputBytes/);
+    expect(runs).toEqual([]);
+  });
+});
+
+describe('replicated alias command: result mapping', () => {
+  it('exit 10 is refused by the tool: the first stderr line, not a failure', async () => {
+    answer = result({ exitCode: 10, stderr: 'no such task KEY-3\nsecond line' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'refused', reason: 'no such task KEY-3' });
+  });
+  it('exit 75 is unsupported: skipped with the fix to update the tool', async () => {
+    answer = result({ exitCode: 75, stderr: 'needs version 3' });
+    expect(await apply(cmd('<@tool> push build.done'))).toMatchObject({ kind: 'unsupported', reason: expect.stringContaining('needs version 3') as string, fix: expect.stringMatching(/update the tool on this machine/) as string });
+  });
+  it('any other non-zero exit fails with the first stderr line cut to 200 characters', async () => {
+    answer = result({ exitCode: 3, stderr: `${'e'.repeat(300)}\nsecond` });
+    const e = await apply(cmd('<@tool> push build.done')).catch((x: Error) => x);
+    expect((e as Error).message).toMatch(/exit code 3: e{200}\.\.\./);
+    expect((e as Error).message).not.toContain('second');
+  });
+  it('a timeout fails naming the setting', async () => {
+    writeFileSync(externalAppliersFile(dir), JSON.stringify({ v: 1, defaultTimeoutMs: 1234, appliers: {} }));
+    answer = result({ exitCode: null, timedOut: true });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 1234 ms.*defaultTimeoutMs/s);
+    expect(runs[0]?.timeoutMs).toBe(1234);
+  });
+  it('too much output fails (the output is capped by maxOutputBytes of log-appliers.json)', async () => {
+    answer = result({ exitCode: null, truncated: true });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/more than 4096 bytes.*maxOutputBytes/s);
+  });
+  it('a launch that cannot start fails with its cause', async () => {
+    await expect(apply(cmd('<@tool> push build.done'), { run: async () => Promise.reject(new Error('cannot start shell "cmd" (boom)')) })).rejects.toThrow(/cannot start shell "cmd" \(boom\)/);
+  });
+});
+
+describe('replicated alias command: idempotent setting (stand-in for a per-entry declaration)', () => {
+  it('reads log-settings.json cmdIdempotent every time it is asked: default true', async () => {
+    const a = cmdApplier(deps());
+    expect(a.idempotent).toBe(true);
+    idempotent = false;
+    expect(a.idempotent).toBe(false);
+  });
+  it('log-settings.json accepts cmdIdempotent as a boolean only', () => {
+    expect(DEFAULT_LOG_SETTINGS.cmdIdempotent).toBe(true);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdIdempotent: false }));
+    expect(readLogSettings(dir).cmdIdempotent).toBe(false);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdIdempotent: 1 }));
+    expect(() => readLogSettings(dir)).toThrow(/cmdIdempotent.*true or false/);
+  });
+});

@@ -42,8 +42,8 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     const blockProblem = blockFlagProblem(command, args);
     if (blockProblem !== undefined) return blockProblem;
   }
-  if (args.passthrough.length > 0 && command !== 'run' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && !((command === 'admin' || command === 'policy') && rest[0] === 'cmd-alias')) {
-    return p('"--" only introduces a command line on `machine run`, `machine admin|policy allow` and `machine admin|policy block`.', `machine ${line}`);
+  if (args.passthrough.length > 0 && command !== 'run' && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && !((command === 'admin' || command === 'policy') && rest[0] === 'cmd-alias')) {
+    return p('"--" only introduces a command line on `machine run`, `machine distribute`, `machine admin|policy allow` and `machine admin|policy block`.', `machine ${line}`);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
   if (args.network !== undefined && !peerConnect) return p('--network only applies to `machine peer connect <machine> --network <name> ...`.', 'machine peer connect <machine> --network <name> --address <host:port>', 'it is the network file that command acts on; `machine network use <name>` switches the active network');

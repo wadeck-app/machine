@@ -58,6 +58,8 @@ import { registerNotes } from './notesApplier.js';
 import { registerTally } from './tallyApplier.js';
 import { undeliveredCause, undeliveredFix, undeliveredTopics } from './log/applierRegistry.js';
 import { registerExternalAppliers } from './log/externalAppliers.js';
+import { registerCmdApplier } from './log/cmdApplier.js';
+import { readLogSettings } from './log/logSettings.js';
 import type { LogNode, LogService } from './log/logService.js';
 import { createDaemonLog, logCommands } from './log/logWiring.js';
 
@@ -429,6 +431,27 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     } catch (e) {
       log(`[warn] cannot tell whether decided commands were left without an applier: ${(e as Error).message}. Fix: machine distribute applier list`);
     }
+    // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
+    registerCmdApplier(logNode, {
+      configDir,
+      self: { uuid: self.uuid, name: self.name },
+      policy: () => network().policy,
+      policyMode: () => network().policyMode,
+      usage,
+      audit: peerAudit,
+      now,
+      nameOf: (uuid) => (uuid === self.uuid ? self.name : (network().directory.find(uuid)?.name ?? uuid)),
+      isKnownMachine: (uuid) => uuid === self.uuid || network().directory.find(uuid) !== undefined,
+      idempotent: () => {
+        try {
+          return readLogSettings(configDir).cmdIdempotent;
+        } catch (e) {
+          // not silent, and the safe side: an alias command left in doubt by a crash is not run twice
+          log(`[warn] log: ${(e as Error).message}. Treating cmdIdempotent as false until it is fixed`);
+          return false;
+        }
+      },
+    });
     options.logAppliers?.(logNode);
     // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
     const appMessages = makeAppMessageDeps({
