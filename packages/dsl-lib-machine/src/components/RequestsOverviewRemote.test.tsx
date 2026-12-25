@@ -293,24 +293,39 @@ describe('key locked (requests-peek: no admin key, no passphrase)', () => {
     await vi.waitFor(() => expect(screen.queryByText(/offline, not asked/)).toBeNull());
   });
 
-  it('the timer never opens the PIN dialog: while the PIN was not given it holds back, says "PIN needed" and the button asks it', async () => {
+  it('viewing never needs the PIN: no "PIN needed" line, no Enter PIN button; a PIN refusal is a failure line per machine and the timer does not reopen the dialog', async () => {
     peekAnswer = () => new Error('Sensitive action cancelled: PIN not entered');
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     render(<RequestsOverview {...props()} />);
-    expect(await screen.findByText(/^PIN needed:/)).toBeInTheDocument();
-    expect(peeks()).toHaveLength(2);
+    await vi.waitFor(() => expect(peeks()).toHaveLength(2));
+    await vi.waitFor(() => expect(screen.getAllByText(/the app-core PIN was not entered, so its requests are not read/)).toHaveLength(2));
+    expect(screen.queryByText(/PIN needed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enter PIN' })).toBeNull();
     await act(async () => {
       vi.advanceTimersByTime(45_000);
     });
     expect(peeks()).toHaveLength(2);
     expect(elevate).not.toHaveBeenCalled();
+    // Refresh (the person's click) asks again, and the rows come.
     peekAnswer = remoteAnswerOf;
     await act(async () => {
-      screen.getByRole('button', { name: 'Enter PIN' }).click();
+      screen.getByRole('button', { name: 'Refresh' }).click();
     });
     await vi.waitFor(() => expect(peeks()).toHaveLength(4));
-    expect(elevate).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(screen.queryByText(/^PIN needed:/)).toBeNull());
+    await findRow('hostname');
+    expect(screen.queryByText(/PIN needed/)).toBeNull();
+  });
+
+  it('with an answering peek the timer keeps reading every 15 s and never asks for the PIN', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    render(<RequestsOverview {...props()} />);
+    await vi.waitFor(() => expect(rowOf('hostname')).toBeDefined());
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await vi.waitFor(() => expect(peeks()).toHaveLength(4));
+    expect(elevate).not.toHaveBeenCalled();
+    expect(screen.queryByText(/PIN needed/)).toBeNull();
   });
 
   it('a machine alone has no wait line about the others', async () => {

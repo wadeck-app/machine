@@ -187,7 +187,8 @@ describe('POST /requests/peek (the daemon asks a peer that lists this machine as
 
   // Protection class: sensitive (the app-core PIN) like /requests/remote, which it replaces while the key is locked: it makes the daemon contact another machine and shows what that machine refused.
   it('is declared sensitive (the PIN of app-core), like the signed list it replaces', () => {
-    expect(routes().get('POST /requests/peek')?.options).toEqual({ effect: 'sensitive' });
+    // Listing needs no PIN (MACH-275, user rule): the peek is a read; the signed pull and everything that changes something stay sensitive.
+    expect(routes().get('POST /requests/peek')?.options).toEqual({ effect: 'read' });
   });
 
   it('refuses a call that does not come from the pages of the module', async () => {

@@ -132,9 +132,9 @@ export const PEER_DEADLINE_MS = 60_000;
 /** Starts the failure text of a peer that did not answer in time (told apart from a failure the module backend reported). */
 export const DEADLINE_FAILURE = 'no answer within';
 
-/** False when the call proves nothing about the app-core PIN: it timed out, or it was refused for the PIN. True when the module backend answered, whatever it said. */
-export function reachedBackend(outcome: RemoteOutcome): boolean {
-  return outcome.ok || (!/PIN|Sensitive action|elevat/i.test(outcome.message) && !outcome.message.startsWith(DEADLINE_FAILURE));
+/** True when the call was refused for the app-core PIN (a route declared sensitive and the PIN dialog was cancelled or not given). */
+export function refusedForPin(outcome: RemoteOutcome): boolean {
+  return !outcome.ok && /PIN|Sensitive action|elevat/i.test(outcome.message) && !outcome.message.startsWith(DEADLINE_FAILURE);
 }
 
 /** One outcome per peer, whatever happens: a failure is the outcome of THAT peer only (its own message), never an exception. */

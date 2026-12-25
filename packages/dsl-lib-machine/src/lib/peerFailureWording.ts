@@ -6,6 +6,7 @@
 //   a wake signal got no answer                        asleep
 //   too old to list its requests                       too-old
 //   does not list this machine as a recipient          needs-key
+//   the app-core PIN was not entered                   pin
 //   the module backend answered with an HTTP error     module
 //   anything else                                      other
 
@@ -32,11 +33,12 @@ export function joinNames(names: string[], max: number = Number.POSITIVE_INFINIT
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-export type PeerFailureKind = 'unreachable' | 'asleep' | 'too-old' | 'needs-key' | 'module' | 'other';
+export type PeerFailureKind = 'unreachable' | 'asleep' | 'too-old' | 'needs-key' | 'pin' | 'module' | 'other';
 
 const HTTP_ANSWER = /^(?:GET|POST|PUT|PATCH|DELETE) \S+ answered \d{3}\b/;
 const TOO_OLD = /too old to list|does not know the requests-(?:peek|list) message/;
 const NEEDS_KEY = /does not list you/;
+const PIN_REFUSED = /Sensitive action|PIN not entered/;
 const UNREACHABLE = /cannot connect to|no address known|^cannot reach /;
 
 export function peerFailureKind(message: string): PeerFailureKind {
@@ -48,6 +50,9 @@ export function peerFailureKind(message: string): PeerFailureKind {
   }
   if (NEEDS_KEY.test(message)) {
     return 'needs-key';
+  }
+  if (PIN_REFUSED.test(message)) {
+    return 'pin';
   }
   // A wake was tried and nothing answered: the only cause that proves a machine asleep or off (a failed connection alone proves nothing).
   if (offlineKindOf(message) === 'asleep') {

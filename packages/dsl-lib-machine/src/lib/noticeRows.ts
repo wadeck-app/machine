@@ -79,11 +79,11 @@ const nextFor = (n: NoticeData): string => {
 
 /**
  * The machines whose stored notices wait for their live answer (MACH-136): while the FIRST read is expected or running, a machine that has not answered yet. Showing
- * its notices now would flash stale rows that its live list then replaces. Nothing is held when no read can happen (`enabled` false, app-core PIN needed), once a read
+ * its notices now would flash stale rows that its live list then replaces. Nothing is held when no read can happen (`enabled` false), once a read
  * went through to the end, or when the whole read failed (`error`): a machine whose own read failed is in `answered` and shows its notices as soon as that is known.
  */
-export function machinesToHold(input: { peers: ReadonlyArray<{ uuid: string }>; enabled: boolean; pinNeeded: boolean; readOnce: boolean; error: string | null; answered: readonly string[] }): ReadonlySet<string> {
-  if (!input.enabled || input.pinNeeded || input.readOnce || input.error !== null) {
+export function machinesToHold(input: { peers: ReadonlyArray<{ uuid: string }>; enabled: boolean; readOnce: boolean; error: string | null; answered: readonly string[] }): ReadonlySet<string> {
+  if (!input.enabled || input.readOnce || input.error !== null) {
     return new Set();
   }
   return new Set(input.peers.map((p) => p.uuid).filter((uuid) => !input.answered.includes(uuid)));

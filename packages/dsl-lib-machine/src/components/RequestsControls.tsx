@@ -19,7 +19,7 @@ export interface RequestsControlsProps {
   onUnlock: () => void;
 }
 
-/** The row of controls above the lists: Refresh, Unlock and the safer mode, and under it the lines about the machines not asked and the PIN. */
+/** The row of controls above the lists: Refresh, Unlock and the safer mode, and under it the line about the machines not asked. */
 export function RequestsControls({ remoteAvailable, peerCount, remoteState, loaded, hasFailures, allowAvailable, saferMode, onUnlock }: RequestsControlsProps) {
   const reads = remoteAvailable && peerCount > 0;
   const skipped = skippedLine(remoteState.skipped);
@@ -45,12 +45,6 @@ export function RequestsControls({ remoteAvailable, peerCount, remoteState, load
           </HorizontalStack>
         )}
       </HorizontalStack>
-      {reads && remoteState.pinNeeded && (
-        <HorizontalStack align="items-center" gap="gap-2">
-          <Text size="sm" tone="muted" text="PIN needed: the page does not read the other machines until the app-core PIN is entered." live />
-          <ButtonAction label="Enter PIN" variant="secondary" onClick={remoteState.enterPin} />
-        </HorizontalStack>
-      )}
       {reads && skipped !== null && <Text size="sm" tone="muted" text={skipped} live />}
     </VerticalStack>
   );

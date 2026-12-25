@@ -7,6 +7,11 @@ const CANNOT = 'cannot reach mac-m2: cannot connect to "mac-m2": 192.0.2.10:7411
 const NO_KEY = 'thinkcentre does not list you as a notice recipient';
 
 describe('peerFailureLines', () => {
+  it('a PIN refusal is never an empty list: the machine keeps a line naming the cause and the fix, with Retry', () => {
+    const [l] = peerFailureLines([{ name: 'laptop', message: 'Sensitive action cancelled: PIN not entered' }], { self: 'yoga6', unlocked: false });
+    expect(l).toMatchObject({ line: 'laptop: the app-core PIN was not entered, so its requests are not read. Press Retry and enter the PIN, or ask the owner of the module route to make listing PIN-free.', retry: true });
+  });
+
   it('an unreachable machine: one plain line and Retry; the cause is the info text', () => {
     const [l] = peerFailureLines([{ name: 'mac-m2', message: CANNOT }], { self: 'yoga6', unlocked: false });
     expect(l).toMatchObject({ line: 'mac-m2 is unreachable: its requests are not shown.', retry: true, cause: CANNOT });

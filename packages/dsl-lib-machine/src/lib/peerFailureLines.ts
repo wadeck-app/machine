@@ -38,6 +38,8 @@ export function peerFailureLines(failures: ReadonlyArray<PeerFailureInput>, ctx:
     } else if (kind === 'asleep') {
       // The cause says a wake signal was sent and nothing answered: that is all it proves.
       out.push({ ...base, line: `${f.name} did not answer a wake signal: it is asleep or off.${shown === undefined ? ' Its requests are not shown.' : ` ${shown.charAt(0).toUpperCase()}${shown.slice(1)}`}`, retry: true, ...(f.uuid === undefined ? {} : { wake: true }) });
+    } else if (kind === 'pin') {
+      out.push({ ...base, line: `${f.name}: the app-core PIN was not entered, so its requests are not read. Press Retry and enter the PIN, or ask the owner of the module route to make listing PIN-free.`, retry: true });
     } else if (kind === 'needs-key') {
       out.push({
         ...base,

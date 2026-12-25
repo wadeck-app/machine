@@ -2,7 +2,7 @@ import { encryptAdminKey, generateSigningKeyPair, keyId, verifyRequestsList } fr
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import type { AllowApi } from './allowFlow.js';
-import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests, reachedBackend, type RemoteOutcome } from './remoteRequestsFlow.js';
+import { elevateForRemote, fetchRemoteRequests, peekRemoteRequests, refusedForPin, type RemoteOutcome } from './remoteRequestsFlow.js';
 import { assertNoPassphraseSent, extensionFor, resetExtensionRouteAfterEach } from './signer/extensionRoute.testUtil.js';
 
 // The remote part of the Requests page without React: the PIN, the encrypted key, the unlock (passphrase), one read-only `requests-list` document signed
@@ -320,12 +320,12 @@ describe('the answer of each peer, and the deadline per peer', () => {
     expect(out[0]).toMatchObject({ ok: true });
     expect(out[1]).toMatchObject({ ok: false });
     expect((out[1] as { message: string }).message).toMatch(/^no answer within \d+ s: .*laptop.*PIN.*Refresh/);
-    expect(reachedBackend(out[1] as RemoteOutcome)).toBe(false);
+    expect(refusedForPin(out[1] as RemoteOutcome)).toBe(false);
   });
 
-  it('reachedBackend: an answer of the backend (even a peer failure) proves the PIN was given; a PIN refusal does not', () => {
+  it('refusedForPin: only a refusal for the app-core PIN counts (a peer failure or an answer does not)', () => {
     const p = { uuid: THINK, name: 'thinkcentre' };
-    expect(reachedBackend({ peer: p, ok: false, message: 'cannot reach thinkcentre: no answer' })).toBe(true);
-    expect(reachedBackend({ peer: p, ok: false, message: 'Sensitive action cancelled: PIN not entered' })).toBe(false);
+    expect(refusedForPin({ peer: p, ok: false, message: 'cannot reach thinkcentre: no answer' })).toBe(false);
+    expect(refusedForPin({ peer: p, ok: false, message: 'Sensitive action cancelled: PIN not entered' })).toBe(true);
   });
 });

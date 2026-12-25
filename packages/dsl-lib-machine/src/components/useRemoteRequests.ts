@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import type { AllowApi } from '../lib/allowFlow.js';
-import { fetchRemoteRequests, peekRemoteRequests, reachedBackend, type RemoteOutcome, type RemotePeer } from '../lib/remoteRequestsFlow.js';
+import { fetchRemoteRequests, peekRemoteRequests, refusedForPin, type RemoteOutcome, type RemotePeer } from '../lib/remoteRequestsFlow.js';
 import { useAdminKey } from './useAdminKey.js';
 
 /** The page pulls the requests of the other machines this often while it is visible, key locked (peek) or unlocked (signed). A peer answers at most 30 of each per minute. */
@@ -43,9 +43,6 @@ export interface RemoteRequests {
   readOnce: boolean;
   /** Machines known offline that the timer did not ask (Refresh asks them). */
   skipped: RemotePeer[];
-  /** The timer holds back: the app-core PIN was never given in this page, and the timer never opens its dialog. `enterPin` does. */
-  pinNeeded: boolean;
-  enterPin: () => void;
   /** A failure of the whole pull (not one of a peer): shown by the page. Null when the last pull went through. */
   error: string | null;
   /** The key held in this page is unlocked now. */
@@ -74,8 +71,10 @@ interface Held {
  * one refuses with the fix (its line is shown, and the Unlock button offers the signed list).
  *
  * Each machine's answer is merged into `loaded` as soon as it comes (the slowest does not hold the others back) and kept until that machine answers again.
- * The timer's pulls never disable Refresh (`pulling` is the person's wait only) and do not ask a machine known offline more than every OFFLINE_RETRY_MS. The timer
- * never opens the app-core PIN dialog: until a pull went through the PIN, it holds back and `pinNeeded` says so.
+ * The timer's pulls never disable Refresh (`pulling` is the person's wait only) and do not ask a machine known offline more than every OFFLINE_RETRY_MS. VIEWING never
+ * needs a secret: the unsigned peek is the default, the signed pull is an upgrade used only when the key is already unlocked. If the module route itself
+ * answers 'PIN needed' (a route declared sensitive), that is the failure line of each machine and the timer stops re-asking (it would reopen the dialog every
+ * 15 s) until the person presses Refresh or Retry; there is no separate PIN state or button on the view path.
  */
 export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | undefined; peers: RemotePeer[]; enabled: boolean; offline?: string[] }): RemoteRequests {
   const { unlocked } = useAdminKey();
@@ -87,7 +86,6 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   const [slow, setSlow] = useState(false);
   const [readOnce, setReadOnce] = useState(false);
   const [skipped, setSkipped] = useState<RemotePeer[]>([]);
-  const [pinNeeded, setPinNeeded] = useState(false);
   const slowTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [error, setError] = useState<string | null>(null);
   // One pull of the timer and one of the person may run at the same time: Refresh is never refused because the timer is waiting for a slow machine.
@@ -101,8 +99,8 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   const latestRun = useRef(0);
   const held = useRef(new Map<string, Held>());
   const lastDialled = useRef(new Map<string, number>());
-  // True once an answer of the module backend proved the app-core PIN was given in this page.
-  const tokenSeen = useRef(false);
+  // True when the last answer of a machine was a refusal of the app-core PIN (route declared sensitive): the timer then waits for the person's Refresh.
+  const pinRefused = useRef(false);
   const lastStart = useRef(0);
   // How the last pull was made (signed with the held key, or the unsigned peek): a change of the key (unlocked or locked elsewhere) pulls the other way at once.
   const lastSigned = useRef(false);
@@ -141,8 +139,10 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     if (before === undefined || before.startedAt <= startedAt) {
       held.current.set(outcome.peer.uuid, { outcome, at: Date.now(), startedAt });
     }
-    if (reachedBackend(outcome)) {
-      tokenSeen.current = true;
+    if (refusedForPin(outcome)) {
+      pinRefused.current = true;
+    } else if (outcome.ok) {
+      pinRefused.current = false;
     }
     publish();
   }, [publish]);
@@ -248,7 +248,6 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
         if (mounted.current) {
           setReadOnce(true);
           setError(null);
-          setPinNeeded(!tokenSeen.current);
         }
       },
       (e: unknown) => {
@@ -271,17 +270,12 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
       return undefined;
     }
     const visible = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden';
-    // `gated`: a tick of the timer. It never opens the app-core PIN dialog: until an answer of the module backend proved the PIN was given in this page it holds back.
-    // (The first pull of the page, and the pull right after an unlock or a lock, are not gated: the person has just acted on the page.)
+    // `gated`: a tick of the timer. It always reads (unsigned peek, no secret), except right after a machine refused for the app-core PIN: the person's Refresh asks again.
     const tick = (gated: boolean): void => {
       if (!visible()) {
         return;
       }
-      if (gated && !tokenSeen.current) {
-        // A pull still running is not "the PIN is missing" yet: the end of that pull says it.
-        if (!inFlightAuto.current && !inFlightAsked.current) {
-          setPinNeeded(true);
-        }
+      if (gated && pinRefused.current) {
         return;
       }
       void pull(null, true).catch(() => undefined);
@@ -301,31 +295,15 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
   }, [input.enabled, unlocked, peersKey, pull]);
 
   const refresh = useCallback(() => {
+    // The person asks again: a PIN refusal no longer holds the timer back.
+    pinRefused.current = false;
     void pull(null, false).catch(() => undefined);
   }, [pull]);
 
   const retry = useCallback((uuid: string) => {
+    pinRefused.current = false;
     void pull(null, false, undefined, false, uuid).catch(() => undefined);
   }, [pull]);
-
-  // The PIN of app-core, on the person's click (never from the timer), then a pull.
-  const enterPin = useCallback(() => {
-    latest.current.api.elevate().then(
-      () => {
-        tokenSeen.current = true;
-        if (mounted.current) {
-          setPinNeeded(false);
-          setError(null);
-        }
-        refresh();
-      },
-      (e: unknown) => {
-        if (mounted.current) {
-          setError((e as Error).message);
-        }
-      },
-    );
-  }, [refresh]);
 
   const unlockAndPull = useCallback(
     (take: () => string | null) => {
@@ -353,5 +331,5 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     [pull],
   );
 
-  return { loaded, pulling, retrying, retry, reading, asked, answered, slow, readOnce, skipped, pinNeeded, enterPin, error, unlocked, refresh, unlockAndPull };
+  return { loaded, pulling, retrying, retry, reading, asked, answered, slow, readOnce, skipped, error, unlocked, refresh, unlockAndPull };
 }

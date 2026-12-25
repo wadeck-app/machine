@@ -566,8 +566,8 @@ export default function register(ctx: ModuleContextLike): void {
 
   // The same section WITHOUT the admin key (D-requests-peek,user rule 'listing needs no passphrase'): nothing is signed in the browser, the daemon asks the peer
   // with the unsigned `requests-peek` frame and the PEER decides from the admin-signed notice-recipients list it holds. Same protection class as /requests/remote
-  // (sensitive: the PIN of app-core), because it makes this machine contact another one and shows what that machine refused; no body signature exists to check,
-  // so only the machine (and the limit) reach the daemon, re-built here.
+  // (read, MACH-275 and the user rule 'viewing never needs a secret': listing must not ask for the app-core PIN; it only reads what the peer answers, changes nothing here
+  // and signs nothing); no body signature exists to check, so only the machine (and the limit) reach the daemon, re-built here.
   ctx.registerRoute(
     'POST',
     '/requests/peek',
@@ -581,7 +581,7 @@ export default function register(ctx: ModuleContextLike): void {
       }
       return remoteListing(reply, 'remoteRequestsPeek', { peer: machine, ...(limit === undefined ? {} : { limit }) });
     },
-    { effect: 'sensitive' },
+    { effect: 'read' },
   );
 
   // MACH-250: the Wake button of a machine that did not answer. The daemon and the page never wake by themselves: this is the click of the person (Wake-on-LAN packets on the network,

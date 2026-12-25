@@ -66,8 +66,8 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   // The countdown of a notice runs from the moment the page got it.
   const noticesFetchedAt = useMemo(() => Date.now(), [notices]);
   // MACH-136: until the first read of a machine ends (live answer or known failure), its stored notices are not shown: the live list would replace them a moment later.
-  const { readOnce, pinNeeded, error: readError, answered } = remoteState;
-  const holdMachines = useMemo(() => machinesToHold({ peers, enabled: remoteAvailable, pinNeeded, readOnce, error: readError, answered }), [peers, remoteAvailable, pinNeeded, readOnce, readError, answered]);
+  const { readOnce, error: readError, answered } = remoteState;
+  const holdMachines = useMemo(() => machinesToHold({ peers, enabled: remoteAvailable, readOnce, error: readError, answered }), [peers, remoteAvailable, readOnce, readError, answered]);
   // The held machines that have something to show once read: the table says it reads them, never that nothing is waiting.
   const holding = useMemo(() => peers.filter((p) => holdMachines.has(p.uuid) && inMachines(chosen, p.uuid) && notices.some((n) => n.machine === p.uuid)).map((p) => p.name), [peers, holdMachines, chosen, notices]);
   const noticeRows = useMemo(() => mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, holdMachines, machines: chosen, allowAvailable: allow?.available === true }), [notices, self?.uuid, loadedMachines, holdMachines, chosen, allow?.available]);

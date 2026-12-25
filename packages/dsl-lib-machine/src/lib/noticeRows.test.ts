@@ -25,15 +25,14 @@ const notice = (over: Partial<NoticeData> = {}): NoticeData => ({
 const merge = (notices: NoticeData[], over: Partial<Parameters<typeof mergeNotices>[0]> = {}) => mergeNotices({ notices, selfUuid: SELF, loadedMachines: new Set(), holdMachines: new Set(), machines: [], allowAvailable: true, ...over });
 
 describe('machinesToHold', () => {
-  const base = { peers: [{ uuid: LAPTOP }, { uuid: THINK }], enabled: true, pinNeeded: false, readOnce: false, error: null, answered: [] as string[] };
+  const base = { peers: [{ uuid: LAPTOP }, { uuid: THINK }], enabled: true, readOnce: false, error: null, answered: [] as string[] };
   it('while the first read is expected or running, every peer that has not answered is held', () => {
     expect([...machinesToHold(base)]).toEqual([LAPTOP, THINK]);
     expect([...machinesToHold({ ...base, answered: [THINK] })]).toEqual([LAPTOP]);
   });
-  it('nothing is held once a read went through, when no read can happen (not enabled, PIN needed) or when the whole read failed', () => {
+  it('nothing is held once a read went through, when no read can happen (not enabled) or when the whole read failed', () => {
     expect(machinesToHold({ ...base, readOnce: true }).size).toBe(0);
     expect(machinesToHold({ ...base, enabled: false }).size).toBe(0);
-    expect(machinesToHold({ ...base, pinNeeded: true }).size).toBe(0);
     expect(machinesToHold({ ...base, error: 'boom' }).size).toBe(0);
   });
 });

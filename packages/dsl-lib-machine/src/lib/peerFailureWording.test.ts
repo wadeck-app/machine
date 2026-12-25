@@ -25,6 +25,12 @@ describe('noteWarning: what a machine says about its own list', () => {
   });
 });
 
+describe('peerFailureKind: a refusal for the app-core PIN', () => {
+  it('is its own kind, told apart from an unreachable machine', () => {
+    expect(peerFailureKind('Sensitive action cancelled: PIN not entered')).toBe('pin');
+  });
+});
+
 describe('peerFailureKind: asleep is only what a wake attempt proves (MACH-250)', () => {
   it('a connection that failed is unreachable, never asleep: nothing says why it did not answer', () => {
     expect(peerFailureKind('cannot reach thinkcentre: cannot connect to "thinkcentre" at 10.0.0.2:4000 (timeout)')).toBe('unreachable');
