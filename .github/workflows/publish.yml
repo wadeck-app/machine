@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
     build-and-test:
+        if: ${{ false }}
         runs-on: ubuntu-latest
         # Without it a hung job runs for 6 hours. TODO(user): the duration of this job is not measured yet; adjust after the first runs.
         timeout-minutes: 20
@@ -161,7 +162,8 @@ jobs:
               run: bash packages/machine-cli/ci/scripts/smoke-packed.sh dist-packages machine "${{ needs.build-packages.outputs.version }}"
 
     publish:
-        needs: [build-and-test, packed-smoke, build-packages]
+        # Tests removed from the publish path by the user (2026-12-25, speed). build-and-test is switched off below (if false); restore it here and there to gate again.
+        needs: [packed-smoke, build-packages]
         # Only main publishes: a pull request, or a dispatch on a branch or a tag, must not.
         if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
         runs-on: ubuntu-latest
