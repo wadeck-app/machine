@@ -97,10 +97,10 @@ Commands:
   send <machine> <topic> --stdin|--file <f>  send an application message to one machine (kept until it acknowledges)
   outbox [flush]                     the messages sent and not yet acknowledged; flush sends the due ones again
   inbox [ack <id>]                   the messages received from other machines; ack removes one once handled
-  distribute note add <text>|list    add a note replicated in order on every machine; distribute result <id> checks a command
+  distribute note add <text>|list    add a note replicated in order on every machine; result <id> checks one
   distribute tally incr [--by n]|reset|show    second demo tool: a replicated counter
-  distribute submit --topic <t> --args-file <f>  submit a JSON object to the applier of a tool (see tool-applier-contract.md)
-  distribute applier add|list|remove|check   register, list, remove, check the local executable that applies a topic (log-appliers.json)
+  distribute submit --topic <t> --args-file <f>  submit a JSON object to the applier of a tool
+  distribute applier add|list|remove|check   register, list, remove, check the local program applying a topic
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions

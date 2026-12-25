@@ -1,6 +1,6 @@
 # Tool applier contract
 
-Status: built 2026-12-25 (`packages/machine-cli/src/log/externalAppliers.ts`). Audience: the author of a tool (task, flow, queue) in another program. Vocabulary and guarantees of the wrapper: `wrapper-contract.md`; this file is the process-level contract.
+Status: sections 1-8 built 2026-12-25 (section 9 = PROPOSED delta, not built) (`packages/machine-cli/src/log/externalAppliers.ts`). Audience: the author of a tool (task, flow, queue) in another program. Vocabulary and guarantees of the wrapper: `wrapper-contract.md`; this file is the process-level contract.
 
 ## 1. What the tool receives
 
@@ -72,3 +72,46 @@ The tool topic needs NO message right: only the seven log topics have handlers (
 - LIMIT (verified in code): `origin` is NOT authenticated. The proposer is authenticated (the ballot names the sender, `logService.ts:316,323`), but the command carries its own `origin` string and the voters only check that it names a registered machine (`logService.ts:186`); no signature of the origin is checked (the `checkCommand` hook does no signature check, command signatures are not built). So any enrolled machine allowed to send the log topics can submit or relay a command with ANOTHER machine as `origin`. Do not use `origin` for authorization (claims, leases, rights) until command signatures exist (follow-up).
 - No retry of a failed run and no per-topic cursor: the cursor advances after a failure too (the log service records it as failed and goes on). A tool that must never skip a command has to stop the daemon itself, which this version does not support.
 - No replay of past commands to a tool installed later.
+
+## 9. Delta D-LOG-12: replicate the alias command (PROPOSED 2026-12-25, not built)
+
+Decision of the user (2026-12-25): `distribute` replicates OS-independent alias commands in the same order on every machine; the alias commands and allow requests come from the wrapper plugin of each tool, never from the tool or from `machine`. Sections 1 to 8 describe the built low-level path (topic + JSON args + one executable per topic); it stays valid and becomes the low-level form. Everything below is the design to build; `machine` knows no tool.
+
+### 9.1 What changes (least change, existing machinery)
+
+| Item | Rule |
+|---|---|
+| Replicated unit | a command TEXT with resolved values, e.g. `<@queue> push build.done --stdin`, plus an optional stdin body. The text carries typed values, never a path. Submit: `machine distribute run <alias command...> [--stdin]` (new verb) |
+| Resolution | each node expands `<@name>` with ITS OWN signed alias table (`command-aliases.md`: per target machine, one text per OS), then matches the expanded line against ITS OWN allow list with `entryMatches` (same code as `machine run`), then launches it with the existing launch path (no shell unless the entry says so) |
+| Caller identity for the allow check | the PROPOSER (authenticated by the ballot), looked up in the peer list of this node; never `origin` (not authenticated) |
+| Not allowed here | recorded as `skipped(not allowed here)` on that node, with the fix (`machine admin allow ...`); the log goes on. Replicated state of a tool can diverge when nodes differ in policy: the plugin must install the same entries everywhere (9.3) |
+| Context for the tool | environment variables, set by `machine`, never part of the replicated text: `MACHINE_LOG_INDEX`, `MACHINE_LOG_PROPOSAL_ID`, `MACHINE_LOG_AT`, `MACHINE_LOG_ORIGIN`, `MACHINE_LOG_PROPOSER` (new, authenticated), `MACHINE_LOG_SELF`. Today's JSON on stdin stays for `log-appliers.json` executables only; for an alias command stdin is the replicated body, nothing else |
+| Result | exit code 0 = done; non-zero = failed with the first line of stderr (200 chars); timeout = killed, failed. No JSON protocol: the tool's own CLI is the applier |
+| Existing verbs | `submit --topic --args-file` and `applier add|list|remove|check` stay (low-level, tools that want a JSON protocol). Topics of `log-appliers.json` and alias commands do not collide: alias commands use the internal topic `cmd` (refused as an applier topic) |
+
+### 9.2 Answers to the queue-owner (a-f) and task-owner (1-7)
+
+| Question | Answer |
+|---|---|
+| (a) no native binary; node + script | Fits the alias model: alias text is free signed text, so `<@queue>` = `C:/Program Files/nodejs/node.exe C:/.../queue.js` on Windows and a `node` path + `queue.js` on Linux/macOS, one text per OS per node (`command-aliases.md` section 2). The `log-appliers.json` path (section 5) takes an absolute node.exe in `command` and the script in `args` too, on every OS |
+| (2) path changes at each `task cli update` | `machine` cannot resolve a program (non-goal of `command-aliases.md`). The alias text is signed: a changed bundle path means a new signed alias (admin passphrase) on every node. The tool must expose ONE stable launcher path that its updater keeps pointing at the current bundle; this is the tool's job, not `machine`'s. UNVERIFIED that task/queue can offer one |
+| (b) atomic dedupe | Exactly-once cannot be had for an external process: the crash window (tool done, position not saved) is real. Each alias entry / applier declares `idempotent: true` (re-run after a crash, audit `log.apply.retry`, the tool dedupes on `MACHINE_LOG_PROPOSAL_ID`) or `false` (never re-run: recorded `failed: outcome unknown after a crash` with the fix). So "may duplicate after a crash" is allowed only when the plugin declares it; a push-like effect should use the proposal id as the event id |
+| (c) size, queue payloads up to 64 KiB | Hard limit: payload 16 KiB before sealing, setting `log.maxCommandBytes` (default 6000), stdin to the tool 32 KiB, output 4096, timeout 30 s per tool (settings). 64 KiB does not fit. By reference (id + hash in the command, bytes carried elsewhere) is UNDESIGNED (O-5): until then the plugin refuses an over-size body loudly. Not built, not promised |
+| (d), (5) origin | Not authenticated (section 8). `MACHINE_LOG_PROPOSER` is, and is what the allow check uses |
+| (e), (1) how the plugin declares aliases and allow requests | Real mechanism TODAY: none for aliases (the admin signs them by hand: `machine admin alias`), and a printed `machine batch-allow --manifest` for allow entries (queue prints one, task prints one entry). `distribute` adds NO new mechanism: the plugin of a tool PRINTS (a) its alias definitions (name, one text per OS) and (b) its allow manifest (typed templates such as `<@queue> push <e:name(dot)> --stdin`), the admin applies them with the existing `machine admin alias` and `machine batch-allow` on EVERY node, once per (target, proposer) pair. Machine reads nothing from the plugin. Cost: N machines = N x (N-1) allow lists; a "same entries for every peer" shortcut does not exist (not built) |
+| (3) project identity | `machine` offers nothing: the log has opaque commands. The replicated name of a project is the plugin's business (put it in the command text/args, for example the project key); the same name must resolve to a local project on every node. A node without that project: its apply fails there (`failed: unknown project <name>`, per-node result) and the log goes on; no later repair, no replay |
+| (4) catch-up, snapshot | No snapshot, no compaction. A new or long-off node fetches EVERY decided entry from index 1 page by page from a reachable peer (`log-fetch`, `catchUpFrom`, read in code, not run on a real new node) and applies them in order: the alias, the allow entries and the message rights MUST be in place BEFORE its first catch-up, otherwise those entries are recorded failed/skipped and are not retried. A project that already has tasks is not imported: only commands after it are replicated, existing tasks stay local unless the plugin submits them as commands |
+| (f) rights, join | Confirmed: no replay to a late applier, one global cursor, rights by hand per receiver. A joining machine needs: enrolment, the 7 log topics in the rights manifest (`message-rights set --file`), its alias table, the allow entries for every proposer, then its daemon started |
+| (6) | 16 KiB per command, attachments by reference undesigned (see (c)) |
+| (7) emit-once of outside effects | `self == origin` is NOT safe (origin is forgeable and the origin machine may be off while the others apply). Right rule: every node applies the replicated state; an outside effect runs on the node(s) named in the command itself (a `target` value in the replicated text, compared to this node by the tool) or on every node, idempotent on `MACHINE_LOG_PROPOSAL_ID`. If "the proposer does it" is wanted, compare `MACHINE_LOG_SELF` with `MACHINE_LOG_PROPOSER` |
+
+### 9.3 Where the plugin lives
+
+NOT found in any repo read: `task` has an internal `TaskWire` adapter (`task-service/src/distribute/`, `TASK_TRANSPORT=distribute` refuses "not implemented", `task/CLAUDE.md:162`); `queue` has `packages/plugin-remote` (`queue remote manifest`, `docs/remote.md`). Neither declares aliases. The only per-tool code that exists is in the tool's own repo, so the plugin is each tool's owner's work in that repo (task-owner for task, queue-owner for queue); `machine` provides only the generic parts above. Contradiction with `wrapper-contract.md` (v5): its `submit(alias command + typed args)`, handler `{alias, args, targets}` and "tool registers a handler" describe a typed-args model that is NOT what 9.1 builds; section 1 and 2 of that file must be rewritten when 9.1 is built.
+
+### 9.4 Build list (in order, each with its test first)
+
+1. `machine distribute run <alias command...> [--stdin]` + internal topic `cmd` in the command; size check at submit.
+2. Apply path: expand with the node's alias table, `entryMatches` against the proposer's peer list, launch, the 6 environment variables, `idempotent` flag, result mapping.
+3. `MACHINE_LOG_PROPOSER` in the stdin JSON of section 1 as well.
+4. Update `wrapper-contract.md`, section 6 here, and the help text.
