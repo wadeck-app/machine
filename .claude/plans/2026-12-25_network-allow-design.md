@@ -1,6 +1,6 @@
 # MACH-282: one admin signature per tool for the whole network
 
-Status: option B implemented (`machine admin allow-set-all`, `packages/machine-cli/src/adminAllowSetAll.ts`). Deviations: no core `planNetworkSet` (the pure steps reuse `planSetEntries`/`nextPolicyBodyMany`, entry building lives in the CLI); no `--sign-on-copy` and no `--out-dir` (an unreadable machine is skipped with the fix); `--check` uses the copies held here, no passphrase; this machine is a target by default. Spec: `tool-applier-contract.md` section 12. Not done: work package 3 (`allow-set-request.md`, `distribution.md`).
+Status: option B implemented (`machine admin allow-set-all`, `packages/machine-cli/src/adminAllowSetAll.ts`). Deviations: no core `planNetworkSet` (the pure steps reuse `planSetEntries`/`nextPolicyBodyMany`, entry building lives in the CLI); no `--sign-on-copy` and no `--out-dir` (an unreadable machine is skipped with the fix); `--check` uses the copies held here, no passphrase; this machine is a target by default. `--alias-defs <file|->` (per-machine alias definitions, user correction) added: replaces the manifest `aliases` per machine, so per-OS paths need no per-OS manifest. Spec: `tool-applier-contract.md` section 12. Not done: work package 3 (`allow-set-request.md`, `distribution.md`).
 
 ## Findings (facts)
 

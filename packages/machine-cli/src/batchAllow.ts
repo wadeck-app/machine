@@ -69,12 +69,12 @@ function decode(bytes: Buffer): ManifestText {
   }
 }
 
-export async function readManifest(source: string, io: CommandContext['io']): Promise<ManifestText> {
+export async function readManifest(source: string, io: CommandContext['io'], flag = '--manifest'): Promise<ManifestText> {
   if (source === '-') {
     // A terminal has no manifest to give: say so instead of waiting for typed input. An injected reader (tests) is never a terminal unless said.
     const tty = io.stdinIsTty ?? (io.readStdin === undefined && process.stdin.isTTY === true);
     if (tty) {
-      return { ok: false, kind: 'usage', message: '--manifest - reads the standard input of this command, but it is a terminal.', fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'pipe the manifest, or give a file with --manifest manifest.json' };
+      return { ok: false, kind: 'usage', message: `${flag} - reads the standard input of this command, but it is a terminal.`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'pipe the manifest, or give a file with --manifest manifest.json' };
     }
     const bytes = await (io.readStdin ?? readProcessStdin)();
     if (bytes.length > MANIFEST_MAX_BYTES) {
@@ -86,11 +86,11 @@ export async function readManifest(source: string, io: CommandContext['io']): Pr
   try {
     const stat = statSync(source);
     if (!stat.isFile()) {
-      return { ok: false, kind: 'usage', message: `--manifest ${source}: it is not a file.`, fix: 'machine batch-allow <machine> --manifest manifest.json --check', detail: 'give a file, or - for the standard input' };
+      return { ok: false, kind: 'usage', message: `${flag} ${source}: it is not a file.`, fix: 'machine batch-allow <machine> --manifest manifest.json --check', detail: 'give a file, or - for the standard input' };
     }
     size = stat.size;
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'check the path, or pipe the manifest with --manifest -' };
+    return { ok: false, kind: 'usage', message: `${flag} ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check', detail: 'check the path, or pipe the manifest with --manifest -' };
   }
   // The size is known before the read: a file of any size never fills the memory of this command.
   if (size > MANIFEST_MAX_BYTES) {
@@ -99,7 +99,7 @@ export async function readManifest(source: string, io: CommandContext['io']): Pr
   try {
     return decode(readFileSync(source));
   } catch (e) {
-    return { ok: false, kind: 'usage', message: `--manifest ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check' };
+    return { ok: false, kind: 'usage', message: `${flag} ${source}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}).`, fix: '<tool> remote manifest | machine batch-allow <machine> --manifest - --check' };
   }
 }
 

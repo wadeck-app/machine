@@ -1,5 +1,6 @@
 import {
   adminTargetModeVerdict,
+  aliasProgramProblem,
   aliasesToSign,
   checkPolicySize,
   effectiveTable,
@@ -18,6 +19,7 @@ import {
   type SetEntryPlan,
 } from '@wadeck-app/machine-core';
 import { msysGuard } from './msysGuard.js';
+import { readPolicyRecord } from './policyRecord.js';
 import { adminEditBase, chooseTargetShell, policyPendingFile, ShellChoiceError, type AdminEditBase } from './adminAllow.js';
 import { readManifest } from './batchAllow.js';
 import { readVerifiedBase, type SessionRunner } from './editBase.js';
@@ -49,6 +51,8 @@ export interface AllowSetAllOptions {
   manifest: string;
   /** References to name (default: this machine and every trusted machine). */
   machines?: string[] | undefined;
+  /** `--alias-defs` JSON: the alias definitions of EACH machine (they replace the `aliases` of the manifest, so the commands are the same everywhere and each path is local). */
+  aliasDefs?: string | undefined;
   lifetime: LifetimeInput;
   /** Validate and show the plan from the copies held here: no unlock, no connection, nothing signed. */
   check: boolean;
@@ -123,9 +127,36 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number): Verdict
   return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed') };
 }
 
+/** `--alias-defs`: `{ "<machine>": [{ name, text }] }`; a name that is not a trusted machine (or this one) is refused (a typo would silently leave a machine without its definition). */
+function parseAliasDefs(text: string, names: string[]): Record<string, unknown> {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`--alias-defs is not valid JSON (${(e as Error).message}): write { "<machine>": [ { "name": "flow", "text": "/opt/bin/flow" } ] }. Nothing was signed`);
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new Error('--alias-defs must be a JSON object { "<machine>": [ { "name": ..., "text": ... } ] }. Nothing was signed');
+  const unknown = Object.keys(doc).filter((k) => !names.includes(k));
+  if (unknown.length > 0) throw new Error(`--alias-defs names ${unknown.map((k) => JSON.stringify(k)).join(', ')}, not a trusted machine (${names.join(', ')}): write the names that \`machine list\` prints. Nothing was signed`);
+  return doc as Record<string, unknown>;
+}
+
+/** The manifest with the definitions of ONE machine as its `aliases` (replacing the ones it carried): the manifest validator then checks them, as for any manifest. */
+function withAliases(manifest: string, mine: unknown): string {
+  let doc: unknown;
+  try {
+    doc = JSON.parse(manifest);
+  } catch {
+    // Not JSON: parseManifest names the problem.
+    return manifest;
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return manifest;
+  const { aliases: _replaced, ...rest } = doc as Record<string, unknown>;
+  return JSON.stringify(mine === undefined ? rest : { ...rest, aliases: mine });
+}
+
 /** Phase 1, offline: the machine, its shell and the manifest read with it. A bad manifest or lifetime fails the whole command (the same for every machine), before any passphrase. */
-function prepareRow(configDir: string, ref: string, o: AllowSetAllOptions, first: boolean): Row {
-  const base = adminEditBase(configDir, ref, o.now(), { deferRemote: !o.check });
+function prepareRow(configDir: string, ref: string, base: AdminEditBase, defs: Record<string, unknown> | undefined, o: AllowSetAllOptions, first: boolean): Row {
   const row: Row = { ref, base };
   let shell;
   try {
@@ -134,8 +165,19 @@ function prepareRow(configDir: string, ref: string, o: AllowSetAllOptions, first
     if (!(e instanceof ShellChoiceError)) throw e;
     return { ...row, verdict: skip(e.cause, e.fix) };
   }
-  const parsed = parseManifest(o.manifest, shell);
-  if (!parsed.ok) throw new Error(`manifest not valid (read for the shell "${shell}" of ${base.target.name}): ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((x) => `  - ${formatManifestError(x)}`).join('\n')}\nNothing was signed`);
+  const name = base.target.name;
+  const parsed = parseManifest(defs === undefined ? o.manifest : withAliases(o.manifest, defs[name]), shell);
+  if (!parsed.ok) throw new Error(`manifest not valid (read for the shell "${shell}" of ${name}${defs === undefined ? '' : ` with its --alias-defs`}): ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((x) => `  - ${formatManifestError(x)}`).join('\n')}\nNothing was signed`);
+  if (defs !== undefined) {
+    // The definitions of THIS machine are all there is: the program of each can match (the rule of `cmd-alias set`), and every alias the entries use has one, here or already on the machine.
+    for (const d of parsed.manifest.aliases ?? []) {
+      const why = aliasProgramProblem(d.text);
+      if (why !== undefined) throw new Error(`--alias-defs ${name}: <@${d.name}>: ${why}. Nothing was signed`);
+    }
+    const known = (base.toSelf ? base.current : readPolicyRecord(configDir, base.target.uuid, base.pin.adminPublicKey)?.body)?.aliases ?? [];
+    const missing = [...new Set(parsed.manifest.entries.flatMap((e) => e.aliases ?? []))].filter((n) => ![...(parsed.manifest.aliases ?? []), ...known].some((d) => d.name === n));
+    if (missing.length > 0) return { ...row, verdict: skip(`the entries use ${missing.map((n) => `<@${n}>`).join(', ')} and --alias-defs gives ${name} no definition (the last policy held here has none either)`, `add "${name}": [${missing.map((n) => `{"name":"${n}","text":"<path on ${name}>"}`).join(',')}] to --alias-defs (or \`machine admin cmd-alias set ${name} ${missing[0]} "<text>"\`), then \`${RERUN(name)}\``) };
+  }
   const lifetimes = parsed.manifest.entries.map((entry) => {
     const life = setEntryLifetime(entry, o.lifetime);
     if (!life.ok) throw new Error(life.message);
@@ -173,8 +215,11 @@ function reviewLines(row: Row, now: number): string[] {
 
 export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Promise<AllowSetAllResult> {
   const now = o.now();
-  const refs = [...new Set(o.machines ?? [exportMachineInfo(configDir).name, ...loadNetwork(configDir, now).directory.machines().map((m) => m.name)])];
-  const rows = refs.map((ref, i) => prepareRow(configDir, ref, o, i === 0));
+  const trusted = [exportMachineInfo(configDir).name, ...loadNetwork(configDir, now).directory.machines().map((m) => m.name)];
+  const refs = [...new Set(o.machines ?? trusted)];
+  const bases = refs.map((ref) => adminEditBase(configDir, ref, now, { deferRemote: !o.check }));
+  const defs = o.aliasDefs === undefined ? undefined : parseAliasDefs(o.aliasDefs, trusted);
+  const rows = refs.map((ref, i) => prepareRow(configDir, ref, bases[i] as AdminEditBase, defs, o, i === 0));
   const needsRead = !o.check && rows.some((r) => r.verdict === undefined && !r.base.toSelf);
 
   // Phase 2: ONE unlock (it signs every read and every policy), then the base of every machine and its plan.
@@ -295,11 +340,15 @@ export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (
     if (read.kind === 'usage') return usageFail(ctx, problem(read.message, read.fix.replace('batch-allow <machine>', 'admin allow-set-all'), read.detail));
     return fail(`manifest not valid: ${(read.errors ?? []).map((e) => formatManifestError(e)).join('; ') || read.message}. Nothing was signed`);
   }
+  if (args.aliasDefs === '-' && args.manifest === '-') return usageFail(ctx, problem('--manifest - and --alias-defs - both read the standard input.', 'machine admin allow-set-all --manifest - --alias-defs defs.json', DETAIL));
+  const defs = args.aliasDefs === undefined ? undefined : await readManifest(args.aliasDefs, io, '--alias-defs');
+  if (defs !== undefined && !defs.ok) return usageFail(ctx, problem(defs.message, 'machine admin allow-set-all --manifest <file|-> --alias-defs defs.json --check', 'defs.json is { "<machine>": [ { "name": "flow", "text": "<path on that machine>" } ] }'));
   const say = args.json ? io.stderr : io.stdout;
   try {
     const result = await allowSetAll(configDir, {
       manifest: read.text,
       machines,
+      aliasDefs: defs?.text,
       lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
       check: args.check,
       allowMsysPaths: args.allowMsysPaths === true,

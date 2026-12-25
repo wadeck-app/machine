@@ -131,6 +131,8 @@ export interface Parsed {
   manifest?: string;
   /** `machine admin allow-set-all --machines a,b`: the machines to allow on (default: every trusted machine, this one included). */
   machines?: string;
+  /** `machine admin allow-set-all --alias-defs <file|->`: the alias definitions of each machine (JSON `{ "<machine>": [ { name, text } ] }`). */
+  aliasDefs?: string;
   /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>` (allow-set-request.md, slice 1). */
   batchStatus?: true;
   withdraw?: string;

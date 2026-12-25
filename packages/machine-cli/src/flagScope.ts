@@ -63,6 +63,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   const adminAllow = command === 'admin' && rest[0] === 'allow';
   const adminAllowSet = command === 'admin' && rest[0] === 'allow-set';
   const adminAllowSetAll = command === 'admin' && rest[0] === 'allow-set-all';
+  if (args.aliasDefs !== undefined && !adminAllowSetAll) {
+    return p('--alias-defs only applies to `machine admin allow-set-all`.', `machine admin allow-set-all --manifest <file|-> --alias-defs ${args.aliasDefs}`, 'the alias definitions of each machine: the commands are the same everywhere, the path of each program is local');
+  }
   if (args.machines !== undefined && !adminAllowSetAll) {
     return p('--machines only applies to `machine admin allow-set-all`.', `machine admin allow-set-all --manifest <file|-> --machines ${args.machines}`, 'the machines the manifest is allowed on (default: every trusted machine)');
   }

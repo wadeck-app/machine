@@ -21,7 +21,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                                     "orch logs <job:name> --tail <n:int(1,500)>" allows values of a type, --times/--for/--until limit it)
     machine requests <machine>                      also lists the SETS of commands callers asked for (machine batch-allow), one block per set
     machine admin allow-set <machine> <set-id> --entries 1,3 [--aliases flow] | --all-entries | --aliases flow | --deny   sign the entries and/or proposed aliases you pick in ONE policy, or refuse the whole set
-    machine admin allow-set-all --manifest <file|-> [--machines a,b] [--for 30d] [--check]   the manifest of a tool on SEVERAL machines: one passphrase, one review, one policy per machine (one manifest per OS family)
+    machine admin allow-set-all --manifest <file|-> [--machines a,b] [--alias-defs <file|->] [--for 30d] [--check]   the manifest of a tool on SEVERAL machines: one passphrase, one review, one policy per machine; --alias-defs gives each machine the path of its programs
     machine allowed <machine>                       what is allowed there per the policy signed here, and what is blocked (read-only)
     machine admin block <machine> -- <command>      refuse a command at once whatever the allow lists say, never held (--reason <text> tells the caller why, --remove
                                                     withdraws it and WIDENS what runs; a typed template blocks the values of a type)

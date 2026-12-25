@@ -206,7 +206,7 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow-set-all',
-        usage: 'allow-set-all --manifest <file|-> [--machines <a,b,...>] [--times <n> | --for <duration> | --until <date>] [--check]',
+        usage: 'allow-set-all --manifest <file|-> [--machines <a,b,...>] [--alias-defs <file|->] [--times <n> | --for <duration> | --until <date>] [--check]',
         text: 'allow the commands of a tool manifest (batch-allow manifest v1) on SEVERAL machines: ONE passphrase, ONE review that names every machine and every entry that changes on it, then one policy per machine, each signed on its own base and sent like `admin allow-set` does',
         options: [
           '--manifest <file|->   the JSON a tool prints (`<tool> remote manifest | machine admin allow-set-all --manifest -`); the entries and aliases go to the default list and the alias table of EACH machine',
@@ -216,7 +216,8 @@ const GROUPS: GroupHelp[] = [
           'skipped   a machine in mode local (decide the manifest ON it: `machine batch-allow <machine> --manifest <file>` then `machine policy allow-set`), or that cannot be read (start it, then run again with --machines), is listed with its fix and never signed on a guess; the exit code is 1',
           'own list   a machine that holds an own list for some peer applies the entries to the default list only: that peer is named as NOT affected (allow it with `machine policy allow --peer` there)',
           'result   one line per machine: installed, queued (signed, applies when the machine is online), already allowed, skipped or failed with cause and fix; exit 0 only when none is skipped or failed',
-          'one OS family   the manifest has ONE alias table for every machine: give one manifest per OS family and name its machines with --machines',
+          '--alias-defs <file|->   JSON { "<machine>": [ { "name": "flow", "text": "<path on that machine>" } ] }: the entries are the same everywhere, each machine gets ITS definitions (they replace the manifest aliases; same rules as `admin cmd-alias set`, shown in full on the review). A machine that uses an alias with no definition is skipped before the passphrase; a name that is not a trusted machine is an error',
+          'per OS   without --alias-defs the manifest alias table is the same text for every machine; the manifest has no per-OS field',
         ],
         examples: ['machine admin allow-set-all --manifest manifest.json --check', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server --for 30d'],
       },

@@ -279,6 +279,16 @@ describe('machine admin allow-set-all: the command', () => {
     expect(existsSync(join(a, 'policies', `${uuid(b)}.pending.json`))).toBe(false);
   });
 
+  it('--alias-defs <file>: read, and each machine is checked with its own definitions (--check shows the skipped one with its fix)', async () => {
+    const defsFile = join(root, 'defs.json');
+    writeFileSync(defsFile, JSON.stringify({ laptop: [{ name: 'flow', text: '/opt/bin/flow' }] }));
+    const r = await cli(a, ['admin', 'allow-set-all', '--manifest', file(), '--alias-defs', defsFile, '--check', '--machines', 'laptop,server', '--json']);
+    expect(r.code, r.err).toBe(0);
+    const doc = JSON.parse(r.out) as { machines: Array<{ name: string; state: string; fix?: string }> };
+    expect(doc.machines.map((m) => [m.name, m.state])).toEqual([['laptop', 'planned'], ['server', 'skipped']]);
+    expect(doc.machines[1]?.fix).toContain('"server"');
+  });
+
   it('without --manifest: a usage failure with the command to run', async () => {
     const r = await cli(a, ['admin', 'allow-set-all', '--check']);
     expect(r.code).not.toBe(0);
@@ -293,5 +303,54 @@ describe('machine admin allow-set-all: the command', () => {
     expect(doc.kind).toBe('allow-set-all');
     expect(doc.checked).toBe(true);
     expect(doc.machines.map((m) => m.name)).toEqual(['laptop', 'server']);
+  });
+});
+
+describe('machine admin allow-set-all --alias-defs: the same commands everywhere, the definition of each alias per machine', () => {
+  const defs = (over: Record<string, unknown> = {}): string =>
+    JSON.stringify({ laptop: [{ name: 'flow', text: 'C:/Tools/flow.exe' }], server: [{ name: 'flow', text: '/opt/bin/flow' }], tablet: [{ name: 'flow', text: '/usr/local/bin/flow' }], ...over });
+
+  it('installs the SAME entries on three machines with the definition of EACH machine in its alias table (replacing the manifest one), shown in full, one passphrase', async () => {
+    const { run, call } = setup({ machines: ['laptop', 'server', 'tablet'], aliasDefs: defs() });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'installed', tablet: 'installed' });
+    expect(run.prompts).toHaveLength(1);
+    const textOf = (dir: string): string | undefined => run.signed.find((s) => s.body.target === uuid(dir))?.body.aliases?.find((x) => x.name === 'flow')?.text;
+    expect([textOf(b), textOf(c), textOf(d)]).toEqual(['C:/Tools/flow.exe', '/opt/bin/flow', '/usr/local/bin/flow']);
+    for (const s of run.signed) expect(s.body.defaults.map((x) => x.command ?? x.template)).toEqual(expect.arrayContaining(['flow status', '<@flow> sbx']));
+    for (const text of ['C:/Tools/flow.exe', '/opt/bin/flow', '/usr/local/bin/flow']) expect(screen(run)).toContain(`+ alias <@flow> = ${text}`);
+  });
+
+  it('a machine that uses an alias with no definition (none in --alias-defs, none held here) is refused with the fix BEFORE the passphrase; the others go on', async () => {
+    const { run, call } = setup({ machines: ['laptop', 'tablet'], aliasDefs: defs({ tablet: undefined }) });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', tablet: 'skipped' });
+    const tablet = r.machines.find((m) => m.name === 'tablet');
+    expect(tablet?.cause).toMatch(/<@flow>[^\n]*--alias-defs/);
+    expect(tablet?.fix).toContain('"tablet"');
+    expect(run.sessions['tablet']?.sessions).toBe(0);
+    expect(run.signed.map((s) => s.body.target)).not.toContain(uuid(d));
+    // Only that machine: no passphrase is asked at all.
+    const alone = setup({ machines: ['tablet'], aliasDefs: defs({ tablet: undefined }) });
+    await alone.call();
+    expect(alone.run.prompts).toHaveLength(0);
+  });
+
+  it('a name that is not a machine of the command fails BEFORE the passphrase, naming it', async () => {
+    const { run, call } = setup({ machines: ['laptop'], aliasDefs: defs({ ghost: [{ name: 'flow', text: '/x/flow' }] }) });
+    await expect(call()).rejects.toThrow(/"ghost"/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('a program path that can never match (a space) is refused BEFORE the passphrase, with the link to create', async () => {
+    const { run, call } = setup({ machines: ['laptop'], aliasDefs: defs({ laptop: [{ name: 'flow', text: 'C:/Program Files/Flow/flow.exe' }] }) });
+    await expect(call()).rejects.toThrow(/laptop[\s\S]*flow[\s\S]*mklink/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('a definition that is not a valid alias is refused by the manifest rules, naming the machine', async () => {
+    const { run, call } = setup({ machines: ['laptop'], aliasDefs: defs({ laptop: [{ name: 'Bad Name', text: '/x/flow' }] }) });
+    await expect(call()).rejects.toThrow(/laptop/);
+    expect(run.prompts).toHaveLength(0);
   });
 });

@@ -118,7 +118,7 @@ Commands:
   admin alias set|rm|list|send       network aliases (box = thinkcentre)
   admin allow <machine> -- <command>   allow one command (typed template, --times/--for/--until)
   admin allow-set <machine> <set-id>   decide a set of commands a caller asked for
-  admin allow-set-all --manifest <file>  one manifest on several machines: one passphrase, one review
+  admin allow-set-all --manifest <file> [--alias-defs <file>]  a manifest on several machines, one review
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
@@ -295,6 +295,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
     else if (a === '--manifest') out.manifest = valueOf('--manifest');
     else if (a === '--machines') out.machines = valueOf('--machines');
+    else if (a === '--alias-defs') out.aliasDefs = valueOf('--alias-defs');
     else if (a === '--status') out.batchStatus = true;
     else if (a === '--withdraw') out.withdraw = valueOf('--withdraw');
     else if (a === '--ttl') out.ttl = valueOf('--ttl');
