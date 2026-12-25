@@ -1,0 +1,297 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { SignedPolicy } from '@wadeck-app/machine-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { allowSetAll, type AllowSetAllOptions } from './adminAllowSetAll.js';
+import { updateConnection } from './connectionsStore.js';
+import type { DistributionReport } from './distribute.js';
+import { readMachine } from './identity.js';
+import { recordInstalled } from './policyRecord.js';
+import { cli, fakeTarget, ok, policyAnswer, provision, targetHoldingCache, type FakeTarget } from './testing.js';
+
+// `machine admin allow-set-all` (MACH-282, option B): ONE unlock, ONE review of every machine, N independently signed policies. Fakes only: the machines are files in a
+// temp folder, the targets answer the policy read through fakeTarget and the delivery is injected (no relay, no daemon, no terminal).
+
+const MANIFEST = {
+  v: 1,
+  name: 'task remote',
+  tool: 'task 2026.12.1',
+  aliases: [{ name: 'flow', text: '/opt/bin/flow' }],
+  entries: [
+    { id: 'flow-status', text: 'flow status', times: 5 },
+    { id: 'flow-show', text: 'flow show <flowId:name> --json', for: '30d' },
+    { id: 'flow-alias', text: '<@flow> sbx', for: '30d' },
+  ],
+};
+
+let root: string;
+let a: string;
+let b: string;
+let c: string;
+let d: string;
+let e: string;
+let passphrase: string;
+const uuid = (dir: string): string => readMachine(dir).uuid;
+const now = (): number => Math.floor(Date.now() / 1000);
+
+/** A machine that the admin machine trusts (a registration it signed and imported), initialized with `name`. */
+async function addMachine(dir: string, name: string, info: string): Promise<void> {
+  const prompt = async () => passphrase;
+  await ok(dir, ['init', '--name', name]);
+  await ok(dir, ['peer', 'info', '--out', join(root, `${info}-info.json`)]);
+  await ok(a, ['admin', 'register', join(root, `${info}-info.json`), '--out', join(root, `for-a-${info}.json`)], prompt);
+  await ok(a, ['peer', 'import', join(root, `for-a-${info}.json`)]);
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'machine-allow-set-all-'));
+  a = join(root, 'a');
+  b = join(root, 'b');
+  c = join(root, 'c');
+  d = join(root, 'd');
+  e = join(root, 'e');
+  passphrase = await provision(root, a, b, [{ shell: 'sh', command: 'plain command' }]);
+  await addMachine(c, 'server', 'c');
+  await addMachine(d, 'tablet', 'd');
+  await addMachine(e, 'kiosk', 'e');
+  // The shell of a machine is known on the admin machine (peer connect --shell): never guessed.
+  for (const dir of [b, c, d, e]) updateConnection(a, uuid(dir), (cur) => ({ type: 'direct', ...(cur ?? {}), shell: 'sh' }));
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const direct = (toUuid: string, toName: string): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, direct: [{ toUuid, toName, kind: 'policy', outcome: 'installed', ms: 5 }] });
+const queued = (toUuid: string, toName: string): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, offline: [{ toUuid, toName, kind: 'policy', cause: 'asleep' }] });
+
+interface Run {
+  prompts: string[];
+  asked: string[];
+  said: string[];
+  warned: string[];
+  signed: SignedPolicy[];
+  sessions: Record<string, FakeTarget>;
+}
+
+/** laptop reads its recorded policy, server and tablet hold none, kiosk manages its own list (mode local). `queue`: the machines whose delivery goes offline. */
+function setup(over: Partial<AllowSetAllOptions> = {}, queue: string[] = [], sessions: Record<string, FakeTarget> = {}): { run: Run; call: () => ReturnType<typeof allowSetAll> } {
+  const run: Run = {
+    prompts: [],
+    asked: [],
+    said: [],
+    warned: [],
+    signed: [],
+    sessions: {
+      laptop: targetHoldingCache(a, uuid(b)),
+      server: targetHoldingCache(a, uuid(c)),
+      tablet: targetHoldingCache(a, uuid(d)),
+      kiosk: fakeTarget((frame) => policyAnswer(frame, undefined, { mode: 'local' })),
+      ...sessions,
+    },
+  };
+  const call = () =>
+    allowSetAll(a, {
+      manifest: JSON.stringify(MANIFEST),
+      machines: ['laptop', 'server', 'tablet', 'kiosk'],
+      lifetime: {},
+      check: false,
+      prompt: async (l) => (run.prompts.push(l), passphrase),
+      ask: async (l) => (run.asked.push(l), 'y'),
+      say: (t) => void run.said.push(t),
+      warn: (t) => void run.warned.push(t),
+      now,
+      sessionFor: (reference) => (run.sessions[reference] as FakeTarget).runner,
+      distribute: async (signed) => {
+        run.signed.push(signed);
+        const name = signed.body.target === uuid(b) ? 'laptop' : signed.body.target === uuid(c) ? 'server' : 'tablet';
+        return queue.includes(name) ? queued(signed.body.target, name) : direct(signed.body.target, name);
+      },
+      ...over,
+    });
+  return { run, call };
+}
+const states = (r: Awaited<ReturnType<typeof allowSetAll>>): Record<string, string> => Object.fromEntries(r.machines.map((m) => [m.name, m.state]));
+const screen = (run: Run): string => run.said.join('');
+
+describe('machine admin allow-set-all: one unlock, one review, N signed policies', () => {
+  it('three machines: ONE passphrase, ONE y/N naming them all, three bodies each on its own base (compare-and-set), the same entries and alias table in each', async () => {
+    const { run, call } = setup({ machines: ['laptop', 'server', 'tablet'] });
+    const r = await call();
+    expect(run.prompts).toHaveLength(1);
+    expect(run.asked).toHaveLength(1);
+    expect(run.asked[0]).toMatch(/\[y\/N\]/);
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'installed', tablet: 'installed' });
+    expect(run.signed).toHaveLength(3);
+    const byTarget = new Map(run.signed.map((s) => [s.body.target, s]));
+    expect([...byTarget.keys()].sort()).toEqual([uuid(b), uuid(c), uuid(d)].sort());
+    // Each body is its own document on its own base: laptop was at version 1, the others hold nothing.
+    expect([byTarget.get(uuid(b))?.body.baseVersion, byTarget.get(uuid(b))?.body.version]).toEqual([1, 2]);
+    expect([byTarget.get(uuid(c))?.body.baseVersion, byTarget.get(uuid(c))?.body.version]).toEqual([0, 1]);
+    expect(new Set(run.signed.map((s) => s.signature)).size).toBe(3);
+    for (const s of run.signed) {
+      expect(s.body.defaults.map((x) => x.command ?? x.template)).toEqual(expect.arrayContaining(['flow status', 'flow show <flowId:name> --json', '<@flow> sbx']));
+      expect(s.body.aliases).toEqual([{ name: 'flow', text: '/opt/bin/flow' }]);
+    }
+    expect(byTarget.get(uuid(b))?.body.defaults.map((x) => x.command)).toContain('plain command');
+    // The single screen names every machine and every entry (not a count), before the question.
+    for (const name of ['laptop', 'server', 'tablet']) expect(screen(run)).toContain(name);
+    expect(screen(run)).toMatch(/"flow status"/);
+    expect(screen(run)).toMatch(/"flow show <flowId:name> --json"/);
+    expect(screen(run)).toMatch(/<@flow> sbx/);
+    expect(screen(run)).toMatch(/version 1 -> 2/);
+  });
+
+  it('a machine in mode local is listed and SKIPPED with the exact fix; the others are signed', async () => {
+    const { run, call } = setup();
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'installed', tablet: 'installed', kiosk: 'skipped' });
+    const kiosk = r.machines.find((m) => m.name === 'kiosk');
+    expect(kiosk?.cause).toMatch(/manages its own allow list/);
+    expect(kiosk?.fix).toContain('machine batch-allow kiosk --manifest');
+    expect(kiosk?.fix).toContain('machine policy allow-set');
+    expect(screen(run)).toMatch(/kiosk[^\n]*skipped/i);
+    expect(run.signed.map((s) => s.body.target)).not.toContain(uuid(e));
+    expect(run.prompts).toHaveLength(1);
+  });
+
+  it('a machine that cannot be read is listed and SKIPPED (never signed on a copy), with the fix; its read costs no second passphrase', async () => {
+    const { run, call } = setup({}, [], { server: targetHoldingCache(a, uuid(c), false) });
+    const r = await call();
+    expect(states(r)).toMatchObject({ laptop: 'installed', server: 'skipped', tablet: 'installed' });
+    const server = r.machines.find((m) => m.name === 'server');
+    expect(server?.cause).toMatch(/cannot be reached|did not answer/);
+    expect(server?.fix).toMatch(/machine wake server|start server/);
+    expect(run.signed.map((s) => s.body.target)).not.toContain(uuid(c));
+    expect(run.prompts).toHaveLength(1);
+  });
+
+  it('a machine whose delivery goes offline is QUEUED, not failed', async () => {
+    const { call } = setup({ machines: ['laptop', 'server'] }, ['server']);
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'queued' });
+  });
+
+  it('a failed delivery is FAILED with its cause, and the other machines are still sent', async () => {
+    const { run, call } = setup(
+      {
+        machines: ['laptop', 'server'],
+        distribute: async (signed) => {
+          run.signed.push(signed);
+          if (signed.body.target === uuid(c)) throw new Error('relay refused the document');
+          return direct(signed.body.target, 'laptop');
+        },
+      },
+    );
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'failed' });
+    const server = r.machines.find((m) => m.name === 'server');
+    expect(server?.cause).toContain('relay refused the document');
+    expect(server?.fix).toContain('machine admin allow-set-all');
+    expect(server?.fix).toContain('--machines server');
+  });
+
+  it('this machine as a target is installed here, with no connection and no delivery', async () => {
+    const { run, call } = setup({ machines: ['desktop'] });
+    const r = await call();
+    expect(states(r)).toEqual({ desktop: 'installed' });
+    expect(run.signed).toHaveLength(0);
+    expect(existsSync(join(a, 'policy.json'))).toBe(true);
+  });
+
+  it('a machine that already allows everything has nothing to sign and is said so', async () => {
+    const same = { v: 1, name: 'x', entries: [{ id: 'plain', text: 'plain command', for: '30d' }] };
+    const { run, call } = setup({ manifest: JSON.stringify(same), machines: ['laptop', 'server'] });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'unchanged', server: 'installed' });
+    expect(run.signed).toHaveLength(1);
+  });
+
+  it('a machine with an own list for a peer: warned, left out of scope (the entries go to its default list)', async () => {
+    const draft = join(root, 'draft-c.json');
+    writeFileSync(draft, JSON.stringify({ v: 1, target: uuid(c), version: 1, baseVersion: 0, defaults: [], peers: { [uuid(b)]: [{ shell: 'sh', command: 'own command' }] } }));
+    await ok(a, ['admin', 'sign-policy', draft, '--no-distribute', '--out', join(root, 'policy-c.json')], async () => passphrase);
+    recordInstalled(a, JSON.parse(readFileSync(join(root, 'policy-c.json'), 'utf8')));
+    const { run, call } = setup({ machines: ['server'] });
+    await call();
+    expect(screen(run)).toMatch(/\[warn\][^\n]*own list[^\n]*NOT affected[^\n]*laptop/);
+  });
+
+  it('not confirmed: nothing is signed or sent', async () => {
+    const { run, call } = setup({ ask: async () => 'n' });
+    await expect(call()).rejects.toThrow(/not confirmed/);
+    expect(run.signed).toHaveLength(0);
+  });
+
+  it('a manifest that is not valid fails BEFORE the passphrase, naming the problem', async () => {
+    const { run, call } = setup({ manifest: JSON.stringify({ v: 1, name: 'x', entries: [] }) });
+    await expect(call()).rejects.toThrow(/manifest not valid/);
+    expect(run.prompts).toHaveLength(0);
+    expect(run.sessions['laptop']?.sessions).toBe(0);
+  });
+
+  it('an entry with no lifetime hint and no --for fails BEFORE the passphrase, with the flags to give', async () => {
+    const bare = { v: 1, name: 'x', entries: [{ id: 'bare', text: 'bare command' }] };
+    const { run, call } = setup({ manifest: JSON.stringify(bare) });
+    await expect(call()).rejects.toThrow(/--for <duration>/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('--for gives the lifetime of every entry', async () => {
+    const bare = { v: 1, name: 'x', entries: [{ id: 'bare', text: 'bare command' }] };
+    const { run, call } = setup({ manifest: JSON.stringify(bare), lifetime: { for: '1h' }, machines: ['server'] });
+    await call();
+    expect(run.signed[0]?.body.defaults[0]?.limits?.expiresAt).toBeGreaterThan(now());
+  });
+
+  it('an unknown machine in --machines fails before anything, with the fix', async () => {
+    const { run, call } = setup({ machines: ['laptop', 'nope'] });
+    await expect(call()).rejects.toThrow(/nope/);
+    expect(run.prompts).toHaveLength(0);
+  });
+});
+
+describe('machine admin allow-set-all --check', () => {
+  it('prints the table from the copies held here and signs NOTHING: no passphrase, no connection, no document, no file', async () => {
+    const { run, call } = setup({ check: true, prompt: async () => { throw new Error('the passphrase must not be asked by --check'); }, ask: async () => { throw new Error('no question in --check'); } });
+    const r = await call();
+    expect(r.checked).toBe(true);
+    for (const name of ['laptop', 'server', 'tablet']) expect(run.sessions[name]?.sessions).toBe(0);
+    expect(run.signed).toHaveLength(0);
+    expect(readdirSync(join(a, 'policies')).filter((f) => f.includes('pending'))).toEqual([]);
+    expect(screen(run)).toMatch(/laptop/);
+    expect(screen(run)).toMatch(/"flow status"/);
+    expect(screen(run)).toMatch(/--check[^\n]*nothing was signed|nothing was signed[^\n]*--check/i);
+    // What the copy says is not what the machine holds now: said.
+    expect(screen(run)).toMatch(/not read/i);
+  });
+});
+
+describe('machine admin allow-set-all: the command', () => {
+  const file = (m: unknown = MANIFEST): string => {
+    const path = join(root, 'manifest.json');
+    writeFileSync(path, JSON.stringify(m));
+    return path;
+  };
+
+  it('--check with the default scope names every trusted machine, this one included, and signs nothing', async () => {
+    const r = await cli(a, ['admin', 'allow-set-all', '--manifest', file(), '--check'], async () => { throw new Error('no passphrase in --check'); });
+    expect(r.code, r.err).toBe(0);
+    for (const name of ['desktop', 'laptop', 'server', 'tablet', 'kiosk']) expect(r.out).toContain(name);
+    expect(existsSync(join(a, 'policies', `${uuid(b)}.pending.json`))).toBe(false);
+  });
+
+  it('without --manifest: a usage failure with the command to run', async () => {
+    const r = await cli(a, ['admin', 'allow-set-all', '--check']);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toMatch(/--manifest/);
+    expect(r.err).toMatch(/machine admin allow-set-all --manifest/);
+  });
+
+  it('--json --check: one document with a row per machine', async () => {
+    const r = await cli(a, ['admin', 'allow-set-all', '--manifest', file(), '--check', '--machines', 'laptop,server', '--json']);
+    expect(r.code, r.err).toBe(0);
+    const doc = JSON.parse(r.out) as { kind: string; checked: boolean; machines: Array<{ name: string; state: string }> };
+    expect(doc.kind).toBe('allow-set-all');
+    expect(doc.checked).toBe(true);
+    expect(doc.machines.map((m) => m.name)).toEqual(['laptop', 'server']);
+  });
+});

@@ -129,6 +129,8 @@ export interface Parsed {
   explainPattern?: string;
   /** `machine batch-allow <machine> --manifest <file|->` (allow-set-request.md, phase 1). */
   manifest?: string;
+  /** `machine admin allow-set-all --machines a,b`: the machines to allow on (default: every trusted machine, this one included). */
+  machines?: string;
   /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>` (allow-set-request.md, slice 1). */
   batchStatus?: true;
   withdraw?: string;

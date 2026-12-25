@@ -1,0 +1,320 @@
+import {
+  adminTargetModeVerdict,
+  aliasesToSign,
+  checkPolicySize,
+  effectiveTable,
+  formatManifestError,
+  nextPolicyBodyMany,
+  parseManifest,
+  pickSetEntries,
+  planSetEntries,
+  setEntryLifetime,
+  signPolicy,
+  type LifetimeInput,
+  type Manifest,
+  type PolicyBody,
+  type PolicyEditMany,
+  type PolicyEntry,
+  type SetEntryPlan,
+} from '@wadeck-app/machine-core';
+import { msysGuard } from './msysGuard.js';
+import { adminEditBase, chooseTargetShell, policyPendingFile, ShellChoiceError, type AdminEditBase } from './adminAllow.js';
+import { readManifest } from './batchAllow.js';
+import { readVerifiedBase, type SessionRunner } from './editBase.js';
+import { buildAllowEntry, entryLine, expansionLines, platformOfShell, renewalLines } from './allowText.js';
+import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
+import { UnresolvedReferenceError } from './adminRevoke.js';
+import type { Prompt } from './admin.js';
+import { EXIT, type CommandContext } from './cliTypes.js';
+import { sessionRunnerFor } from './editAccess.js';
+import { adminRelayAccess, type distributePolicy } from './distribute.js';
+import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
+import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { readPeerMode } from './peerModes.js';
+import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
+import { sendSignedPolicy } from './policySend.js';
+import { PromptTimeoutError } from './prompt.js';
+import { arityProblem, problem, usageFail } from './usageFail.js';
+
+// `machine admin allow-set-all --manifest <file|-> [--machines a,b] [--for <duration>] [--check]` (MACH-282, option B of 2026-12-25_network-allow-design.md): the manifest of a
+// tool is allowed on several machines with ONE unlock of the admin key, ONE review that names every machine and what changes on it, and then one policy per machine, each signed on
+// its own base and sent as `machine admin allow-set` sends it (the same entries in the `defaults` list and the same alias table, each with its own compare-and-set). Nothing is
+// widened without the admin signature (hard rule 4); a machine in mode local, or that cannot be read, is listed and skipped with the fix, never signed on a guess.
+
+const DETAIL = 'usage: machine admin allow-set-all --manifest <file|-> [--machines <a,b,...>] [--times <n> | --for <duration> | --until <date>] [--check]';
+const RERUN = (name: string): string => `machine admin allow-set-all --manifest <file|-> --machines ${name}`;
+
+export interface AllowSetAllOptions {
+  /** The manifest JSON (batch-allow manifest v1), already read. One per OS family: the alias table is one for every machine. */
+  manifest: string;
+  /** References to name (default: this machine and every trusted machine). */
+  machines?: string[] | undefined;
+  lifetime: LifetimeInput;
+  /** Validate and show the plan from the copies held here: no unlock, no connection, nothing signed. */
+  check: boolean;
+  allowMsysPaths?: boolean;
+  prompt: Prompt;
+  /** Visible question; rejects without a terminal. */
+  ask: (label: string) => Promise<string>;
+  say: (text: string) => void;
+  warn: (text: string) => void;
+  detail?: (text: string) => void;
+  /** Epoch seconds. */
+  now: () => number;
+  /** Connects to one machine (wake included); the real one is `sessionRunnerFor`. */
+  sessionFor: (reference: string) => SessionRunner;
+  audit?: PolicyAuditWriter;
+  /** Tests only: replaces the delivery of a signed policy. */
+  distribute?: typeof distributePolicy;
+}
+
+export type AllowSetAllState = 'planned' | 'installed' | 'queued' | 'unchanged' | 'skipped' | 'failed';
+
+export interface AllowSetAllMachine {
+  name: string;
+  uuid: string;
+  state: AllowSetAllState;
+  /** The version signed (or planned). */
+  version?: number;
+  cause?: string;
+  fix?: string;
+}
+
+export interface AllowSetAllResult {
+  kind: 'allow-set-all';
+  checked: boolean;
+  machines: AllowSetAllMachine[];
+}
+
+type Verdict =
+  | { kind: 'skip'; cause: string; fix: string }
+  | { kind: 'unchanged' }
+  | { kind: 'change'; current: PolicyBody | undefined; edit: Extract<PolicyEditMany, { changed: true }>; aliases: PolicyBody['aliases']; entries: PolicyEntry[]; refused: SetEntryPlan[] };
+
+interface Row {
+  ref: string;
+  base: AdminEditBase;
+  manifest?: Manifest;
+  lifetimes?: Array<{ input: LifetimeInput; source: 'hint' | 'chosen' }>;
+  verdict?: Verdict;
+}
+
+const skip = (cause: string, fix: string): Verdict => ({ kind: 'skip', cause, fix });
+const localFix = (name: string): string => `run \`machine batch-allow ${name} --manifest <file|->\` to send the manifest to it as a set, then decide it ON ${name}: \`machine requests\` there lists it, \`machine policy allow-set <set-id> --all-entries\` signs it (or \`machine policy delegate\` there gives the list back to the admin first)`;
+
+/** What the policy of `row` becomes: the entries of the manifest that are new, renewed or different, in the DEFAULT list, with the aliases they use (the same plan as `admin allow-set --all-entries`). */
+function planOf(row: Row, current: PolicyBody | undefined, now: number): Verdict {
+  const { base, manifest, lifetimes } = row as Required<Row>;
+  const plan = manifest.entries.flatMap((e) => planSetEntries([e], [], current, now, platformOfShell(e.shell), manifest.aliases));
+  const picked = pickSetEntries({ kind: 'all' }, plan);
+  if (!picked.ok) return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them), then \`${RERUN(base.target.name)}\``);
+  const defined = aliasesToSign(plan, picked.indices, manifest.aliases);
+  const aliases = effectiveTable(current?.aliases, defined);
+  const entries = picked.indices.map((i) => {
+    const p = plan[i - 1] as SetEntryPlan;
+    const built = buildAllowEntry(p.text, p.shell, (lifetimes[i - 1] as { input: LifetimeInput }).input, now, manifest.entries[i - 1]?.stdin, aliases);
+    refuseUnsafePathTokens(built, aliases);
+    return built;
+  });
+  const edit = nextPolicyBodyMany(current, { target: base.target.uuid, adminKeyId: base.pin.adminKeyId, now, machineName: base.target.name }, entries, defined);
+  if (!edit.changed) return { kind: 'unchanged' };
+  const size = checkPolicySize(edit.body, base.target.name);
+  if (size.over) return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(base.target.name)}\``);
+  return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed') };
+}
+
+/** Phase 1, offline: the machine, its shell and the manifest read with it. A bad manifest or lifetime fails the whole command (the same for every machine), before any passphrase. */
+function prepareRow(configDir: string, ref: string, o: AllowSetAllOptions, first: boolean): Row {
+  const base = adminEditBase(configDir, ref, o.now(), { deferRemote: !o.check });
+  const row: Row = { ref, base };
+  let shell;
+  try {
+    shell = chooseTargetShell(configDir, { verb: 'allow', reference: ref, say: o.detail ?? (() => undefined), warn: o.warn }, base.target, base.toSelf);
+  } catch (e) {
+    if (!(e instanceof ShellChoiceError)) throw e;
+    return { ...row, verdict: skip(e.cause, e.fix) };
+  }
+  const parsed = parseManifest(o.manifest, shell);
+  if (!parsed.ok) throw new Error(`manifest not valid (read for the shell "${shell}" of ${base.target.name}): ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((x) => `  - ${formatManifestError(x)}`).join('\n')}\nNothing was signed`);
+  const lifetimes = parsed.manifest.entries.map((entry) => {
+    const life = setEntryLifetime(entry, o.lifetime);
+    if (!life.ok) throw new Error(life.message);
+    return life;
+  });
+  for (const e of first ? parsed.manifest.entries : []) {
+    const guard = msysGuard(e.text, { verb: 'allow-set', reference: '--manifest', acknowledged: o.allowMsysPaths === true });
+    if (guard.kind === 'refuse') throw new Error(`entry ${e.index} (${e.id}): ${guard.cause}. Fix: ${guard.fix}`);
+    if (guard.kind === 'warn') o.warn(`entry ${e.index} (${e.id}): ${guard.text}`);
+  }
+  return { ...row, manifest: parsed.manifest, lifetimes };
+}
+
+const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** One block per machine: what is added, renewed and defined, or why nothing is. Every entry is named (the one confirmation covers N documents). */
+function reviewLines(row: Row, now: number): string[] {
+  const name = row.base.target.name;
+  const v = row.verdict as Verdict;
+  if (v.kind === 'skip') return [`${name}  SKIPPED: ${v.cause}. Fix: ${v.fix}`];
+  if (v.kind === 'unchanged') return [`${name}  nothing to sign: every entry is already allowed`];
+  const { body, added, renewed, addedAliases, peersWithOwnList } = v.edit;
+  const size = checkPolicySize(body, name);
+  return [
+    `${name}  sign policy version ${body.baseVersion} -> ${body.version}${v.current === undefined ? ' (built from nothing)' : ''}: ${[count(added.length, 'entry added', 'entries added'), ...(renewed.length > 0 ? [`${renewed.length} renewed`] : []), ...(addedAliases.length > 0 ? [count(addedAliases.length, 'alias', 'aliases')] : [])].join(', ')}`,
+    ...added.flatMap((e) => [`  + ${entryLine(e, now)}`, ...expansionLines(e, v.aliases, '      ')]),
+    ...renewalLines(renewed, now),
+    ...addedAliases.map((a) => `  + alias <@${a.name}> = ${a.text}`),
+    ...v.refused.map((p) => `  [warn] entry ${p.index} (${p.id}) is not signed: ${p.note ?? p.status}`),
+    ...v.entries.flatMap((e) => unsafeTypedWarnings(e, v.aliases).map((w) => w.trimEnd())),
+    ...[size.warning, size.olderBuildsNote].filter((t): t is string => t !== undefined).map((t) => `  [info] ${t}`),
+    ...(peersWithOwnList.length > 0 ? [`  [warn] these peers have their own list on ${name} and are NOT affected by this change: ${peersWithOwnList.map(row.base.nameOf).join(', ')}. Allow the entries in their own list with \`machine policy allow --peer\` on ${name}`] : []),
+  ];
+}
+
+export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Promise<AllowSetAllResult> {
+  const now = o.now();
+  const refs = [...new Set(o.machines ?? [exportMachineInfo(configDir).name, ...loadNetwork(configDir, now).directory.machines().map((m) => m.name)])];
+  const rows = refs.map((ref, i) => prepareRow(configDir, ref, o, i === 0));
+  const needsRead = !o.check && rows.some((r) => r.verdict === undefined && !r.base.toSelf);
+
+  // Phase 2: ONE unlock (it signs every read and every policy), then the base of every machine and its plan.
+  if (needsRead) o.warn(`Reading the policy of ${count(rows.filter((r) => r.verdict === undefined && !r.base.toSelf).length, 'machine', 'machines')} (nothing is run or changed): the admin passphrase also signs the policies below.\n`);
+  const pair = !o.check && rows.some((r) => r.verdict === undefined) ? await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.warn)) : undefined;
+  for (const row of rows) {
+    if (row.verdict !== undefined) continue;
+    const { base } = row;
+    const name = base.target.name;
+    if (base.toSelf ? base.network.policyMode === 'local' : false) {
+      row.verdict = skip(`${name} (this machine) manages its own allow list (policy mode local): an admin signature would be refused here`, `use \`machine policy allow-set\` on this machine, or \`machine policy delegate\` to give the list back to the admin first`);
+      continue;
+    }
+    let current = base.current;
+    if (o.check) {
+      // Nothing is read: the copy held here, and what the machine last reported of its mode.
+      const verdict = base.toSelf ? undefined : adminTargetModeVerdict({ machine: name, command: 'machine admin allow-set-all', local: localFix(name), now, known: readPeerMode(configDir, base.target.uuid).known });
+      if (verdict?.kind === 'refuse') {
+        row.verdict = skip(verdict.cause, verdict.fix);
+        continue;
+      }
+      for (const n of base.notes) o.say(`${n}\n`);
+    } else if (!base.toSelf) {
+      const fetched = await readVerifiedBase(configDir, { pin: base.pin, target: base.target }, { withSession: o.sessionFor(row.ref), key: (pair as NonNullable<typeof pair>).privateKeyPkcs8, now: o.now });
+      if (!fetched.ok) {
+        row.verdict = skip(
+          fetched.reason === 'unreachable' ? `${name} cannot be reached (${fetched.fix})` : fetched.cause,
+          fetched.reason === 'mode-local' ? localFix(name) : fetched.reason === 'unreachable' ? `start ${name} (\`machine wake ${name}\` wakes it when a wake address is configured), then \`${RERUN(name)}\`` : fetched.fix,
+        );
+        continue;
+      }
+      current = fetched.base?.body;
+      for (const w of fetched.warnings) o.say(`${w}\n`);
+    }
+    try {
+      row.verdict = planOf(row, current, o.now());
+    } catch (e) {
+      row.verdict = skip((e as Error).message, `fix the cause, then \`${RERUN(name)}\``);
+    }
+  }
+
+  // Phase 3: the review, one block per machine.
+  const changes = rows.filter((r) => r.verdict?.kind === 'change');
+  const first = rows.find((r) => r.manifest !== undefined)?.manifest;
+  const hints = rows.some((r) => r.lifetimes?.some((l) => l.source === 'hint') === true);
+  o.say(`Allow "${first?.name ?? 'the manifest'}"${first?.tool === undefined ? '' : ` (${first.tool})`} on ${count(rows.length, 'machine', 'machines')}: ${rows.map((r) => r.base.target.name).join(', ')}${hints ? '. Each lifetime is the hint of the tool (--times, --for or --until replace it for every entry)' : ''}\n`);
+  for (const row of rows) o.say(`${reviewLines(row, o.now()).join('\n')}\n`);
+  const machine = (row: Row, state: AllowSetAllState, extra: Partial<AllowSetAllMachine> = {}): AllowSetAllMachine => {
+    const v = row.verdict;
+    return { name: row.base.target.name, uuid: row.base.target.uuid, state, ...(v?.kind === 'change' ? { version: v.edit.body.version } : {}), ...(v?.kind === 'skip' ? { cause: v.cause, fix: v.fix } : {}), ...extra };
+  };
+  if (o.check) {
+    o.say('[info] --check: nothing was signed and the machines were not read: each block is built on the last verified copy held here (`machine admin policy refresh <machine>` reads one); the real run reads every machine first\n');
+    return { kind: 'allow-set-all', checked: true, machines: rows.map((r) => machine(r, r.verdict?.kind === 'skip' ? 'skipped' : r.verdict?.kind === 'unchanged' ? 'unchanged' : 'planned')) };
+  }
+  const done = rows.map((r) => (r.verdict?.kind === 'change' ? undefined : machine(r, r.verdict?.kind === 'unchanged' ? 'unchanged' : 'skipped')));
+  if (changes.length === 0) return { kind: 'allow-set-all', checked: false, machines: done as AllowSetAllMachine[] };
+
+  // Phase 4: one question for all, then each policy is signed and sent on its own.
+  let answer: string;
+  try {
+    answer = await o.ask(`Sign ${count(changes.length, 'policy', 'policies')} (one per machine marked "sign" above) and send ${changes.length === 1 ? 'it' : 'them'}? [y/N] `);
+  } catch (e) {
+    if (e instanceof PromptTimeoutError) throw e;
+    throw new Error('no terminal to confirm the policies: run `machine admin allow-set-all ...` in a terminal window. Nothing was signed');
+  }
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policies were not confirmed. Nothing was signed or sent');
+  o.say('Signing...\n');
+  const key = (pair as NonNullable<typeof pair>).privateKeyPkcs8;
+  const access = adminRelayAccess(configDir, undefined);
+  const results = rows.map((r, i) => done[i]);
+  for (const [i, row] of rows.entries()) {
+    const v = row.verdict;
+    if (v?.kind !== 'change') continue;
+    const { target, toSelf } = row.base;
+    try {
+      const signed = signPolicy(v.edit.body, key);
+      const sent = await sendSignedPolicy({
+        configDir,
+        signed,
+        previous: v.current,
+        audit: o.audit ?? policyAuditVia({ configDir }),
+        target,
+        toSelf,
+        access: toSelf ? undefined : access,
+        adminPrivateKeyPkcs8: key,
+        now: o.now,
+        detail: o.detail,
+        recordFile: policyPendingFile(configDir, target.uuid),
+        ...(o.distribute !== undefined ? { distribute: o.distribute } : {}),
+        install: () => installPolicy(configDir, signed, { now: o.now() }),
+      });
+      o.say(sent.out);
+      if (sent.err !== '') o.warn(sent.err);
+      const state: AllowSetAllState = sent.failed || sent.delivery === 'file' ? 'failed' : sent.delivery === 'inbox' || sent.delivery === 'offline' ? 'queued' : 'installed';
+      results[i] = machine(row, state, state === 'failed' ? { cause: sent.err.trim() || 'the policy was written to a file only, nothing was sent', fix: `\`machine admin distribute --policy ${policyPendingFile(configDir, target.uuid)}\` sends the signed policy again` } : {});
+    } catch (e) {
+      results[i] = machine(row, 'failed', { cause: (e as Error).message, fix: `\`${RERUN(target.name)}\` (nothing else was changed on ${target.name})` });
+    }
+  }
+  const machines = results as AllowSetAllMachine[];
+  for (const m of machines) {
+    const line = m.state === 'installed' ? `[ok] ${m.name}: policy version ${m.version} delivered` : m.state === 'queued' ? `[ok] ${m.name}: policy version ${m.version} signed and kept for ${m.name}: it applies when the machine is online` : m.state === 'unchanged' ? `[ok] ${m.name}: already allowed, nothing signed` : `[${m.state === 'failed' ? 'fail' : 'skip'}] ${m.name}: ${m.cause}. Fix: ${m.fix}`;
+    (m.state === 'failed' || m.state === 'skipped' ? o.warn : o.say)(`${line}\n`);
+  }
+  return { kind: 'allow-set-all', checked: false, machines };
+}
+
+/** `machine admin allow-set-all`: exit 0 when every machine is installed, queued or already allowed (and for --check); 1 when one is skipped or failed. */
+export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (label: string) => Promise<string>): Promise<number> {
+  const { args, rest, io, configDir, fail, emit } = ctx;
+  if (rest.length > 1) return usageFail(ctx, arityProblem('admin allow-set-all', '--manifest <file|->', undefined, rest[1], DETAIL));
+  if (args.manifest === undefined) return usageFail(ctx, problem('`machine admin allow-set-all` needs --manifest <file|->.', 'machine admin allow-set-all --manifest manifest.json --check', DETAIL));
+  const machines = args.machines?.split(',').map((m) => m.trim());
+  if (machines?.some((m) => m === '') === true) return usageFail(ctx, problem('--machines needs machine names separated by commas.', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server', DETAIL));
+  const read = await readManifest(args.manifest, io);
+  if (!read.ok) {
+    if (read.kind === 'usage') return usageFail(ctx, problem(read.message, read.fix.replace('batch-allow <machine>', 'admin allow-set-all'), read.detail));
+    return fail(`manifest not valid: ${(read.errors ?? []).map((e) => formatManifestError(e)).join('; ') || read.message}. Nothing was signed`);
+  }
+  const say = args.json ? io.stderr : io.stdout;
+  try {
+    const result = await allowSetAll(configDir, {
+      manifest: read.text,
+      machines,
+      lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
+      check: args.check,
+      allowMsysPaths: args.allowMsysPaths === true,
+      prompt,
+      ask,
+      say,
+      warn: io.stderr,
+      detail: ctx.out.detail,
+      now: () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000),
+      sessionFor: (reference) => sessionRunnerFor(ctx, reference),
+    });
+    emit(result, '');
+    return result.checked || result.machines.every((m) => m.state === 'installed' || m.state === 'queued' || m.state === 'unchanged') ? EXIT.ok : EXIT.failure;
+  } catch (e) {
+    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+    throw e;
+  }
+}

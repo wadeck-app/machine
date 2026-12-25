@@ -115,3 +115,12 @@ There is NO resync: a command that ends `failed` or `unsupported` on a node is n
 - `machine distribute status` prints caught up / behind by n (decided minus applied, local) and the marker or `not divergent`.
 - The fix text is the applier's own fix plus: repair the state of the tool on this machine (the tool owner, or re-create the replicated state), then run `machine distribute status --acknowledge`. No reapply verb exists.
 - `status --acknowledge` clears the marker and writes one audit line (`divergent-acknowledged`, index, cause), written BEFORE the clear (audit failure keeps the marker). It repairs nothing: a node acknowledged without repair stays divergent and silent.
+
+## 12. Installing a tool's allow network-wide (MACH-282)
+
+- The allow of a tool's commands is a policy (admin signature, one body per machine), not a log entry: `<tool> remote manifest | machine admin allow-set-all --manifest -`.
+- One unlock, one review naming every machine and entry, then one policy per machine on its own base (own compare-and-set); `--machines a,b` narrows, `--check` signs nothing.
+- Entries land in each machine's `defaults` list and alias table. A peer with an own list on a machine is NOT affected (named on the review).
+- Skipped with the fix: machines in mode `local`, machines that cannot be read. Offline delivery is queued.
+- One alias table per manifest: one manifest per OS family (`--machines` per family); manifest v1 has no per-OS alias text.
+- Needed before a replicated command runs: `distribute` refuses when a machine would not allow it (D-LOG-14), so run this first.

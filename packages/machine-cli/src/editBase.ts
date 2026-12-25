@@ -62,6 +62,21 @@ export interface PrepareInput {
 
 const yes = (answer: string): boolean => /^\s*(y|yes)\s*$/i.test(answer);
 
+/** Reads the policy `source.target` enforces now with the unlocked admin `key` and verifies it (`fetchVerifiedBase`): no question, no fallback; the caller decides what a refusal means. */
+export function readVerifiedBase(configDir: string, source: EditBaseSource, o: { withSession: SessionRunner; key: Uint8Array; now: () => number }): ReturnType<typeof fetchVerifiedBase> {
+  const { pin, target } = source;
+  const selfUuid = readSelf(configDir);
+  return fetchVerifiedBase(configDir, {
+    target,
+    adminPublicKey: pin.adminPublicKey,
+    now: o.now(),
+    read: async () => {
+      const read = await o.withSession((session) => readPolicyOnPeer(session, { adminPrivateKeyPkcs8: o.key, source: selfUuid, target: target.uuid, now: o.now() }));
+      return read.ok ? read.value : { ok: false, reason: 'unreachable', message: read.error };
+    },
+  });
+}
+
 export async function prepareEditBase(configDir: string, source: EditBaseSource, o: PrepareInput): Promise<PreparedBase> {
   const { pin, target } = source;
   if (o.withSession === undefined) throw new Error(`internal error: no way to read the policy of "${target.name}" was given to this command: nothing was signed`);
@@ -77,17 +92,7 @@ export async function prepareEditBase(configDir: string, source: EditBaseSource,
     if (!probe.ok) why = { reason: 'unreachable', text: `${target.name} cannot be reached (${probe.error})` };
   }
   if (why === undefined) {
-    const key = (await unlock()).privateKeyPkcs8;
-    const selfUuid = readSelf(configDir);
-    const fetched = await fetchVerifiedBase(configDir, {
-      target,
-      adminPublicKey: pin.adminPublicKey,
-      now: o.now(),
-      read: async () => {
-        const read = await withSession((session) => readPolicyOnPeer(session, { adminPrivateKeyPkcs8: key, source: selfUuid, target: target.uuid, now: o.now() }));
-        return read.ok ? read.value : { ok: false, reason: 'unreachable', message: read.error };
-      },
-    });
+    const fetched = await readVerifiedBase(configDir, source, { withSession, key: (await unlock()).privateKeyPkcs8, now: o.now });
     if (fetched.ok) {
       const cache = safeCache(configDir, target.uuid, pin.adminPublicKey);
       const pending = pendingNotice(configDir, target.uuid, target.name, pin.adminPublicKey, cache);

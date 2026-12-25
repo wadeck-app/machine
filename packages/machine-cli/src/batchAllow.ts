@@ -69,7 +69,7 @@ function decode(bytes: Buffer): ManifestText {
   }
 }
 
-async function readManifest(source: string, io: CommandContext['io']): Promise<ManifestText> {
+export async function readManifest(source: string, io: CommandContext['io']): Promise<ManifestText> {
   if (source === '-') {
     // A terminal has no manifest to give: say so instead of waiting for typed input. An injected reader (tests) is never a terminal unless said.
     const tty = io.stdinIsTty ?? (io.readStdin === undefined && process.stdin.isTTY === true);

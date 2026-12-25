@@ -11,7 +11,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 // The order of the checks is part of the behaviour: the first one that applies wins.
 
 /** The `machine admin` subcommands that send a signed document to a machine (wake: --wake and --no-wake apply). */
-const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
+const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'allow-set-all','block', 'cmd-alias', 'sign-policy', 'distribute', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
 const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1, send: 2, outbox: 1, inbox: 2 }; // run-log
@@ -62,6 +62,10 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (installProblem !== undefined) return installProblem;
   const adminAllow = command === 'admin' && rest[0] === 'allow';
   const adminAllowSet = command === 'admin' && rest[0] === 'allow-set';
+  const adminAllowSetAll = command === 'admin' && rest[0] === 'allow-set-all';
+  if (args.machines !== undefined && !adminAllowSetAll) {
+    return p('--machines only applies to `machine admin allow-set-all`.', `machine admin allow-set-all --manifest <file|-> --machines ${args.machines}`, 'the machines the manifest is allowed on (default: every trusted machine)');
+  }
   // MACH-168: the same set flags and lifetime on the machine that holds the set (policy mode local); cliPolicy.ts words each refusal for its own command.
   const policySet = command === 'policy' && (rest[0] === 'allow-set' || rest[0] === 'deny-set');
   const setFlag: Array<[string, unknown]> = [['--entries', args.entries], ['--aliases', args.aliasPicks], ['--all-entries', args.allEntries === true ? true : undefined], ['--deny', args.denySet === true ? true : undefined]];
@@ -73,7 +77,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   const lifetimeFlag = lifetimeFlags.find(([, v]) => v !== undefined);
   // `machine run` also takes --times and --for (and --why): what the CALLER asks of the owner of a held request (the owner decides, decision 96). --until is not a request.
   const runAsk = command === 'run' && args.until === undefined;
-  if (lifetimeFlag !== undefined && !adminAllow && !adminAllowSet && !policyAllow && !policySet && !runAsk) {
+  if (lifetimeFlag !== undefined && !adminAllow && !adminAllowSet && !adminAllowSetAll && !policyAllow && !policySet && !runAsk) {
     return p(`${lifetimeFlag[0]} only applies to \`machine admin allow\`, \`machine admin allow-set\`, \`machine policy allow\` and \`machine run\`.`, `machine admin allow <machine> ${typed(lifetimeFlag[0], lifetimeFlag[1])} -- <command>`, 'the lifetime of an allowed entry (permanent by default); on `machine run` it is what you ask the owner for, who decides');
   }
   const allowCommand = adminAllow || policyAllow;
@@ -89,8 +93,8 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (allowCommand && args.stdin !== undefined && (args.list || args.remove)) {
     return p('--stdin cannot be combined with --list or --remove.', `${allowBase(policyAllow)} ${args.list ? '--list' : '--remove -- <command>'}`);
   }
-  if (args.manifest !== undefined && command !== 'batch-allow') {
-    return p('--manifest only applies to `machine batch-allow`.', `machine batch-allow <machine> --manifest ${args.manifest} --check`, 'the JSON document of the commands a tool needs');
+  if (args.manifest !== undefined && command !== 'batch-allow' && !adminAllowSetAll) {
+    return p('--manifest only applies to `machine batch-allow` and `machine admin allow-set-all`.', `machine batch-allow <machine> --manifest ${args.manifest} --check`, 'the JSON document of the commands a tool needs');
   }
   const batchFlag: Array<[string, unknown, string]> = [['--status', args.batchStatus === true ? true : undefined, 'machine batch-allow <machine> --manifest <file> --status'], ['--withdraw', args.withdraw, `machine batch-allow <machine> --withdraw ${String(args.withdraw)}`], ['--ttl', args.ttl, `machine batch-allow <machine> --manifest <file> --ttl ${String(args.ttl)}`]];
   const batchUsed = batchFlag.find(([, v]) => v !== undefined);
@@ -251,7 +255,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return p(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}".`, `machine ${[command, ...rest].join(' ')} --prompt-timeout 120`);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'allow-set-all', 'approve', 'revoke', 'alias', 'sign-policy', 'distribute', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) {
       return p('--prompt-timeout only applies to the commands that ask a question.', `machine admin approve --prompt-timeout ${args.promptTimeout}`, 'those are join, setup, admin init, approve, allow, revoke, rename, alias, sign-policy, distribute, register, login, forget-relay-record, block, policy allow, block, delegate, local enable, and requests <machine>');
     }

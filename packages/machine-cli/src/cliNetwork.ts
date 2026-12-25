@@ -12,6 +12,7 @@ import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
 import { readPolicyRecord, recordInstalled, recordPending, runAllow, ShellChoiceError } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
+import { runAllowSetAll } from './adminAllowSetAll.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
 import { adminLoginByConsole, AdminLoginInputError, adminLoginName } from './adminDeviceLogin.js';
@@ -327,6 +328,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       }
     }
     if (sub === 'allow-set') return await runAllowSet(ctx, prompt, askLine);
+    if (sub === 'allow-set-all') return await runAllowSetAll(ctx, prompt, askLine);
     if (sub === 'block') {
       const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
       if (first === undefined) return bad(problem('`machine admin block` needs a machine.', 'machine admin block <machine> -- <command>', usage));

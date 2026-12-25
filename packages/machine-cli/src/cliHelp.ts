@@ -205,6 +205,22 @@ const GROUPS: GroupHelp[] = [
         examples: ['machine requests laptop', 'machine admin allow-set laptop 0a4e28ba --entries 1,3', 'machine admin allow-set laptop 0a4e28ba --all-entries --for 7d', 'machine admin allow-set laptop 0a4e28ba --aliases flow', 'machine admin allow-set laptop 0a4e28ba --deny --reason "not on this machine"'],
       },
       {
+        name: 'allow-set-all',
+        usage: 'allow-set-all --manifest <file|-> [--machines <a,b,...>] [--times <n> | --for <duration> | --until <date>] [--check]',
+        text: 'allow the commands of a tool manifest (batch-allow manifest v1) on SEVERAL machines: ONE passphrase, ONE review that names every machine and every entry that changes on it, then one policy per machine, each signed on its own base and sent like `admin allow-set` does',
+        options: [
+          '--manifest <file|->   the JSON a tool prints (`<tool> remote manifest | machine admin allow-set-all --manifest -`); the entries and aliases go to the default list and the alias table of EACH machine',
+          '--machines <a,b,...>   the machines to allow on; default: this machine and every trusted machine, all named on the review',
+          '--times <n> | --for <duration> | --until <date>   the lifetime of EVERY entry; without it each entry uses the hint of the tool; an entry with neither is refused (--for permanent says explicitly that it never expires)',
+          '--check   validate the manifest and show the plan from the copies held here: no passphrase, no connection, nothing signed or sent',
+          'skipped   a machine in mode local (decide the manifest ON it: `machine batch-allow <machine> --manifest <file>` then `machine policy allow-set`), or that cannot be read (start it, then run again with --machines), is listed with its fix and never signed on a guess; the exit code is 1',
+          'own list   a machine that holds an own list for some peer applies the entries to the default list only: that peer is named as NOT affected (allow it with `machine policy allow --peer` there)',
+          'result   one line per machine: installed, queued (signed, applies when the machine is online), already allowed, skipped or failed with cause and fix; exit 0 only when none is skipped or failed',
+          'one OS family   the manifest has ONE alias table for every machine: give one manifest per OS family and name its machines with --machines',
+        ],
+        examples: ['machine admin allow-set-all --manifest manifest.json --check', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server --for 30d'],
+      },
+      {
         name: 'block',
         usage: 'block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] [--remove [--index <n>]] -- <command...>',
         text: 'BLOCK one command on a machine (signed policy): a request that matches is refused at once, never held, whatever the allow lists say; exact, or a typed template; withdraw a block with --remove',
