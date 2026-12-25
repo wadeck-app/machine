@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  LOG_TOPICS,
   OrderedLog,
   Proposer,
   Voter,
@@ -69,7 +70,6 @@ export interface LogService {
   registerApplier(topic: string, applier: LogApplier): void;
 }
 
-export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries'] as const;
 export type LogTopic = (typeof LOG_TOPICS)[number];
 
 /** The genesis anchor: the same constant on every machine (`prev` of slot 1 is its hash, `at` floor 0). */

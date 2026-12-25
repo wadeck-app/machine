@@ -64,7 +64,7 @@ interface Receiver {
 }
 
 /** The machine B. Called again with the same directory = a restart of its daemon (the files stay, the memory does not). */
-async function startB(opts: { handler?: (m: ReceivedAppMessage) => void | Promise<void> } = {}): Promise<Receiver> {
+async function startB(opts: { handler?: (m: ReceivedAppMessage) => void | Promise<void>; enrolled?: boolean } = {}): Promise<Receiver> {
   const handlers = new AppMessageHandlers();
   const seen: ReceivedAppMessage[] = [];
   handlers.register('task', async (m) => {
@@ -87,7 +87,7 @@ async function startB(opts: { handler?: (m: ReceivedAppMessage) => void | Promis
         configDir: bDir,
         now: () => now,
         adminPublicKey: () => admin.publicKey,
-        directory: { find: (uuid) => (uuid === UA ? { identityPublicKey: a.publicKey } : undefined) },
+        directory: { find: (uuid) => (uuid === UA && opts.enrolled !== false ?{ identityPublicKey: a.publicKey } : undefined) },
         handlers,
         nameOf: (uuid) => (uuid === UA ? 'desktop' : uuid === UB ? 'laptop' : uuid),
       }),
@@ -192,6 +192,39 @@ describe('direct send of an app-message (step 6)', () => {
     expect(sent).toMatchObject({ state: 'waiting', reason: 'not-allowed' });
     expect(sent.state === 'waiting' && sent.message).toMatch(/no message-rights manifest is held here/);
     expect(r.seen).toHaveLength(0);
+  });
+
+  // D-LOG-13: the 7 log topics are implied by enrolment: no manifest is required, a non-enrolled or revoked machine has no access, other topics keep their right.
+  it('a log topic from an enrolled machine is handled with NO message-rights manifest (the sender does not refuse either)', async () => {
+    await mkdirs();
+    const r = await startB();
+    r.handlers.register('log-prepare', (m) => void r.seen.push(m));
+    const deps = senderFor(() => r.listener.port);
+    const sent = await sendAppMessage(deps, { to: UB, topic: 'log-prepare', payload });
+    expect(sent).toMatchObject({ state: 'acked', status: 'handled', topic: 'log-prepare' });
+    expect(r.seen).toHaveLength(1);
+    expect(existsSync(join(bDir, 'message-rights.json'))).toBe(false);
+  });
+
+  it('with the same empty manifest, another topic is still refused with its fix', async () => {
+    await mkdirs();
+    writeRights(['task']);
+    const r = await startB();
+    r.handlers.register('chat', (m) => void r.seen.push(m));
+    const sent = await sendAppMessage(senderFor(() => r.listener.port), { to: UB, topic: 'chat', payload });
+    expect(sent).toMatchObject({ state: 'waiting', reason: 'not-allowed' });
+    expect(r.seen).toHaveLength(0);
+  });
+
+  it('a revoked machine (no longer in the directory) loses log access: refused with the cause, nothing handled', async () => {
+    await mkdirs();
+    // B's directory (peer lookup) still knows A for the session, but its registration is gone from the app-message directory: revoked
+    const revoked = await startB({ enrolled: false });
+    revoked.handlers.register('log-prepare', (m) => void revoked.seen.push(m));
+    const sent = await sendAppMessage(senderFor(() => revoked.listener.port), { to: UB, topic: 'log-prepare', payload });
+    expect(sent.state).toBe('waiting');
+    expect(sent.state === 'waiting' && sent.message).toMatch(/not registered|revoked/);
+    expect(revoked.seen).toHaveLength(0);
   });
 
   it('a daemon restarted after it recorded the id but before the handler finished reports in-doubt: no ack, no second run, the sender keeps the message', async () => {

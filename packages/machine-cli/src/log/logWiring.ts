@@ -3,7 +3,8 @@ import type { AppMessageHandlers } from '../appMessageHandlers.js';
 import { sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
 import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
-import { LOG_TOPICS, createLogService, type LogNode, type LogResult, type LogService, type LogWire } from './logService.js';
+import { LOG_TOPICS } from '@wadeck-app/machine-core';
+import { createLogService, type LogNode, type LogResult, type LogService, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSettings.js';
 import { FileAppliedStore, FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
 
@@ -103,7 +104,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: o.log,
   });
-  // The handlers are registered BY CODE (hard rule 3). They need message rights in the manifest (`message-rights set`): without them the sender gets `not-allowed` with the fix.
+  // The handlers are registered BY CODE (hard rule 3). They need no message-rights entry: enrolment implies the 7 log topics (D-LOG-13).
   for (const topic of LOG_TOPICS) o.handlers.register(topic, (m) => service.handle(m.topic, m.origin, m.payload));
   return service;
 }

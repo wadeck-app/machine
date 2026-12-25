@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { generateSigningKeyPair, keyId } from './keys.js';
 import {
   acceptMessageRights,
+  LOG_TOPICS,
   applyMessageRight,
+  impliedByEnrolment,
   assertMessageRightsBody,
   messageRightsWidenings,
   rightFor,
@@ -58,6 +60,16 @@ describe('rightFor', () => {
     const r = rightFor(body, THIRD, 'task', MAC, { nameOf: (u) => (u === THIRD ? 'laptop' : 'mac-m2') });
     if (r.ok) throw new Error('expected a refusal');
     expect(r.fix).toBe('machine admin message-rights allow task laptop mac-m2');
+  });
+
+  // D-LOG-13: the 7 topics of the ordered log are implied by enrolment (the admin signature on the registration), no manifest entry needed.
+  // The caller has already proven the origin is enrolled (registered, not revoked) before asking.
+  describe('log topics (D-LOG-13)', () => {
+    it('exactly the 7 log topics are implied by enrolment', () => {
+      expect([...LOG_TOPICS]).toHaveLength(7);
+      for (const t of LOG_TOPICS) expect(impliedByEnrolment(t)).toBe(true);
+      for (const t of ['task', 'log', 'log-prepare-x', 'chat']) expect(impliedByEnrolment(t)).toBe(false);
+    });
   });
 
   it('no manifest at all is a refusal that says how to create one', () => {

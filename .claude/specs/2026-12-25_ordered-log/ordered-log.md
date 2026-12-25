@@ -153,7 +153,7 @@ Agreement-affecting settings are identical on every voter: an admin-signed netwo
 
 ## 10. Rights and security
 
-Rights: the per-alias distribute right is a row in the RECEIVER's admin-signed message-rights manifest (`messageRights.ts`: `MESSAGE_RIGHTS_DOMAIN:10`, `rightFor:143` [V]); the executor also runs its own allow check; an entry is never authority (hard rules 3, 4).
+Rights: the 7 log topics are implied by enrolment (D-LOG-13: `impliedByEnrolment`, `messageRights.ts`), no manifest entry; the executor runs its own allow check, which is what protects a command; a revoked machine loses log access at once (hard rules 3, 4).
 
 Threat rows, PLANNED (next free ids after T-179 proposed in `carriers.md`; `threat-model.md` highest is T-171, grep; do not edit it; hard rule 10: none `Open` at ship):
 

@@ -503,6 +503,8 @@ export {
   canonicalSignedMessageRights,
   messageRightsWidenings,
   rightFor,
+  LOG_TOPICS,
+  impliedByEnrolment,
   signMessageRights,
   verifyMessageRights,
   type AcceptMessageRightsResult,

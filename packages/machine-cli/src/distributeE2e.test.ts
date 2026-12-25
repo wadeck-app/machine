@@ -3,16 +3,13 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { readAdminPin } from './admin.js';
 import { readMachine } from './identity.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
-import { installMessageRights, readMessageRights } from './messageRightsStore.js';
-import { LOG_TOPICS } from './log/logService.js';
 import { cli, ok } from './testing.js';
 
-// The ordered log end to end: THREE real daemons (mutual TLS on loopback sockets, real files, real app-message wire, real rights manifest signed by the admin
-// with `machine admin message-rights set --file`), driven by the real CLI path (`machine distribute -- <command>` -> daemon-kit client -> logSubmit/logResult).
-// A ("desktop") is the admin, B ("laptop") and C ("carol") are peers; every directed pair may send the 7 log topics.
+// The ordered log end to end: THREE real daemons (mutual TLS on loopback sockets, real files, real app-message wire, NO message-rights manifest: D-LOG-13, enrolment implies
+// the 7 log topics, so every scenario below also proves a manifest is not required), driven by the real CLI path (`machine distribute -- <command>`).
+// A ("desktop") is the admin, B ("laptop") and C ("carol") are peers.
 
 const NAMES = ['desktop', 'laptop', 'carol'] as const;
 type Name = (typeof NAMES)[number];
@@ -60,14 +57,6 @@ beforeEach(async () => {
   await pair('desktop', 'carol');
   // every machine knows where the others listen
   for (const p of NAMES) for (const q of NAMES) if (p !== q) await ok(dirs[p], ['peer', 'connect', q, '--address', `127.0.0.1:${ports[q]}`]);
-  // rights: the 7 log topics between every directed pair, one admin signature (the file is the complete target), copied to the others (no relay in this world)
-  const rights = NAMES.flatMap((from) => NAMES.filter((to) => to !== from).flatMap((to) => LOG_TOPICS.map((topic) => ({ from, to, topic }))));
-  const file = join(root, 'rights.json');
-  writeFileSync(file, JSON.stringify({ rights }));
-  const set = await cli(dirs.desktop, ['admin', 'message-rights', 'set', '--file', file], pass);
-  expect(set.code, set.err).toBe(0);
-  const adminKey = readAdminPin(dirs.laptop).adminPublicKey;
-  for (const n of ['laptop', 'carol'] as const) installMessageRights(dirs[n], readMessageRights(dirs.desktop, adminKey)!, adminKey);
 });
 afterEach(async () => {
   for (const d of running.values()) await d.stop();

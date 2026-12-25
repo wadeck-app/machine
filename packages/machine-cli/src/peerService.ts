@@ -4,6 +4,7 @@ import {
   APP_MESSAGE_MAX_BYTES,
   MAX_APP_MESSAGES_PER_MINUTE,
   rightFor,
+  impliedByEnrolment,
   type AppMessageAnswer,
   type MessageRightsBody,
   type RightResult,
@@ -691,6 +692,8 @@ class PeerService {
       now,
       resolveOrigin: app.resolveOrigin,
       isAllowed: (origin, t) => {
+        // verifyAppMessage got here only for a registered, non-revoked origin: the log topics need no manifest entry (D-LOG-13)
+        if (impliedByEnrolment(t)) return true;
         const r = rightFor(manifest, origin, t, deps.self.uuid, app.nameOf !== undefined ? { nameOf: app.nameOf } : {});
         if (!r.ok) denied = r;
         return r.ok;

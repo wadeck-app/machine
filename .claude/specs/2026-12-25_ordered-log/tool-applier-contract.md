@@ -48,7 +48,7 @@ Limits of this machine, `log-settings.json` (every field optional, a damaged fil
 
 ## 5. Rights
 
-The command topic needs NO message right: only the seven log topics have handlers (`LOG_TOPICS` in `logWiring.ts`) and a command travels inside their payload. The sender needs message rights for those seven (`message-rights set`).
+The command topic needs NO message right: only the seven log topics have handlers (`LOG_TOPICS` in `logWiring.ts`) and a command travels inside their payload. The seven log topics need NO message-rights entry either (D-LOG-13): enrolment implies them (`impliedByEnrolment` in machine-core), a revoked or unregistered machine is refused before the check. What protects a command is the `allow` list of each machine, not a message right.
 
 ## 6. Not provided
 
@@ -70,7 +70,7 @@ The command topic needs NO message right: only the seven log topics have handler
 | (e), (1) how the plugin declares aliases and allow requests | Mechanism EXISTS: aliases are signed with `machine admin alias`, allow entries are asked with `machine batch-allow --manifest`. The `distribute` plugin of each tool PRINTS (a) its alias definitions (name, one text per OS) and (b) its allow manifest (typed templates such as `<@queue> push <e:name(dot)> --stdin`); the admin applies them with the existing commands on EVERY node, once per (target, proposer) pair. `machine` reads nothing from the plugin. Cost: N machines = N x (N-1) allow lists; a "same entries for every peer" shortcut is not built |
 | (3) project identity | `machine` offers nothing: the log has opaque commands. The replicated name of a project is the plugin's business (put it in the command text, for example the project key); the same name must resolve to a local project on every node. A node without that project: its apply fails there (`failed: unknown project <name>`), the log goes on; no later repair, no replay |
 | (4) catch-up, snapshot | No snapshot, no compaction. A new or long-off node fetches EVERY decided entry from index 1 page by page from a reachable peer (`log-fetch`, `catchUpFrom`, read in code, not run on a real new node) and applies them in order: the alias, the allow entries and the message rights MUST be in place BEFORE its first catch-up, otherwise those entries are recorded failed and are not retried. Existing tasks are not imported: only commands after it are replicated unless the plugin submits them as commands |
-| (f) rights, join | No replay to a late applier, one global cursor, rights by hand per receiver. A joining machine needs: enrolment, the 7 log topics in the rights manifest (`message-rights set --file`), its alias table, the allow entries for every proposer, then its daemon started |
+| (f) rights, join | No replay to a late applier, one global cursor, no rights to set by hand (the log topics need none). A joining machine needs: enrolment, its alias table, the allow entries for every proposer, then its daemon started |
 | (6) | 16 KiB per command, attachments by reference undesigned (see (c)) |
 | (7) emit-once of outside effects | `self == origin` is NOT safe (origin is forgeable and the origin machine may be off while the others apply). Every node applies the replicated state; an outside effect runs on the node(s) named in the command itself (a `target` value in the text, compared to this node by the tool) or on every node, idempotent on `MACHINE_LOG_PROPOSAL_ID`. If "the proposer does it" is wanted, compare `MACHINE_LOG_SELF` with `MACHINE_LOG_PROPOSER` |
 

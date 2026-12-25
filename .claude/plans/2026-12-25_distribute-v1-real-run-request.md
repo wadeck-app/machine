@@ -1,5 +1,7 @@
 # Request: first real run of `machine distribute` v1 (ordered log of notes)
 
+> OBSOLETE (D-LOG-13, 2026-12-25): the 7 log topics are implied by enrolment; no message-rights manifest or rights file is needed. Section 1 and the rights steps below no longer apply.
+
 OBSOLETE (2026-12-25): `distribute note add|list` was removed; the steps below no longer run as written. Use `machine distribute -- <command>` with an alias.
 
 Machines: yoga6 (here), mac-m2, thinkcentre. All three run 2026.12.25-607-03a7b347 and answer `machine ping` (verified by the coordinator). ssh/trust prerequisites: `2026-12-25_step8-real-run-request.md`.

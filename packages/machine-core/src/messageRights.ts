@@ -134,6 +134,13 @@ export function acceptMessageRights(current: SignedMessageRights | undefined, in
   return { ok: true, body: verified.body };
 }
 
+/**
+ * D-LOG-13: the 7 topics of the ordered log need no manifest entry. Enrolment (the admin signature on the registration) is the right: the caller checks that the origin
+ * is registered and not revoked first. What protects a command is the `allow` list of each machine, not this right.
+ */
+export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries'] as const;
+export const impliedByEnrolment = (topic: string): boolean => (LOG_TOPICS as readonly string[]).includes(topic);
+
 export type RightResult = { ok: true } | { ok: false; reason: 'not-allowed'; cause: string; fix: string };
 
 /**
