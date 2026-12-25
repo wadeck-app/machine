@@ -1,5 +1,6 @@
 import type { DenyEntry, Limits, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
+import { aliasProgramProblem } from './aliasProgram.js';
 import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
 import { POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, POLICY_MAX_WINDOW_SECONDS, assertPolicyBody } from './documents.js';
 import { inputEqual } from './inputDeclaration.js';
@@ -694,7 +695,7 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
   const existing = table.find((a) => a.name === change.name);
   let next: CommandAlias[];
   if (change.kind === 'set') {
-    const problem = aliasNameProblem(change.name) ?? aliasTextProblem(change.text);
+    const problem = aliasNameProblem(change.name) ?? aliasTextProblem(change.text) ?? aliasProgramProblem(change.text);
     if (problem !== undefined) throw new Error(`the command alias <@${change.name}> is refused: ${problem}. Nothing was signed`);
     if (existing?.text === change.text) return { changed: false, reason: 'unchanged' };
     next = [...table.filter((a) => a.name !== change.name), { name: change.name, text: change.text }].sort((a, b) => (a.name < b.name ? -1 : 1));

@@ -189,6 +189,8 @@ describe('alias editor (nextCommandAliasBody, commandAliasUses): same answer as 
     ['remove an alias that is not defined', current, { kind: 'remove', name: 'nope' }],
     ['a name that is refused', current, { kind: 'set', name: 'Bad', text: 'x' }],
     ['a text that is refused', current, { kind: 'set', name: 'ok', text: 'a <@sbx>' }],
+    ['a program path with a space (never matches)', current, { kind: 'set', name: 'flow', text: 'C:/Program Files/nodejs/node.exe C:/x/queue.js' }],
+    ['a program path with a tilde', current, { kind: 'set', name: 'flow', text: 'C:/PROGRA~1/nodejs/node.exe C:/x/queue.js' }],
     ['a text that breaks a typed entry', current, { kind: 'set', name: 'flow', text: "/usr/bin/flow --x='a b'" }],
   ];
   it.each(changes)('%s', (_name, from, change) => {
