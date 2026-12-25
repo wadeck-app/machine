@@ -37,7 +37,7 @@ lost = acknowledged but never handled (must be 0). dup runs = handler runs beyon
 
 ## Findings (defects of the code under test)
 
-- forged-ack: sim-1: an ack of ANOTHER message (valid signature, replayed) makes `sendAppMessage` return state=acked while the message stays in the outbox (applyAck looks the ack up by its own messageId: unknown-message is treated as acked). the caller is told delivered (how `machine send` prints it: not checked). Fix: in deliverAppMessage, accept `unknown-message` only when the ack names the message being sent.
+- forged-ack: sim-1 (MACH-270) FIXED: an ack of ANOTHER message (valid signature, replayed) used to make `sendAppMessage` return state=acked. `deliverAppMessage` now accepts `unknown-message` only when the ack names the message being sent; otherwise waiting/bad-ack and the message stays in the outbox (test appMessageSend.test.ts, scenario forged-ack asserts it).
 
 ## Unverified
 
