@@ -203,7 +203,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      "payloadBase64"}]}; size is the payload bytes. Read-only and local: no daemon, no network.
                                      ack <id>: the consumer is done with the message, it is removed from the inbox (exit 1 when the id is not there).
 `,
-  'distribute': `  distribute [--stdin] -- <command words...> | result <id> [--json]
+  'distribute': `  distribute [--stdin] -- <command words...> | result <id> | status [--acknowledge] [--json]
                                      commands of the ordered log: accepted by the network, then applied in the same
                                      order on EVERY machine.
                                      -- <command words...>: replicates a command (D-LOG-12), an alias or a plain one;
@@ -229,6 +229,9 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      Timeout and size limits of the tool on this machine: cmdTimeoutMs (30000),
                                      cmdMaxInputBytes (32768), cmdMaxOutputBytes (4096) in log-settings.json.
                                      result <id>: the state of one command (exit 1 when failed).
+                                     status: caught up or behind by n, and the divergent marker: the FIRST command that failed here (failed or
+                                     unsupported, not refused) leaves this machine different from the others for good: no replay, no resync. Repair
+                                     the state of the tool here, then clear the marker with status --acknowledge (audited, nothing else).
                                      --json: {"id","state":"pending"|"done"|"failed","reason","fix","index"}.
 `,
   'ping': `  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]

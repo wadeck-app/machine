@@ -20,7 +20,7 @@ import {
   type VoterStore,
 } from '@wadeck-app/machine-core';
 import type { LogSettings } from './logSettings.js';
-import type { AppliedOutcome, AppliedState, AppliedStore, PendingRecord, PendingStore } from './logStores.js';
+import type { AppliedOutcome, AppliedState, AppliedStore, DivergentSince, PendingRecord, PendingStore } from './logStores.js';
 
 // The ordered log of this machine (daemon side, v1 happy path): Paxos per slot over the app-message wire, on top of the machine-core block 6 (voter, proposer,
 // certificates, ordered log). Quorum = strictly more than half of the machines REACHED by a fresh probe when a proposal starts (the reached set R, carried by the
@@ -61,7 +61,9 @@ export interface LogApplier {
 /** What an applier can return to end a command otherwise than done/failed: `refused` (the tool's own deterministic rule, recorded as done with the reason: not a failure) or `unsupported` (recorded failed, kind unsupported). */
 export type ApplyHint = { kind: 'done'; note: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string };
 export type OutcomeKind = 'refused' | 'unsupported';
-export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string };
+export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
+/** How far the apply is behind the decided log here, and the divergent marker. */
+export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. */
   submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }>;
@@ -75,6 +77,9 @@ export type LogTopic = (typeof LOG_TOPICS)[number];
 /** The genesis anchor: the same constant on every machine (`prev` of slot 1 is its hash, `at` floor 0). */
 /** The reason recorded for a decided command whose topic has no applier here (only `cmd` has one in the product). */
 export const noApplierReason = (topic: string): string => `no applier is registered on this machine for the topic "${topic}"`;
+
+/** Added to the fix of the first failed apply: the log has no resync, so the admin must know what stays to do. */
+const NO_RESYNC_FIX = 'There is no resync: a failed command is never replayed here. Repair the state of the tool on this machine (the tool owner, or re-create the replicated state), then clear this marker with: machine distribute status --acknowledge';
 
 export const LOG_GENESIS ={ hash: 'machine-ordered-log-genesis-v1', at: 0 };
 
@@ -271,7 +276,26 @@ export class LogNode implements LogService {
   }
 
   result(id: string): LogResult {
-    const done = this.applied.results[id];
+    const divergent = this.applied.divergentSince;
+    return { ...this.outcomeOf(id), ...(divergent !== undefined ? { divergent } : {}) };
+  }
+
+  async status(): Promise<LogStatus> {
+    const divergentSince = this.applied.divergentSince;
+    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}) };
+  }
+
+  /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */
+  acknowledge(): DivergentSince | undefined {
+    const { divergentSince, ...rest } = this.applied;
+    if (divergentSince === undefined) return undefined;
+    this.deps.stores.applied.write(rest);
+    this.applied = rest;
+    return divergentSince;
+  }
+
+  private outcomeOf(id: string): LogResult {
+    const done =this.applied.results[id];
     if (done !== undefined) {
       const kind = done.kind === undefined ? {} : { kind: done.kind };
       if (done.state === 'failed') return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
@@ -288,6 +312,8 @@ export class LogNode implements LogService {
     this.started = true;
     this.stopped = false;
     this.decidedAtStart = this.deps.stores.decided.last();
+    const d = this.applied.divergentSince;
+    if (d !== undefined) this.deps.log(`[warn] ordered log: this machine is DIVERGENT since entry ${d.index}: ${d.cause}. Fix: ${d.fix}`);
     if (this.deps.stores.pending === undefined) this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
     // every proposal kept at the last stop is driven again with the SAME proposalId (a command decided elsewhere meanwhile is found in the log: no second slot)
     for (const p of this.proposals.values()) if (p.failed === undefined) this.launch(p);
@@ -595,7 +621,9 @@ export class LogNode implements LogService {
       }
       // the cursor moves AFTER the applier returned, and clears the start record in the same write
       const results = outcome === undefined ? this.applied.results : this.bounded({ ...this.applied.results, [proposalId]: outcome });
-      const next: AppliedState = { applied: index, results };
+      // the FIRST failed (or unsupported) apply marks this machine divergent for good; refused and done never do
+      const divergentSince = this.applied.divergentSince ?? (outcome?.state === 'failed' ? { index, cause: String(outcome.reason), fix: `${String(outcome.fix)}. ${NO_RESYNC_FIX}` } : undefined);
+      const next: AppliedState = { applied: index, results, ...(divergentSince !== undefined ? { divergentSince } : {}) };
       this.deps.stores.applied.write(next);
       this.applied = next;
       // the proposal is applied here: its record is not pending any more (the outcome answers `result`)

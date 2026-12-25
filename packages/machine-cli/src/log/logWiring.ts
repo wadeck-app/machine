@@ -3,10 +3,10 @@ import type { AppMessageHandlers } from '../appMessageHandlers.js';
 import { sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
 import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
-import { LOG_TOPICS } from '@wadeck-app/machine-core';
-import { createLogService, type LogNode, type LogResult, type LogService, type LogWire } from './logService.js';
+import { LOG_TOPICS, type Json } from '@wadeck-app/machine-core';
+import { createLogService, type LogNode, type LogResult, type LogStatus, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSettings.js';
-import { FileAppliedStore, FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
+import { type DivergentSince, FileAppliedStore,FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
 
 // Glue between the log service and the daemon: file stores under <configDir>/log/, the app-message wire (sendAppMessage: signed, acked, deduped, outbox for
 // a machine that is off), a FRESH reachability probe with the `log.probeTimeoutMs` setting, the seven topic handlers registered by code, and the two local
@@ -116,8 +116,31 @@ export type LogResultAnswer = { ok: true; result: LogResult } | { ok: false; mes
 
 const starting = (): { ok: false; message: string } => ({ ok: false, message: 'the log of the daemon is still starting: ask again in a moment' });
 
-export function logCommands(service: () => Pick<LogService, 'submit' | 'result'> | undefined): { logSubmit: (payload?: unknown) => Promise<LogSubmitAnswer>; logResult: (payload?: unknown) => Promise<LogResultAnswer> } {
+export type LogStatusAnswer = { ok: true; status: LogStatus } | { ok: false; message: string };
+export type LogAcknowledgeAnswer = { ok: true; cleared?: DivergentSince } | { ok: false; message: string };
+
+/** `audit`: the audit log of the daemon (the acknowledge of a divergent marker is written there BEFORE the marker is cleared). */
+export function logCommands(
+  service: () => Pick<LogNode, 'submit' | 'result' | 'status' | 'acknowledge'> | undefined,
+  audit: (record: Record<string, Json>) => void,
+): { logSubmit: (payload?: unknown) => Promise<LogSubmitAnswer>; logResult: (payload?: unknown) => Promise<LogResultAnswer>; logStatus: () => Promise<LogStatusAnswer>; logAcknowledge: () => Promise<LogAcknowledgeAnswer> } {
   return {
+    async logStatus() {
+      const s = service();
+      return s === undefined ? starting() : { ok: true, status: await s.status() };
+    },
+    async logAcknowledge() {
+      const s = service();
+      if (s === undefined) return starting();
+      const marker = (await s.status()).divergentSince;
+      if (marker === undefined) return { ok: true };
+      try {
+        audit({ ts: new Date().toISOString(), event: 'divergent-acknowledged', index: marker.index, cause: marker.cause });
+      } catch (e) {
+        return { ok: false, message: `cannot write the audit line (${(e as Error).message}): the marker was NOT cleared. Fix the cause named here (the audit log of this daemon), then run the command again` };
+      }
+      return { ok: true, cleared: s.acknowledge() };
+    },
     async logSubmit(payload) {
       const s = service();
       if (s === undefined) return starting();

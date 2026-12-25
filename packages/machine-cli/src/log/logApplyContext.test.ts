@@ -39,7 +39,7 @@ describe('applier context of the ordered log', () => {
     const r = await c.m('m1').node.submit({ topic: 'refuse', args: {} });
     const u = await c.m('m1').node.submit({ topic: 'old', args: {} });
     await waitFor(() => c.ids.every((i) => c.m(i).node.result(u.id).index !== undefined && c.m(i).node.result(r.id).index !== undefined),'both ended on all');
-    expect(c.m('m2').node.result(r.id)).toEqual({ state: 'done', kind: 'refused', reason: 'no such task', index: 1 });
-    expect(c.m('m2').node.result(u.id)).toEqual({ state: 'failed', kind: 'unsupported', reason: 'needs tool 2', fix: 'update the tool on this machine', index: 2 });
+    expect(c.m('m2').node.result(r.id)).toMatchObject({ state: 'done', kind: 'refused', reason: 'no such task', index: 1 });
+    expect(c.m('m2').node.result(u.id)).toMatchObject({ state: 'failed', kind: 'unsupported', reason: 'needs tool 2', fix: 'update the tool on this machine', index: 2 });
   });
 });

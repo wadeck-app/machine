@@ -99,3 +99,13 @@ describe('log-settings.json', () => {
     expect(() => readLogSettings(dir)).toThrow(/replyTimeoutMs/);
   });
 });
+
+describe('divergent marker in applied.json (MACH-283)', () => {
+  it('is kept across a reopen and a malformed one is refused', () => {
+    const divergentSince = { index: 2, cause: 'disk full', fix: 'repair it' };
+    new FileAppliedStore(dir).write({ applied: 2, results: {}, divergentSince });
+    expect(new FileAppliedStore(dir).read()).toEqual({ applied: 2, results: {}, divergentSince });
+    writeFileSync(join(logDir(dir), 'applied.json'), '{"v":1,"applied":2,"results":{},"divergentSince":{"index":2}}');
+    expect(() => new FileAppliedStore(dir).read()).toThrow(/applied\.json is corrupt.*divergentSince/);
+  });
+});

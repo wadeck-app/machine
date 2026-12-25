@@ -22,7 +22,9 @@ describe('local commands of the daemon for the CLI', () => {
         return { id: 'p1' };
       },
       result: (id) => ({ state: 'pending', reason: `waiting ${id}` }),
-    }));
+      status: async () => ({ applied: 0, decided: 0 }),
+      acknowledge: () => undefined,
+    }), () => undefined);
     expect(await cmds.logSubmit({ topic: 'demo', args: { a: 1 } })).toEqual({ ok: true, id: 'p1' });
     expect(calls).toEqual([{ topic: 'demo', args: { a: 1 } }]);
     expect(await cmds.logSubmit({ topic: 'big', args: 1 })).toEqual({ ok: false, message: 'too big: fix it' });
@@ -32,7 +34,7 @@ describe('local commands of the daemon for the CLI', () => {
   });
 
   it('answers that the log is still starting while the service does not exist yet', async () => {
-    const cmds = logCommands(() => undefined);
+    const cmds = logCommands(() => undefined, () => undefined);
     expect(await cmds.logSubmit({ topic: 'demo' })).toMatchObject({ ok: false, message: expect.stringContaining('still starting') });
     expect(await cmds.logResult({ id: 'x' })).toMatchObject({ ok: false });
   });
@@ -42,5 +44,43 @@ describe('CLI client', () => {
   it('without a running daemon fails loudly with the fix (no in-process log)', async () => {
     await expect(submitViaDaemon(dir, { topic: 'demo', args: {} })).rejects.toThrow(/daemon of this machine is not running.*machine startup enable/);
     await expect(resultViaDaemon(dir, 'x')).rejects.toThrow(/not running/);
+  });
+});
+
+describe('local commands logStatus and logAcknowledge (MACH-283)', () => {
+  const marker = { index: 3, cause: 'disk full', fix: 'repair it' };
+  const service = (state: { marker?: typeof marker }) => ({
+    submit: async () => ({ id: 'p' }),
+    result: () => ({ state: 'done' as const }),
+    status: async () => ({ applied: 5, decided: 7, ...(state.marker !== undefined ? { divergentSince: state.marker } : {}) }),
+    acknowledge: () => {
+      const m = state.marker;
+      delete state.marker;
+      return m;
+    },
+  });
+
+  it('logStatus answers the status of the service', async () => {
+    const cmds = logCommands(() => service({ marker }), () => undefined);
+    expect(await cmds.logStatus()).toEqual({ ok: true, status: { applied: 5, decided: 7, divergentSince: marker } });
+  });
+
+  it('logAcknowledge writes ONE audit line, then clears the marker; nothing is audited when there is none', async () => {
+    const audit: Record<string, unknown>[] = [];
+    const state: { marker?: typeof marker } = { marker };
+    const cmds = logCommands(() => service(state), (r) => void audit.push(r));
+    expect(await cmds.logAcknowledge()).toEqual({ ok: true, cleared: marker });
+    expect(audit).toEqual([expect.objectContaining({ event: 'divergent-acknowledged', index: 3, cause: 'disk full' })]);
+    expect(await cmds.logAcknowledge()).toEqual({ ok: true });
+    expect(audit).toHaveLength(1);
+  });
+
+  it('keeps the marker when the audit line cannot be written', async () => {
+    const state: { marker?: typeof marker } = { marker };
+    const cmds = logCommands(() => service(state), () => {
+      throw new Error('audit log closed');
+    });
+    expect(await cmds.logAcknowledge()).toMatchObject({ ok: false, message: expect.stringContaining('audit log closed') });
+    expect(state.marker).toEqual(marker);
   });
 });

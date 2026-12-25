@@ -4,6 +4,7 @@ import { CMD_TOPIC } from './log/logService.js';
 import { readStdinPayload } from './stdinSource.js';
 import { DistributeSettingsError, readDistributeSettings } from './distributeSettings.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
+import type { DivergentSince } from './log/logStores.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
 
 // `machine distribute ...`: the commands of the ordered log (wrapper-contract.md): a command is submitted to the daemon, accepted by the network, then applied in
@@ -11,12 +12,34 @@ import { arityProblem, problem, usageFail } from './usageFail.js';
 //   distribute [--stdin] -- <command words...>   replicate an alias command (topic `cmd`, D-LOG-12): every machine expands it with its own aliases and runs it if its allow list lets the proposer.
 //                                                Submit, wait up to `waitSeconds` (distribute-settings.json) for the result. Exit 0 done or still pending (queued), 1 failed, 2 usage
 //   distribute result <id>                       the state of one command. Exit 0 done or pending, 1 failed
+//   distribute status [--acknowledge]            caught up or behind by n, the divergent marker (this machine failed a command for good); --acknowledge clears the marker after the admin repaired the tool state
 // `--json`: one document {id, state, reason?, fix?, index?}.
 
-const FORM = '[--stdin] -- <command words...> | result <id>';
+const FORM = '[--stdin] -- <command words...> | result <id> | status [--acknowledge]';
 const DAEMON_FIX = 'machine daemon';
 
 const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (entry ${r.index})`);
+
+const warnDivergent = (ctx: CommandContext, d: DivergentSince): void => ctx.out.warn(`this machine is DIVERGENT since entry ${d.index}: ${d.cause}`, d.fix);
+
+/** `distribute status [--acknowledge]`: how far the apply is, the divergent marker; --acknowledge clears the marker (the daemon audits it). */
+async function runStatus(ctx: CommandContext, port: DistributePort): Promise<number> {
+  const fix = port.daemonRunning(ctx.configDir) ? 'machine status' : DAEMON_FIX;
+  try {
+    if (ctx.args.acknowledge === true) {
+      const cleared = await port.acknowledge(ctx.configDir);
+      ctx.out.result({ cleared: cleared ?? null }, cleared === undefined ? 'not divergent: nothing to clear\n' : `divergent marker (since entry ${cleared.index}) cleared and audited. This machine is not checked again: it stays divergent if the tool state was not repaired\n`);
+      return EXIT.ok;
+    }
+    const s = await port.status(ctx.configDir);
+    const behind = s.decided - s.applied;
+    if (s.divergentSince !== undefined) warnDivergent(ctx, s.divergentSince);
+    ctx.out.result(s, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n`);
+    return EXIT.ok;
+  } catch (e) {
+    return ctx.out.fail(`the status of the ordered log cannot be read: ${(e as Error).message}`, fix, EXIT.failure);
+  }
+}
 
 /** Prints one result and returns its exit code. `queuedHint`: the line that says how to check a command that is still pending. */
 function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: boolean): number {
@@ -131,6 +154,11 @@ export async function runDistribute(ctx: CommandContext, port: DistributePort): 
     return runCommandText(ctx, port);
   }
   if (verb === undefined) return usageFail(ctx, problem('`machine distribute` needs a command after "--", or the verb `result`.', RUN_FIX, `usage: machine distribute ${FORM}`));
+  if (ctx.args.acknowledge === true && verb !== 'status') return usageFail(ctx, problem('`--acknowledge` clears the divergent marker: it belongs to `machine distribute status`.', 'machine distribute status --acknowledge', `usage: machine distribute ${FORM}`));
+  if (verb === 'status') {
+    if (sub !== undefined) return usageFail(ctx, arityProblem('distribute status', '', undefined, sub));
+    return runStatus(ctx, port);
+  }
   if (verb === 'result') {
     if (sub === undefined) return usageFail(ctx, problem('`machine distribute result` needs the id of a command.', 'machine distribute result <id>', 'the id is printed by `machine distribute -- <command>` when the command is still pending'));
     if (words.length > 0) return usageFail(ctx, arityProblem('distribute result', '<id>', undefined, words[0]));

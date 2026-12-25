@@ -288,6 +288,7 @@ function parse(argv: string[]): Parsed {
     else if (a === '--resend') out.resend = true;
     else if (a === '--via') out.via = valueOf('--via');
     else if (a === '--close') out.closeWindow = true;
+    else if (a === '--acknowledge') out.acknowledge = true;
     else if (a === '--peer') out.peer = valueOf('--peer');
     else if (a === '--why') out.why = valueOf('--why');
     else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');

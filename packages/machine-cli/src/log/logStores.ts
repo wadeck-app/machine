@@ -122,6 +122,7 @@ export class FileDecidedStore implements DecidedStore {
 // ---- the applied cursor and the outcome of each command on this machine ----
 
 export type AppliedOutcome = { index: number; state: 'done' | 'failed' | 'duplicate'; /** refused: done by the tool's own rule (not a failure); unsupported: failed, the tool is too old for the command. */ kind?: 'refused' | 'unsupported'; reason?: string; fix?: string; /** done: a warning the tool printed on stderr while succeeding. */ note?: string };
+export type DivergentSince = { index: number; cause: string; fix: string };
 export interface AppliedState {
   /** Highest index whose applier returned (persisted AFTER it returned). */
   applied: number;
@@ -129,6 +130,8 @@ export interface AppliedState {
   results: Record<string, AppliedOutcome>;
   /** Written BEFORE the applier of `index` is called, removed with the cursor advance: found at start-up it means the effect may have happened without the cursor (a crash). */
   started?: { index: number; topic: string };
+  /** Set by the FIRST failed or unsupported apply, never moved: this machine's replicated state then differs from the others for good (no replay, no snapshot). Cleared only by `machine distribute status --acknowledge`. */
+  divergentSince?: DivergentSince;
 }
 export interface AppliedStore {
   read(): AppliedState;
@@ -156,7 +159,9 @@ export class FileAppliedStore implements AppliedStore {
         if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['applied']) || !isObject(raw['results'])) throw new Error('unexpected shape');
         const started = raw['started'];
         if (started !== undefined && (!isObject(started) || !Number.isSafeInteger(started['index']) || typeof started['topic'] !== 'string')) throw new Error('unexpected shape of "started"');
-        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}) };
+        const divergent = raw['divergentSince'];
+        if (divergent !== undefined && (!isObject(divergent) || !Number.isSafeInteger(divergent['index']) || typeof divergent['cause'] !== 'string' || typeof divergent['fix'] !== 'string')) throw new Error('unexpected shape of "divergentSince"');
+        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}), ...(divergent !== undefined ? { divergentSince: divergent as DivergentSince } : {}) };
       }) ?? { applied: 0, results: {} }
     );
   }

@@ -104,3 +104,13 @@ The program (first word) of an alias text must be one fixed word: letters, digit
 - Task and queue aliases follow this rule: the text names the link, never the real path.
 - Not covered: a link target writable by a non-admin user (it replaces the program the admin approved).
 - Heuristic: a space is detected only in a Windows drive path (`C:/...`).
+
+## 11. Divergent marker (MACH-283)
+
+There is NO resync: a command that ends `failed` or `unsupported` on a node is never replayed there, so that node's replicated state differs from the others for good.
+
+- The log store (`applied.json`, key `divergentSince: { index, cause, fix }`) records the FIRST such apply on this node and never moves it. `done` (note included) and `refused` (exit 10) never set it.
+- The daemon start prints `[warn] ordered log: this machine is DIVERGENT since entry N: <cause>. Fix: <fix>`; `machine distribute result <id>` prints the same as a warning.
+- `machine distribute status` prints caught up / behind by n (decided minus applied, local) and the marker or `not divergent`.
+- The fix text is the applier's own fix plus: repair the state of the tool on this machine (the tool owner, or re-create the replicated state), then run `machine distribute status --acknowledge`. No reapply verb exists.
+- `status --acknowledge` clears the marker and writes one audit line (`divergent-acknowledged`, index, cause), written BEFORE the clear (audit failure keeps the marker). It repairs nothing: a node acknowledged without repair stays divergent and silent.

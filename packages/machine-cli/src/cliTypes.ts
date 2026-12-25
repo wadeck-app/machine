@@ -111,6 +111,8 @@ export interface Parsed {
   stdin?: string;
   /** `machine send <machine> <topic> --stdin` and `machine distribute --stdin -- <command>`: the payload is the standard input (a bare flag here; on the other commands `--stdin` takes a value). */
   sendStdin?: true;
+  /** `machine distribute status --acknowledge`: clears the divergent marker of the ordered log. */
+  acknowledge?: true;
   /** `machine send`: `--file <path>` (the payload), `--key <idempotency-key>`, `--lifetime <duration>`. `machine inbox --topic <t>`. */
   file?: string;
   key?: string;
