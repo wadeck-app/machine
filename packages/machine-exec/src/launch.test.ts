@@ -13,6 +13,18 @@ describe('launchSpec on Windows', () => {
     expect(spec.args).toEqual(['/d', '/v:off', '/s', '/c', '"echo "a b" & dir"']);
   });
 
+  // MACH-269: /d is what keeps the AutoRun of the user (HKCU Command Processor, 9-17 s of aliases on yoga6) out of every allowed command.
+  it.each(['echo hi', 'echo "a b" & dir', 'echo %USERNAME% ^& "x"', 'type "C:\\Program Files\\x y.txt"'])('starts cmd with /d first and the text unchanged: %s', (command) => {
+    const spec = launchSpec('cmd', command, 'win32', WIN_ENV);
+    expect(spec.args.slice(0, 4)).toEqual(['/d', '/v:off', '/s', '/c']);
+    expect(spec.args).toHaveLength(5);
+    expect(spec.args[4]).toBe(`"${command}"`);
+  });
+
+  it('refuses a non-ASCII command before any cmd is started', () => {
+    expect(() => launchSpec('cmd', 'echo caf\u00e9', 'win32', WIN_ENV)).toThrow(/printable ASCII/);
+  });
+
   it('runs PowerShell with the string base64-encoded (UTF-16LE), so no quoting layer exists', () => {
     const spec = launchSpec('ps', "Write-Output 'x' \"y\"", 'win32', WIN_ENV);
     expect(spec.file).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
