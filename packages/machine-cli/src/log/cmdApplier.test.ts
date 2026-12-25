@@ -5,11 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PolicyBody, PolicyEntry, Shell } from '@wadeck-app/machine-core';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
 import type { AppliedCommand } from '../distributeTypes.js';
-import { externalAppliersFile } from './externalAppliers.js';
 import { cmdApplier, type CmdApplierDeps } from './cmdApplier.js';
 import { DEFAULT_LOG_SETTINGS, logSettingsFile, readLogSettings } from './logSettings.js';
 
-// The apply of a replicated alias command (D-LOG-12, tool-applier-contract.md section 9): THIS node expands the alias with its own signed table, matches the line
+// The apply of a replicated alias command (D-LOG-12, tool-applier-contract.md section 1): THIS node expands the alias with its own signed table, matches the line
 // against ITS OWN allow list for the PROPOSER, launches it through the launch path of `machine run` and maps the exit code.
 
 const SHELL: Shell = process.platform === 'win32' ? 'cmd' : 'sh';
@@ -145,9 +144,9 @@ describe('replicated alias command: stdin', () => {
     await expect(apply(cmd('<@tool> push build.done', {}, 'hello'))).rejects.toThrow(/no payload is accepted/);
     expect(runs).toEqual([]);
   });
-  it('refuses a body above maxInputBytes of log-appliers.json before anything runs', async () => {
-    writeFileSync(externalAppliersFile(dir), JSON.stringify({ v: 1, maxInputBytes: 10, appliers: {} }));
-    await expect(apply(cmd('<@tool> push build.done', {}, 'x'.repeat(50)))).rejects.toThrow(/maxInputBytes/);
+  it('refuses a body above cmdMaxInputBytes of log-settings.json before anything runs', async () => {
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdMaxInputBytes: 10 }));
+    await expect(apply(cmd('<@tool> push build.done', {}, 'x'.repeat(50)))).rejects.toThrow(/cmdMaxInputBytes.*log-settings\.json/s);
     expect(runs).toEqual([]);
   });
 });
@@ -168,17 +167,29 @@ describe('replicated alias command: result mapping', () => {
     expect((e as Error).message).not.toContain('second');
   });
   it('a timeout fails naming the setting', async () => {
-    writeFileSync(externalAppliersFile(dir), JSON.stringify({ v: 1, defaultTimeoutMs: 1234, appliers: {} }));
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdTimeoutMs: 1234 }));
     answer = result({ exitCode: null, timedOut: true });
-    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 1234 ms.*defaultTimeoutMs/s);
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 1234 ms.*cmdTimeoutMs/s);
     expect(runs[0]?.timeoutMs).toBe(1234);
   });
-  it('too much output fails (the output is capped by maxOutputBytes of log-appliers.json)', async () => {
+  it('too much output fails (the output is capped by cmdMaxOutputBytes of log-settings.json)', async () => {
     answer = result({ exitCode: null, truncated: true });
-    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/more than 4096 bytes.*maxOutputBytes/s);
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/more than 4096 bytes.*cmdMaxOutputBytes/s);
   });
   it('a launch that cannot start fails with its cause', async () => {
     await expect(apply(cmd('<@tool> push build.done'), { run: async () => Promise.reject(new Error('cannot start shell "cmd" (boom)')) })).rejects.toThrow(/cannot start shell "cmd" \(boom\)/);
+  });
+});
+
+describe('log-settings.json limits of the alias command', () => {
+  it('defaults: 30 s, 32768 bytes in, 4096 bytes out', () => {
+    expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 32_768, cmdMaxOutputBytes: 4096 });
+  });
+  it('refuses a zero or too large limit, naming the file', () => {
+    for (const bad of [{ cmdTimeoutMs: 0 }, { cmdMaxInputBytes: 0 }, { cmdMaxOutputBytes: 2 * 1024 * 1024 }, { cmdMaxInputBytes: 'x' }]) {
+      writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, ...bad }));
+      expect(() => readLogSettings(dir)).toThrow(/log-settings\.json cannot be used/);
+    }
   });
 });
 

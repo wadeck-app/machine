@@ -1,5 +1,7 @@
 # thinkcentre allows for the distribute real run (PARKED: needs the admin passphrase, ask only when the user is back)
 
+OBSOLETE (2026-12-25): `distribute note add|list` was removed, the two `note` entries below are void. Only the `message-rights --list` entry still applies.
+
 Today thinkcentre admits only `machine --version` and `machine cli update`. Two entries make `distribute` checkable there (shell `sh`, read and demo write only):
 
 ```

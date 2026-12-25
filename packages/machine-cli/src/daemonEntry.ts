@@ -54,13 +54,9 @@ import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from '.
 import { reloadingOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
-import { registerNotes } from './notesApplier.js';
-import { registerTally } from './tallyApplier.js';
-import { undeliveredCause, undeliveredFix, undeliveredTopics } from './log/applierRegistry.js';
-import { registerExternalAppliers } from './log/externalAppliers.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
-import type { LogNode, LogService } from './log/logService.js';
+import type { LogNode } from './log/logService.js';
 import { createDaemonLog, logCommands } from './log/logWiring.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
@@ -112,8 +108,6 @@ export interface DaemonStart {
   register?: (options: RegisterOnStartOptions) => Promise<unknown>;
   /** The automatic flush of the app-message outbox (outboxFlusher.ts). Always on; the fields are tests only, except `wakeForDelivery` (asked to wake a machine that does not answer before the flush dials it; NONE by default: nothing is woken). */
   outbox?: { timer?: CarryFileTimer; connect?: (peer: PeerToReach) => Promise<PeerSession>; interfaces?: () => string; wakeForDelivery?: WakeForDelivery };
-  /** The ordered log: called once, after the log service exists and BEFORE it starts applying, to register the appliers of the tools (`service.registerApplier(topic, applier)`). */
-  logAppliers?: (service: LogService) => void;
 }
 
 export interface RunningDaemon {
@@ -420,17 +414,6 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     });
     // The ordered log (log/): seven topics with their OWN handlers (not the inbox-keeping one); the senders need message rights in the manifest. A corrupt log file throws here, naming it.
     logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log });
-    // The demo replicated tool (`machine distribute note ...`): always registered, before the log starts applying.
-    registerNotes(logNode, configDir);
-    registerTally(logNode, configDir);
-    // The tools of other programs: log-appliers.json (owner-written, local). An invalid file throws here, naming it: the daemon does not start with an applier silently missing.
-    for (const e of registerExternalAppliers(logNode, configDir)) log(`log: external applier for topic "${e.topic}": ${e.command}`);
-    // Decided commands that were recorded as failed here for lack of an applier: one warning per topic, so a missing applier is never silent (a read of local files, nothing is started).
-    try {
-      for (const u of await undeliveredTopics(configDir)) log(`[warn] ${undeliveredCause(u.topic, u.count)}. Fix: ${undeliveredFix(u.topic)}`);
-    } catch (e) {
-      log(`[warn] cannot tell whether decided commands were left without an applier: ${(e as Error).message}. Fix: machine distribute applier list`);
-    }
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
     registerCmdApplier(logNode, {
       configDir,
@@ -452,7 +435,6 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         }
       },
     });
-    options.logAppliers?.(logNode);
     // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
     const appMessages = makeAppMessageDeps({
       configDir,

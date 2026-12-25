@@ -73,7 +73,7 @@ export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-acce
 export type LogTopic = (typeof LOG_TOPICS)[number];
 
 /** The genesis anchor: the same constant on every machine (`prev` of slot 1 is its hash, `at` floor 0). */
-/** The reason recorded for a decided command whose topic has no applier here; `undeliveredTopics` (applierRegistry.ts) finds those commands by it. */
+/** The reason recorded for a decided command whose topic has no applier here (only `cmd` has one in the product). */
 export const noApplierReason = (topic: string): string => `no applier is registered on this machine for the topic "${topic}"`;
 
 export const LOG_GENESIS ={ hash: 'machine-ordered-log-genesis-v1', at: 0 };

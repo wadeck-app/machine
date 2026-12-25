@@ -1,5 +1,7 @@
 # Request: first real run of `machine distribute` v1 (ordered log of notes)
 
+OBSOLETE (2026-12-25): `distribute note add|list` was removed; the steps below no longer run as written. Use `machine distribute -- <command>` with an alias.
+
 Machines: yoga6 (here), mac-m2, thinkcentre. All three run 2026.12.25-607-03a7b347 and answer `machine ping` (verified by the coordinator). ssh/trust prerequisites: `2026-12-25_step8-real-run-request.md`.
 
 ## 1. What you do: ONE action

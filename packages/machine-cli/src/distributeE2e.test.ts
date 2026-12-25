@@ -11,7 +11,7 @@ import { LOG_TOPICS } from './log/logService.js';
 import { cli, ok } from './testing.js';
 
 // The ordered log end to end: THREE real daemons (mutual TLS on loopback sockets, real files, real app-message wire, real rights manifest signed by the admin
-// with `machine admin message-rights set --file`), driven by the real CLI path (`machine distribute note add|list` -> daemon-kit client -> logSubmit/logResult).
+// with `machine admin message-rights set --file`), driven by the real CLI path (`machine distribute -- <command>` -> daemon-kit client -> logSubmit/logResult).
 // A ("desktop") is the admin, B ("laptop") and C ("carol") are peers; every directed pair may send the 7 log topics.
 
 const NAMES = ['desktop', 'laptop', 'carol'] as const;
@@ -83,65 +83,70 @@ async function stop(n: Name): Promise<void> {
   await running.get(n)?.stop();
   running.delete(n);
 }
-const add = (n: Name, text: string) => cli(dirs[n], ['distribute', 'note', 'add', text, '--json']);
-const list = async (n: Name): Promise<string[]> => {
-  const r = await ok(dirs[n], ['distribute', 'note', 'list', '--json']);
-  return (JSON.parse(r.out) as { notes: Array<{ text: string }> }).notes.map((x) => x.text);
-};
+// The tool of scenarios 1 to 3 is the probe of D-LOG-12 (below): `<@probe> apply <word>` appends its word to one file per node; `words(n)` is what node n applied, in order.
+const words = (n: Name): string[] => seenOn(n).map((s) => s.args[1] as string);
+/** Every node has the `probe` alias and allows exactly these commands for everybody. */
+async function installProbePolicies(allowedWords: string[]): Promise<void> {
+  const probe = `node ${slash(writeProbe())}`;
+  for (const n of NAMES) await installPolicy(n, { aliases: [{ name: 'probe', text: probe }], defaults: allowedWords.map((w) => `<@probe> apply ${w}`) });
+}
 /** The log catches up asynchronously on the machines that did not submit: wait (bounded) for the expected list. */
-async function waitList(n: Name, expected: string[], ms = 15_000): Promise<string[]> {
+async function waitWords(n: Name, expected: string[], ms = 15_000): Promise<string[]> {
   const end = Date.now() + ms;
-  let got = await list(n);
+  let got = words(n);
   while (JSON.stringify(got) !== JSON.stringify(expected) && Date.now() < end) {
     await new Promise((r) => setTimeout(r, 250));
-    got = await list(n);
+    got = words(n);
   }
   return got;
 }
 
 describe('ordered log between three real daemons', () => {
-  it('scenario 1: `note add` on A is done; the same entry is listed on A, B and C', async () => {
+  it('scenario 1: a command from A is done; the same entry is applied on A, B and C', async () => {
+    await installProbePolicies(['first']);
     for (const n of NAMES) await start(n);
-    const r = await add('desktop', 'first');
+    const r = await runCmd('desktop', '<@probe> apply first');
     expect(r.code, r.err).toBe(0);
     expect(JSON.parse(r.out)).toMatchObject({ state: 'done', index: 1 });
-    expect(await list('desktop')).toEqual(['first']);
-    expect(await waitList('laptop', ['first'])).toEqual(['first']);
-    expect(await waitList('carol', ['first'])).toEqual(['first']);
+    expect(words('desktop')).toEqual(['first']);
+    expect(await waitWords('laptop', ['first'])).toEqual(['first']);
+    expect(await waitWords('carol', ['first'])).toEqual(['first']);
   }, 60_000);
 
   it('scenario 2: B and C submit at the same time; both are done and the order is identical on the three machines', async () => {
+    await installProbePolicies(['from-b', 'from-c']);
     for (const n of NAMES) await start(n);
-    const [rb, rc] = await Promise.all([add('laptop', 'from-b'), add('carol', 'from-c')]);
+    const [rb, rc] = await Promise.all([runCmd('laptop', '<@probe> apply from-b'), runCmd('carol', '<@probe> apply from-c')]);
     expect(rb.code, rb.err).toBe(0);
     expect(rc.code, rc.err).toBe(0);
     expect(JSON.parse(rb.out).state).toBe('done');
     expect(JSON.parse(rc.out).state).toBe('done');
-    // the first machine to hold both notes fixes the reference order (the others must show exactly it)
-    let order = await list('desktop');
+    // the first machine to hold both commands fixes the reference order (the others must show exactly it)
+    let order = words('desktop');
     for (let i = 0; i < 60 && order.length < 2; i++) {
       await new Promise((r) => setTimeout(r, 250));
-      order = await list('desktop');
+      order = words('desktop');
     }
     expect([...order].sort()).toEqual(['from-b', 'from-c']);
-    expect(await waitList('laptop', order)).toEqual(order);
-    expect(await waitList('carol', order)).toEqual(order);
+    expect(await waitWords('laptop', order)).toEqual(order);
+    expect(await waitWords('carol', order)).toEqual(order);
   }, 60_000);
 
-  it('scenario 3: C is asleep while A submits (done with A and B); when C starts again it catches up and lists the missed notes in order', async () => {
+  it('scenario 3: C is asleep while A submits (done with A and B); when C starts again it catches up and applies the missed commands in order', async () => {
+    await installProbePolicies(['missed-1', 'missed-2']);
     for (const n of NAMES) await start(n);
     // C goes to sleep: its daemon is stopped, A and B stay
     await stop('carol');
-    const r1 = await add('desktop', 'missed-1');
-    const r2 = await add('desktop', 'missed-2');
+    const r1 = await runCmd('desktop', '<@probe> apply missed-1');
+    const r2 = await runCmd('desktop', '<@probe> apply missed-2');
     expect(r1.code, r1.err).toBe(0);
     expect(r2.code, r2.err).toBe(0);
     expect(JSON.parse(r1.out).state).toBe('done');
     expect(JSON.parse(r2.out).state).toBe('done');
-    expect(await list('carol')).toEqual([]);
+    expect(words('carol')).toEqual([]);
     await start('carol');
-    expect(await waitList('carol', ['missed-1', 'missed-2'])).toEqual(['missed-1', 'missed-2']);
-    expect(await list('laptop')).toEqual(['missed-1', 'missed-2']);
+    expect(await waitWords('carol', ['missed-1', 'missed-2'])).toEqual(['missed-1', 'missed-2']);
+    expect(words('laptop')).toEqual(['missed-1', 'missed-2']);
   }, 60_000);
 });
 

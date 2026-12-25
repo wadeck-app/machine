@@ -1,17 +1,21 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { NOTE_TOPIC, notesApplier, readNotes } from '../notesApplier.js';
+import { describe, expect, it } from 'vitest';
 import type { LogApplier } from './logService.js';
 import { makeTestCluster, waitFor } from './logTestCluster.js';
 
-const base = resolve(__dirname, '../../../../.claude/tmp/log-restart');
-let dir: string;
-beforeEach(() => {
-  mkdirSync(base, { recursive: true });
-  dir = mkdtempSync(join(base, 'run-'));
-});
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+// Test-only applier: its "effect" is a list of proposal ids, deduplicated on the proposal id as an idempotent tool must be.
+const NOTE_TOPIC = 'note';
+const testNotes = (): { effects: string[]; applier: LogApplier } => {
+  const effects: string[] = [];
+  return {
+    effects,
+    applier: {
+      idempotent: true,
+      apply: (cmd) => {
+        if (!effects.includes(cmd.proposalId)) effects.push(cmd.proposalId);
+      },
+    },
+  };
+};
 
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -120,32 +124,26 @@ describe('pending proposals survive a daemon restart', () => {
 });
 
 describe('the applier crash window', () => {
-  const noteCluster = (calls: { n: number }) =>
+  const noteCluster = (calls: { n: number }, notes: ReturnType<typeof testNotes>) =>
     makeTestCluster(1, {
-      extraAppliers: () => {
-        const real = notesApplier(dir);
-        return { [NOTE_TOPIC]: { idempotent: real.idempotent, apply: (cmd) => (calls.n++, real.apply(cmd)) } satisfies LogApplier };
-      },
+      extraAppliers: () => ({ [NOTE_TOPIC]: { idempotent: notes.applier.idempotent, apply: (cmd) => (calls.n++, notes.applier.apply(cmd)) } satisfies LogApplier }),
     });
-
-  it('the note applier declares itself idempotent', () => {
-    expect(notesApplier(dir).idempotent).toBe(true);
-  });
 
   it('a crash between the effect and the cursor calls an idempotent applier again, logs the retry, and the state stays correct', async () => {
     const calls = { n: 0 };
-    const c = noteCluster(calls);
+    const notes = testNotes();
+    const c = noteCluster(calls, notes);
     crashBeforeCursor(c.m('m1').appliedStore as never, 1, () => c.m('m1').node.stop());
     const { id } = await c.m('m1').node.submit({ topic: NOTE_TOPIC, args: { op: 'add', text: 'hello' } });
     await waitFor(() => calls.n === 1, 'the effect happened');
     await c.m('m1').node.applyIdle();
     expect(c.m('m1').appliedStore.read()).toMatchObject({ applied: 0, started: { index: 1, topic: NOTE_TOPIC } });
-    expect(readNotes(dir).notes).toHaveLength(1);
+    expect(notes.effects).toHaveLength(1);
 
     c.restart('m1');
     await waitFor(() => c.m('m1').node.result(id).state === 'done', 'done after the restart');
     expect(calls.n).toBe(2);
-    expect(readNotes(dir).notes).toHaveLength(1);
+    expect(notes.effects).toHaveLength(1);
     expect(c.logs.some((l) => l.includes(`log.apply.retry index=1 topic=${NOTE_TOPIC}`))).toBe(true);
     expect(c.m('m1').appliedStore.read().started).toBeUndefined();
     expect(c.m('m1').appliedStore.read().applied).toBe(1);

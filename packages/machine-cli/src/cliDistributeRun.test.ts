@@ -112,12 +112,22 @@ describe('distribute [--stdin] -- <command>', () => {
     expect(r.out).toMatch(/refused by the tool.*no such task/);
   });
 
-  it('submit --topic cmd is refused and points to run', async () => {
+  it('the removed verbs note, tally, submit and applier are a usage error with the fix, nothing submitted', async () => {
     const f = fake();
-    const r = await run(['submit'], f, { topic: 'cmd', argsFile: join(dir, 'a.json') });
-    expect(r.code).toBe(2);
-    expect(r.err).toMatch(/"cmd".*machine distribute -- <command>/s);
+    for (const rest of [['note', 'add', 'x'], ['note', 'list'], ['tally', 'show'], ['submit'], ['applier', 'list']]) {
+      const r = await run(rest, f);
+      expect(r.code, rest.join(' ')).toBe(2);
+      expect(r.err, rest.join(' ')).toMatch(new RegExp(`unknown distribute verb "${rest[0]}".*Fix: machine distribute -- <command>`, 's'));
+    }
     expect(f.submitted).toEqual([]);
+  });
+
+  it('the removed verbs are a usage error through the real command line parser too', async () => {
+    for (const argv of [['distribute', 'note', 'add', 'x'], ['distribute', 'submit', '--topic', 'task', '--args-file', 'a.json'], ['distribute', 'applier', 'list']]) {
+      const r = await cli(dir, argv);
+      expect(r.code, argv.join(' ')).toBe(2);
+      expect(r.err, argv.join(' ')).toMatch(/unknown (distribute verb|option)/);
+    }
   });
 });
 

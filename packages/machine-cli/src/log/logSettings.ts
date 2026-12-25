@@ -30,9 +30,15 @@ export interface LogSettings {
   resultHistory: number;
   /**
    * True: a replicated alias command (topic `cmd`) found `started` after a crash is run AGAIN (the tool dedupes on MACHINE_LOG_PROPOSAL_ID); false: it is recorded failed (in doubt)
-   * and never re-run. A stand-in for a per-entry declaration of the plugin (tool-applier-contract.md section 9.2 (b)): one flag for every alias command of this machine.
+   * and never re-run. A stand-in for a per-entry declaration of the plugin (tool-applier-contract.md section 3): one flag for every alias command of this machine.
    */
   cmdIdempotent: boolean;
+  /** Time one replicated alias command may run before it is killed and recorded as failed (1 to 24 h). */
+  cmdTimeoutMs: number;
+  /** Largest body (stdin) given to a replicated alias command (1 to 1 MiB). */
+  cmdMaxInputBytes: number;
+  /** Largest stdout and stderr read from a replicated alias command; more fails it (1 to 1 MiB). */
+  cmdMaxOutputBytes: number;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -49,6 +55,9 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   maxCommandBytes: 6_000,
   resultHistory: 1000,
   cmdIdempotent: true,
+  cmdTimeoutMs: 30_000,
+  cmdMaxInputBytes: 32_768,
+  cmdMaxOutputBytes: 4096,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -89,5 +98,9 @@ export function readLogSettings(configDir: string): LogSettings {
   if (out.backoffMaxMs < out.backoffMinMs) throw unusable(file, 'backoffMaxMs must be >= backoffMinMs');
   if (out.maxAttempts < 1) throw unusable(file, 'maxAttempts must be >= 1');
   if (out.resultHistory < 1) throw unusable(file, 'resultHistory must be >= 1');
+  if (out.cmdTimeoutMs < 1 || out.cmdTimeoutMs > 24 * 3600 * 1000) throw unusable(file, 'cmdTimeoutMs must be from 1 to 86400000');
+  for (const key of ['cmdMaxInputBytes', 'cmdMaxOutputBytes'] as const) {
+    if (out[key] < 1 || out[key] > 1024 * 1024) throw unusable(file, `${key} must be from 1 to 1048576`);
+  }
   return out;
 }

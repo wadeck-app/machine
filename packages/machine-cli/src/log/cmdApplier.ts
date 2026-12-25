@@ -3,10 +3,10 @@ import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { noPolicyMessage } from '../noPolicy.js';
-import { readApplierSettings, oneLine } from './externalAppliers.js';
 import { CMD_TOPIC, type AppliedCommand, type ApplyHint, type LogApplier, type LogService } from './logService.js';
+import { readLogSettings } from './logSettings.js';
 
-// APPLIER OF THE REPLICATED ALIAS COMMAND (D-LOG-12, tool-applier-contract.md section 9): the topic `cmd` carries `{ text, stdin? }`, the text of an alias command
+// APPLIER OF THE REPLICATED ALIAS COMMAND (D-LOG-12, tool-applier-contract.md section 1): the topic `cmd` carries `{ text, stdin? }`, the text of an alias command
 // such as `<@queue> push build.done`. Every node does the SAME steps with ITS OWN files, through the code of `machine run` on the target side (`authorize` of
 // machine-core: alias expansion with the signed table of this node, deny list, the allow list that applies to the caller, limits; `inputRefusal` for the body;
 // `runCommand` to launch): nothing here is a second implementation of a rule. The caller is the PROPOSER of the slot (authenticated by the ballot), never `origin`.
@@ -18,8 +18,16 @@ export const EXIT_REFUSED = 10;
 export const EXIT_UNSUPPORTED = 75;
 const STDERR_CHARS = 200;
 
+// Child text is shown in a result: first non-empty line, no control character, bounded. It is never executed.
+const oneLine = (text: string, max: number): string => {
+  const first = text.split(/\r?\n/).find((l) => l.trim() !== '') ?? '';
+  // eslint-disable-next-line no-control-regex
+  const clean = first.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max)}...` : clean;
+};
+
 export interface CmdApplierDeps {
-  /** For the limits of log-appliers.json (timeout, input and output size), read at each command. */
+  /** For the limits of log-settings.json (cmdTimeoutMs, cmdMaxInputBytes, cmdMaxOutputBytes), read at each command. */
   configDir: string;
   self: { uuid: string; name: string };
   policy: () => PolicyBody | undefined;
@@ -107,15 +115,15 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       // The body: only an entry that declares an input gets a pipe; the rule of the entry decides what it may hold (the same check as a payload of `machine run`)
       let stdin: Uint8Array | undefined;
       if (body.stdin !== undefined) {
-        const settings = readApplierSettings(deps.configDir);
+        const settings = readLogSettings(deps.configDir);
         stdin = Buffer.from(body.stdin, 'utf8');
-        if (stdin.length > settings.maxInputBytes) {
-          throw refuse(`the body is ${stdin.length} bytes, above maxInputBytes ${settings.maxInputBytes} of log-appliers.json: the command was not run`, `raise maxInputBytes on this machine, or submit a smaller body (a reference instead of the data)`);
+        if (stdin.length > settings.cmdMaxInputBytes) {
+          throw refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`);
         }
         const refused = inputRefusal(decision.entry, stdin, undefined);
         if (refused !== undefined) throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`);
       }
-      const settings = readApplierSettings(deps.configDir);
+      const settings = readLogSettings(deps.configDir);
 
       // Audit BEFORE the launch (as `machine run` does): the acceptance is recorded, the source is the PROPOSER. A call is counted when accepted.
       const ts = new Date(deps.now() * 1000).toISOString();
@@ -139,8 +147,8 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           shell,
           command: decision.command,
           ...(decision.entry.input !== undefined ? { stdin: stdin ?? new Uint8Array(0) } : {}),
-          timeoutMs: settings.defaultTimeoutMs,
-          maxOutputBytes: settings.maxOutputBytes,
+          timeoutMs: settings.cmdTimeoutMs,
+          maxOutputBytes: settings.cmdMaxOutputBytes,
           // the context of the command, set by the daemon: never part of the replicated text
           extraEnv: {
             MACHINE_LOG_INDEX: String(cmd.index),
@@ -166,8 +174,8 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
         throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');
       }
-      if (r.timedOut) throw refuse(`${name} was killed after ${settings.defaultTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "defaultTimeoutMs" in log-appliers.json on this machine');
-      if (r.truncated) throw refuse(`${name} wrote more than ${settings.maxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "maxOutputBytes" in log-appliers.json on this machine');
+      if (r.timedOut) throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
+      if (r.truncated) throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
       const first = oneLine(r.stderr, STDERR_CHARS);
       if (r.exitCode === 0) return;
       if (r.exitCode === EXIT_REFUSED) return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };

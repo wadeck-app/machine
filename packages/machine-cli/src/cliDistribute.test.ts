@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -7,7 +7,6 @@ import type { CommandContext } from './cliTypes.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
 import { distributeSettingsFile } from './distributeSettings.js';
 import { createOut } from './out.js';
-import { notesFile } from './notesApplier.js';
 
 let dir: string;
 beforeEach(() => {
@@ -41,29 +40,32 @@ function fakePort(answers: LogResult[], over: Partial<DistributePort> = {}): Fak
   return f;
 }
 
-async function run(rest: string[], fake: Fake, json = false): Promise<{ code: number; out: string; err: string }> {
+async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = []): Promise<{ code: number; out: string; err: string }> {
   let out = '';
   let err = '';
   const o = createOut({ stdout: (t) => void (out += t), stderr: (t) => void (err += t), detail: () => undefined, logPath: undefined, verbose: false, json });
-  const ctx = { args: { json }, rest, io: {}, configDir: dir, env: {}, out: o } as unknown as CommandContext;
+  const ctx = { args: { json, passthrough }, rest, io: {}, configDir: dir, env: {}, out: o } as unknown as CommandContext;
   const code = await runDistribute(ctx, fake.port);
   return { code, out, err };
 }
 
-describe('machine distribute note add', () => {
+/** `machine distribute -- <@queue> push x`: the one verb that submits. */
+const runCmd = (fake: Fake, json = false): ReturnType<typeof run> => run([], fake, json, ['<@queue>', 'push', 'x']);
+
+describe('machine distribute -- <command> (submit and wait)', () => {
   it('submits, waits and prints done with the entry index (exit 0)', async () => {
     const f = fakePort([{ state: 'pending' }, { state: 'done', index: 7 }]);
-    const r = await run(['note', 'add', 'hello', 'world'], f);
+    const r = await run([], f, false, ['<@queue>', 'push', 'x']);
     expect(r.code).toBe(0);
     expect(r.out).toContain('done (entry 7)');
-    expect(f.submitted).toEqual([{ topic: 'note', args: { op: 'add', text: 'hello world' } }]);
+    expect(f.submitted).toEqual([{ topic: 'cmd', args: { text: '<@queue> push x' } }]);
     expect(f.clock.ms).toBe(500);
   });
 
   it('after waitSeconds from the settings file, prints the reason and the check command (exit 0)', async () => {
     writeFileSync(distributeSettingsFile(dir), JSON.stringify({ v: 1, waitSeconds: 2 }));
     const f = fakePort([{ state: 'pending', reason: 'not enough machines reachable' }]);
-    const r = await run(['note', 'add', 'x'], f);
+    const r = await runCmd(f);
     expect(r.code).toBe(0);
     expect(r.out).toContain('not enough machines reachable');
     expect(r.out).toContain('queued as cmd-1; check with: machine distribute result cmd-1');
@@ -72,29 +74,21 @@ describe('machine distribute note add', () => {
 
   it('default wait is 20 s', async () => {
     const f = fakePort([{ state: 'pending' }]);
-    await run(['note', 'add', 'x'], f);
+    await runCmd(f);
     expect(f.clock.ms).toBe(20000);
   });
 
   it('failed prints cause and fix, exit 1', async () => {
     const f = fakePort([{ state: 'failed', reason: 'sender no longer trusted', fix: 'machine list' }]);
-    const r = await run(['note', 'add', 'x'], f);
+    const r = await runCmd(f);
     expect(r.code).toBe(1);
     expect(r.err).toContain('[fail] sender no longer trusted');
     expect(r.err).toContain('Fix: machine list');
   });
 
-  it('refuses an invalid text before any submit (exit 2)', async () => {
-    const f = fakePort([{ state: 'done' }]);
-    expect((await run(['note', 'add'], f)).code).toBe(2);
-    expect((await run(['note', 'add', 'x'.repeat(501)], f)).code).toBe(2);
-    expect((await run(['note', 'add', 'a\nb'], f)).err).toContain('printable');
-    expect(f.submitted).toEqual([]);
-  });
-
   it('daemon not running: loud error naming the fix, nothing submitted', async () => {
     const f = fakePort([{ state: 'done' }], { daemonRunning: () => false });
-    const r = await run(['note', 'add', 'x'], f);
+    const r = await runCmd(f);
     expect(r.code).toBe(1);
     expect(r.err).toContain('daemon is not running');
     expect(r.err).toContain('Fix: machine daemon');
@@ -103,7 +97,7 @@ describe('machine distribute note add', () => {
 
   it('a submit that throws is a failure with the cause and a fix', async () => {
     const f = fakePort([], { submit: async () => { throw new Error('connect ECONNREFUSED'); } });
-    const r = await run(['note', 'add', 'x'], f);
+    const r = await runCmd(f);
     expect(r.code).toBe(1);
     expect(r.err).toContain('ECONNREFUSED');
     expect(r.err).toContain('Fix:');
@@ -111,13 +105,13 @@ describe('machine distribute note add', () => {
 
   it('--json prints one document', async () => {
     const f = fakePort([{ state: 'done', index: 3 }]);
-    const r = await run(['note', 'add', 'x'], f, true);
+    const r = await runCmd(f, true);
     expect(JSON.parse(r.out)).toEqual({ id: 'cmd-1', state: 'done', index: 3 });
   });
 
   it('a damaged settings file is an error naming the file', async () => {
     writeFileSync(distributeSettingsFile(dir), '{"v":1,"waitSeconds":-4}');
-    const r = await run(['note', 'add', 'x'], fakePort([{ state: 'done' }]));
+    const r = await runCmd(fakePort([{ state: 'done' }]));
     expect(r.code).toBe(1);
     expect(r.err).toContain('distribute-settings.json');
   });
@@ -140,28 +134,12 @@ describe('machine distribute result', () => {
   });
 });
 
-describe('machine distribute note list', () => {
-  it('says when there is no note, needs no daemon', async () => {
-    const r = await run(['note', 'list'], fakePort([], { daemonRunning: () => false }));
-    expect(r.code).toBe(0);
-    expect(r.out).toContain('no note');
-  });
-  it('prints n, text, origin and time, and --json', async () => {
-    mkdirSync(join(dir, 'log'), { recursive: true });
-    writeFileSync(notesFile(dir), JSON.stringify({ appliedUpTo: 2, notes: [{ n: 1, id: 'abc', text: 'hello', origin: 'uuid-a', at: 1700000000 }] }));
-    const r = await run(['note', 'list'], fakePort([]));
-    expect(r.out).toMatch(/1\s+hello\s+uuid-a\s+2023-11-14T22:13:20\.000Z/);
-    const j = await run(['note', 'list'], fakePort([]), true);
-    expect(JSON.parse(j.out).notes[0]).toMatchObject({ n: 1, text: 'hello', origin: 'uuid-a', at: 1700000000 });
-  });
-});
-
 describe('usage', () => {
-  it('unknown verb and unknown note op: exit 2 with the fix', async () => {
+  it('unknown verb: exit 2 with the fix; no verb and no command: exit 2', async () => {
     const a = await run(['frob'], fakePort([]));
     expect(a.code).toBe(2);
+    expect(a.err).toContain('unknown distribute verb');
     expect(a.err).toContain('Fix:');
-    expect((await run(['note', 'del', '1'], fakePort([]))).code).toBe(2);
     expect((await run([], fakePort([]))).code).toBe(2);
   });
 });
