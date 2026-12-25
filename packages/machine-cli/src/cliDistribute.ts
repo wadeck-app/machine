@@ -1,17 +1,22 @@
+import { readFileSync } from 'node:fs';
+import { TOPIC_PATTERN } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { DistributeSettingsError, readDistributeSettings } from './distributeSettings.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
 import { NotesStateError, readNotes, validateNoteText } from './notesApplier.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
+import { TALLY_TOPIC, TallyStateError, readTally, validateTallyArgs } from './tallyApplier.js';
 
 // `machine distribute ...`: the commands of the ordered log (wrapper-contract.md): a command is submitted to the daemon, accepted by the network, then applied in
 // the same order on every machine. First verbs, on the demo state of notesApplier.ts:
 //   distribute note add <text>   submit, wait up to `waitSeconds` (distribute-settings.json) for the result. Exit 0 done or still pending (queued), 1 failed, 2 usage
 //   distribute note list         the notes of THIS machine (local file, no daemon)
+//   distribute tally incr [--by n] | reset | show   second demo tool (tallyApplier.ts); show reads the local file
+//   distribute submit --topic <t> --args-file <f>   the generic verb for a real tool (tool-applier-contract.md); args = JSON object <= 16 KiB
 //   distribute result <id>       the state of one command. Exit 0 done or pending, 1 failed
 // `--json`: one document {id, state, reason?, fix?, index?} (list: {appliedUpTo, notes}).
 
-const FORM = 'note add <text> | note list | result <id>';
+const FORM = 'note add <text> | note list | tally incr [--by n] | tally reset | tally show | submit --topic <t> --args-file <f> | result <id>';
 const DAEMON_FIX = 'machine daemon';
 
 const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
@@ -39,6 +44,11 @@ async function noteAdd(ctx: CommandContext, port: DistributePort, words: string[
   const text = words.join(' ');
   const invalid = validateNoteText(text);
   if (invalid !== undefined) return usageFail(ctx, problem(`${invalid}. Nothing was submitted.`, 'machine distribute note add "<1 to 500 printable characters>"'));
+  return submitAndWait(ctx, port, 'note', { op: 'add', text });
+}
+
+/** Submits one command, waits up to `waitSeconds` for the result and prints it: the path of every `distribute` verb that submits. */
+async function submitAndWait(ctx: CommandContext, port: DistributePort, topic: string, args: unknown): Promise<number> {
   let settings;
   try {
     settings = readDistributeSettings(ctx.configDir);
@@ -51,7 +61,7 @@ async function noteAdd(ctx: CommandContext, port: DistributePort, words: string[
   }
   let id: string;
   try {
-    id = (await port.submit(ctx.configDir, { topic: 'note', args: { op: 'add', text } })).id;
+    id = (await port.submit(ctx.configDir, { topic, args })).id;
   } catch (e) {
     return ctx.out.fail(`the daemon did not accept the command: ${(e as Error).message}`, `${DAEMON_FIX} (check it runs), then retry`, EXIT.failure);
   }
@@ -81,6 +91,64 @@ function noteList(ctx: CommandContext): number {
   return EXIT.ok;
 }
 
+const TALLY_FIX = 'machine distribute tally incr --by 5';
+
+async function tally(ctx: CommandContext, port: DistributePort, sub: string | undefined, words: string[]): Promise<number> {
+  if (sub === 'show') {
+    if (words.length > 0) return usageFail(ctx, arityProblem('distribute tally show', '', undefined, words[0]));
+    let state;
+    try {
+      state = readTally(ctx.configDir);
+    } catch (e) {
+      if (e instanceof TallyStateError) return ctx.out.fail(e.message, 'restore or delete the file named above', EXIT.failure);
+      throw e;
+    }
+    ctx.out.result(state, `tally ${state.total} (applied up to entry ${state.appliedUpTo})\n`);
+    return EXIT.ok;
+  }
+  if (sub === 'reset') {
+    if (words.length > 0) return usageFail(ctx, arityProblem('distribute tally reset', '', undefined, words[0]));
+    return submitAndWait(ctx, port, TALLY_TOPIC, { op: 'reset' });
+  }
+  if (sub === 'incr') {
+    if (words.length > 0) return usageFail(ctx, arityProblem('distribute tally incr', '[--by <n>]', undefined, words[0]));
+    const raw = ctx.args.by;
+    const by = raw === undefined ? 1 : /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
+    const args = { op: 'incr', by };
+    const invalid = validateTallyArgs(args);
+    if (invalid !== undefined) return usageFail(ctx, problem(`${invalid} (got "${raw ?? ''}"). Nothing was submitted.`, TALLY_FIX));
+    return submitAndWait(ctx, port, TALLY_TOPIC, args);
+  }
+  return usageFail(ctx, problem(`unknown tally operation "${sub ?? ''}".`, TALLY_FIX, `usage: machine distribute ${FORM}`));
+}
+
+// The generic verb for a real tool: the arguments are a JSON object in a file (never on the command line), at most 16 KiB (the limit of an app message).
+const SUBMIT_MAX_BYTES = 16 * 1024;
+const SUBMIT_FIX = 'machine distribute submit --topic <topic> --args-file <file.json>';
+
+async function submit(ctx: CommandContext, port: DistributePort, words: string[]): Promise<number> {
+  if (words.length > 0) return usageFail(ctx, arityProblem('distribute submit', '--topic <topic> --args-file <file.json>', undefined, words[0]));
+  const { topic, argsFile } = ctx.args;
+  if (topic === undefined) return usageFail(ctx, problem('`machine distribute submit` needs --topic <topic>.', SUBMIT_FIX));
+  if (!TOPIC_PATTERN.test(topic)) return usageFail(ctx, problem(`the topic "${topic}" must match ${String(TOPIC_PATTERN)}. Nothing was submitted.`, SUBMIT_FIX));
+  if (argsFile === undefined) return usageFail(ctx, problem('`machine distribute submit` needs --args-file <file.json> (a JSON object).', SUBMIT_FIX));
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(argsFile);
+  } catch (e) {
+    return usageFail(ctx, problem(`the arguments file ${argsFile} cannot be read (${(e as Error).message}). Nothing was submitted.`, SUBMIT_FIX));
+  }
+  if (bytes.length > SUBMIT_MAX_BYTES) return usageFail(ctx, problem(`${argsFile} is ${bytes.length} bytes, above the 16 KiB limit. Nothing was submitted.`, 'put an id or a hash in the arguments and keep the data outside the log'));
+  let args: unknown;
+  try {
+    args = JSON.parse(bytes.toString('utf8'));
+  } catch {
+    return usageFail(ctx, problem(`${argsFile} is not valid JSON. Nothing was submitted.`, SUBMIT_FIX));
+  }
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return usageFail(ctx, problem(`${argsFile} must hold one JSON object. Nothing was submitted.`, SUBMIT_FIX));
+  return submitAndWait(ctx, port, topic, args);
+}
+
 export async function runDistribute(ctx: CommandContext, port: DistributePort): Promise<number> {
   const [verb, sub, ...words] = ctx.rest;
   if (verb === undefined) return usageFail(ctx, problem('`machine distribute` needs a verb.', 'machine distribute note add <text>', `usage: machine distribute ${FORM}`));
@@ -92,6 +160,8 @@ export async function runDistribute(ctx: CommandContext, port: DistributePort): 
     }
     return usageFail(ctx, problem(`unknown note operation "${sub ?? ''}".`, 'machine distribute note add <text>', `usage: machine distribute ${FORM}`));
   }
+  if (verb === 'tally') return tally(ctx, port, sub, words);
+  if (verb === 'submit') return submit(ctx, port, sub === undefined ? [] : [sub, ...words]);
   if (verb === 'result') {
     if (sub === undefined) return usageFail(ctx, problem('`machine distribute result` needs the id of a command.', 'machine distribute result <id>', 'the id is printed by `machine distribute note add` when the command is still pending'));
     if (words.length > 0) return usageFail(ctx, arityProblem('distribute result', '<id>', undefined, words[0]));

@@ -55,6 +55,8 @@ import { reloadingOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { registerNotes } from './notesApplier.js';
+import { registerTally } from './tallyApplier.js';
+import { registerExternalAppliers } from './log/externalAppliers.js';
 import type { LogNode, LogService } from './log/logService.js';
 import { createDaemonLog, logCommands } from './log/logWiring.js';
 
@@ -417,6 +419,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log });
     // The demo replicated tool (`machine distribute note ...`): always registered, before the log starts applying.
     registerNotes(logNode, configDir);
+    registerTally(logNode, configDir);
+    // The tools of other programs: log-appliers.json (owner-written, local). An invalid file throws here, naming it: the daemon does not start with an applier silently missing.
+    for (const e of registerExternalAppliers(logNode, configDir)) log(`log: external applier for topic "${e.topic}": ${e.command}`);
     options.logAppliers?.(logNode);
     // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
     const appMessages = makeAppMessageDeps({

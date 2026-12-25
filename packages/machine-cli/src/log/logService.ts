@@ -19,13 +19,16 @@ import {
   type VoterStore,
 } from '@wadeck-app/machine-core';
 import type { LogSettings } from './logSettings.js';
-import type { AppliedOutcome, AppliedState, AppliedStore } from './logStores.js';
+import type { AppliedOutcome, AppliedState, AppliedStore, PendingRecord, PendingStore } from './logStores.js';
 
 // The ordered log of this machine (daemon side, v1 happy path): Paxos per slot over the app-message wire, on top of the machine-core block 6 (voter, proposer,
 // certificates, ordered log). Quorum = strictly more than half of the machines REACHED by a fresh probe when a proposal starts (the reached set R, carried by the
 // prepare/accept messages and stored with the certificate); sleepers are neither counted nor woken. Several proposers at once are normal: ballots, nacks, a randomized
 // backoff, adoption of an already accepted value; a proposer that loses a slot to another value proposes its command again at the next slot (same proposalId).
-// NOT built (v1): crash/in-doubt handling, membership, compaction, forks, orphan-slot recovery beyond catch-up, command signatures, partitions (two disjoint reached
+// Restart: the proposals submitted here and not yet applied are kept in <configDir>/log/pending.json and driven again at start() with the same proposalId (a command
+// decided elsewhere meanwhile is found by `findProposal`: no second slot). Crash window of an applier: `started(index)` is persisted BEFORE the call and cleared WITH the
+// cursor; an index found `started` at start-up is called again only when its applier declares `idempotent`, else it is recorded failed (in doubt) and the log goes on.
+// NOT built (v1): membership, compaction, forks, orphan-slot recovery beyond catch-up, command signatures, partitions (two disjoint reached
 // sets can decide two values for one slot: the user accepted this, D-LOG-10/11).
 
 export interface AppliedCommand {
@@ -37,8 +40,13 @@ export interface AppliedCommand {
   topic: string;
   args: unknown;
 }
-/** Called exactly once per decided command, in index order, only after the decision. A crash between the call and the persisted cursor calls it again (v1 accepted). */
+/** Called once per decided command, in index order, only after the decision. A crash between the call and the persisted cursor calls it AGAIN for the same index, but only when `idempotent` is true. */
 export interface LogApplier {
+  /**
+   * True when calling `apply` twice for the same `cmd.index` / `cmd.proposalId` leaves the same state as once (the tool stores the position with the effect, or dedupes on
+   * the proposalId). Declared by the tool, never guessed: without it a crash between the effect and the cursor records the command as failed (in doubt) instead of calling again.
+   */
+  idempotent?: boolean;
   apply(cmd: AppliedCommand): void | Promise<void>;
 }
 export type LogResult = { state: 'pending' | 'done' | 'failed'; reason?: string; fix?: string; index?: number };
@@ -63,7 +71,8 @@ export interface LogWire {
 
 export interface LogServiceDeps {
   self: { uuid: string; privateKeyPkcs8: Uint8Array };
-  stores: { voter: VoterStore; counter: CounterStore; decided: DecidedStore; applied: AppliedStore };
+  /** `pending` keeps the proposals across a restart; without it they are lost at restart (the service says so at start). */
+  stores: { voter: VoterStore; counter: CounterStore; decided: DecidedStore; applied: AppliedStore; pending?: PendingStore };
   wire: LogWire;
   /** The other registered machines. */
   peers: () => string[];
@@ -90,6 +99,8 @@ interface Proposal {
   reason: string;
   failed?: { cause: string; fix: string };
   decidedAt?: number;
+  /** Rounds spent so far, persisted (informational). */
+  attempts: number;
 }
 interface Pending {
   to: string;
@@ -135,6 +146,7 @@ export class LogNode implements LogService {
   private readonly future = new Map<number, Learned>();
   private readonly appliers = new Map<string, LogApplier>();
   private readonly proposals = new Map<string, Proposal>();
+  private readonly driving = new Set<string>();
   private readonly fetching = new Map<string, Promise<boolean>>();
   private readonly lastContact = new Map<string, number>();
   private applied: AppliedState;
@@ -148,6 +160,17 @@ export class LogNode implements LogService {
   constructor(private readonly deps: LogServiceDeps) {
     const { stores } = deps;
     this.applied = stores.applied.read();
+    let dropped = false;
+    // a corrupt pending.json throws here, naming the file: the daemon does not start on a state it cannot trust
+    for (const r of stores.pending?.read() ?? []) {
+      // crash between the applied write and the removal of the record: the outcome stands, the record is dropped
+      if (this.applied.results[r.proposalId] !== undefined) {
+        dropped = true;
+        continue;
+      }
+      this.proposals.set(r.proposalId, { id: r.proposalId, command: r.command, reason: 'queued again after a daemon restart', attempts: r.attempts, ...(r.failed !== undefined ? { failed: r.failed } : {}) });
+    }
+    if (dropped) this.persist();
     this.log = new OrderedLog({ store: stores.decided, genesis: LOG_GENESIS, votingSetFor: () => this.voterSet, resolveKey: deps.resolveKey });
     this.voter = new Voter({
       self: deps.self.uuid,
@@ -187,13 +210,46 @@ export class LogNode implements LogService {
     if (size > max) throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes, and the 16 KiB message limit): send a reference (an id) and keep the data outside the log`);
     const id = randomUUID();
     const command = { proposalId: id, topic: cmd.topic, args: (cmd.args ?? null) as Json, origin: this.deps.self.uuid };
-    const proposal: Proposal = { id, command, reason: 'queued' };
+    const proposal: Proposal = { id, command, reason: 'queued', attempts: 0 };
     this.proposals.set(id, proposal);
-    void this.drive(proposal).catch((e) => {
-      proposal.failed = { cause: `the proposal stopped on an internal error: ${errText(e)}`, fix: 'read the daemon log of this machine; fix the cause named there, then submit the command again (nothing was applied)' };
-      this.deps.log(`[warn] log: proposal ${id} stopped: ${errText(e)}`);
-    });
+    // persisted BEFORE the id is returned: an id the caller holds survives a restart
+    try {
+      this.persist();
+    } catch (e) {
+      this.proposals.delete(id);
+      throw new Error(`log submit: the proposal could not be saved (${errText(e)}): fix the cause named there (disk full, rights on <configDir>/log), then submit again`);
+    }
+    this.launch(proposal);
     return { id };
+  }
+
+  private launch(proposal: Proposal): void {
+    if (this.driving.has(proposal.id)) return;
+    this.driving.add(proposal.id);
+    void this.drive(proposal)
+      .catch((e) => {
+        proposal.failed = { cause: `the proposal stopped on an internal error: ${errText(e)}`, fix: 'read the daemon log of this machine; fix the cause named there, then submit the command again (nothing was applied)' };
+        this.deps.log(`[warn] log: proposal ${proposal.id} stopped: ${errText(e)}`);
+      })
+      .then(() => {
+        if (proposal.failed !== undefined) this.persist();
+      })
+      .catch((e) => this.deps.log(`[warn] log: the failure of proposal ${proposal.id} could not be saved: ${errText(e)}`))
+      .finally(() => this.driving.delete(proposal.id));
+  }
+
+  /** The proposals not applied yet (and the failed ones, newest `resultHistory`) go to pending.json. A stopped service never writes: the next one owns the file. */
+  private persist(): void {
+    const store = this.deps.stores.pending;
+    if (store === undefined || this.stopped) return;
+    const live: PendingRecord[] = [];
+    const failed: PendingRecord[] = [];
+    for (const p of this.proposals.values()) {
+      const base = { proposalId: p.id, command: p.command, attempts: p.attempts };
+      if (p.failed !== undefined) failed.push({ ...base, state: 'failed', failed: p.failed });
+      else live.push({ ...base, state: 'pending' });
+    }
+    store.write([...live, ...failed.slice(-this.deps.settings().resultHistory)]);
   }
 
   result(id: string): LogResult {
@@ -203,7 +259,7 @@ export class LogNode implements LogService {
       return { state: 'done', index: done.index };
     }
     const p = this.proposals.get(id);
-    if (p === undefined) return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or the daemon restarted before it was decided: v1 does not keep queued proposals)`, fix: 'submit the command again; it is applied at most once per proposalId' };
+    if (p === undefined) return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or its outcome is older than the last ${this.deps.settings().resultHistory} kept: log.resultHistory)`, fix: 'if the command matters, check its effect, then submit it again (a command is applied at most once per proposalId, a new submit is a new command); raise log.resultHistory in log-settings.json to remember more outcomes' };
     if (p.failed !== undefined) return { state: 'failed', reason: p.failed.cause, fix: p.failed.fix };
     return { state: 'pending', reason: p.decidedAt !== undefined ? `decided at slot ${p.decidedAt}, applying here` : p.reason, ...(p.decidedAt !== undefined ? { index: p.decidedAt } : {}) };
   }
@@ -212,6 +268,9 @@ export class LogNode implements LogService {
   start(): void {
     this.started = true;
     this.stopped = false;
+    if (this.deps.stores.pending === undefined) this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
+    // every proposal kept at the last stop is driven again with the SAME proposalId (a command decided elsewhere meanwhile is found in the log: no second slot)
+    for (const p of this.proposals.values()) if (p.failed === undefined) this.launch(p);
     this.kickApply();
     void this.ensureSynced().catch((e) => this.deps.log(`[warn] log: catch-up at start failed: ${errText(e)}`));
   }
@@ -451,7 +510,7 @@ export class LogNode implements LogService {
   // ---- apply ----
 
   private kickApply(): void {
-    if (!this.started) return;
+    if (!this.started || this.stopped) return;
     if (this.applying !== undefined) {
       this.applyAgain = true;
       return;
@@ -470,6 +529,8 @@ export class LogNode implements LogService {
   private async applyLoop(): Promise<void> {
     const { decided } = this.deps.stores;
     for (;;) {
+      // a stopped service applies nothing more (the next one owns the stores)
+      if (this.stopped) return;
       const index = this.applied.applied + 1;
       const entry = await decided.get(index);
       if (entry === undefined) return;
@@ -485,7 +546,18 @@ export class LogNode implements LogService {
         const applier = this.appliers.get(topic);
         if (applier === undefined) {
           outcome = { index, state: 'failed', reason: `no applier is registered on this machine for the topic "${topic}"`, fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
+        } else if (this.applied.started?.index === index && applier.idempotent !== true) {
+          // a previous run wrote `started` and never wrote the cursor: the effect may or may not have happened, and calling a non-idempotent applier again could do it twice
+          this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: not retried, the applier is not declared idempotent (a crash left its start record)`);
+          outcome = { index, state: 'failed', reason: `the applier of "${topic}" was started at index ${index} and the daemon stopped before it finished; it is not declared idempotent, so it was not called again: its effect may or may not have happened`, fix: 'check the state of the tool on this machine and repair it by hand if needed (the log goes on); a tool whose apply can safely run twice declares `idempotent: true` when it registers its applier' };
         } else {
+          if (this.applied.started?.index === index) {
+            this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: a crash left its start record, the applier is idempotent and is called again`);
+          } else {
+            // persisted BEFORE the call: a crash from here on is found at the next start
+            this.applied = { ...this.applied, started: { index, topic } };
+            this.deps.stores.applied.write(this.applied);
+          }
           try {
             await applier.apply({ index, proposalId, origin: String(c['origin']), self: this.deps.self.uuid, at: entry.value.at, topic, args: c['args'] });
             outcome = { index, state: 'done' };
@@ -494,11 +566,23 @@ export class LogNode implements LogService {
           }
         }
       }
-      // the cursor is persisted AFTER the applier returned (a crash between the two calls it again: v1 accepted)
-      const next: AppliedState = { applied: index, results: outcome === undefined ? this.applied.results : { ...this.applied.results, [proposalId]: outcome } };
+      // the cursor moves AFTER the applier returned, and clears the start record in the same write
+      const results = outcome === undefined ? this.applied.results : this.bounded({ ...this.applied.results, [proposalId]: outcome });
+      const next: AppliedState = { applied: index, results };
       this.deps.stores.applied.write(next);
       this.applied = next;
+      // the proposal is applied here: its record is not pending any more (the outcome answers `result`)
+      if (this.proposals.delete(proposalId)) this.persist();
     }
+  }
+
+  /** Keeps the newest `resultHistory` outcomes (highest index): the oldest are forgotten. Dedupe at apply uses the decided log, never this record. */
+  private bounded(results: Record<string, AppliedOutcome>): Record<string, AppliedOutcome> {
+    const max = this.deps.settings().resultHistory;
+    const ids = Object.keys(results);
+    if (ids.length <= max) return results;
+    const kept = ids.sort((a, b) => results[b]!.index - results[a]!.index).slice(0, max);
+    return Object.fromEntries(kept.reverse().map((id) => [id, results[id]!]));
   }
 
   // ---- proposer side ----
@@ -543,10 +627,19 @@ export class LogNode implements LogService {
         this.kickApply();
         return;
       }
+      p.attempts += 1;
+      this.persist();
       const others = await this.deps.probe();
       const reached = [self, ...others.filter((o) => o !== self)].sort();
       const asleep = this.deps.peers().filter((m) => !reached.includes(m));
       await Promise.all(others.map((o) => this.catchUpFrom(o).catch(() => false)));
+      // the catch-up may have brought the very command (decided elsewhere while this machine was down): never propose it at a second slot
+      const found = await decided.findProposal(p.id);
+      if (found !== undefined) {
+        p.decidedAt = found;
+        this.kickApply();
+        return;
+      }
       if (!this.synced && this.deps.peers().length > 0) {
         p.reason = `this machine is not caught up since it started: waiting for an answer of ${asleep.map((m) => this.name(m)).join(', ')}`;
         if (!(await this.ensureSynced())) {

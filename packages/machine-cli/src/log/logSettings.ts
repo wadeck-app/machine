@@ -26,6 +26,8 @@ export interface LogSettings {
   pageBytes: number;
   /** Largest serialized command accepted by `submit`. */
   maxCommandBytes: number;
+  /** How many outcomes (`result(id)`) and failed proposals this machine remembers across restarts: the oldest are forgotten first (`log.resultHistory`). */
+  resultHistory: number;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -40,6 +42,7 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   catchUpMinIntervalMs: 15_000,
   pageBytes: 12_000,
   maxCommandBytes: 6_000,
+  resultHistory: 1000,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -75,5 +78,6 @@ export function readLogSettings(configDir: string): LogSettings {
   }
   if (out.backoffMaxMs < out.backoffMinMs) throw unusable(file, 'backoffMaxMs must be >= backoffMinMs');
   if (out.maxAttempts < 1) throw unusable(file, 'maxAttempts must be >= 1');
+  if (out.resultHistory < 1) throw unusable(file, 'resultHistory must be >= 1');
   return out;
 }

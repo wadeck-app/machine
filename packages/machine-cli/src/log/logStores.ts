@@ -1,12 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CounterStore, DecidedEntry, DecidedStore, SlotVoterState, VoterStore } from '@wadeck-app/machine-core';
+import type { CounterStore, DecidedEntry, DecidedStore, SlotValue, SlotVoterState, VoterStore } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from '../fsutil.js';
 
 // File-backed stores of the ordered log under <configDir>/log/ (implementations of the machine-core store interfaces). Every write is writeFileAtomic under withFileLock
 // (flushed before the rename: a voter that loses a promise can contradict itself). A file that cannot be read or has an unexpected shape STOPS the caller, naming the
 // file: it is never replaced by an empty one (pattern appMessageDedupe.ts). The interfaces are async, the I/O is synchronous and short.
-// Layout: voter/<slot>.json, counter.json, decided/<index>.json, applied.json. v1 keeps everything forever (no compaction).
+// Layout: voter/<slot>.json, counter.json, decided/<index>.json, applied.json, pending.json. v1 keeps everything forever (no compaction).
 
 export const logDir = (configDir: string): string => join(configDir, 'log');
 
@@ -123,10 +123,12 @@ export class FileDecidedStore implements DecidedStore {
 
 export type AppliedOutcome = { index: number; state: 'done' | 'failed' | 'duplicate'; reason?: string; fix?: string };
 export interface AppliedState {
-  /** Highest index handed to its applier (persisted AFTER the applier returned: a crash between the two calls the applier again, accepted in v1). */
+  /** Highest index whose applier returned (persisted AFTER it returned). */
   applied: number;
-  /** By proposalId: how the command ended HERE. */
+  /** By proposalId: how the command ended HERE (bounded by log.resultHistory, oldest index first out). */
   results: Record<string, AppliedOutcome>;
+  /** Written BEFORE the applier of `index` is called, removed with the cursor advance: found at start-up it means the effect may have happened without the cursor (a crash). */
+  started?: { index: number; topic: string };
 }
 export interface AppliedStore {
   read(): AppliedState;
@@ -152,11 +154,61 @@ export class FileAppliedStore implements AppliedStore {
     return (
       readStrict(this.file, 'the applied cursor and the outcome of each command', (raw) => {
         if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['applied']) || !isObject(raw['results'])) throw new Error('unexpected shape');
-        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome> };
+        const started = raw['started'];
+        if (started !== undefined && (!isObject(started) || !Number.isSafeInteger(started['index']) || typeof started['topic'] !== 'string')) throw new Error('unexpected shape of "started"');
+        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}) };
       }) ?? { applied: 0, results: {} }
     );
   }
   write(state: AppliedState): void {
     writeJson(this.file, { v: 1, ...state });
+  }
+}
+
+// ---- the proposals submitted on this machine and not yet applied here ----
+
+export interface PendingRecord {
+  proposalId: string;
+  command: SlotValue['command'];
+  /** pending: driven again at every start; failed: the rounds ran out, kept (bounded by log.resultHistory) so that `result` still explains why. */
+  state: 'pending' | 'failed';
+  /** Rounds spent so far (informational: a restart gives the proposal fresh rounds). */
+  attempts: number;
+  failed?: { cause: string; fix: string };
+}
+export interface PendingStore {
+  read(): PendingRecord[];
+  write(records: PendingRecord[]): void;
+}
+
+export class MemoryPendingStore implements PendingStore {
+  records: PendingRecord[] = [];
+  read(): PendingRecord[] {
+    return structuredClone(this.records);
+  }
+  write(records: PendingRecord[]): void {
+    this.records = structuredClone(records);
+  }
+}
+
+export class FilePendingStore implements PendingStore {
+  private readonly file: string;
+  constructor(configDir: string) {
+    this.file = join(logDir(configDir), 'pending.json');
+  }
+  read(): PendingRecord[] {
+    return (
+      readStrict(this.file, 'the proposals submitted here and not yet applied (they are driven again at start)', (raw) => {
+        if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['records'])) throw new Error('unexpected shape');
+        for (const r of raw['records'] as unknown[]) {
+          if (!isObject(r) || typeof r['proposalId'] !== 'string' || !isObject(r['command']) || (r['state'] !== 'pending' && r['state'] !== 'failed') || !Number.isSafeInteger(r['attempts'])) throw new Error('a record is not { proposalId, command, state, attempts }');
+          if (r['failed'] !== undefined && (!isObject(r['failed']) || typeof r['failed']['cause'] !== 'string' || typeof r['failed']['fix'] !== 'string')) throw new Error('a "failed" field is not { cause, fix }');
+        }
+        return raw['records'] as PendingRecord[];
+      }) ?? []
+    );
+  }
+  write(records: PendingRecord[]): void {
+    writeJson(this.file, { v: 1, records });
   }
 }

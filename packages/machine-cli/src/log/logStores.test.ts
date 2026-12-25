@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DecidedEntry } from '@wadeck-app/machine-core';
 import { DEFAULT_LOG_SETTINGS, LogSettingsError, logSettingsFile, readLogSettings } from './logSettings.js';
-import { FileAppliedStore, FileCounterStore, FileDecidedStore, FileVoterStore, logDir } from './logStores.js';
+import { FileAppliedStore, FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore, logDir } from './logStores.js';
 
 const base = resolve(__dirname, '../../../../.claude/tmp/log-daemon');
 let dir: string;
@@ -51,6 +51,37 @@ describe('file stores of the ordered log', () => {
     await d.put(1, entry(1, 'p1'));
     await d.put(3, entry(3, 'p3'));
     expect(() => new FileDecidedStore(dir)).toThrow(/slot 2 is missing/);
+  });
+});
+
+describe('pending proposals and the apply start record', () => {
+  const rec = (id: string) => ({ proposalId: id, command: { proposalId: id, topic: 't', args: null, origin: 'o' }, state: 'pending' as const, attempts: 2 });
+
+  it('pending.json survives a reopen and an absent file is an empty list', () => {
+    expect(new FilePendingStore(dir).read()).toEqual([]);
+    new FilePendingStore(dir).write([rec('a'), { ...rec('b'), state: 'failed', failed: { cause: 'c', fix: 'f' } }]);
+    expect(new FilePendingStore(dir).read()).toEqual([rec('a'), { ...rec('b'), state: 'failed', failed: { cause: 'c', fix: 'f' } }]);
+  });
+
+  it('a corrupt pending.json stops the caller and names the file, it is never replaced by an empty one', () => {
+    mkdirSync(logDir(dir), { recursive: true });
+    writeFileSync(join(logDir(dir), 'pending.json'), '{"v":1,"records":[{"proposalId":1}]}');
+    expect(() => new FilePendingStore(dir).read()).toThrow(/pending\.json is corrupt/);
+    writeFileSync(join(logDir(dir), 'pending.json'), '{nope');
+    expect(() => new FilePendingStore(dir).read()).toThrow(/pending\.json is corrupt/);
+  });
+
+  it('the applied store keeps the started record across a reopen and refuses a malformed one', () => {
+    new FileAppliedStore(dir).write({ applied: 1, results: {}, started: { index: 2, topic: 'note' } });
+    expect(new FileAppliedStore(dir).read()).toEqual({ applied: 1, results: {}, started: { index: 2, topic: 'note' } });
+    writeFileSync(join(logDir(dir), 'applied.json'), '{"v":1,"applied":1,"results":{},"started":{"index":"x"}}');
+    expect(() => new FileAppliedStore(dir).read()).toThrow(/applied\.json is corrupt/);
+  });
+
+  it('log-settings.json: resultHistory has a default and must be at least 1', () => {
+    expect(DEFAULT_LOG_SETTINGS.resultHistory).toBeGreaterThanOrEqual(1);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, resultHistory: 0 }));
+    expect(() => readLogSettings(dir)).toThrow(/resultHistory must be >= 1/);
   });
 });
 

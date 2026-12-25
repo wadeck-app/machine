@@ -98,6 +98,8 @@ Commands:
   outbox [flush]                     the messages sent and not yet acknowledged; flush sends the due ones again
   inbox [ack <id>]                   the messages received from other machines; ack removes one once handled
   distribute note add <text>|list    add a note replicated in order on every machine; distribute result <id> checks a command
+  distribute tally incr [--by n]|reset|show    second demo tool: a replicated counter
+  distribute submit --topic <t> --args-file <f>  submit a JSON object to the applier of a tool (see tool-applier-contract.md)
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions
@@ -302,6 +304,8 @@ function parse(argv: string[]): Parsed {
     else if (a === '--key') out.key = valueOf('--key');
     else if (a === '--lifetime') out.lifetime = valueOf('--lifetime');
     else if (a === '--topic') out.topic = valueOf('--topic');
+    else if (a === '--by') out.by = valueOf('--by');
+    else if (a === '--args-file') out.argsFile = valueOf('--args-file');
     else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
     else if (a === '--stdin-chars') out.stdinChars = valueOf('--stdin-chars');

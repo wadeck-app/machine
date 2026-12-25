@@ -5,7 +5,7 @@ import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
 import { LOG_TOPICS, createLogService, type LogNode, type LogResult, type LogService, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSettings.js';
-import { FileAppliedStore, FileCounterStore, FileDecidedStore, FileVoterStore } from './logStores.js';
+import { FileAppliedStore, FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
 
 // Glue between the log service and the daemon: file stores under <configDir>/log/, the app-message wire (sendAppMessage: signed, acked, deduped, outbox for
 // a machine that is off), a FRESH reachability probe with the `log.probeTimeoutMs` setting, the seven topic handlers registered by code, and the two local
@@ -91,7 +91,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
   };
   const service = createLogService({
     self: { uuid: o.self.uuid, privateKeyPkcs8: o.self.identity.privateKeyPkcs8 },
-    stores: { voter: new FileVoterStore(o.configDir), counter: new FileCounterStore(o.configDir), decided: new FileDecidedStore(o.configDir), applied: new FileAppliedStore(o.configDir) },
+    stores: { voter: new FileVoterStore(o.configDir), counter: new FileCounterStore(o.configDir), decided: new FileDecidedStore(o.configDir), applied: new FileAppliedStore(o.configDir), pending: new FilePendingStore(o.configDir) },
     wire,
     peers: peerIds,
     probe,

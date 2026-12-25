@@ -116,6 +116,9 @@ export interface Parsed {
   key?: string;
   lifetime?: string;
   topic?: string;
+  /** `machine distribute tally incr --by <n>`, `machine distribute submit --topic <t> --args-file <f>`. */
+  by?: string;
+  argsFile?: string;
   /** `admin allow` / `policy allow`: `--stdin-max <n>k` (default 64k, at most 512k) and `--stdin-chars <families>` (the whitelist union, mandatory with --stdin). */
   stdinMax?: string;
   stdinChars?: string;

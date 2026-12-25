@@ -73,6 +73,8 @@ export function applyNote(state: NotesState, cmd: AppliedCommand): NotesState {
 
 export function notesApplier(configDir: string): LogApplier {
   return {
+    // idempotent: the state file holds the position (appliedUpTo) and the note id derived from the proposalId in the same atomic write, so a second call for an applied index is a no-op
+    idempotent: true,
     apply(cmd) {
       if (cmd.topic !== NOTE_TOPIC) return;
       const before = readNotes(configDir);
