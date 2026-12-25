@@ -1,6 +1,6 @@
 # Real run request: `machine distribute -- <command>` (yoga6 + mac-m2)
 
-Status: PREPARED, nothing signed or run. Supersedes `2026-12-25_distribute-v1-real-run-request.md` (obsolete: note/tally and message rights are gone).
+Status: DONE and OBSOLETE (2026-12-25): the real run passed with the signature of `allow-set-all` (see `2026-12-25_network-allow-design.md`). The test alias `mver` has no technical reason: the plain `machine --version` is replicable, the alias and its entries are removed in the next signature.
 
 Builds: all machines on 2026.12.25-624-1606916e or later (check `machine --version` on both).
 
