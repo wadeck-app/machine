@@ -87,8 +87,7 @@ The command topic needs NO message right: only the seven log topics have handler
 
 ## 8. Where the plugin lives
 
-The REMOTE transport plugins exist (task: `plugins/machine` / `TaskWire`, `task/CLAUDE.md:162`; queue: `packages/plugin-remote`, `queue remote manifest`, `docs/remote.md`). The NEW `distribute` plugin of each tool does not exist yet: a sibling transport plugin that provides, and only it, the alias definitions per OS and the typed allow set, through the EXISTING mechanisms. The tool owners write it in their own repos. A remote allow that carries the operation inside stdin JSON (`task serve --stdio`) cannot restrict operations: a distributed command must be ONE typed alias command per operation. `wrapper-contract.md` (v5) describes a typed-args `submit` / handler model that is NOT what is built; its sections 1 and 2 must be rewritten.
-
+The REMOTE transport plugins exist (task: `plugins/machine` / `TaskWire`, `task/CLAUDE.md:162`; queue: `packages/plugin-remote`, `queue remote manifest`, `docs/remote.md`). The NEW `distribute` plugin of each tool does not exist yet: a sibling transport plugin that provides, and only it, the alias definitions per OS and the typed allow set, through the EXISTING mechanisms. The tool owners write it in their own repos. A remote allow that carries the operation inside stdin JSON (`task serve --stdio`) cannot restrict operations: a distributed command must be ONE typed alias command per operation.
 ## 9. Gaps (read before relying on it)
 
 - The proposer is the machine whose ballot DECIDED the slot, not necessarily the submitter: a proposer that adopts an already accepted value of another machine decides it under its own ballot; two nodes can hold different certificates for one slot, so the allow check could differ per node. Not tested with adoption. The origin signature (section 6) does not change this: it authenticates the origin, not the deciding proposer.
