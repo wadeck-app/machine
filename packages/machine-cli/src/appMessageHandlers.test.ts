@@ -41,8 +41,8 @@ describe('app-message handlers', () => {
 });
 
 describe('topics kept in the app inbox', () => {
-  it('the wrapper topics of task and flow (and the worker presence of flow) are all registered, once each, with valid names', () => {
-    expect([...APP_INBOX_TOPICS].sort()).toEqual(['flow-request', 'flow-result', 'task', 'task-result', 'worker-presence', 'worker-registration']);
+  it('the wrapper topics of task and flow are all registered, once each, with valid names', () => {
+    expect([...APP_INBOX_TOPICS].sort()).toEqual(['flow-request', 'flow-result', 'task', 'task-result', 'worker-registration']);
     const handlers = new AppMessageHandlers();
     for (const topic of APP_INBOX_TOPICS) handlers.register(topic, () => undefined);
     expect(handlers.topics()).toEqual([...APP_INBOX_TOPICS].sort());

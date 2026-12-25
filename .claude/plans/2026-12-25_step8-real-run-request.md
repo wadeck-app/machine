@@ -1,110 +1,84 @@
-# Request: first real run of direct send (step 8)
+# Request: transport-only pre-test of direct send (step 8)
 
-Machines: yoga6 (sender, admin) and mac-m2 (receiver). thinkcentre, midgard2 and pc-wfollonier are not touched.
-UNVERIFIED = I could not check it from yoga6 today.
+Scope: transport only. A real task (yoga6 -> worker -> flow run -> result) is a LATER run, after the FLOW-93 worker loop and `task assign` exist.
+UNVERIFIED = not checked from yoga6 today. NOT BUILT = the verb or behaviour does not exist yet.
 
-## 0. Read first: what is NOT built
+## 1. What you approve: ONE signature
 
-- Only the `task` topic has a handler (`daemonEntry.ts`: one `register('task', ...)`). The handler stores the message in `app-inbox.json`. It runs no flow and no command.
-- There is no `result` topic. The "result returns" leg is done as a second message, topic `task`, sent from mac-m2 to yoga6. It proves the return path, not a result protocol.
-- The rights manifest is stored on the signing machine only and is not distributed. It must be copied to mac-m2 by hand (section 2, step 3).
-- Not part of this run: quorum, claim, state, sync, flow execution.
+You type one command on yoga6 and your admin passphrase once:
 
-## 1. What the run proves
+```
+machine admin message-rights set --file C:/Workspace_Tooling/machine/.claude/plans/step8-rights.json
+```
 
-A message created on yoga6 reaches mac-m2 even when mac-m2 sleeps, is stored once (a resend with the same key is a duplicate, not handled twice), and a reply from mac-m2 reaches yoga6.
+NOT BUILT: `set` does not exist (see section 6). The file (written by the coordinator, read it before signing) holds `k: 2` and, for each of the 4 directed pairs, the 5 topics:
 
-## 2. Commands, in order
+| Pair | Topics |
+|---|---|
+| yoga6 -> mac-m2, mac-m2 -> yoga6, yoga6 -> thinkcentre, thinkcentre -> yoga6 | `task`, `task-result`, `flow-request`, `flow-result`, `worker-registration` |
 
-Passphrase = your admin passphrase, typed at the prompt. 3 signatures to start, 2 to undo (section 7).
+20 rights in total, K = 2. This only lets those machines SEND those topics to each other. It allows no command, no flow, no policy change.
 
-| # | Where | Command | Effect |
-|---|---|---|---|
-| 1 | mac-m2 | `machine cli update`, then `machine --version` | Installs latest build, restarts its daemon. No signature. |
-| 2 | yoga6 | `machine admin message-rights k 2` | SIGNATURE 1. K = 2 (K must be set first; this run does not use it). Creates `message-rights.json`. |
-| 2b | yoga6 | `machine admin message-rights allow task yoga6 mac-m2` | SIGNATURE 2. yoga6 may send `task` to mac-m2. |
-| 2c | yoga6 | `machine admin message-rights allow task mac-m2 yoga6` | SIGNATURE 3. mac-m2 may send `task` to yoga6 (return leg). |
-| 3 | yoga6 to mac-m2 | copy `~/.config/machine/message-rights.json` into mac-m2's config dir, by hand (scp or USB) | Gives mac-m2 the signed manifest. The file is signed: a copy that is altered is refused. No signature. |
-| 4 | either | `machine admin message-rights --list` | Read-only. Same serial and rights on both. |
-| 5 | yoga6 | `machine send mac-m2 task --stdin --key run1 --json` (small text on stdin) | Awake case. Writes the outbox first, sends, waits for the signed ack. |
-| 6 | mac-m2 | `machine inbox --json` | Read-only. Shows the message. |
-| 7 | mac-m2 | `machine send yoga6 task --stdin --key reply1 --json` | Return leg. |
-| 8 | yoga6 | `machine inbox --json` | Read-only. |
-| 9 | yoga6 | repeat step 5 with the same `--key run1` | Duplicate case. |
-| 10 | mac-m2 | `pmset sleepnow` (or wait for idle sleep), then `machine ping mac-m2` on yoga6 to confirm it is asleep | Sleeping case set-up. |
-| 11 | yoga6 | `machine send mac-m2 task --stdin --key run2 --wake --json` | Wakes mac-m2 with the magic packet (config below), then sends. |
-| 12 | yoga6 | `machine outbox --json` | Must be empty. |
+Expected output (to be built to match): the `[ok]` summary line with the new serial, one `widened (signed by the admin): ...` line listing the 20 rights by machine name, and a note that the manifest is carried to the other machines. Nothing else is typed by you.
 
-Wake config of mac-m2 on yoga6 (`machine peer connect mac-m2 --show`): type `ping-if-not-reachable-magic-packet`, MAC 9e:25:3e:26:bd:a3, address 172.22.22.127:47921 (pinned), total wait 90 s, 4 unicast + 4 broadcast packets, probe window 10 s.
+## 2. What the coordinator runs, after your approval (no passphrase)
 
-Nothing signs, sends or wakes outside this table. `--wake` is off by default; only step 11 uses it.
+| # | Where | Action |
+|---|---|---|
+| 1 | mac-m2 (ssh) | `machine cli update`, `machine --version` (restarts its daemon) |
+| 2 | both | `machine admin message-rights --list`: same serial and rights once the manifest arrived (read-only) |
+| 3 | yoga6 | `machine send mac-m2 task --key t1 --json` with a no-op payload: `acked`, `delivery:"handled"` |
+| 4 | yoga6 | same `--key t1` again: `delivery:"duplicate"`, mac-m2 inbox still holds one |
+| 5 | mac-m2 | `machine send yoga6 task-result ...` (return leg, small payload) |
+| 6 | mac-m2 | `pmset sleepnow`; yoga6 `machine ping mac-m2` confirms asleep |
+| 7 | yoga6 | `machine send mac-m2 task --key t2 --wake --lifetime 5m --json` (no-op, wake allowed): wakes mac-m2, then acked |
+| 8 | yoga6 | `machine outbox --json` empty; a forced `outbox flush` delivers a message left waiting |
+| 9 | yoga6 | a message sent WITHOUT `--wake` to the sleeping mac-m2: exit 0, `queued`, no wake packet (block A). `--wake` is off by default, so "no-wake" = leave it out |
+| 10 | both | `machine inbox --json` and `machine inbox ack <id>` to clean |
 
-## 3. Prerequisites
+Presence topics never wake a machine. thinkcentre is only in the manifest; no message is sent to it (it is reachable now, UNVERIFIED that it has the build).
+
+## 3. Load and duration
+
+- At most 8 messages, each a few bytes (limit 16 KiB, cap 20). LAN only. CPU negligible.
+- Duration: a few minutes, plus at most 90 s waiting for the wake (4 unicast + 4 broadcast packets, per `machine peer connect mac-m2 --show`).
+- Nothing stays running afterwards; the daemons' outbox retry stops once the outbox is empty.
+- Stop: tell the coordinator, or Ctrl+C a running send (the message stays in the outbox and expires after `--lifetime`).
+
+## 4. Undo: ONE signature
+
+`machine admin message-rights set --file <empty-rights.json>` (K unchanged, no right): every app message is refused again. Needs the same `set` verb. Files left, harmless: `app-message-outbox.json`, `app-inbox.json`, `app-message-handled.json`, audit lines. No policy, allow list or enrolment is touched.
+
+## 5. What the run proves, and does not
+
+Proves (if every check passes):
+- the manifest signed once on yoga6 arrives on mac-m2 by itself (block D, in-process tests only today: UNVERIFIED on real machines);
+- direct send yoga6 -> mac-m2 is acked, handled once, a repeated key is a duplicate;
+- a message left waiting is delivered by the daemon outbox flush;
+- a no-op `task` sent with `--wake` wakes a sleeping mac-m2 and is delivered;
+- a message without `--wake` never wakes.
+
+Does NOT prove: a task executing, a worker, a flow, a result produced by a flow, quorum or claim, K behaviour, thinkcentre, wake in other conditions (battery, lid closed, Wi-Fi).
+Only `task` has a handler in the code I read earlier (stores into `app-inbox.json`). Handlers for `task-result`, `flow-*`, `worker-*`: UNVERIFIED, may be absent. Checks 5 and 9 need them, otherwise the answer is `no handler`, shown as is.
+
+## 6. Today: k and allow are separate signatures
+
+Evidence: `packages/machine-cli/src/adminMessageRights.ts:115-118`. Each call does one `unlockAdminKeyRetry` (passphrase), one `signMessageRights`, one `installMessageRights`. `k` and each `allow`/`remove` are separate calls with a bumped serial (line 100). `allow` also refuses until K exists. The old plan needed 3 signatures (k, 2 allows) and now 25 (k + 24 allows) without a batch verb.
+
+Needed, NOT BUILT: `machine admin message-rights set --file <json>`, file `{ "k": 2, "rights": [{ "origin", "receiver", "topics": [...] }] }`, ONE unlock and ONE signed manifest, replaces the previous state, prints the widenings, distribution as in block D. Alternative: repeated `--allow <topic> <origin> <receiver>` in one call.
+
+## 7. Prerequisites
 
 | Item | Status |
 |---|---|
-| yoga6 build contains steps 6 and 7 | VERIFIED: `2026.12.24-593-4e4da74f`, daemon running with that version. (Your note said "2026.12.25 build"; the installed one is the 12.24 build of the same commit.) |
-| yoga6 has no manifest yet | VERIFIED: `message-rights.json` absent, `--list` says every app message is refused |
-| yoga6 admin key present | VERIFIED: `_secrets_/admin.key.json` exists (content not read) |
-| mac-m2 reachable now | VERIFIED: direct, 453 ms, 172.22.22.127 |
-| mac-m2 build contains steps 6 and 7 | UNVERIFIED (needs step 1 and `machine --version` there: older builds do not know `app-message` frames) |
-| mac-m2 daemon restarted on the new build | UNVERIFIED (`machine cli update` restarts it, per its help) |
-| mac-m2 trusts the same admin key | UNVERIFIED (expected: same network, the manifest is checked against that key) |
-| mac-m2 config dir path | UNVERIFIED (default `~/.config/machine`, or `MACHINE_CONFIG_DIR`) |
-| mac-m2 wakes from sleep on a magic packet | UNVERIFIED. The connectivity spec lists "the Mac wakes on a magic packet at all" as not measured. Needs "Wake for network access" on, probably AC power and Ethernet. If it fails, steps 11-12 fail and nothing else is affected: the message waits in the outbox. |
-| yoga6 daemon needed for send | UNVERIFIED that `send` needs it (running anyway) |
-| Carriers on or off | UNVERIFIED and not needed: direct LAN dial only |
-| mac-m2 asleep by itself within a minute idle | UNVERIFIED (idle-suspend on mac-m2 not checked); step 10 forces it instead |
-
-## 4. Load
-
-- 4 to 6 messages, each a few bytes (limit 16 KiB, under the 20 messages cap).
-- LAN only, 172.22.22.x. No relay traffic expected (UNVERIFIED).
-- CPU negligible. About 10 to 20 minutes, mostly typing. The wake wait is at most 90 s.
-- No background load after the run: nothing new runs. The outbox retry happens only inside the running daemons and stops once the outbox is empty.
-
-## 5. What changes
-
-| Machine | Files created or changed |
-|---|---|
-| yoga6 | `message-rights.json` (signed), `app-message-outbox.json` (empty at the end), `app-inbox.json` (the reply), `audit.log` lines |
-| mac-m2 | `message-rights.json` (copied), `app-inbox.json` (the 2 or 3 task messages), `app-message-handled.json` (ids already handled), `audit.log` lines |
-
-- Payloads are never written to the audit log (help text of `send`).
-- No policy widening, no allow-list change, no command allowed on mac-m2. A message can only reach the `task` handler, which stores it.
-- Not touched: policy, allow sets, enrolment, `sent-sets.json`, other machines, any firewall or power setting (the Mac power option is only read by you).
-
-## 6. Checks and expected results
-
-| Step | Expected |
-|---|---|
-| 2, 2b, 2c | `[ok] ...` and a `[warn] stored on this machine only` line (expected). 2b and 2c print "widened (signed by the admin)" |
-| 4 | `K = 2 of N machines`, `yoga6 -> mac-m2: task`, `mac-m2 -> yoga6: task`; the same on both |
-| 5 | exit 0; JSON `status:"acked"`, `delivery:"handled"`, `peer:"mac-m2"`, `topic:"task"`, `attempts:1` |
-| 6 | one message, `status:"received"`, `topic:"task"`, `payloadBase64` decodes to what you sent |
-| 7, 8 | exit 0 `acked/handled`; the message shows in yoga6's inbox |
-| 9 | exit 0, `delivery:"duplicate"`; mac-m2 inbox still holds ONE message for key `run1` |
-| 11 | exit 0, `acked`, `handled`. If the wake fails: exit 1, `status:"waiting"`, `reason`, `fix` filled, message in the outbox |
-| 12 | `{"messages":[]}` |
-
-Failure shapes: exit 1 = waiting (do not resend, run `machine outbox flush`); exit 2 = usage; exit 3 = unknown machine. A refused right (`not-allowed`) prints the exact `allow` command to run. Any mismatch is reported as is, no retry loop.
-
-Sleeping-case extra: run `machine wake mac-m2` once before step 11 if you want the measured wake time alone (it sends magic packets, so only on your word).
-
-## 7. Stop and undo
-
-- Stop at any step; nothing runs in the background.
-- Remove the rights (2 signatures): `machine admin message-rights remove task yoga6 mac-m2` and `machine admin message-rights remove task mac-m2 yoga6`. Copy the new `message-rights.json` to mac-m2 again, or delete the file there (every app message is then refused).
-- K stays at 2 and is harmless: or delete `message-rights.json` on both machines to return to "no manifest".
-- Stuck message: `machine outbox --json` to list it; it leaves on ack or expiry (`--lifetime`, 24 h default). No remove-one command was found: UNVERIFIED that one exists, so use a short `--lifetime 5m` for the sleeping case.
-- Inbox: `machine inbox ack <id>` per message on each machine.
-- Kill nothing. Do not restart the daemons again.
-
-## 8. Stays unproven after the run
-
-- A real flow or command run from a task, claim, quorum, K behaviour, state sync, replication.
-- A result protocol (only a plain `task` reply is shown).
-- Distribution of the manifest by the network (done by hand here).
-- Wake of mac-m2 in other conditions (battery, lid closed, Wi-Fi), and any machine other than mac-m2.
-- Messages above a few bytes, many messages, a daemon crash in the middle (covered by tests only), the in-doubt case.
-- Windows to macOS crypto and file locking beyond this single pair.
+| yoga6 build `2026.12.24-593-4e4da74f` (steps 6, 7), daemon running | VERIFIED |
+| yoga6 admin key file present, no manifest yet | VERIFIED |
+| mac-m2 reachable directly (453 ms), wake config present (MAC, 90 s) | VERIFIED |
+| thinkcentre reachable directly | VERIFIED (status, earlier today) |
+| `set` verb | NOT BUILT |
+| Block D distribution (commit pending, files modified in the working tree) | NOT BUILT as a released build; in-process tests only |
+| mac-m2 and thinkcentre on a build with block D | UNVERIFIED (step 1 installs only what is published: needs the commit pushed and published) |
+| mac-m2 trusts the same admin key | UNVERIFIED |
+| mac-m2 wakes on a magic packet | UNVERIFIED (never measured, spec connectivity.md) |
+| ssh to mac-m2 for the coordinator, `pmset` usable there | UNVERIFIED |
+| Handlers for topics other than `task` | UNVERIFIED |
