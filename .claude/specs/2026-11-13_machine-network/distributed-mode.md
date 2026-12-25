@@ -195,7 +195,21 @@ Pairwise anti-entropy over the peer channel: on contact each side sends a summar
 
 **Recommendation: option 2 now** (K = 2, a signed number), because it is the only one that lets the yoga6 + mac-m2 run pass with the machines you actually keep awake, the double-work window needs a split network in which both halves are awake, and the cost of that window is bounded and visible. Move to option 1 or 3 if double runs are ever seen; the claim format does not change (only `K`).
 
-### P-4. What happens to a message left `in-doubt` after a crash (not yet raised to the user)
+### Decided 2026-12-25 by the user (P-1 and P-2 are closed; the recommendation above is SUPERSEDED)
+
+**P-1 (user: "quorum = plus de la moitié des machines du réseau connectées, histoire d'assurer le consensus et empêcher un consensus opposé en même temps").** A claim passes with signed grants from a STRICT majority (more than half) of the machines of the network, the claimant's own grant included; there is no fixed number and no `k` setting (`quorumK` returns the majority of the network size; the `k` of the message-rights manifest is dropped from the claim rule: TODO in code). Consequences written by the machine owner:
+- **The network** = the enrolled, non-revoked machines of the active network, read from the signed directory at claim time; a removed or revoked machine leaves the count at once, a newly enrolled one joins it.
+- **Needed grants** = floor(N/2)+1: 3 machines need 2, 4 need 3, 5 need 3.
+- **Fewer machines awake than needed:** the claim does not fail: it waits in the state `waiting-for-quorum`, which names the machines asleep and the number still missing; the daemon wakes the asleep machines that have a configured wake (block B), retries with the lease rules, and ends with the plain failure `no-quorum` only after the claim window.
+- **Opposite consensus is impossible:** two majorities always share a machine, which grants each (task, epoch) once. Partition 2/2 of 4: nobody claims. Partition 3/1: the side of 3 claims, the side of 1 cannot. To be proven in the simulation S3.
+- **Known risk, to test in S3:** two machines whose directories differ during an enrolment or a revocation compute different N; the majority intersection then is not guaranteed until the directories converge. Mitigation to design: the grant carries the directory version it counted and a voter refuses a claim computed on a different member list.
+- Cost, stated: with 4 enrolled, a claim needs 3 awake (the claimant and 2 others); with yoga6 + mac-m2 only awake nothing is claimable, so the first real run uses the direct send (decision D-171-A), not a claim.
+
+**P-2.** Every machine holds every task and result ("distributed = everyone"). Private tasks are not built.
+
+**P-3.** Default, not asked: the loser stops at its next step and keeps what it produced as a labelled orphan, never used as the result.
+
+### P-4. What happens to a message left `in-doubt` after a crash (decided by the coordinator 2026-12-25: do not ack, show it, the user reruns)
 
 The handler may or may not have run. Options: (a) ack it, never rerun: no double effect, a lost effect is possible and silent unless shown; (b) do not ack, show it in `machine status`, a human or the wrapper decides, the sender keeps it until expiry (up to 30 days) and the addressee sees it again on each retry; (c) rerun it: double effect possible, wrappers must be idempotent on their own id. Recommendation: (b) for now (no silent loss, no double effect), (c) per topic later for wrappers that declare themselves idempotent. One question for the user.
 
