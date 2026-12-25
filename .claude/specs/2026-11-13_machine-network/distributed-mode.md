@@ -11,7 +11,7 @@
 | K2 | `machine` assigns ITS OWN message id at its entry point; exactly-once = at-least-once on the wire + persistent local dedupe on that id; a tool's own id travels as opaque payload | `wo54p5`, `4heugt` |
 | K3 | Same external event entering through two machines: handling to be proposed (idempotency key supplied by the caller, mapped to one machine id), no dependence on a tool's ids | `4heugt` |
 | K4 | Request/response reads of live state on peers, stale/offline peers marked; directed message to one target | `96v16l` |
-| K5 | Wake is OFF by default; only a voluntary active-listener registration (business/CLI layer) wakes a machine | `wnvji0`, `t4e2ht` |
+| K5 | Wake is OFF by default; only a voluntary active-listener registration (business/CLI layer) wakes a machine. K5b (D-K5b, 2026-12-25): a sender holding a message right for a machine that has a wake setup on THIS machine may wake it before delivering; rate-limited (`wakeRatePerHour` in `wake-settings.json`, default 6 per hour and per target), audited in `wake-audit.log`, never by a carrier (D-C18) | `wnvji0`, `t4e2ht` |
 | K6 | Catch-up of machines that were offline is wanted (carriers extended to application messages, or another route) | `p1icpn` |
 | K7 | Relay design and its real benchmark belong to MACH-171; queue keeps only dedupe on its event id, run-once and the envelope | `l2j52o`, `t3y01l` |
 | K8 | End goal (`_coordinator/.claude/docs/work-cluster-goal.md`): a coordinator PC (yoga6 or pc-wfollonier) creates tasks, workers (thinkcentre, mac-m2, others) take them by availability and run them by following a flow; acceptance = a real run across two machines | coordinator message 2026-12-24 |
