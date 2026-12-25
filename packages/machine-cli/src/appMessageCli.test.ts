@@ -37,10 +37,9 @@ async function startB(): Promise<RunningDaemon> {
   return daemon;
 }
 
-/** The admin signs K and the right on A; the manifest is copied to B by hand (no document kind distributes it yet). */
+/** The admin signs the right on A; the manifest is copied to B by hand (no document kind distributes it yet). */
 async function allowTask(topic = 'task'): Promise<void> {
   const prompt = async () => passphrase;
-  expect((await cli(a, ['admin', 'message-rights', 'k', '2'], prompt)).code).toBe(0);
   expect((await cli(a, ['admin', 'message-rights', 'allow', topic, 'desktop', 'laptop'], prompt)).code).toBe(0);
   const adminKey = readAdminPin(b).adminPublicKey;
   installMessageRights(b, readMessageRights(a, adminKey)!, adminKey);
@@ -176,7 +175,8 @@ describe('machine send / outbox / inbox against a real daemon', () => {
     for (;;) {
       const listed = await cli(a, ["outbox", "--json"]);
       if (listed.out === "") throw new Error(`outbox failed: ${listed.err}`);
-      if (json(listed.out).messages.length === 0) break;
+      // The log (log-* topics) keeps its own messages in the same outbox: only the task message counts here.
+      if (json(listed.out).messages.filter((m: { topic: string }) => m.topic === 'task').length === 0) break;
       if (Date.now() > deadline) throw new Error(`the daemon did not deliver the queued message within 15 s; its log: ${lines.join(' | ')}`);
       await new Promise((r) => setTimeout(r, 200));
     }

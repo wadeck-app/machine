@@ -33,7 +33,14 @@ export interface ExternalApplierEntry {
   maxOutputBytes: number;
 }
 
-export class ExternalAppliersError extends Error {}
+export class ExternalAppliersError extends Error {
+  /** The bare problem (no file name, no fix text), for the one-line report of `machine distribute applier check`. */
+  readonly why: string;
+  constructor(message: string, why: string = message) {
+    super(message);
+    this.why = why;
+  }
+}
 
 export const externalAppliersFile = (configDir: string): string => join(configDir, 'log-appliers.json');
 
@@ -47,6 +54,7 @@ const ANSWER_TEXT_CHARS = 300;
 const unusable = (file: string, why: string): ExternalAppliersError =>
   new ExternalAppliersError(
     `${file} cannot be used (${why}). Fix: edit the file named here, owner-written and never sent by the network: {"v": 1, "appliers": {"<topic>": {"command": "<absolute path of the executable>", "args": ["<fixed argv>"], "timeoutMs": <1..${MAX_MS}>}}}, optional top-level "defaultTimeoutMs", "maxInputBytes", "maxOutputBytes"; or delete the file to run no external applier`,
+    why,
   );
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -56,40 +64,58 @@ function whole(file: string, name: string, value: unknown, max: number): number 
   return value;
 }
 
-/** An empty list when the file does not exist; throws an `ExternalAppliersError` naming the file and the fix otherwise. The executables are checked here, at load. */
-export function readExternalAppliers(configDir: string): ExternalApplierEntry[] {
-  const file = externalAppliersFile(configDir);
-  if (!existsSync(file)) return [];
-  let raw: unknown;
+/** The file as a JSON value; undefined when it does not exist; throws an `ExternalAppliersError` naming the file when it cannot be read or parsed. */
+export function readApplierJson(file: string): unknown {
+  if (!existsSync(file)) return undefined;
   try {
-    raw = JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
+}
+
+/** The top level of the file (shape, version, settings) and the raw `appliers` object: the part every use of the file shares. */
+export function validateApplierDocument(file: string, raw: unknown): { settings: ExternalApplierSettings; appliers: Record<string, unknown> } {
   if (!isObject(raw)) throw unusable(file, 'not an object');
   for (const key of Object.keys(raw)) if (!['v', 'defaultTimeoutMs', 'maxInputBytes', 'maxOutputBytes', 'appliers'].includes(key)) throw unusable(file, `unknown field "${key}"`);
   if (raw['v'] !== 1) throw unusable(file, 'field "v" must be 1');
   const d = DEFAULT_EXTERNAL_APPLIER_SETTINGS;
-  const defaultTimeoutMs = raw['defaultTimeoutMs'] === undefined ? d.defaultTimeoutMs : whole(file, 'defaultTimeoutMs', raw['defaultTimeoutMs'], MAX_MS);
-  const maxInputBytes = raw['maxInputBytes'] === undefined ? d.maxInputBytes : whole(file, 'maxInputBytes', raw['maxInputBytes'], MAX_BYTES);
-  const maxOutputBytes = raw['maxOutputBytes'] === undefined ? d.maxOutputBytes : whole(file, 'maxOutputBytes', raw['maxOutputBytes'], MAX_BYTES);
+  const settings = {
+    defaultTimeoutMs: raw['defaultTimeoutMs'] === undefined ? d.defaultTimeoutMs : whole(file, 'defaultTimeoutMs', raw['defaultTimeoutMs'], MAX_MS),
+    maxInputBytes: raw['maxInputBytes'] === undefined ? d.maxInputBytes : whole(file, 'maxInputBytes', raw['maxInputBytes'], MAX_BYTES),
+    maxOutputBytes: raw['maxOutputBytes'] === undefined ? d.maxOutputBytes : whole(file, 'maxOutputBytes', raw['maxOutputBytes'], MAX_BYTES),
+  };
   const appliers = raw['appliers'];
   if (!isObject(appliers)) throw unusable(file, 'field "appliers" must be an object of topic to tool');
-  const out: ExternalApplierEntry[] = [];
-  for (const [topic, tool] of Object.entries(appliers)) {
-    if (!TOPIC_PATTERN.test(topic)) throw unusable(file, `topic "${topic}" must match ${String(TOPIC_PATTERN)}`);
-    if (RESERVED.has(topic)) throw unusable(file, `topic "${topic}" is reserved (the log itself or an in-process tool)`);
-    if (!isObject(tool)) throw unusable(file, `"${topic}" must be an object`);
-    for (const key of Object.keys(tool)) if (!['command', 'args', 'timeoutMs'].includes(key)) throw unusable(file, `unknown field "${key}" in "${topic}"`);
-    const command = tool['command'];
-    if (typeof command !== 'string' || !isAbsolute(command)) throw unusable(file, `"${topic}": "command" must be an absolute path (no search in PATH, no shell)`);
-    if (!existsSync(command) || !statSync(command).isFile()) throw unusable(file, `"${topic}": the command ${command} does not exist or is not a file`);
-    const args = tool['args'] ?? [];
-    if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) throw unusable(file, `"${topic}": "args" must be a list of strings`);
-    const timeoutMs = tool['timeoutMs'] === undefined ? defaultTimeoutMs : whole(file, `${topic}.timeoutMs`, tool['timeoutMs'], MAX_MS);
-    out.push({ topic, command, args: args as string[], timeoutMs, maxInputBytes, maxOutputBytes });
-  }
-  return out;
+  return { settings, appliers };
+}
+
+/** One topic of the file: the single validation of an applier, used by the daemon at start, by `machine distribute applier add` and by `check`. The executable must exist and be a file. */
+export function validateApplierTool(file: string, topic: string, tool: unknown, settings: ExternalApplierSettings): ExternalApplierEntry {
+  if (!TOPIC_PATTERN.test(topic)) throw unusable(file, `topic "${topic}" must match ${String(TOPIC_PATTERN)}`);
+  if (RESERVED.has(topic)) throw unusable(file, `topic "${topic}" is reserved (the log itself or an in-process tool)`);
+  if (!isObject(tool)) throw unusable(file, `"${topic}" must be an object`);
+  for (const key of Object.keys(tool)) if (!['command', 'args', 'timeoutMs'].includes(key)) throw unusable(file, `unknown field "${key}" in "${topic}"`);
+  const command = tool['command'];
+  if (typeof command !== 'string' || !isAbsolute(command)) throw unusable(file, `"${topic}": "command" must be an absolute path (no search in PATH, no shell)`);
+  if (!existsSync(command) || !statSync(command).isFile()) throw unusable(file, `"${topic}": the command ${command} does not exist or is not a file`);
+  const args = tool['args'] ?? [];
+  if (!Array.isArray(args) || !args.every((a) => typeof a === 'string')) throw unusable(file, `"${topic}": "args" must be a list of strings`);
+  const timeoutMs = tool['timeoutMs'] === undefined ? settings.defaultTimeoutMs : whole(file, `${topic}.timeoutMs`, tool['timeoutMs'], MAX_MS);
+  return { topic, command, args: args as string[], timeoutMs, maxInputBytes: settings.maxInputBytes, maxOutputBytes: settings.maxOutputBytes };
+}
+
+/** The whole document, every topic validated. */
+export function validateExternalAppliers(file: string, raw: unknown): ExternalApplierEntry[] {
+  const { settings, appliers } = validateApplierDocument(file, raw);
+  return Object.entries(appliers).map(([topic, tool]) => validateApplierTool(file, topic, tool, settings));
+}
+
+/** An empty list when the file does not exist; throws an `ExternalAppliersError` naming the file and the fix otherwise. The executables are checked here, at load. */
+export function readExternalAppliers(configDir: string): ExternalApplierEntry[] {
+  const file = externalAppliersFile(configDir);
+  const raw = readApplierJson(file);
+  return raw === undefined ? [] : validateExternalAppliers(file, raw);
 }
 
 // What the child sees: what a program needs to start, never the variables of the daemon (no secret, no passphrase, no token).

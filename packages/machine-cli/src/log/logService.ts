@@ -62,7 +62,10 @@ export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-acce
 export type LogTopic = (typeof LOG_TOPICS)[number];
 
 /** The genesis anchor: the same constant on every machine (`prev` of slot 1 is its hash, `at` floor 0). */
-export const LOG_GENESIS = { hash: 'machine-ordered-log-genesis-v1', at: 0 };
+/** The reason recorded for a decided command whose topic has no applier here; `undeliveredTopics` (applierRegistry.ts) finds those commands by it. */
+export const noApplierReason = (topic: string): string => `no applier is registered on this machine for the topic "${topic}"`;
+
+export const LOG_GENESIS ={ hash: 'machine-ordered-log-genesis-v1', at: 0 };
 
 export interface LogWire {
   /** Sends one app-message to a registered machine. Resolves when it is acknowledged OR left in the outbox; rejects only for what must be fixed. */
@@ -545,7 +548,7 @@ export class LogNode implements LogService {
         const topic = String(c['topic']);
         const applier = this.appliers.get(topic);
         if (applier === undefined) {
-          outcome = { index, state: 'failed', reason: `no applier is registered on this machine for the topic "${topic}"`, fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
+          outcome = { index, state: 'failed', reason: noApplierReason(topic), fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
         } else if (this.applied.started?.index === index && applier.idempotent !== true) {
           // a previous run wrote `started` and never wrote the cursor: the effect may or may not have happened, and calling a non-idempotent applier again could do it twice
           this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: not retried, the applier is not declared idempotent (a crash left its start record)`);

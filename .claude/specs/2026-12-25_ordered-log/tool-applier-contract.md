@@ -42,7 +42,11 @@ Child text is shown bounded on one line and never executed. Logs go to stderr.
 
 ## 5. Register (on each node, by its owner)
 
-`<configDir>/log-appliers.json`, local, written by the owner, never carried by the network (hard rules 3 and 4). Read when the daemon starts: an invalid file stops the daemon, naming the file and the fix. Restart the daemon after a change.
+`<configDir>/log-appliers.json`, local, written by the owner, never carried by the network (hard rules 3 and 4). Read when the daemon starts: an invalid file stops the daemon, naming the file and the fix. Restart the daemon after a change. Edit it with the verbs (same validation as the daemon load; atomic write; local, no daemon call):
+
+- `machine distribute applier add --topic <t> --exec <absolute path> [--arg <a>]... [--timeout-seconds n]`: refuses a topic that already has one (`remove` first). `--exec` is a path only: a command alias `<@name>` is refused (aliases are signed text of the allowed list).
+- `applier remove --topic <t>`, `applier list`, `applier check [--topic <t>]`: `check` runs nothing; per topic `ok` or `[fail] cause` + `Fix:` (missing, not a file, not executable), exit 1 on any failure.
+- `list` and each daemon start warn per topic: `N decided commands of topic X were NOT applied here: no applier` (from the retained results, `log.resultHistory`; they are not replayed once an applier is added).
 
 ```json
 { "v": 1, "defaultTimeoutMs": 30000, "maxInputBytes": 32768, "maxOutputBytes": 4096,
@@ -65,6 +69,6 @@ The tool topic needs NO message right: only the seven log topics have handlers (
 
 - No claims, no leases, no locks: a "first claim wins" rule is the tool's own state, decided by command order.
 - No per-topic access control (verified: the log checks only the topic pattern). Any machine allowed to send the log topics can submit any topic: the tool decides what `origin` may do.
-- Command signatures are not built: `origin` is what the proposer wrote. UNVERIFIED whether a node can forge another `origin`; do not rely on it for authorization.
+- LIMIT (verified in code): `origin` is NOT authenticated. The proposer is authenticated (the ballot names the sender, `logService.ts:316,323`), but the command carries its own `origin` string and the voters only check that it names a registered machine (`logService.ts:186`); no signature of the origin is checked (the `checkCommand` hook does no signature check, command signatures are not built). So any enrolled machine allowed to send the log topics can submit or relay a command with ANOTHER machine as `origin`. Do not use `origin` for authorization (claims, leases, rights) until command signatures exist (follow-up).
 - No retry of a failed run and no per-topic cursor: the cursor advances after a failure too (the log service records it as failed and goes on). A tool that must never skip a command has to stop the daemon itself, which this version does not support.
 - No replay of past commands to a tool installed later.

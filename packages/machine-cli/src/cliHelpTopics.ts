@@ -211,6 +211,8 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      Exit 1: failed (cause and Fix on stderr) or the daemon is not running. Exit 2: usage (nothing was submitted).
                                      note list: the notes of THIS machine (n, text, origin, time), read from <configDir>/log/notes.json: no daemon, no network.
                                      result <id>: the state of one command (exit 1 when failed).
+                                     applier add --topic <t> --exec <absolute path> [--arg <a>]... [--timeout-seconds n] | list | remove --topic <t> | check [--topic <t>]:
+                                     the local <configDir>/log-appliers.json (no daemon call; restart the daemon after a change). check runs nothing, exit 1 on a failure.
                                      --json: {"id","state":"pending"|"done"|"failed","reason","fix","index"}; note list: {"appliedUpTo","notes":[{"n","id","text","origin","at"}]}.
 `,
   'ping': `  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]

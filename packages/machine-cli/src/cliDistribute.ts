@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { TOPIC_PATTERN } from '@wadeck-app/machine-core';
+import { APPLIER_FORM, runApplier } from './cliDistributeAppliers.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { DistributeSettingsError, readDistributeSettings } from './distributeSettings.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
@@ -13,10 +14,11 @@ import { TALLY_TOPIC, TallyStateError, readTally, validateTallyArgs } from './ta
 //   distribute note list         the notes of THIS machine (local file, no daemon)
 //   distribute tally incr [--by n] | reset | show   second demo tool (tallyApplier.ts); show reads the local file
 //   distribute submit --topic <t> --args-file <f>   the generic verb for a real tool (tool-applier-contract.md); args = JSON object <= 16 KiB
+//   distribute applier add|list|remove|check   the local log-appliers.json (cliDistributeAppliers.ts), no daemon
 //   distribute result <id>       the state of one command. Exit 0 done or pending, 1 failed
 // `--json`: one document {id, state, reason?, fix?, index?} (list: {appliedUpTo, notes}).
 
-const FORM = 'note add <text> | note list | tally incr [--by n] | tally reset | tally show | submit --topic <t> --args-file <f> | result <id>';
+const FORM = `note add <text> | note list | tally incr [--by n] | tally reset | tally show | submit --topic <t> --args-file <f> | result <id> | ${APPLIER_FORM}`;
 const DAEMON_FIX = 'machine daemon';
 
 const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
@@ -161,6 +163,7 @@ export async function runDistribute(ctx: CommandContext, port: DistributePort): 
     return usageFail(ctx, problem(`unknown note operation "${sub ?? ''}".`, 'machine distribute note add <text>', `usage: machine distribute ${FORM}`));
   }
   if (verb === 'tally') return tally(ctx, port, sub, words);
+  if (verb === 'applier') return runApplier(ctx, sub, words);
   if (verb === 'submit') return submit(ctx, port, sub === undefined ? [] : [sub, ...words]);
   if (verb === 'result') {
     if (sub === undefined) return usageFail(ctx, problem('`machine distribute result` needs the id of a command.', 'machine distribute result <id>', 'the id is printed by `machine distribute note add` when the command is still pending'));

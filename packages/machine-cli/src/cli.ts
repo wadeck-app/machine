@@ -100,6 +100,7 @@ Commands:
   distribute note add <text>|list    add a note replicated in order on every machine; distribute result <id> checks a command
   distribute tally incr [--by n]|reset|show    second demo tool: a replicated counter
   distribute submit --topic <t> --args-file <f>  submit a JSON object to the applier of a tool (see tool-applier-contract.md)
+  distribute applier add|list|remove|check   register, list, remove, check the local executable that applies a topic (log-appliers.json)
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions
@@ -201,7 +202,7 @@ function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): s
 }
 
 function parse(argv: string[]): Parsed {
-  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, log: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
+  const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, log: false, forceRegister: false, advertise: [], addressList: [], applierArgs: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
   if (split !== -1) out.passthrough = argv.slice(split + 1);
@@ -306,6 +307,14 @@ function parse(argv: string[]): Parsed {
     else if (a === '--topic') out.topic = valueOf('--topic');
     else if (a === '--by') out.by = valueOf('--by');
     else if (a === '--args-file') out.argsFile = valueOf('--args-file');
+    else if (a === '--exec') out.exec = valueOf('--exec');
+    else if (a === '--timeout-seconds') out.timeoutSeconds = valueOf('--timeout-seconds');
+    else if (a === '--arg') {
+      // the fixed argv of a tool is often a flag of its own (`--arg --machine-applier`): the next word is the value, whatever it starts with
+      const v = own[++i];
+      if (v === undefined) throw new UsageError('--arg needs a value.', 'machine distribute applier add --topic <topic> --exec <absolute path> --arg <value>');
+      out.applierArgs.push(v);
+    }
     else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
     else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
     else if (a === '--stdin-chars') out.stdinChars = valueOf('--stdin-chars');

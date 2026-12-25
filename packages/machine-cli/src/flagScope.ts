@@ -181,7 +181,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   // MACH-274: `machine admin message-rights set --file <json>` also takes --file.
   const messageRightsSet = command === 'admin' && rest[0] === 'message-rights' && rest[1] === 'set';
   if (sendUsed !== undefined && command !== 'send' && !(messageRightsSet && sendUsed[0] === '--file')) return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
-  if (args.topic !== undefined && command !== 'inbox') return p('--topic only applies to `machine inbox`.', `machine inbox --topic ${args.topic}`, 'it lists the messages of one topic');
+  if (args.topic !== undefined && command !== 'inbox' && command !== 'distribute') return p('--topic only applies to `machine inbox` and `machine distribute`.', `machine inbox --topic ${args.topic}`, 'inbox lists the messages of one topic; distribute submit and distribute applier name the topic of a tool');
   if (args.noWake && (command === 'send' || command === 'outbox')) return p(`--no-wake is not needed on \`machine ${command}\`: it never wakes a machine unless you add --wake.`, `machine ${command === 'send' ? 'send <machine> <topic> --stdin' : 'outbox flush'}`);
   if (args.wake && args.noWake) {
     return p('--wake and --no-wake cannot be combined.', command === 'run' ? 'machine run <machine> --wake -- <command>' : 'machine ping <machine> --wake', '--wake forces the wake of a peer that cannot be reached, --no-wake forbids it');
