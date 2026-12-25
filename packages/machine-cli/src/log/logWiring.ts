@@ -1,6 +1,7 @@
 import type { PeerToReach } from '../peerConnect.js';
 import type { AppMessageHandlers } from '../appMessageHandlers.js';
 import { sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
+import type { DroppableOutbox } from '../outboxShared.js';
 import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
 import { LOG_TOPICS, type Json } from '@wadeck-app/machine-core';
@@ -19,7 +20,7 @@ export interface DaemonLogOptions {
   now: () => number;
   network: () => Network;
   /** The same sender deps as the outbox flusher (a fresh view of the outbox file on each call). */
-  senderDeps: () => AppMessageSenderDeps;
+  senderDeps: () => AppMessageSenderDeps & { outbox: DroppableOutbox };
   /** Opens the authenticated channel (the path of `machine run`, never a wake). */
   connect: (peer: PeerToReach) => Promise<{ close(): void }>;
   handlers: AppMessageHandlers;
@@ -29,6 +30,19 @@ export interface DaemonLogOptions {
 }
 
 const SETTINGS_REREAD_MS = 5000;
+
+/** sendAppMessage records the message BEFORE the first try; a log message that is not acknowledged at once is removed again (the pull with log-fetch replaces the retry). */
+export function neverQueuedWire(senderDeps: () => AppMessageSenderDeps & { outbox: DroppableOutbox }): LogWire {
+  return {
+    send: async (to, topic, payload, lifetimeSeconds) => {
+      const deps = senderDeps();
+      const r = await sendAppMessage(deps, { to, topic, payload, lifetimeSeconds });
+      if (r.state === 'acked') return;
+      deps.outbox.drop([r.id]);
+      throw new Error(`${r.message.replace(/ The message \S+ stays in the outbox.*$/, '')} Nothing was queued: a machine that missed a log message catches up with log-fetch when it is back`);
+    },
+  };
+}
 
 /** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
 export function createDaemonLog(o: DaemonLogOptions): LogNode {
@@ -48,11 +62,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
       return cached.settings;
     });
   const peerIds = (): string[] => o.network().directory.machines().map((m) => m.uuid);
-  const wire: LogWire = {
-    send: async (to, topic, payload, lifetimeSeconds) => {
-      await sendAppMessage(o.senderDeps(), { to, topic, payload, lifetimeSeconds });
-    },
-  };
+  const wire = neverQueuedWire(o.senderDeps);
   const probe = async (): Promise<string[]> => {
     const limit = settings().probeTimeoutMs;
     const reached = await Promise.all(

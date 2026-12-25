@@ -4,7 +4,7 @@ import { DEFAULT_LOG_SETTINGS, type LogSettings } from './logSettings.js';
 import { MemoryAppliedStore, MemoryPendingStore } from './logStores.js';
 
 // Test helper (not production code): N daemons-in-memory running the REAL log service over a fake network. A machine is `awake` (its handlers are called) or
-// asleep (messages to it are lost, or kept and delivered when it wakes with `queueForSleepers`). Backoff randomness is seeded per machine.
+// asleep (messages to it are lost). Backoff randomness is seeded per machine.
 
 export function seeded(seed: number): () => number {
   let a = seed >>> 0;
@@ -32,11 +32,10 @@ export interface TestCluster {
   sent: { from: string; to: string; topic: LogTopic }[];
   /** Every line the services logged, prefixed by the machine id. */
   logs: string[];
-  queueForSleepers: boolean;
   m: (id: string) => TestMachine;
   /** Marks asleep: its handlers are not called and what it sends is not delivered either. */
   sleep: (id: string) => void;
-  /** Wakes it and delivers what was queued for it, then `start()` (the daemon starts: catch-up). */
+  /** Wakes it, then `start()` (the daemon starts: catch-up). */
   wake: (id: string) => Promise<void>;
   /** The daemon of `id` stops and starts again on the SAME stores (a new service object: the in-memory state is lost, the files stay). */
   restart: (id: string) => void;
@@ -47,7 +46,6 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
   const keys = new Map<string, SigningKeyPair>(ids.map((id) => [id, generateSigningKeyPair()]));
   const settings: LogSettings = { ...DEFAULT_LOG_SETTINGS, replyTimeoutMs: 400, backoffMinMs: 1, backoffMaxMs: 15, ...options.settings };
   const asleep = new Set<string>();
-  const queued = new Map<string, { from: string; topic: LogTopic; payload: Uint8Array }[]>();
   const machines = new Map<string, TestMachine>();
   const cluster: TestCluster = {
     ids,
@@ -55,7 +53,6 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     asleep,
     sent: [],
     logs: [],
-    queueForSleepers: false,
     m: (id) => machines.get(id)!,
     sleep: (id) => void asleep.add(id),
     restart: (id) => {
@@ -66,10 +63,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     },
     wake: async (id) => {
       asleep.delete(id);
-      const waiting = queued.get(id) ?? [];
-      queued.delete(id);
       machines.get(id)!.node.start();
-      for (const q of waiting) await machines.get(id)!.node.handle(q.topic, q.from, q.payload).catch(() => undefined);
     },
   };
   const build = (id: string, i: number, stores: TestMachine['stores']): LogNode => {
@@ -77,10 +71,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
       send: async (to, topic, payload) => {
         cluster.sent.push({ from: id, to, topic });
         if (asleep.has(id)) return;
-        if (asleep.has(to)) {
-          if (cluster.queueForSleepers) queued.set(to, [...(queued.get(to) ?? []), { from: id, topic, payload }]);
-          return;
-        }
+        if (asleep.has(to)) return;
         await new Promise((r) => setImmediate(r));
         await machines.get(to)!.node.handle(topic, id, payload);
       },

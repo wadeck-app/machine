@@ -27,8 +27,8 @@ describe('ordered log service, in-process cluster over a fake network', () => {
     expect(orderOf(c, 'm1')).toEqual(['A', 'B', 'C']);
     expect(orderOf(c, 'm2')).toEqual(['A', 'B', 'C']);
     expect(c.m('m3').applied).toEqual([]);
-    // nothing was sent to the sleeper for quorum: only decide messages (outbox) and the start-up fetch
-    expect(c.sent.filter((s) => s.to === 'm3' && s.topic !== 'log-decide' && s.topic !== 'log-fetch')).toEqual([]);
+    // nothing was sent to the sleeper for quorum: only the start-up fetch (no decide: logBestEffort.test.ts)
+    expect(c.sent.filter((s) => s.to === 'm3' && s.topic !== 'log-fetch')).toEqual([]);
 
     await c.wake('m3');
     await waitFor(() => ids.every((id) => c.m('m3').node.result(id).state === 'done'), 'm3 caught up');
@@ -39,23 +39,6 @@ describe('ordered log service, in-process cluster over a fake network', () => {
     const d = await c.m('m3').node.submit({ topic: 'demo', args: { n: 'D' } });
     await waitFor(() => c.ids.every((i) => c.m(i).node.result(d.id).state === 'done'), 'D done on all');
     for (const i of c.ids) expect(orderOf(c, i)).toEqual(['A', 'B', 'C', 'D']);
-  });
-
-  it('a sleeper that gets the queued decide messages out of order buffers them and fetches the gap', async () => {
-    const c = makeTestCluster(3, { startAll: false });
-    c.queueForSleepers = true;
-    c.sleep('m3');
-    c.m('m1').node.start();
-    c.m('m2').node.start();
-    const ids: string[] = [];
-    for (const n of ['A', 'B']) {
-      const id = (await c.m('m1').node.submit({ topic: 'demo', args: { n } })).id;
-      ids.push(id);
-      await waitFor(() => c.m('m1').node.result(id).state === 'done', `${n} done`);
-    }
-    await c.wake('m3');
-    await waitFor(() => ids.every((id) => c.m('m3').node.result(id).state === 'done'), 'm3 caught up');
-    expect(orderOf(c, 'm3')).toEqual(['A', 'B']);
   });
 
   it('two daemons submit at the same moment: both commands are decided, same order on all 3, each applied once (no retry error)', async () => {

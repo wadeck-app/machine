@@ -16,10 +16,8 @@ export interface LogSettings {
   skewBoundSeconds: number;
   /** Rounds one command may take before `result` says failed (a conflict or a missing answer costs one round). */
   maxAttempts: number;
-  /** Lifetime of the request/answer messages (prepare, promise, accept, accepted, fetch, entries). */
+  /** Lifetime of the log messages (prepare, promise, accept, accepted, decide, fetch, entries); none is kept after a failed send. */
   requestLifetimeSeconds: number;
-  /** Lifetime of a decide message kept in the outbox for a machine that sleeps. */
-  decideLifetimeSeconds: number;
   /** Minimum time between two catch-up requests to the same peer on contact. */
   catchUpMinIntervalMs: number;
   /** A page of `log-entries` stays under this many bytes (the app-message payload limit is 16 KiB). */
@@ -49,7 +47,6 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   skewBoundSeconds: 120,
   maxAttempts: 30,
   requestLifetimeSeconds: 120,
-  decideLifetimeSeconds: 7 * 24 * 3600,
   catchUpMinIntervalMs: 15_000,
   pageBytes: 12_000,
   maxCommandBytes: 6_000,

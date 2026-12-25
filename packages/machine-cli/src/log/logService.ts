@@ -84,7 +84,7 @@ const NO_RESYNC_FIX = 'There is no resync: a failed command is never replayed he
 export const LOG_GENESIS ={ hash: 'machine-ordered-log-genesis-v1', at: 0 };
 
 export interface LogWire {
-  /** Sends one app-message to a registered machine. Resolves when it is acknowledged OR left in the outbox; rejects only for what must be fixed. */
+  /** Best effort, NEVER queued: resolves when the machine acknowledged; rejects (with the cause) when it did not, and nothing is kept for a retry (a machine that missed it catches up with log-fetch). */
   send(to: string, topic: LogTopic, payload: Uint8Array, lifetimeSeconds: number): Promise<void>;
 }
 
@@ -743,11 +743,11 @@ export class LogNode implements LogService {
     }
   }
 
-  /** Tells every other machine, reached or not: a sleeper gets it from the outbox when it wakes, and catches up anyway. */
+  /** Tells the machines of R (they answered a probe seconds ago) to save them a fetch; the others catch up with log-fetch when they wake, nothing is queued for them. */
   private announce(slot: number, certificate: Certificate, value: SlotValue): void {
     const body = { slot, certificate: certificate as unknown as Json, value: value as unknown as Json };
-    for (const to of this.deps.peers()) {
-      this.send(to, 'log-decide', body, this.deps.settings().decideLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${errText(e)}`));
+    for (const to of certificate.reached.filter((m) => m !== this.deps.self.uuid)) {
+      this.send(to, 'log-decide', body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${errText(e)}`));
     }
   }
 }

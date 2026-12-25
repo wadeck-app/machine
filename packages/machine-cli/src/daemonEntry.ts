@@ -53,7 +53,7 @@ import { sendAppMessage, type AppMessageSenderDeps } from './appMessageSend.js';
 import { acceptAllowView } from './allowCache.js';
 import { syncAllowViews } from './allowSync.js';
 import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from './outboxFlusher.js';
-import { reloadingOutbox } from './outboxShared.js';
+import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
@@ -406,7 +406,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     for (const topic of APP_INBOX_TOPICS) appHandlers.register(topic, taskInboxHandler(configDir, now));
     // How this daemon sends an app-message (shared by the outbox flusher and the ordered log).
     const connectPeer = options.outbox?.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true);
-    const senderDeps = (): AppMessageSenderDeps => ({
+    const senderDeps = (): AppMessageSenderDeps & { outbox: DroppableOutbox } => ({
       self: { uuid: self.uuid, privateKeyPkcs8: self.identity.privateKeyPkcs8 },
       outbox: reloadingOutbox(appMessageOutboxFile(configDir), { now, audit: { write: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }) } }),
       now,

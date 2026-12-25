@@ -1,0 +1,61 @@
+import { generateSigningKeyPair } from '@wadeck-app/machine-core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { AppMessageOutboxStore } from '../appMessageOutbox.js';
+import type { AppMessageSenderDeps } from '../appMessageSend.js';
+import type { DroppableOutbox } from '../outboxShared.js';
+import { makeTestCluster, waitFor } from './logTestCluster.js';
+import { neverQueuedWire } from './logWiring.js';
+
+// MACH-281: a log message is best effort. Nothing is kept in the outbox for a machine that does not answer; it catches up with log-fetch when it is back.
+
+const UA = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
+const UB = '9c5d1e2f-3a4b-4c6d-8e7f-abcdef012345';
+const a = generateSigningKeyPair();
+const b = generateSigningKeyPair();
+const T0 = 1_800_000_000;
+
+describe('log wire over the real sender', () => {
+  it('a machine that cannot be reached: the send fails with the cause and the outbox stays empty', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'machine-besteffort-'));
+    try {
+      const deps: AppMessageSenderDeps & { outbox: DroppableOutbox } = {
+        self: { uuid: UA, privateKeyPkcs8: a.privateKeyPkcs8 },
+        outbox: new AppMessageOutboxStore(join(dir, 'outbox.json'), { now: () => T0, audit: { write: () => undefined } }),
+        now: () => T0,
+        peer: (uuid) => (uuid === UB ? { name: 'midgard2', identityPublicKey: b.publicKey } : undefined),
+        connect: async () => {
+          throw new Error('connection refused');
+        },
+      };
+      const wire = neverQueuedWire(() => deps);
+      await expect(wire.send(UB, 'log-decide', new TextEncoder().encode('{}'), 120)).rejects.toThrow(/midgard2 is not reachable.*Nothing was queued/);
+      expect(deps.outbox.list()).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('decided command and a machine that is off', () => {
+  it('nothing is sent to the machine outside R (no decide), and it converges with log-fetch when it starts', async () => {
+    const c = makeTestCluster(3, { startAll: false });
+    c.sleep('m3');
+    c.m('m1').node.start();
+    c.m('m2').node.start();
+    const ids: string[] = [];
+    for (const n of ['A', 'B']) {
+      const id = (await c.m('m1').node.submit({ topic: 'demo', args: { n } })).id;
+      ids.push(id);
+      await waitFor(() => c.m('m1').node.result(id).state === 'done' && c.m('m2').node.result(id).state === 'done', `${n} done on m1 and m2`);
+    }
+    expect(c.sent.filter((s) => s.topic === 'log-decide' && s.to === 'm3')).toEqual([]);
+    expect(c.sent.some((s) => s.topic === 'log-decide' && s.to === 'm2')).toBe(true);
+
+    await c.wake('m3');
+    await waitFor(() => ids.every((id) => c.m('m3').node.result(id).state === 'done'), 'm3 caught up by fetch');
+    expect(c.m('m3').applied.map((x) => x.index)).toEqual([1, 2]);
+  });
+});

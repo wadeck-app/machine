@@ -99,6 +99,12 @@ export class AppMessageOutboxStore {
     return scheduleOutbox(this.state, this.options.now()).send;
   }
 
+  /** Removes messages that were not delivered and must not be retried (the caller says so: nothing is audited here). */
+  drop(ids: readonly string[]): void {
+    this.state = removeFromOutbox(this.state, ids);
+    this.save();
+  }
+
   /** Records that the messages were offered (to the peer or to a carrier): the next offer waits longer. Not an ack. */
   markSent(ids: readonly string[]): void {
     this.state = markAttempts(this.state, ids, this.options.now());

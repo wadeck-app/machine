@@ -109,7 +109,7 @@ Availability: any reachable set R commits with more than half of R, down to one 
 
 ## 7. Reachable set, admin documents, genesis (D-LOG-10, D-LOG-11)
 
-**Reachable set R (user, D-LOG-10; replaces "majority of all enrolled", D-P1b, and the withdrawn D-LOG-9 view).** Per slot the proposer probes liveness (`log.probeTimeoutMs`) and fixes R = itself plus the machines that answered. R is signed inside the proposal (the ballot). The slot is decided when more than half of R sign `accepted`; the certificate is the proposal with R plus those signatures (section 4). Sleepers are neither counted nor woken for quorum. A machine not caught up since it started, with nobody reachable, does not vote (section 5, step 6). There are no membership entries: enrol and revoke stay immediate admin documents.
+**Reachable set R (user, D-LOG-10; replaces "majority of all enrolled", D-P1b, and the withdrawn D-LOG-9 view).** Per slot the proposer probes liveness (`log.probeTimeoutMs`) and fixes R = itself plus the machines that answered. R is signed inside the proposal (the ballot). The slot is decided when more than half of R sign `accepted`; the certificate is the proposal with R plus those signatures (section 4). Sleepers are neither counted nor woken for quorum, and get no `log-decide` (sent only to R, never queued in the outbox): they catch up with `log-fetch` on start and on contact. A machine not caught up since it started, with nobody reachable, does not vote (section 5, step 6). There are no membership entries: enrol and revoke stay immediate admin documents.
 
 **Accepted by the user (D-LOG-11): if disjoint groups ever commit with no overlap, two decided histories exist; detected on contact as an error (prev-hash chain, certificates), no handling.**
 

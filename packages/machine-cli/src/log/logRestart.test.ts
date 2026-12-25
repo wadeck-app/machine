@@ -50,6 +50,9 @@ describe('pending proposals survive a daemon restart', () => {
 
     await c.wake('m2');
     await c.wake('m3');
+    await waitFor(() => c.m('m1').node.result(id).state === 'done' && c.m('m2').node.result(id).state === 'done', 'decided and applied on m1 and m2 after the restart');
+    // m3 woke after the probe of m1: it is outside R and gets no decide; it catches up when m1 next contacts it (the daemon calls onPeerContact for that)
+    c.m('m3').node.onPeerContact('m1');
     await waitFor(() => c.ids.every((i) => c.m(i).node.result(id).state === 'done'), 'decided and applied on all after the restart');
     for (const i of c.ids) expect(c.m(i).applied.filter((a) => a.proposalId === id)).toHaveLength(1);
     await c.m('m1').node.applyIdle();
