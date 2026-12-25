@@ -413,7 +413,7 @@ Getting started (one command per machine; the name of a machine is the computer 
   admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] -- <command...>
   admin allow <machine> --prune-expired [--out <file>]
   admin allow <machine> --max-entries <n> [--out <file>]
-                                     set how many entries ONE list of the policy of a machine may hold (201 to 1000, default 200; 200 puts the default
+                                     set how many entries ONE list of the policy of a machine may hold (501 to 1000, default 500; 500 puts the default
                                      back): a whole policy at version 7, y/N and passphrase as for an allow. A machine on an older build refuses it by
                                      name and keeps its previous list (machine cli update there). The 64 KiB sealed policy is the real limit.
   admin allow <machine> --remove --index <n>,<n>,...

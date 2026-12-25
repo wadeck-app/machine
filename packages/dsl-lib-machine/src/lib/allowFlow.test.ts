@@ -529,10 +529,10 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
 
   it('a list that would exceed the limit is refused with the numbers, nothing read or signed', async () => {
     const api = batchApi();
-    const full = Array.from({ length: 199 }, (_v, i) => ({ shell: SHELL, command: `cmd-${i}` }));
+    const full = Array.from({ length: 499 }, (_v, i) => ({ shell: SHELL, command: `cmd-${i}` }));
     const ctx = context({ current: signedBase(1, full as PolicyBody['defaults']) });
     const error = await signAndSubmitBatch(api, [{ context: ctx, entries: [E('a1'), E('a2')] }], {}, PASSPHRASE, NOW).catch((e: Error) => e);
-    expect((error as Error).message).toMatch(/201 entries.*at most 200/s);
+    expect((error as Error).message).toMatch(/501 entries.*at most 500/s);
     expect(api.sent).toEqual([]);
   });
 

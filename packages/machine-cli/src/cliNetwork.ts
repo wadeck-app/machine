@@ -1,7 +1,7 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { msysGuard } from './msysGuard.js';
-import { maxEntriesCapProblem, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { maxEntriesCapProblem, POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -262,12 +262,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       // `--max-entries <n>` (D-257-1): the cap of one list of the policy. A value the policy could never hold is refused here, before anything is read.
       let maxEntries: number | undefined;
       if (args.maxEntries !== undefined) {
-        const fix = `machine admin allow ${first} --max-entries 500`;
+        const fix = `machine admin allow ${first} --max-entries 800`;
         if (!/^[0-9]{1,6}$/.test(args.maxEntries)) {
-          return bad(problem(`--max-entries must be a whole number from 201 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (200 puts the default back), got ${JSON.stringify(args.maxEntries)}.`, fix, usage));
+          return bad(problem(`--max-entries must be a whole number from 501 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (500 puts the default back), got ${JSON.stringify(args.maxEntries)}.`, fix, usage));
         }
         maxEntries = Number(args.maxEntries);
-        const capProblem = maxEntries === 200 ? undefined : maxEntriesCapProblem(maxEntries);
+        const capProblem = maxEntries === POLICY_DEFAULT_MAX_ENTRIES_PER_LIST ? undefined : maxEntriesCapProblem(maxEntries);
         if (capProblem !== undefined) return bad(problem(`--max-entries: ${capProblem}.`, fix, usage));
         if (words.length > 0) return bad(problem('--max-entries takes no command.', fix, usage));
       }

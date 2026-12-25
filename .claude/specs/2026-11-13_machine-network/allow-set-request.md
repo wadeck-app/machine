@@ -9,7 +9,7 @@ Read first: `threat-model.md` hard rules 3, 4, 8, 11; `hold-for-approval.md`; `t
 | Fact | Where |
 |---|---|
 | One signature for many entries already exists: `nextPolicyBodyMany` (skips already-allowed and duplicates, throws on a refused grammar so nothing is signed, caps the list) | `policyEdit.ts:308` |
-| Policy list cap 200 entries; deny list cap 50 | `policy.ts:140`, `policyEdit.ts:288`; `policy.ts:74` |
+| Policy list cap 500 entries by default (explicit 501 to 1000, decision 203); deny list cap 50 | `policy.ts:140`, `policyEdit.ts:288`; `policy.ts:74` |
 | Sealed document cap 64 KiB (`MAX_DOCUMENT_BYTES`); the size is estimated BEFORE the passphrase | `document.ts:29`, `policyBudget.ts` (`checkPolicySize`, warning from 80 percent) |
 | Other 50s: held requests per machine setting (max 50), `requests-list` answer holds at most 50 waiting rows | `hold.ts:21`, `requestsList.ts:26` |
 | Frame limit 1 MiB; `request-notice` frame 4 KiB, 200 stored notices, 30 per minute per sender | `channel.ts:11`, `requestNotice.ts:12-17` |
@@ -50,7 +50,7 @@ JSON, UTF-8, at most 64 KiB, strict: unknown key, duplicate key, wrong type or a
 
 | Rule | Value | Why |
 |---|---|---|
-| Entries | 1 to 50 | the same 50 as the other per-machine bounds (hold setting, deny list, waiting rows); far under the list cap of 200; the sealed 64 KiB cap is the real bound (see "Authorization") |
+| Entries | 1 to 50 | the same 50 as the other per-machine bounds (hold setting, deny list, waiting rows); far under the list cap of 500; the sealed 64 KiB cap is the real bound (see "Authorization") |
 | `text` | at most 512 characters (policy allows 2048) | 50 entries of 2048 could never be signed under 64 KiB; a larger text is refused with the fix "allow the exact command from the Allow page" |
 | `name`, `tool`, `id`, `why` | DISPLAY DATA ONLY | never parsed by a rule, never part of what is signed, never an identifier of an entry in the policy; text nodes only on the page, `?` for non printable in a terminal (T-42) |
 | Identity of an entry | `(shell, text)` | what the policy stores; the manifest `id` is used only to say "entry flow-show" in messages |
@@ -200,7 +200,7 @@ Not part of any phase: running a tool to get its manifest, signing a manifest by
 
 1. `manifest.test.ts`: strict parse (unknown key, duplicate key, types, ranges, every cap one over), canonical digest stable under key order, shell resolution, each refusal row above (including `-i k=v`, `id@x.y.z` on `ps`, `<t:text>`, phase 2 types) with the exact fix text; display fields never change the digest of the signed entries (two manifests with other names and ids have the same entry set).
 2. `allowSet.test.ts`: per-entry state table against a policy (pending, allowed, already-allowed, renew-needed, different shell, declined); idempotent id; limits per peer and machine; withdraw only by the author.
-3. Sign-subset: `nextPolicyBodyMany` over a chosen subset gives one version, base+1; a refused entry anywhere signs nothing; over the 64 KiB estimate refuses before the passphrase with the numbers; list over 200 refused; stale base refused.
+3. Sign-subset: `nextPolicyBodyMany` over a chosen subset gives one version, base+1; a refused entry anywhere signs nothing; over the 64 KiB estimate refuses before the passphrase with the numbers; list over its cap (500 by default) refused; stale base refused.
 4. No new right: a set never changes `authorize`; a command in a pending set is still `not-listed`; a forged or edited stored set never produces a body the admin did not display (the signed entries equal the displayed ones, property test).
 5. peerService: valid frame, replay, wrong target, wrong source, bad signature, expired, flood (rate limit before verification), older-build `unknown-message` mapped to the update hint, restart keeps the set, revoked peer ends it.
 6. CLI: `--check` without network, stdout clean in `--json`, `--wait` exit codes, passphrase never in argv or env (hard rule 8), the pipe from a fake tool.

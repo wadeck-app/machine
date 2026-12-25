@@ -252,10 +252,10 @@ describe('limits of a policy, at the boundary', () => {
     expect(() => assertPolicyBody(bodyOfSize(limit + 1))).toThrow(/524288 characters \(512 KiB\)/);
   });
 
-  it('200 entries per list accepted, 201 refused', () => {
+  it('500 entries per list accepted, 501 refused', () => {
     const list = (n: number) => Array.from({ length: n }, (_, i) => exact('sh', `c${i}`));
-    expect(() => assertPolicyBody(body(list(200), { v: 1 }))).not.toThrow();
-    expect(() => assertPolicyBody(body(list(201), { v: 1 }))).toThrow(/has 201 entries, the cap of this policy is 200/);
+    expect(() => assertPolicyBody(body(list(500), { v: 1 }))).not.toThrow();
+    expect(() => assertPolicyBody(body(list(501), { v: 1 }))).toThrow(/has 501 entries, the cap of this policy is 500/);
   });
 
   it('64 peers accepted, 65 refused', () => {

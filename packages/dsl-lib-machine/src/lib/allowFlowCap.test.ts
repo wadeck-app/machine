@@ -20,13 +20,13 @@ const entries = [
 ];
 
 describe('prepareBatch with a renewal: the cap of the policy', () => {
-  it('199 entries + 2 new = 201 under the default cap: the actionable message, with the machine named', async () => {
-    await expect(prepareBatch([{ context: context(signed(list(199))), entries }], { times: '2' }, NOW)).rejects.toThrow(/on "thinkcentre": the list would hold 201 entries and a policy list holds at most 200: raise the cap with machine admin allow thinkcentre --max-entries <n>.*--remove --index <n>,<n>.*Nothing was signed/);
+  it('499 entries + 2 new = 501 under the default cap: the actionable message, with the machine named', async () => {
+    await expect(prepareBatch([{ context: context(signed(list(499))), entries }], { times: '2' }, NOW)).rejects.toThrow(/on "thinkcentre": the list would hold 501 entries and a policy list holds at most 500: raise the cap with machine admin allow thinkcentre --max-entries <n>.*--remove --index <n>,<n>.*Nothing was signed/);
   });
 
-  it('the same batch fits under a cap of 300 carried by the policy, and the body keeps it', async () => {
-    const [plan] = await prepareBatch([{ context: context(signed(list(199), 300)), entries }], { times: '2' }, NOW);
-    expect(plan?.body).toMatchObject({ v: 7, maxEntriesPerList: 300 });
-    expect(plan?.body?.defaults).toHaveLength(201);
+  it('the same batch fits under a cap of 600 carried by the policy, and the body keeps it', async () => {
+    const [plan] = await prepareBatch([{ context: context(signed(list(499), 600)), entries }], { times: '2' }, NOW);
+    expect(plan?.body).toMatchObject({ v: 7, maxEntriesPerList: 600 });
+    expect(plan?.body?.defaults).toHaveLength(501);
   });
 });

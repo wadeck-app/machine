@@ -161,14 +161,19 @@ export interface PolicyBody {
   /** Version 6 only: the reset token (bound to the digest of the damaged store file) this policy answers (2.3). Never together with `reads`. */
   resets?: string;
   /**
-   * Version 7 only, omitted when the default (200) applies: the most entries ONE list of this policy may hold (D-257-1). It travels with the signed body so that
+   * Version 7 only, omitted when the default (500) applies: the most entries ONE list of this policy may hold (D-257-1). It travels with the signed body so that
    * every machine judges a list by the same number; an older build refuses the whole document by name and keeps its previous list.
    */
   maxEntriesPerList?: number;
 }
 
 /** The most entries one list of a policy holds when the body does not say otherwise. */
-export const POLICY_DEFAULT_MAX_ENTRIES_PER_LIST = 200;
+export const POLICY_DEFAULT_MAX_ENTRIES_PER_LIST = 500;
+/**
+ * The lowest explicit `maxEntriesPerList` a policy is READ with. The default was 200 before it became 500, so signed policies with an explicit 201 to 500 stay valid
+ * (their own cap applies); a NEW cap must be above the default (`maxEntriesCapProblem`).
+ */
+export const POLICY_MIN_READ_CAP = 201;
 /**
  * The highest value of `maxEntriesPerList`. The real ceiling is the sealed document (64 KiB, `MAX_DOCUMENT_BYTES`): the shortest possible entry is about 40 bytes
  * sealed, so 1000 of them (about 40 KiB) always fit, and a list of longer entries reaches the document ceiling first (said when the policy is sized).
@@ -182,7 +187,7 @@ export const entryCapOf = (body: { maxEntriesPerList?: number | undefined }): nu
 const SHORTEST_ENTRY_SEALED_BYTES = 40;
 
 /**
- * Why `value` cannot be the cap of a list, or undefined. The rule: a whole number from 201 (200 is the default: it is written by OMITTING the field) to
+ * Why `value` cannot be the cap of a list, or undefined. The rule: a whole number from 501 (500 is the default: it is written by OMITTING the field) to
  * POLICY_HARD_MAX_ENTRIES_PER_LIST, and a ceiling whose shortest possible entries (about 40 bytes sealed each) could not fit one sealed document is refused with the
  * largest value that does. `documentBytes` is the document limit (default 64 KiB; a parameter so the rule is testable).
  */
@@ -208,7 +213,7 @@ const KEY_ID = /^[0-9a-f]{32}$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 const MAX_COMMAND = 2048;
 const MAX_PEERS = 64;
-/** The whole body as JSON: 200 entries of 2048 characters are about 400 KiB. */
+/** The whole body as JSON: the default cap (500 entries) of up to 1000 characters is about 500 KiB; the sealed 64 KiB document is the tighter bound in practice. */
 const MAX_BODY_CHARS = 512 * 1024;
 
 function posInt(x: unknown): x is number {
@@ -412,8 +417,8 @@ function assertMaxEntries(r: Record<string, unknown>, bodyVersion: number): numb
     return POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
   }
   const value = r.maxEntriesPerList;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST || value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
-    throw new Error(`policy: maxEntriesPerList must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${JSON.stringify(value)}): omit the field for the default of ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST}`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < POLICY_MIN_READ_CAP || value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
+    throw new Error(`policy: maxEntriesPerList must be a whole number from ${POLICY_MIN_READ_CAP} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${JSON.stringify(value)}): omit the field for the default of ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST}`);
   }
   return value;
 }

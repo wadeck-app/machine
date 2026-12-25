@@ -35,7 +35,9 @@ const ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 const MAX_COMMAND = 2048;
 /** The cap of one list when the body does not say otherwise (machine-core POLICY_DEFAULT_MAX_ENTRIES_PER_LIST). */
-export const POLICY_DEFAULT_MAX_ENTRIES_PER_LIST = 200;
+export const POLICY_DEFAULT_MAX_ENTRIES_PER_LIST = 500;
+/** The lowest explicit `maxEntriesPerList` a policy is READ with (machine-core POLICY_MIN_READ_CAP): the old default was 200, so explicit 201 to 500 stay valid. */
+export const POLICY_MIN_READ_CAP = 201;
 /** The highest `maxEntriesPerList` (machine-core POLICY_HARD_MAX_ENTRIES_PER_LIST). */
 export const POLICY_HARD_MAX_ENTRIES_PER_LIST = 1000;
 const MAX_PEERS = 64;
@@ -315,7 +317,7 @@ function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): 
   }
   if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
 }
-/** The whole body as JSON: 200 entries of 2048 characters are about 400 KiB. */
+/** The whole body as JSON: the default cap (500 entries) of up to 1000 characters is about 500 KiB; the sealed 64 KiB document is the tighter bound in practice. */
 const MAX_BODY_CHARS = 512 * 1024;
 
 /** `maxEntriesPerList` (body version 7): copy of machine-core assertMaxEntries, message for message. Returns the cap of the body. */
@@ -327,8 +329,8 @@ function assertMaxEntries(r: Record<string, unknown>, bodyVersion: number): numb
     return POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
   }
   const value = r.maxEntriesPerList;
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST || value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
-    throw new Error(`policy: maxEntriesPerList must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${JSON.stringify(value)}): omit the field for the default of ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST}`);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < POLICY_MIN_READ_CAP || value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
+    throw new Error(`policy: maxEntriesPerList must be a whole number from ${POLICY_MIN_READ_CAP} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${JSON.stringify(value)}): omit the field for the default of ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST}`);
   }
   return value;
 }

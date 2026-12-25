@@ -85,21 +85,21 @@ describe('machine admin allow <machine> --max-entries <n>', () => {
     await twoMachines();
     await recordPolicy(entries(3));
     const asked: string[] = [];
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '500'], async () => passphrase, { ask: async (l) => (asked.push(l), 'y') });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '800'], async () => passphrase, { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
-    expect(r.out).toMatch(/cap of a list: 200 -> 500 entries/);
+    expect(r.out).toMatch(/cap of a list: 500 -> 800 entries/);
     expect(r.out).toMatch(/older build.*machine cli update/s);
-    expect(asked.at(-1)).toMatch(/Set the cap of a list to 500 on "laptop": sign policy version 8/);
+    expect(asked.at(-1)).toMatch(/Set the cap of a list to 800 on "laptop": sign policy version 8/);
     const docs = policyDocs();
     expect(docs).toHaveLength(1);
-    expect((docs[0] as PolicyDoc).body.payload.body).toMatchObject({ v: 7, version: 8, maxEntriesPerList: 500 });
+    expect((docs[0] as PolicyDoc).body.payload.body).toMatchObject({ v: 7, version: 8, maxEntriesPerList: 800 });
     expect((docs[0] as PolicyDoc).body.payload.body.defaults.map((e) => e.command)).toEqual(['echo e1', 'echo e2', 'echo e3']);
   });
 
   it('a machine with no record that it runs a recent build is WARNED before the question (named, with the fix), nothing is refused', async () => {
     await twoMachines();
     await recordPolicy(entries(2));
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '300'], async () => passphrase, { ask: yes });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '700'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     const combined = r.out + r.err;
     expect(combined).toMatch(/\[warn\] nothing recorded here says that "laptop" runs a build that reads policy version 7/);
@@ -111,15 +111,15 @@ describe('machine admin allow <machine> --max-entries <n>', () => {
     await twoMachines();
     await recordPolicy(entries(2));
     const file = join(root, 'cap.json');
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '300', '--out', file], async () => passphrase, { ask: yes });
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '700', '--out', file], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     expect(existsSync(file)).toBe(true);
   });
 
-  it('200 puts the default back (field omitted, lowest version) when every list fits', async () => {
+  it('500 puts the default back (field omitted, lowest version) when every list fits', async () => {
     await twoMachines();
-    await recordPolicy(entries(150), 300);
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '200'], async () => passphrase, { ask: yes });
+    await recordPolicy(entries(150), 700);
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '500'], async () => passphrase, { ask: yes });
     expect(r.code, r.err).toBe(0);
     const body = (policyDocs()[0] as PolicyDoc).body.payload.body;
     expect(body.v).toBe(1);
@@ -128,41 +128,41 @@ describe('machine admin allow <machine> --max-entries <n>', () => {
 
   it('the same value signs nothing and says so', async () => {
     await twoMachines();
-    await recordPolicy(entries(3), 500);
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '500'], async () => passphrase, { ask: onlyTheBase });
+    await recordPolicy(entries(3), 800);
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '800'], async () => passphrase, { ask: onlyTheBase });
     expect(r.code, r.err).toBe(0);
-    expect(r.out + r.err).toMatch(/already 500: nothing to sign/);
+    expect(r.out + r.err).toMatch(/already 800: nothing to sign/);
     expect(policyDocs()).toHaveLength(0);
   });
 
-  it('a value outside 201 to 1000 is a usage error that names the rule, before anything is read', async () => {
+  it('a value outside 501 to 1000 is a usage error that names the rule, before anything is read', async () => {
     await twoMachines();
-    for (const [value, rule] of [['100', /not above the default/], ['1001', /at most 1000/], ['abc', /whole number from 201 to 1000/], ['2.5', /whole number from 201 to 1000/]] as const) {
+    for (const [value, rule] of [['100', /not above the default/], ['1001', /at most 1000/], ['abc', /whole number from 501 to 1000/], ['2.5', /whole number from 501 to 1000/]] as const) {
       const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', value]);
       expect(r.code, value).toBe(2);
       expect(r.err, value).toMatch(rule);
-      expect(r.err, value).toMatch(/Fix: machine admin allow laptop --max-entries 500/);
+      expect(r.err, value).toMatch(/Fix: machine admin allow laptop --max-entries 800/);
     }
     expect(policyDocs()).toHaveLength(0);
   });
 
   it('a cap below the longest list is refused with the removal route; nothing is signed', async () => {
     await twoMachines();
-    await recordPolicy(entries(250), 400);
-    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '200'], async () => passphrase, { ask: yes });
+    await recordPolicy(entries(550), 900);
+    const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '500'], async () => passphrase, { ask: yes });
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/defaults holds 250 entries.*remove at least 50.*--remove --index.*Nothing was signed/s);
+    expect(r.err).toMatch(/defaults holds 550 entries.*remove at least 50.*--remove --index.*Nothing was signed/s);
     expect(policyDocs()).toHaveLength(0);
   });
 
   it('cannot be combined with a command, --list, --remove, --renew, --prune-expired or a lifetime, and belongs to admin allow only', async () => {
     await twoMachines();
     for (const extra of [['--remove'], ['--list'], ['--renew'], ['--prune-expired'], ['--times', '2'], ['--', 'uptime']]) {
-      const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '300', ...extra]);
+      const r = await cli(a, ['admin', 'allow', 'laptop', '--max-entries', '700', ...extra]);
       expect(r.code, extra.join(' ')).toBe(2);
       expect(r.err, extra.join(' ')).toMatch(/--max-entries/);
     }
-    const stray = await cli(a, ['status', '--max-entries', '300']);
+    const stray = await cli(a, ['status', '--max-entries', '700']);
     expect(stray.code).toBe(2);
     expect(stray.err).toMatch(/--max-entries only applies to `machine admin allow`/);
   });
@@ -179,15 +179,15 @@ describe('machine admin allow <machine> --max-entries <n>', () => {
 describe('machine admin allow <machine> --remove --index 176,175,31 (one signature)', () => {
   it('removes every listed entry in ONE signed policy, keeps the others in order and the cap', async () => {
     await twoMachines();
-    await recordPolicy(entries(250), 300);
+    await recordPolicy(entries(550), 700);
     const asked: string[] = [];
     const r = await cli(a, ['admin', 'allow', 'laptop', '--remove', '--index', '176,175,31'], async () => passphrase, { ask: async (l) => (asked.push(l), 'y') });
     expect(r.code, r.err).toBe(0);
     const docs = policyDocs();
     expect(docs).toHaveLength(1);
     const body = (docs[0] as PolicyDoc).body.payload.body;
-    expect(body).toMatchObject({ v: 7, maxEntriesPerList: 300, version: 8 });
-    expect(body.defaults).toHaveLength(247);
+    expect(body).toMatchObject({ v: 7, maxEntriesPerList: 700, version: 8 });
+    expect(body.defaults).toHaveLength(547);
     expect(body.defaults.map((e) => e.command)).not.toContain('echo e176');
     expect(body.defaults.map((e) => e.command)).not.toContain('echo e175');
     expect(body.defaults.map((e) => e.command)).not.toContain('echo e31');
@@ -237,10 +237,10 @@ describe('machine admin allow <machine> --remove --index 176,175,31 (one signatu
 describe('the cap error of an allow is actionable', () => {
   it('names N and M, the setting command and the removal route, and keeps "Nothing was signed"', async () => {
     await twoMachines();
-    await recordPolicy(entries(200));
+    await recordPolicy(entries(500));
     const r = await cli(a, ['admin', 'allow', 'laptop', '--shell', SHELL, '--', 'echo', 'one-more'], async () => passphrase, { ask: yes });
     expect(r.code).not.toBe(0);
-    expect(r.err).toMatch(/the list would hold 201 entries and a policy list holds at most 200/);
+    expect(r.err).toMatch(/the list would hold 501 entries and a policy list holds at most 500/);
     expect(r.err).toContain('machine admin allow laptop --max-entries <n>');
     expect(r.err).toContain('machine admin allow laptop --remove --index <n>,<n>');
     expect(r.err).toContain('Nothing was signed');

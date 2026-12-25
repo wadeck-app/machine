@@ -77,7 +77,7 @@ Every input has a realistic maximum (user request 2026-11-21). A refusal names t
 | Input | Limit | Where |
 |---|---|---|
 | command text (exact entry, request) | 2048 characters | `policy.ts` `MAX_COMMAND` (existing) |
-| entries per list / peer lists / body | 200 / 64 / 512 KiB of JSON (524288 characters) | `policy.ts` |
+| entries per list / peer lists / body | 500 (default; `maxEntriesPerList` 501 to 1000, decision 203) / 64 / 512 KiB of JSON (524288 characters) | `policy.ts` |
 | template (entry text) | 2048 characters, at most 8 placeholders, label 1 to 32 characters | `template.ts` |
 | final command line built from a template | 2048 characters (computed from the maximum length of each type at signing) | `template.ts` |
 | `name` | 64 characters; `max=` raises it to 128 at most; `slash` needs `depth=` 1 to 3 | `typedParams.ts` |

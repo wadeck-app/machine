@@ -158,7 +158,7 @@ describe('registration, policy, revocation signing: verified by machine-core, by
       { ...goodPolicy, defaults: [{ shell: 'sh', command: 'a', limits: undefined }] },
       { ...goodPolicy, peers: { 'not-a-uuid': [] } },
       { ...goodPolicy, notAfter: goodPolicy.notBefore },
-      { ...goodPolicy, defaults: Array.from({ length: 201 }, (_, i) => ({ shell: 'sh', command: `c${i}` })) },
+      { ...goodPolicy, defaults: Array.from({ length: 501 }, (_, i) => ({ shell: 'sh', command: `c${i}` })) },
       { ...goodPolicy, peers: Object.fromEntries(Array.from({ length: 65 }, () => [uuid(), []])) },
       { ...goodPolicy, target: 'x' },
       // The generation of a renewal: a positive integer, version 2 only (the same refusals, the same messages).

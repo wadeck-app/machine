@@ -46,7 +46,7 @@ export interface AllowOptions {
   index?: number;
   /** `remove`: several 1-based places in ONE signature (`--index 176,175,31`, MACH-256); the same list as `index`, which stays the single form. */
   indexes?: number[];
-  /** `max-entries`: the new cap of one list (201 to 1000), or 200 for the default (`--max-entries <n>`, D-257-1). */
+  /** `max-entries`: the new cap of one list (501 to 1000), or 500 for the default (`--max-entries <n>`, D-257-1). */
   maxEntries?: number;
   /** Absent: the known platform of the target (said) or a failure, for `allow`; every shell, for `remove`. */
   shell?: Shell;
@@ -367,7 +367,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     o.say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
   }
   if (body.v === 7) {
-    o.say(`[info] a list cap above 200 entries is policy version 7: an older build of "${target.name}" refuses the whole policy by name and keeps its previous list; if it does, run \`machine cli update\` there\n`);
+    o.say(`[info] a list cap above the default of 500 entries is policy version 7: an older build of "${target.name}" refuses the whole policy by name and keeps its previous list; if it does, run \`machine cli update\` there\n`);
   }
   if (capEdit?.changed === true) {
     const size = checkPolicySize(body, target.name);

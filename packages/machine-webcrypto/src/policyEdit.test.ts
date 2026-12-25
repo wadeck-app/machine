@@ -252,9 +252,9 @@ describe('nextPolicyBodyMany (copy of machine-core): several entries in one vers
     const bad = [entry('sh', 'a'), entry('sh', 'echo <oops>')];
     expect(messageOf(() => nextPolicyBodyMany(base(1, []), ctx, bad))).not.toBe('');
     expect(messageOf(() => nextPolicyBodyMany(base(1, []), ctx, bad))).toBe(messageOf(() => coreMany(base(1, []), ctx, bad)));
-    const full = base(1, Array.from({ length: 199 }, (_, i) => entry('sh', `c${i}`)));
+    const full = base(1, Array.from({ length: 499 }, (_, i) => entry('sh', `c${i}`)));
     const two = [entry('sh', 'x'), entry('sh', 'y')];
-    expect(messageOf(() => nextPolicyBodyMany(full, ctx, two))).toMatch(/at most 200/);
+    expect(messageOf(() => nextPolicyBodyMany(full, ctx, two))).toMatch(/at most 500/);
     expect(messageOf(() => nextPolicyBodyMany(full, ctx, two))).toBe(messageOf(() => coreMany(full, ctx, two)));
   });
 });

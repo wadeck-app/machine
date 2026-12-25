@@ -226,7 +226,7 @@ const denyField = (deny: DenyEntry[] | undefined): { deny?: DenyEntry[] } => (de
 const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAlias[] | undefined =>
   current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
 const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
-/** Every constructor of a body keeps the per-list cap of the policy it edits (D-257-1): one that dropped it would silently put the cap back to 200 and refuse the lists. */
+/** Every constructor of a body keeps the per-list cap of the policy it edits (D-257-1): one that dropped it would silently put the cap back to the default (500) and refuse the lists. */
 const capField = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number } => (current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList });
 const capExtras = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number | undefined } => ({ maxEntriesPerList: current?.maxEntriesPerList });
 
@@ -684,7 +684,7 @@ export type PolicyCapEdit =
     };
 
 /**
- * `machine admin allow <machine> --max-entries <n>` (D-257-1): the next version with the per-list cap set to `value` (201 to 1000), or back to the default with 200 (the field
+ * `machine admin allow <machine> --max-entries <n>` (D-257-1): the next version with the per-list cap set to `value` (501 to 1000), or back to the default with 500 (the field
  * is omitted and the lowest version is written). A cap lower than the longest list is refused with the removal route: a signed policy is never one its own cap refuses.
  * Raising the cap widens what the machine may be allowed to hold, so it needs the signature like every change (hard rule 4); it grants no command by itself.
  */
