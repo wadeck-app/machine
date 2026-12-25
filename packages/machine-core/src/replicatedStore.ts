@@ -1,7 +1,7 @@
 // MACH-171 step 3 (distributed-mode.md 6.2 and 6.4). Pure replicated key store of the `task` namespace: one winner per key,
 // ordered like the convergent policy fold (compareWrites). No I/O, no clock read (`now` is a parameter), inputs never mutated.
 // Signature, origin registration and revocation are checked by the caller before the write gets here (as for FoldDoc).
-// Status is DERIVED (see taskClaim.ts), never stored: a key `.../status` is refused.
+// Status is DERIVED by the layer above (machine ignores task claims), never stored: a key `.../status` is refused.
 import { RETENTION_SECONDS, SKEW_SECONDS, compareWrites } from './convergentFold.js';
 
 export interface TaskWrite {

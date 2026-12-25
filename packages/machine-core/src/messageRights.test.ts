@@ -5,7 +5,6 @@ import {
   applyMessageRight,
   assertMessageRightsBody,
   messageRightsWidenings,
-  quorumK,
   rightFor,
   signMessageRights,
   verifyMessageRights,
@@ -24,7 +23,6 @@ function setup(overrides: Partial<MessageRightsBody> = {}) {
     adminKeyId: keyId(admin.publicKey),
     serial: NOW,
     issuedAt: NOW,
-    k: 2,
     rights: [{ receiver: MAC, origin: YOGA, topics: ['task'] }],
     ...overrides,
   };
@@ -70,40 +68,22 @@ describe('rightFor', () => {
   });
 });
 
-describe('quorumK', () => {
-  it('returns K when 1 <= K <= machine count', () => {
-    const { body } = setup({ k: 2 });
-    expect(quorumK(body, 3)).toEqual({ ok: true, k: 2 });
-    expect(quorumK(body, 2)).toEqual({ ok: true, k: 2 });
-  });
-
-  it('K above the machine count is refused loudly, with the command to fix it', () => {
-    const { body } = setup({ k: 3 });
-    const r = quorumK(body, 2);
-    if (r.ok) throw new Error('expected a refusal');
-    expect(r.cause).toContain('3');
-    expect(r.cause).toContain('2');
-    expect(r.fix).toBe('machine admin message-rights k 2');
-  });
-
-  it('a manifest with no K is refused when read for the quorum', () => {
-    const { body } = setup();
-    const { k: _k, ...noK } = body;
-    const r = quorumK(noK as unknown as MessageRightsBody, 3);
-    expect(r.ok).toBe(false);
-  });
-
-  it('a network of no machine is refused', () => {
-    expect(quorumK(setup().body, 0)).toMatchObject({ ok: false });
-  });
-});
-
 describe('body validation', () => {
-  it('K below 1, not an integer or above the cap is refused loudly', () => {
-    for (const k of [0, -1, 1.5, Number.NaN, '2', 1000]) {
-      const { body } = setup({ k: k as number });
-      expect(() => assertMessageRightsBody(body)).toThrow(/message-rights: k must be/);
+  it('a body that still carries k (even invalid or undefined) is refused loudly, with cause and fix', () => {
+    const { admin, body } = setup();
+    for (const k of [2, 0, '2', undefined]) {
+      expect(() => assertMessageRightsBody({ ...body, k })).toThrow(/this build has no K.*remove "k"/);
     }
+    expect(() => signMessageRights({ ...body, k: 2 } as MessageRightsBody, admin.privateKeyPkcs8)).toThrow(/remove "k"/);
+    const signed = signMessageRights(body, admin.privateKeyPkcs8);
+    expect(verifyMessageRights({ ...signed, body: { ...body, k: 2 } as MessageRightsBody }, { adminPublicKey: admin.publicKey })).toMatchObject({ ok: false, reason: 'malformed' });
+  });
+
+  it('the signed body holds no k key and the version stays 1', () => {
+    const { admin, body } = setup();
+    const signed = signMessageRights(body, admin.privateKeyPkcs8);
+    expect(Object.keys(signed.body)).not.toContain('k');
+    expect(signed.body.v).toBe(1);
   });
 
   it('refuses unknown fields, bad uuids, bad topics, unsorted or duplicate entries', () => {
@@ -117,8 +97,8 @@ describe('body validation', () => {
   });
 
   it('signing refuses an invalid body: nothing is signed', () => {
-    const { admin, body } = setup({ k: 0 });
-    expect(() => signMessageRights(body, admin.privateKeyPkcs8)).toThrow(/k must be/);
+    const { admin, body } = setup();
+    expect(() => signMessageRights({ ...body, serial: 0 }, admin.privateKeyPkcs8)).toThrow(/serial/);
   });
 });
 
@@ -135,12 +115,6 @@ describe('signature (hard rule 4)', () => {
     const widened = { ...signed, body: { ...body, rights: [...body.rights, { receiver: MAC, origin: THIRD, topics: ['task'] }].sort((a, b) => (a.origin < b.origin ? -1 : 1)) } };
     expect(verifyMessageRights(widened, { adminPublicKey: admin.publicKey })).toMatchObject({ ok: false, reason: 'bad-signature' });
     expect(acceptMessageRights(signed, widened, { adminPublicKey: admin.publicKey })).toMatchObject({ ok: false, reason: 'bad-signature' });
-  });
-
-  it('K lowered after signing is refused too (it widens who can claim)', () => {
-    const { admin, body } = setup({ k: 3 });
-    const signed = signMessageRights(body, admin.privateKeyPkcs8);
-    expect(verifyMessageRights({ ...signed, body: { ...body, k: 1 } }, { adminPublicKey: admin.publicKey })).toMatchObject({ ok: false, reason: 'bad-signature' });
   });
 
   it('a widened manifest signed by another key, or with no signature, is refused', () => {
@@ -163,10 +137,10 @@ describe('signature (hard rule 4)', () => {
 });
 
 describe('widenings', () => {
-  it('lists added rights and a lowered K, nothing for a narrowing', () => {
-    const { body } = setup({ k: 2 });
-    const more: MessageRightsBody = { ...body, k: 1, rights: [{ receiver: MAC, origin: THIRD, topics: ['task'] }, ...body.rights].sort((a, b) => (a.origin < b.origin ? -1 : 1)) };
-    expect(messageRightsWidenings(body, more)).toEqual([`${THIRD} may send task to ${MAC}`, 'K lowered from 2 to 1']);
+  it('lists added rights, nothing for a narrowing', () => {
+    const { body } = setup();
+    const more: MessageRightsBody = { ...body, rights: [{ receiver: MAC, origin: THIRD, topics: ['task'] }, ...body.rights].sort((a, b) => (a.origin < b.origin ? -1 : 1)) };
+    expect(messageRightsWidenings(body, more)).toEqual([`${THIRD} may send task to ${MAC}`]);
     expect(messageRightsWidenings(more, body)).toEqual([]);
     expect(messageRightsWidenings(undefined, body)).toEqual([`${YOGA} may send task to ${MAC}`]);
   });

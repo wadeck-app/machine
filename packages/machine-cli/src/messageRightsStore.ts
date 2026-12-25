@@ -3,13 +3,13 @@ import { join } from 'node:path';
 import { acceptMessageRights, canonicalSignedMessageRights, canonicalize, verifyMessageRights, type Json, type SignedMessageRights } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
-// <configDir>/message-rights.json: the admin-signed manifest of which machine may send which topic to which machine, and the quorum K (distributed-mode.md step 5).
+// <configDir>/message-rights.json: the admin-signed manifest of which machine may send which topic to which machine (distributed-mode.md step 5).
 // Public data (uuids, topics, a number), re-verified against the pinned admin key on every read. No file means no right: every application message is refused.
 
 export const messageRightsFile = (configDir: string): string => join(configDir, 'message-rights.json');
 
 const unusable = (file: string, why: string): Error =>
-  new Error(`${file} cannot be used (${why}): it holds the message rights and the quorum K, nothing secret. Delete it, then run \`machine admin message-rights k <n>\` and \`machine admin message-rights allow <topic> <origin> <receiver>\` on the admin machine to sign it again`);
+  new Error(`${file} cannot be used (${why}): it holds the message rights, nothing secret. Delete it, then run \`machine admin message-rights allow <topic> <origin> <receiver>\` (or \`set --file <manifest.json>\`) on the admin machine to sign it again`);
 
 /** Undefined when no manifest is stored. A file that does not parse, or no longer verifies against the pinned admin key, stops the caller. */
 export function readMessageRights(configDir: string, adminPublicKey: string): SignedMessageRights | undefined {

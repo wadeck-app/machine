@@ -4,7 +4,6 @@ import {
   applyMessageRight,
   keyId,
   messageRightsWidenings,
-  quorumK,
   resolveMachineRef,
   signMessageRights,
   type MessageRightsBody,
@@ -22,15 +21,14 @@ import { loadNetwork, trustedRegistrations } from './network.js';
 import { messageRightsFile, installMessageRights, readMessageRights } from './messageRightsStore.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 
-// `machine admin message-rights` (distributed-mode.md step 5): who may send which topic to which machine, and the quorum K of task claims. Admin-signed (hard rule 4):
+// `machine admin message-rights` (distributed-mode.md step 5): who may send which topic to which machine (no quorum K: machine ignores task claims). Admin-signed (hard rule 4):
 // the signature is the only way a right appears or widens; a message never grants one. Every signed change is stored here, then sent to the other machines as a sealed
 // `message-rights` document (direct first, then the relay inbox). A failed or partial sending never undoes the signature: it is reported per machine with the exact retry.
 
 export type MessageRightsAction =
   | { kind: 'list' }
   | { kind: 'allow' | 'remove'; topic: string; origin: string; receiver: string }
-  | { kind: 'k'; k: number }
-  /** MACH-274: the whole target manifest from a JSON file, one signature. */
+  /** MACH-274: the whole target manifest (the rights) from a JSON file, one signature. */
   | { kind: 'set'; file: string };
 
 export interface MessageRightsOptions {
@@ -77,31 +75,22 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
 
   if (o.action.kind === 'list') {
     if (current === undefined) {
-      return { out: `no message-rights manifest is held here (${messageRightsFile(configDir)} does not exist): every application message is refused. On the admin machine: machine admin message-rights k ${Math.min(2, networkSize)}, then machine admin message-rights allow <topic> <origin> <receiver>\n` };
+      return { out: `no message-rights manifest is held here (${messageRightsFile(configDir)} does not exist): every application message is refused. On the admin machine: machine admin message-rights allow <topic> <origin> <receiver> (or set --file <manifest.json>)\n` };
     }
     const b = current.body;
     const lines = b.rights.map((e) => `  ${nameOf(e.origin)} -> ${nameOf(e.receiver)}: ${e.topics.join(', ')}`);
-    return { out: `message rights (serial ${b.serial}), K = ${b.k} of ${networkSize} machines\n${lines.length > 0 ? lines.join('\n') : '  no right is allowed'}\n` };
+    return { out: `message rights (serial ${b.serial}), ${networkSize} machines\n${lines.length > 0 ? lines.join('\n') : '  no right is allowed'}\n` };
   }
 
   requireAdminKeyFile(configDir);
   if (self === null) throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights');
 
-  let k = current?.body.k;
   let rights = current?.body.rights ?? [];
   let summary: string;
-  if (o.action.kind === 'k') {
-    // Same bounds as the signed body; the machine count is checked here, where it is known.
-    const check = quorumK({ k: o.action.k } as MessageRightsBody, networkSize);
-    if (!check.ok) throw new Error(`${check.cause}. Fix: ${check.fix}`);
-    k = o.action.k;
-    summary = `K = ${k}`;
-  } else if (o.action.kind === 'set') {
-    // MACH-274: the file is the COMPLETE target (K and rights). Everything is validated before the passphrase is asked: a refusal signs nothing.
+  if (o.action.kind === 'set') {
+    // MACH-274: the file is the COMPLETE target (the rights). Everything is validated before the passphrase is asked: a refusal signs nothing.
     const { file } = o.action;
     const target = parseManifestFile(file);
-    const check = quorumK({ k: target.k } as MessageRightsBody, networkSize);
-    if (!check.ok) throw new Error(`${file}: ${check.cause}. Fix: ${check.fix}, or edit "k" in the file`);
     let next: MessageRightsEntry[] = [];
     const seen = new Set<string>();
     target.rights.forEach((r, i) => {
@@ -127,17 +116,14 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
       ...[...after].filter((x) => !before.has(x)).sort().map((x) => `  + ${rightLine(x, names, nameOf)}`),
       ...[...before].filter((x) => !after.has(x)).sort().map((x) => `  - ${rightLine(x, names, nameOf)}`),
     ];
-    if (k !== target.k) diff.unshift(`  K: ${k ?? '(none)'} -> ${target.k}`);
     if (diff.length === 0 && current !== undefined) {
       return { out: `nothing changed: ${file} is already the signed state; nothing was signed\n` };
     }
     o.say(`Changes to sign (${file}):\n${diff.join('\n')}\n`);
-    k = target.k;
     rights = next;
     const count = seen.size;
-    summary = `message rights set from ${file}: ${count} ${count === 1 ? 'right' : 'rights'}, K = ${k}`;
+    summary = `message rights set from ${file}: ${count} ${count === 1 ? 'right' : 'rights'}`;
   } else {
-    if (k === undefined) throw new Error(`no K is set yet: choose the quorum of task claims first with \`machine admin message-rights k <1..${networkSize}>\` (${networkSize} machines in this network), then allow the right`);
     if (!TOPIC_PATTERN.test(o.action.topic)) throw new Error(`topic ${JSON.stringify(o.action.topic)} is not valid: it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
     const origin = resolveMachine(configDir, o.action.origin, now, self);
     const receiver = resolveMachine(configDir, o.action.receiver, now, self);
@@ -151,8 +137,8 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
     summary = o.action.kind === 'allow' ? `${origin.name} may send ${o.action.topic} to ${receiver.name}` : `${origin.name} may no longer send ${o.action.topic} to ${receiver.name}`;
   }
   const serial = Math.max(now, (current?.body.serial ?? 0) + 1);
-  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(pin), serial, issuedAt: now, k: k as number, rights };
-  if (current !== undefined && JSON.stringify({ k: body.k, rights: body.rights }) === JSON.stringify({ k: current.body.k, rights: current.body.rights })) {
+  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(pin), serial, issuedAt: now, rights };
+  if (current !== undefined && JSON.stringify(body.rights) === JSON.stringify(current.body.rights)) {
     return { out: `nothing changed: ${summary} is already the signed state; nothing was signed\n` };
   }
   const widened = messageRightsWidenings(current?.body, body);
@@ -183,13 +169,12 @@ const rightLine = (flat: string, names: ReadonlyMap<string, string>, nameOf: (uu
 };
 
 interface ManifestFile {
-  k: number;
   rights: Array<{ from: string; to: string; topic: string }>;
 }
 
-/** The JSON of `set --file`: { "k": number, "rights": [ { "from", "to", "topic" } ] }. Every refusal names the file, the cause and the fix. */
+/** The JSON of `set --file`: { "rights": [ { "from", "to", "topic" } ] }. Every refusal names the file, the cause and the fix. */
 function parseManifestFile(file: string): ManifestFile {
-  const example = '{ "k": 2, "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }';
+  const example = '{ "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }';
   const refuse = (cause: string, fix = `write the file as ${example}`): never => {
     throw new Error(`${file}: ${cause}. Fix: ${fix}`);
   };
@@ -207,9 +192,9 @@ function parseManifestFile(file: string): ManifestFile {
   }
   if (typeof json !== 'object' || json === null || Array.isArray(json)) return refuse('it must hold one JSON object');
   const obj = json as Record<string, unknown>;
-  const unknown = Object.keys(obj).find((key) => key !== 'k' && key !== 'rights');
-  if (unknown !== undefined) return refuse(`unknown key "${unknown}" (only "k" and "rights" exist)`, `remove "${unknown}"; the file is ${example}`);
-  if (typeof obj.k !== 'number') return refuse('the "k" number is missing (the file replaces K too)');
+  if ('k' in obj) return refuse('this build has no K (the quorum is the strict majority of the awake machines)', `remove "k" from the file; the file is ${example}`);
+  const unknown = Object.keys(obj).find((key) => key !== 'rights');
+  if (unknown !== undefined) return refuse(`unknown key "${unknown}" (only "rights" exists)`, `remove "${unknown}"; the file is ${example}`);
   if (!Array.isArray(obj.rights)) return refuse('the "rights" list is missing (use [] to remove every right)');
   const rights = obj.rights.map((r: unknown, i): ManifestFile['rights'][number] => {
     if (typeof r !== 'object' || r === null || Array.isArray(r)) return refuse(`rights[${i}] must be an object`);
@@ -219,7 +204,7 @@ function parseManifestFile(file: string): ManifestFile {
     if (!TOPIC_PATTERN.test(e.topic as string)) return refuse(`rights[${i}]: topic ${JSON.stringify(e.topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`, 'rename the topic');
     return { from: e.from as string, to: e.to as string, topic: e.topic as string };
   });
-  return { k: obj.k, rights };
+  return { rights };
 }
 
 /** Widening lines carry uuids; show the names this command knows. */

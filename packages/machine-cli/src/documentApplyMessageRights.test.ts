@@ -39,7 +39,7 @@ const laptopUuid = () => exportMachineInfo(laptop).uuid;
 const adminPublicKey = () => admin.adminPublicKey;
 
 function body(serial: number, over: Partial<MessageRightsBody> = {}): MessageRightsBody {
-  return { v: 1, adminKeyId: admin.adminKeyId, serial, issuedAt: now(), k: 1, rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['task'] }], ...over };
+  return { v: 1, adminKeyId: admin.adminKeyId, serial, issuedAt: now(), rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['task'] }], ...over };
 }
 
 /** The sealed document of a payload for the laptop; `signer` signs the ENVELOPE (default: the admin key). */
@@ -60,7 +60,7 @@ describe('message-rights document on the receiver', () => {
     expect(applier()(d)).toMatchObject({ status: 'installed', kind: 'message-rights', id: d.body.id });
     expect(held()).toEqual(signed);
     expect(audits).toHaveLength(1);
-    expect(audits[0]).toMatchObject({ event: 'message-rights-installed', serial: 10, k: 1, entries: 1 });
+    expect(audits[0]).toMatchObject({ event: 'message-rights-installed', serial: 10, entries: 1 });
     const line = JSON.stringify(audits[0]);
     expect(line).not.toContain(ORIGIN);
     expect(line).not.toContain('task');
@@ -79,10 +79,10 @@ describe('message-rights document on the receiver', () => {
   it('a newer serial replaces the held one', () => {
     const apply = applier();
     apply(documentOf(signMessageRights(body(10), key.privateKeyPkcs8), 'a'));
-    const wider = signMessageRights(body(11, { k: 2 }), key.privateKeyPkcs8);
+    const wider = signMessageRights(body(11, { rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['other', 'task'] }] }), key.privateKeyPkcs8);
     expect(apply(documentOf(wider, 'b'))).toMatchObject({ status: 'installed' });
     expect(held()?.body.serial).toBe(11);
-    expect(held()?.body.k).toBe(2);
+    expect(held()?.body.rights[0]?.topics).toEqual(['other', 'task']);
   });
 
   it('REPLAY: an older serial (a possibly wider manifest) is refused loudly and the held one stays', () => {
@@ -99,9 +99,9 @@ describe('message-rights document on the receiver', () => {
   it('an equal serial with other content is refused too (never a silent swap)', () => {
     const apply = applier();
     apply(documentOf(signMessageRights(body(10), key.privateKeyPkcs8), 'a'));
-    const other = signMessageRights(body(10, { k: 2 }), key.privateKeyPkcs8);
+    const other = signMessageRights(body(10, { rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['other', 'task'] }] }), key.privateKeyPkcs8);
     expect(apply(documentOf(other, 'b'))).toMatchObject({ status: 'refused', reason: 'install-refused' });
-    expect(held()?.body.k).toBe(1);
+    expect(held()?.body.rights[0]?.topics).toEqual(['task']);
   });
 
   it('FORGED: a manifest signed by another key is refused, nothing is written', () => {
@@ -126,14 +126,14 @@ describe('message-rights document on the receiver', () => {
     const held1 = signMessageRights(body(10), key.privateKeyPkcs8);
     apply(documentOf(held1, 'a'));
     const peer = generateSigningKeyPair();
-    const wide = signMessageRights(body(99, { k: 1, rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['a', 'b', 'task'] }] }), peer.privateKeyPkcs8);
+    const wide = signMessageRights(body(99, { rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['a', 'b', 'task'] }] }), peer.privateKeyPkcs8);
     expect(apply(documentOf(wide, 'w', peer.privateKeyPkcs8))).toMatchObject({ status: 'unverified', reason: 'bad-signature' });
     expect(held()).toEqual(held1);
   });
 
-  it('a widened body with the old signature is refused (the signature covers the rights and K)', () => {
+  it('a widened body with the old signature is refused (the signature covers the rights)', () => {
     const signed = signMessageRights(body(10), key.privateKeyPkcs8);
-    const tampered = { body: { ...signed.body, k: 1, rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['task', 'zzz'] }] }, signature: signed.signature };
+    const tampered = { body: { ...signed.body, rights: [{ receiver: laptopUuid(), origin: ORIGIN, topics: ['task', 'zzz'] }] }, signature: signed.signature };
     expect(applier()(documentOf(tampered, 't'))).toMatchObject({ status: 'refused', reason: 'invalid-payload' });
     expect(existsSync(messageRightsFile(laptop))).toBe(false);
   });

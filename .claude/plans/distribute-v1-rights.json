@@ -1,5 +1,4 @@
 {
-  "k": 2,
   "rights": [
     { "from": "yoga6", "to": "mac-m2", "topic": "log-prepare" },
     { "from": "yoga6", "to": "mac-m2", "topic": "log-promise" },

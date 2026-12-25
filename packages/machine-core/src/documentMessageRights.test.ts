@@ -15,7 +15,7 @@ const YOGA = '6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
 function setup() {
   const admin = generateSigningKeyPair();
   const machine = generateSigningKeyPair();
-  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(admin.publicKey), serial: NOW, issuedAt: NOW, k: 2, rights: [{ receiver: SELF, origin: YOGA, topics: ['task'] }] };
+  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(admin.publicKey), serial: NOW, issuedAt: NOW, rights: [{ receiver: SELF, origin: YOGA, topics: ['task'] }] };
   const document = (payload: unknown, to = SELF) =>
     buildDocument({ kind: 'message-rights', to, id: documentId('message-rights:test'), issuedAt: NOW - 10, expiresAt: NOW + 1000, payload: payload as Json, recipientIdentityPublicKey: machine.publicKey }, admin.privateKeyPkcs8);
   const ctx = (over: Record<string, unknown> = {}) => ({ adminPublicKey: admin.publicKey, selfUuid: SELF, now: NOW, identityPrivateKeyPkcs8: machine.privateKeyPkcs8, ...over });
@@ -66,7 +66,7 @@ describe('message-rights documents', () => {
     const { admin, body, document } = setup();
     const signed = signMessageRights(body, admin.privateKeyPkcs8);
     expect(() => document({ ...signed, extra: 1 })).toThrow(/unknown field "extra"/);
-    expect(() => document({ body: { ...body, k: 0 }, signature: 'x' })).toThrow(/k must be a whole number/);
+    expect(() => document({ body: { ...body, k: 0 }, signature: 'x' })).toThrow(/this build has no K.*remove "k"/);
   });
 
   it('refuses a manifest that does not fit the relay limit, naming the fix (never the revocation text)', () => {

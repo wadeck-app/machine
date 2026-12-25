@@ -322,7 +322,6 @@ export class SimNet {
       adminKeyId: keyId(this.admin.publicKey),
       serial: receiver.rightsSerial,
       issuedAt: SIM_T0,
-      k: 2,
       rights: allowed.map((a) => ({ receiver: receiver.uuid, origin: a.origin, topics: a.topics })).sort((x, y) => (x.origin < y.origin ? -1 : 1)),
     };
     installMessageRights(receiver.dir, signMessageRights(body, this.admin.privateKeyPkcs8), this.admin.publicKey);

@@ -255,10 +255,10 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'message-rights',
-        usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | k <number> | set --file <manifest.json>',
-        text: 'sign who may send which topic of application messages to which machine, and K, the number of machines that must agree for a task claim (admin passphrase, typed, never sent). A message never grants a right: only this signature does. Set K first (1 to the number of machines, this one included). Every change is then sent to the other machines (directly, else through the relay) and a machine not told is named with the command to run (machine admin distribute <machine>)',
-        options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'k <number>   the quorum of task claims; above the number of machines it is refused', 'set --file <json>   the COMPLETE target manifest { "k": 2, "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }: replaces K and every right in one signature (an empty rights list removes all); the diff is shown before signing', '--list   show the manifest (no passphrase, no signature)'],
-        examples: ['machine admin message-rights set --file manifest.json', 'machine admin message-rights k 2', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
+        usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | set --file <manifest.json>',
+        text: 'sign who may send which topic of application messages to which machine (admin passphrase, typed, never sent). A message never grants a right: only this signature does. There is no quorum number to set: the ordered log decides with the strict majority of the awake machines. Every change is then sent to the other machines (directly, else through the relay) and a machine not told is named with the command to run (machine admin distribute <machine>)',
+        options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'set --file <json>   the COMPLETE target manifest { "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }: replaces every right in one signature (a file that still has a "k" key is refused: remove it) (an empty rights list removes all); the diff is shown before signing', '--list   show the manifest (no passphrase, no signature)'],
+        examples: ['machine admin message-rights set --file manifest.json', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
       },
       {
         name: 'share-key',

@@ -44,7 +44,7 @@ const secret = randomBytes(32);
 const payload = new TextEncoder().encode('{"task":"t1"}');
 
 function writeRights(topics: string[]): void {
-  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(admin.publicKey), serial: 1, issuedAt: T0, k: 2, rights: [{ receiver: UB, origin: UA, topics }] };
+  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(admin.publicKey), serial: 1, issuedAt: T0, rights: [{ receiver: UB, origin: UA, topics }] };
   installMessageRights(bDir, signMessageRights(body, admin.privateKeyPkcs8), admin.publicKey);
 }
 

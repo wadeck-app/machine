@@ -108,19 +108,19 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       return installed.changed ? {} : { reason: 'already-installed' };
     }
     if (verified.kind === 'message-rights') {
-      // Who may send which topic to whom, and K (hard rules 3 and 4): the pinned admin signature is checked first by the installer, then the replace-newer rule. An older or
+      // Who may send which topic to whom (hard rules 3 and 4): the pinned admin signature is checked first by the installer, then the replace-newer rule. An older or
       // equal serial with other content is a replay: refused loudly, never reported as a success. The audit line names the serial and counts only, never a machine or a topic.
       const adminPublicKey = readAdminPin(o.configDir).adminPublicKey;
       const incoming = verified.messageRights;
       const installed = installMessageRights(o.configDir, incoming, adminPublicKey);
       if (installed.changed) {
-        o.audit?.({ event: 'message-rights-installed', id: verified.body.id, serial: incoming.body.serial, k: incoming.body.k, entries: incoming.body.rights.length });
+        o.audit?.({ event: 'message-rights-installed', id: verified.body.id, serial: incoming.body.serial, entries: incoming.body.rights.length });
         return {};
       }
       if (installed.reason === 'already-installed') return { reason: 'already-installed' };
       const heldSerial = readMessageRights(o.configDir, adminPublicKey)?.body.serial;
       throw new Error(
-        `message-rights manifest refused (not-newer): serial ${incoming.body.serial} does not replace the held serial ${String(heldSerial)}: only a higher serial replaces it, so an older or replayed manifest is never installed. If this one is the intended manifest, run \`machine admin message-rights k <n>\` on the admin machine to sign a newer one`,
+        `message-rights manifest refused (not-newer): serial ${incoming.body.serial} does not replace the held serial ${String(heldSerial)}: only a higher serial replaces it, so an older or replayed manifest is never installed. If this one is the intended manifest, run \`machine admin message-rights allow <topic> <origin> <receiver>\` (or \`set --file\`) on the admin machine to sign a newer one`,
       );
     }
     if (verified.kind === 'self-registration') {

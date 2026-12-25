@@ -62,7 +62,7 @@ beforeEach(async () => {
   // rights: the 7 log topics between every directed pair, one admin signature (the file is the complete target), copied to the others (no relay in this world)
   const rights = NAMES.flatMap((from) => NAMES.filter((to) => to !== from).flatMap((to) => LOG_TOPICS.map((topic) => ({ from, to, topic }))));
   const file = join(root, 'rights.json');
-  writeFileSync(file, JSON.stringify({ k: 2, rights }));
+  writeFileSync(file, JSON.stringify({ rights }));
   const set = await cli(dirs.desktop, ['admin', 'message-rights', 'set', '--file', file], pass);
   expect(set.code, set.err).toBe(0);
   const adminKey = readAdminPin(dirs.laptop).adminPublicKey;

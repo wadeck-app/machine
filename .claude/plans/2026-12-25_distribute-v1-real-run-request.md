@@ -11,9 +11,9 @@ machine admin message-rights set --file C:/Workspace_Tooling/machine/.claude/pla
 ```
 
 You will see:
-1. `Changes to sign (...)`: `K: (none) -> 2` and 42 lines `+ <from> -> <to>: <topic>` (6 directed pairs x 7 topics `log-prepare`, `log-promise`, `log-accept`, `log-accepted`, `log-decide`, `log-fetch`, `log-entries`).
+1. `Changes to sign (...)`: 42 lines `+ <from> -> <to>: <topic>` (6 directed pairs x 7 topics `log-prepare`, `log-promise`, `log-accept`, `log-accepted`, `log-decide`, `log-fetch`, `log-entries`).
 2. Your admin passphrase prompt, once.
-3. `[ok] message rights set ...: 42 rights, K = 2 (serial N)`, a `widened (signed by the admin)` line, then a per-machine delivery report. A machine that could not be told is named with the exact retry and the command exits non-zero (the signature stays).
+3. `[ok] message rights set ...: 42 rights (serial N)`, a `widened (signed by the admin)` line, then a per-machine delivery report. A machine that could not be told is named with the exact retry and the command exits non-zero (the signature stays).
 
 Read the JSON first: it only lets these machines send those 7 topics to each other (no command, flow or policy). It is the first manifest.
 
@@ -39,7 +39,7 @@ Proven so far: in-process tests only (commits `0257914`, `b8c0199`). Not proven:
 
 ## 3. Undo and stop
 
-- Undo rights: `machine admin message-rights set --file <file with {"k": 2, "rights": []}>` (one signature): the log topics are refused again.
+- Undo rights: `machine admin message-rights set --file <file with {"rights": []}>` (one signature): the log topics are refused again.
 - Undo notes: `machine stop`, delete `<configDir>/log/` on the machine(s). Deleting one `notes.json` only makes it rebuild from the log.
 - Stop: `machine stop` on a machine (up to 5 s). Ctrl+C on a running `note add` leaves it queued (`machine distribute result <id>`). Tell me and I stop all three.
 - Irreversible: signed serials (the next is just higher), audit lines, notes already applied elsewhere (deleted only per machine).

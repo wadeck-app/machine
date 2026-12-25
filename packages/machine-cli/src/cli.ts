@@ -124,7 +124,7 @@ Commands:
   admin policy reset <machine>       repair a restriction store that cannot be read (drops what it held)
   admin distribute <machine|uuid>    send again what an approval or a revocation sends
   admin notify-to <machine>... | --list  machines that receive the notices of held requests
-  admin message-rights ...           who may send which topic to whom, and the quorum K (--list | allow | remove | k)
+  admin message-rights ...           who may send which topic to whom (--list | allow | remove | set)
   admin forget-relay-record <machine|uuid>  free a place on the relay
   admin share-key --to <machine>     send the encrypted admin key to a machine
   admin key                          the admin key copies of this machine

@@ -55,7 +55,7 @@ async function sender(direct?: DirectDelivery): Promise<Sender> {
 
 async function manifest(serial = nowSeconds(), over: Partial<MessageRightsBody> = {}): Promise<SignedMessageRights> {
   const key = await unlockAdminKey(adminDir, pass);
-  return signMessageRights({ v: 1, adminKeyId: admin.adminKeyId, serial, issuedAt: nowSeconds(), k: 1, rights: [{ receiver: uuidOf('laptop'), origin: uuidOf('desktop'), topics: ['task'] }], ...over }, key.privateKeyPkcs8);
+  return signMessageRights({ v: 1, adminKeyId: admin.adminKeyId, serial, issuedAt: nowSeconds(), rights: [{ receiver: uuidOf('laptop'), origin: uuidOf('desktop'), topics: ['task'] }], ...over }, key.privateKeyPkcs8);
 }
 
 /** The laptop as a peer in this process: a direct delivery IS the applier of the laptop (the same function the daemon calls). */

@@ -64,7 +64,7 @@ export const PARITY: Record<string, Parity> = {
   'admin register': { kind: 'cli-only', reason: FILE_MODE },
   'admin sign-policy': { kind: 'cli-only', reason: 'signs a policy draft FILE and sends it (directly when the target is online; with no admin relay token an offline target is named, exit 0): the page signs through /allow instead' },
   'admin notify-to': { kind: 'planned', item: UNASSIGNED, reason: 'chooses who receives the notices of held requests; the /allow route carries a signed recipients list but no page edits it' },
-  'admin message-rights': { kind: 'planned', item: 'distributed-mode.md step 5/6', reason: 'signs which machine may send which topic to which receiver and the claim quorum K; each change is sent to the other machines as a message-rights document; no page' },
+  'admin message-rights': { kind: 'planned', item: 'distributed-mode.md step 5/6', reason: 'signs which machine may send which topic to which receiver; each change is sent to the other machines as a message-rights document; no page' },
 
   // machine peer
   'peer': { kind: 'module', route: ['/machines'], note: 'the bare group shows what `machine list` shows' },
