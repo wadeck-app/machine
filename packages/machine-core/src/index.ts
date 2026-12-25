@@ -996,3 +996,6 @@ export * from './appMessageDedupe.js';
 export * from './appMessageOutbox.js';
 export * from './appMessageWire.js';
 export { EPOCH_START, LEASE_SECONDS, RENEW_EVERY_SECONDS, VOTER_LATE_SECONDS, WORKER_EARLY_SECONDS, admitClaim, buildClaimWrite, claimVerdict, collectQuorum, decideGrant, emptyVoterState, lease, taskView, type BuildClaimInput, type ClaimAdmission, type ClaimRefusalReason, type ClaimVerdict, type Grant, type GrantBody, type GrantDecision, type GrantRefusal, type GrantRefusalReason, type GrantRequest, type LeaseState, type NetworkCtx, type NetworkMachine, type ParsedClaim, type QuorumInput, type QuorumResult, type TaskStatus, type TaskView, type VoterReply, type VoterState } from './taskClaim.js';
+
+// ordered log (block 6): per-slot Paxos, certificates, apply, store interfaces
+export * from './log/index.js';
