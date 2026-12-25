@@ -20,10 +20,10 @@ const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (ent
 
 /** Prints one result and returns its exit code. `queuedHint`: the line that says how to check a command that is still pending. */
 function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: boolean): number {
-  const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.index !== undefined ? { index: r.index } : {}) };
+  const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.index !== undefined ? { index: r.index } : {}) };
   if (r.state === 'done') {
     // refused: the tool's own rule said no on this machine, the same on every machine: not a failure
-    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n` : `done${entryText(r)}\n`);
+    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n` : `done${entryText(r)}\n${r.note === undefined ? '' : `note: ${r.note}\n`}`);
     return EXIT.ok;
   }
   if (r.state === 'pending') {

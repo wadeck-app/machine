@@ -121,7 +121,7 @@ export class FileDecidedStore implements DecidedStore {
 
 // ---- the applied cursor and the outcome of each command on this machine ----
 
-export type AppliedOutcome = { index: number; state: 'done' | 'failed' | 'duplicate'; /** refused: done by the tool's own rule (not a failure); unsupported: failed, the tool is too old for the command. */ kind?: 'refused' | 'unsupported'; reason?: string; fix?: string };
+export type AppliedOutcome = { index: number; state: 'done' | 'failed' | 'duplicate'; /** refused: done by the tool's own rule (not a failure); unsupported: failed, the tool is too old for the command. */ kind?: 'refused' | 'unsupported'; reason?: string; fix?: string; /** done: a warning the tool printed on stderr while succeeding. */ note?: string };
 export interface AppliedState {
   /** Highest index whose applier returned (persisted AFTER it returned). */
   applied: number;

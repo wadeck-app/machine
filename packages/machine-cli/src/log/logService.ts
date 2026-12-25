@@ -59,9 +59,9 @@ export interface LogApplier {
   apply(cmd: AppliedCommand): void | ApplyHint | Promise<void | ApplyHint>;
 }
 /** What an applier can return to end a command otherwise than done/failed: `refused` (the tool's own deterministic rule, recorded as done with the reason: not a failure) or `unsupported` (recorded failed, kind unsupported). */
-export type ApplyHint = { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string };
+export type ApplyHint = { kind: 'done'; note: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string };
 export type OutcomeKind = 'refused' | 'unsupported';
-export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number };
+export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. */
   submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }>;
@@ -275,7 +275,7 @@ export class LogNode implements LogService {
     if (done !== undefined) {
       const kind = done.kind === undefined ? {} : { kind: done.kind };
       if (done.state === 'failed') return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
-      return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), index: done.index };
+      return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.note !== undefined ? { note: done.note } : {}), index: done.index };
     }
     const p = this.proposals.get(id);
     if (p === undefined) return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or its outcome is older than the last ${this.deps.settings().resultHistory} kept: log.resultHistory)`, fix: 'if the command matters, check its effect, then submit it again (a command is applied at most once per proposalId, a new submit is a new command); raise log.resultHistory in log-settings.json to remember more outcomes' };
@@ -585,6 +585,7 @@ export class LogNode implements LogService {
           try {
             const hint = await applier.apply({ index, proposalId, origin: String(c['origin']), proposer: entry.certificate.ballot.proposer, self: this.deps.self.uuid, at: entry.value.at, catchup, topic, args: c['args'] });
             if (hint === undefined) outcome = { index, state: 'done' };
+            else if (hint.kind === 'done') outcome = { index, state: 'done', note: hint.note };
             else if (hint.kind === 'refused') outcome = { index, state: 'done', kind: 'refused', reason: hint.reason };
             else outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix };
           } catch (e) {

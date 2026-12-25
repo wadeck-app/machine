@@ -156,6 +156,14 @@ describe('replicated alias command: result mapping', () => {
     answer = result({ exitCode: 10, stderr: 'no such task KEY-3\nsecond line' });
     expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'refused', reason: 'no such task KEY-3' });
   });
+  it('exit 0 with a warning on stderr is done with the first line as a note', async () => {
+    answer = result({ exitCode: 0, stderr: 'config is deprecated\nsecond line' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'config is deprecated' });
+  });
+  it('exit 0 with nothing on stderr is done without a note', async () => {
+    answer = result({ exitCode: 0, stderr: '  \n' });
+    expect(await apply(cmd('<@tool> push build.done'))).toBeUndefined();
+  });
   it('exit 75 is unsupported: skipped with the fix to update the tool', async () => {
     answer = result({ exitCode: 75, stderr: 'needs version 3' });
     expect(await apply(cmd('<@tool> push build.done'))).toMatchObject({ kind: 'unsupported', reason: expect.stringContaining('needs version 3') as string, fix: expect.stringMatching(/update the tool on this machine/) as string });

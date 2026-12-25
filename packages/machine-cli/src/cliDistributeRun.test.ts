@@ -112,6 +112,13 @@ describe('distribute [--stdin] -- <command>', () => {
     expect(r.out).toMatch(/refused by the tool.*no such task/);
   });
 
+  it('a note of the tool is printed on its own line after done', async () => {
+    const f = fake({ state: 'done', note: 'config is deprecated', index: 4 });
+    const r = await run([], f, { passthrough: ['<@queue>', 'push', 'x'] });
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^done \(entry 4\)\nnote: config is deprecated\n/);
+  });
+
   it('the removed verbs note, tally, submit and applier are a usage error with the fix, nothing submitted', async () => {
     const f = fake();
     for (const rest of [['note', 'add', 'x'], ['note', 'list'], ['tally', 'show'], ['submit'], ['applier', 'list']]) {

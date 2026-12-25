@@ -177,7 +177,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       if (r.timedOut) throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
       if (r.truncated) throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
       const first = oneLine(r.stderr, STDERR_CHARS);
-      if (r.exitCode === 0) return;
+      if (r.exitCode === 0) return first === '' ? undefined : { kind: 'done', note: first };
       if (r.exitCode === EXIT_REFUSED) return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
       if (r.exitCode === EXIT_UNSUPPORTED) {
         return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed' };

@@ -22,12 +22,12 @@ No JSON protocol: the tool's own CLI is the applier. Exit codes (`cmdApplier.ts`
 
 | Exit | Recorded | Divergent (future marker) |
 |---|---|---|
-| 0 | done | no |
+| 0 | done; a non-empty first stderr line (200 chars) is kept as `note` and printed as `note: <line>` after `done` | no |
 | 10 | done, kind `refused`, reason = first stderr line (200 chars): the tool's own deterministic rule, same on every node | no |
 | 75 | failed, kind `unsupported`, fix: update the tool on this machine | yes |
 | other non-zero, timeout, cannot start, not allowed, unknown alias | failed (cause + fix) | yes |
 
-`LogResult` and the stored outcome carry the optional `kind`; `machine distribute result <id>` prints `refused by the tool: <reason>` with exit 0. Child text is shown bounded on one line and never executed. Logs go to stderr.
+`LogResult` and the stored outcome carry the optional `kind` and `note`; `machine distribute result <id>` prints `refused by the tool: <reason>` with exit 0. Child text is shown bounded on one line and never executed. Logs go to stderr.
 
 Limits of this machine, `log-settings.json` (every field optional, a damaged file is an error naming it): `cmdTimeoutMs` (30000, killed and failed), `cmdMaxInputBytes` (32768, body above it is refused before the run), `cmdMaxOutputBytes` (4096, more is killed and failed), `cmdIdempotent` (section 3).
 
