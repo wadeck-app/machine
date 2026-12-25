@@ -31,6 +31,8 @@ No JSON protocol: the tool's own CLI is the applier. Exit codes (`cmdApplier.ts`
 
 Limits of this machine, `log-settings.json` (every field optional, a damaged file is an error naming it): `cmdTimeoutMs` (30000, killed and failed), `cmdMaxInputBytes` (32768, body above it is refused before the run), `cmdMaxOutputBytes` (4096, more is killed and failed), `cmdIdempotent` (section 3).
 
+`leftAside` (list of machine names, default none): those machines are not probed, not counted in the reached set, not checked by the pre-check of `machine distribute`. They still fetch the commands they miss on contact and apply them on their own rules (a command they cannot run is recorded failed there). Meant for a machine that is not ready yet.
+
 ## 3. Guarantees and honest limits
 
 - Once per node per index, in index order: the next command is not started before the previous run ended.

@@ -61,7 +61,13 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
       }
       return cached.settings;
     });
-  const peerIds = (): string[] => o.network().directory.machines().map((m) => m.uuid);
+  // machines named in `leftAside` (log-settings.json) are not part of the log of this machine: no probe, no vote, no pre-check
+  const peerIds = (): string[] =>
+    o
+      .network()
+      .directory.machines()
+      .filter((m) => !settings().leftAside.includes(m.name))
+      .map((m) => m.uuid);
   const wire = neverQueuedWire(o.senderDeps);
   const probe = async (): Promise<string[]> => {
     const limit = settings().probeTimeoutMs;

@@ -85,4 +85,13 @@ describe('predictDistribute', () => {
   it('nothing to say when every machine allows it', () => {
     expect(predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view([entry('sh', 'tool-exe push x')]) }, '<@tool> push x', S, ['sh'], 1000)).toEqual({ refused: [], unknown: [] });
   });
+
+  it('the shell is the one of the target: its own list decides, whatever the shell of the caller', () => {
+    const own = [entry('sh', 'tool-exe push x')];
+    // the caller only knows cmd: the target allows the command with sh, so it is accepted
+    expect(predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view(own) }, '<@tool> push x', S, ['cmd', 'sh'], 1000)).toEqual({ refused: [], unknown: [] });
+    // refused: the fix names the shell the target uses, not the first of the caller
+    const r = predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view([entry('sh', 'other')]) }, '<@tool> push x', S, ['cmd', 'sh'], 1000);
+    expect(r.refused[0]?.fix).toBe('machine admin allow alpha --shell sh -- <@tool> push x');
+  });
 });

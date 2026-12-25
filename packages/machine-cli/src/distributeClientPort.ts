@@ -1,5 +1,6 @@
 import { predictDistribute, type Shell } from '@wadeck-app/machine-core';
 import { readAllowViews } from './allowCache.js';
+import { readLogSettings } from './log/logSettings.js';
 import { readDaemonState } from './daemonPortFile.js';
 import type { DistributePort } from './distributeTypes.js';
 import { readMachine } from './identity.js';
@@ -9,8 +10,8 @@ import { loadNetwork } from './network.js';
 // The client is loaded on first use, so that every other command starts without loading the log client.
 const client = () => import('./log/logClient.js');
 
-// The shells an alias command is tried in, as the apply side does on this platform (cmdApplier.ts).
-const SHELLS: Shell[] = process.platform === 'win32' ? ['cmd', 'ps'] : ['sh', 'bash', 'ps'];
+// Every known shell: the platform of a peer is not known, its own list says which shell it uses (predictDistribute).
+const SHELLS: Shell[] = ['sh', 'bash', 'cmd', 'ps'];
 
 export const daemonDistributePort: DistributePort = {
   daemonRunning: (configDir) => readDaemonState(configDir).running,
@@ -22,6 +23,7 @@ export const daemonDistributePort: DistributePort = {
   nowMs: () => Date.now(),
   precheck: (configDir, text) => {
     const now = Math.floor(Date.now() / 1000);
-    return predictDistribute(loadNetwork(configDir, now).directory.machines(), readAllowViews(configDir), text, readMachine(configDir).uuid, SHELLS, now);
+    const aside = readLogSettings(configDir).leftAside;
+    return predictDistribute(loadNetwork(configDir, now).directory.machines().filter((m) => !aside.includes(m.name)), readAllowViews(configDir), text, readMachine(configDir).uuid, SHELLS, now);
   },
 };

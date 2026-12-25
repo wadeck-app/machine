@@ -100,6 +100,16 @@ describe('log-settings.json', () => {
   });
 });
 
+describe('log-settings.json leftAside', () => {
+  it('lists machine names; anything else is refused naming the field', () => {
+    expect(readLogSettings(dir).leftAside).toEqual([]);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, leftAside: ['laptop'] }));
+    expect(readLogSettings(dir).leftAside).toEqual(['laptop']);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, leftAside: 'laptop' }));
+    expect(() => readLogSettings(dir)).toThrow(/"leftAside" must be a list of machine names/);
+  });
+});
+
 describe('divergent marker in applied.json (MACH-283)', () => {
   it('is kept across a reopen and a malformed one is refused', () => {
     const divergentSince = { index: 2, cause: 'disk full', fix: 'repair it' };

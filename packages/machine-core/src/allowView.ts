@@ -58,11 +58,14 @@ export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: 
       out.unknown.push(m.name);
       continue;
     }
-    const judged = authorizeInShells(view, self, command, shells, now, () => 0, 'admin', m.name, 'posix');
+    // The platform of the peer is not known here: the shells its own list uses come first (so the fix names a shell that exists there), then the others.
+    const own = [...new Set(view.defaults.map((e) => e.shell))];
+    const tried = [...own, ...shells.filter((s) => !own.includes(s))];
+    const judged = authorizeInShells(view, self, command, tried, now, () => 0, 'admin', m.name, 'posix');
     if (judged.allowed) continue;
     const r = judged.refusal;
     const allowable = r.reason === 'not-listed' || r.reason === 'expired' || r.reason === 'exhausted';
-    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix: `machine admin allow ${m.name} --shell ${shells[0] as string} -- ${command}` } : {}) });
+    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix: `machine admin allow ${m.name} --shell ${tried[0] as string} -- ${command}` } : {}) });
   }
   return out;
 }

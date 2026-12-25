@@ -37,6 +37,11 @@ export interface LogSettings {
   cmdMaxInputBytes: number;
   /** Largest stdout and stderr read from a replicated alias command; more fails it (1 to 1 MiB). */
   cmdMaxOutputBytes: number;
+  /**
+   * Names of machines this one leaves aside: never probed, never counted in the reached set, never checked by the pre-check of `machine distribute`. They are not asked for
+   * a vote; the commands they miss are fetched by them on contact and applied on their own rules (a command they cannot run is recorded failed there).
+   */
+  leftAside: string[];
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -55,6 +60,7 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   cmdTimeoutMs: 30_000,
   cmdMaxInputBytes: 32_768,
   cmdMaxOutputBytes: 4096,
+  leftAside: [],
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -81,12 +87,17 @@ export function readLogSettings(configDir: string): LogSettings {
   const known = new Set<string>(['v', ...Object.keys(DEFAULT_LOG_SETTINGS)]);
   for (const key of Object.keys(o)) if (!known.has(key)) throw unusable(file, `unknown field "${key}"`);
   if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
-  const out = { ...DEFAULT_LOG_SETTINGS };
+  const out = { ...DEFAULT_LOG_SETTINGS, leftAside: [] as string[] };
+  if (o['leftAside'] !== undefined) {
+    const names = o['leftAside'];
+    if (!Array.isArray(names) || !names.every((n) => typeof n === 'string' && n !== '')) throw unusable(file, 'field "leftAside" must be a list of machine names, for example ["laptop"]');
+    out.leftAside = names as string[];
+  }
   if (o['cmdIdempotent'] !== undefined) {
     if (typeof o['cmdIdempotent'] !== 'boolean') throw unusable(file, 'field "cmdIdempotent" must be true or false');
     out.cmdIdempotent = o['cmdIdempotent'];
   }
-  for (const key of Object.keys(DEFAULT_LOG_SETTINGS).filter((k) => k !== 'cmdIdempotent') as Exclude<keyof LogSettings, 'cmdIdempotent'>[]) {
+  for (const key of Object.keys(DEFAULT_LOG_SETTINGS).filter((k) => k !== 'cmdIdempotent' && k !== 'leftAside') as Exclude<keyof LogSettings, 'cmdIdempotent' | 'leftAside'>[]) {
     const value = o[key];
     if (value === undefined) continue;
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);
