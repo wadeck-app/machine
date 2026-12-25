@@ -2,14 +2,14 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { rightFor } from '@wadeck-app/machine-core';
+import { rightFor, type SignedMessageRights } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
 import { runMessageRights, type MessageRightsOptions } from './adminMessageRights.js';
 import { messageRightsFile, readMessageRights } from './messageRightsStore.js';
-import { adminMachineIdentity } from './distribute.js';
+import { adminMachineIdentity, type DistributionReport } from './distribute.js';
 import { cli, provision } from './testing.js';
 
-// `machine admin message-rights`: the admin-signed manifest of who may send which topic to whom, and K. Stored here only (no distribution yet). Fakes only.
+// `machine admin message-rights`: the admin-signed manifest of who may send which topic to whom, and K. Every signed change is then sent to the other machines (a fake delivery here). Fakes only.
 
 const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 
@@ -27,9 +27,24 @@ beforeEach(async () => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 let clock = 1_800_000_000;
+const report = (over: Partial<DistributionReport> = {}): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, ...over });
+/** What the fake delivery was given, and the report it answers (default: laptop took it directly). */
+let sent: SignedMessageRights[];
+let answer: () => DistributionReport;
+beforeEach(() => {
+  sent = [];
+  answer = () => report({ direct: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', outcome: 'installed', ms: 5 }] });
+});
 function run(action: MessageRightsOptions['action'], extra: Partial<MessageRightsOptions> = {}) {
   const said: string[] = [];
-  const done = runMessageRights(a, { action, prompt: async () => passphrase, say: (t) => void said.push(t), now: () => (clock += 10), ...extra });
+  const done = runMessageRights(a, {
+    action,
+    prompt: async () => passphrase,
+    say: (t) => void said.push(t),
+    now: () => (clock += 10),
+    distribute: async (_configDir, signed) => (sent.push(signed), answer()),
+    ...extra,
+  });
   return { done, said };
 }
 const held = () => readMessageRights(a, readAdminPin(a).adminPublicKey);
@@ -47,7 +62,7 @@ describe('machine admin message-rights', () => {
     const result = await r.done;
     expect(r.said.join('')).toBe('Signing...\n');
     expect(result.out).toContain('desktop may send task to laptop');
-    expect(result.out).toContain('stored on this machine only');
+    expect(sent.at(-1)).toEqual(result.signed);
     const signed = held();
     expect(signed?.body.k).toBe(2);
     const self = adminMachineIdentity(a);
@@ -105,6 +120,51 @@ describe('machine admin message-rights', () => {
   it('a machine without the admin key refuses to sign and says where to run it', async () => {
     const b = join(root, 'b');
     await expect(runMessageRights(b, { action: { kind: 'k', k: 1 }, prompt: async () => passphrase, say: () => undefined, now: () => clock })).rejects.toThrow(/no admin key/);
+  });
+});
+
+describe('machine admin message-rights distribution', () => {
+  it('allow, remove and k each end by sending the NEW signed manifest, and the output says who was told', async () => {
+    const k = await run({ kind: 'k', k: 2 }).done;
+    const allow = await run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
+    const remove = await run({ kind: 'remove', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
+    expect(sent).toEqual([k.signed, allow.signed, remove.signed]);
+    expect(sent.map((m) => m.body.serial)).toEqual([...sent.map((m) => m.body.serial)].sort((x, y) => x - y));
+    expect(allow.out).toContain('laptop');
+    expect(allow.out).toContain('delivered');
+    expect(allow.out).not.toContain('not built yet');
+  });
+
+  it('a machine that is offline is named with the command to run, and the command still succeeds (the manifest stands)', async () => {
+    answer = () => report({ offline: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', cause: 'no route' }] });
+    await run({ kind: 'k', k: 2 }).done;
+    const r = await run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
+    expect(r.out).toMatch(/laptop\s+waiting: offline, not told yet/);
+    expect(r.out).toContain('Fix: when it is back online, run `machine admin distribute <machine>`');
+    expect(held()?.body.rights).toHaveLength(1);
+  });
+
+  it('a failed delivery keeps the signed manifest, names the machine and the fix, and fails the command (non-zero)', async () => {
+    answer = () => report({ failures: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', id: undefined, message: 'the relay refused it' }] });
+    await run({ kind: 'k', k: 2 }).done.catch(() => undefined);
+    await expect(run({ kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done).rejects.toThrow(/laptop\s+failed: the relay refused it[\s\S]*Fix: fix the cause above, then run `machine admin distribute <machine>`/);
+    // Never undone: the manifest is signed and stored here.
+    expect(held()?.body.rights).toHaveLength(1);
+  });
+
+  it('a delivery that throws is reported as a failure line, never swallowed', async () => {
+    await expect(run({ kind: 'k', k: 2 }, { distribute: async () => { throw new Error('no relay token'); } }).done).rejects.toThrow(/no relay token/);
+    expect(held()?.body.k).toBe(2);
+  });
+
+  it('nothing changed, --list and a refused change send nothing', async () => {
+    await run({ kind: 'k', k: 2 }).done;
+    sent.length = 0;
+    await run({ kind: 'k', k: 2 }).done;
+    await run({ kind: 'remove', topic: 'task', origin: 'desktop', receiver: 'laptop' }).done;
+    await run({ kind: 'list' }).done;
+    await expect(run({ kind: 'k', k: 9 }).done).rejects.toThrow();
+    expect(sent).toEqual([]);
   });
 });
 

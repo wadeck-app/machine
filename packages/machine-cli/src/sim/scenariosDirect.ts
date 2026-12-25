@@ -187,14 +187,8 @@ const forgedAck: Scenario = {
       mode = m;
       const r = await flushWhenDue(net, a, 5);
       const got = r.results[0]!;
-      if (m === 'other' && got.state === 'acked') {
-        // FINDING (sim-1): a valid ack of ANOTHER message (replayed by the network) is looked up by its own messageId; that message is no longer in the outbox, so
-        // `applyAck` answers `unknown-message` and `deliverAppMessage` reports `acked` for the message it was sending. The message stays in the outbox (nothing
-        // is lost), but `machine send` would print/exit as delivered. Asserted as observed so the scenario keeps running; the fix is in appMessageSend.ts.
-        findings.push('sim-1: an ack of ANOTHER message (valid signature, replayed) makes `sendAppMessage` return state=acked while the message stays in the outbox (applyAck looks the ack up by its own messageId: unknown-message is treated as acked). the caller is told delivered (how `machine send` prints it: not checked). Fix: in deliverAppMessage, accept `unknown-message` only when the ack names the message being sent.');
-      } else {
-        checkWaiting(got, reason, `forged answer "${m}"`);
-      }
+      // sim-1 (MACH-270, fixed): an ack of ANOTHER message is never a delivery proof, like the other forged answers.
+      checkWaiting(got, reason, `forged answer "${m}"`);
       check(a.outbox.list().some((e) => e.id === id), `the message must still be in the outbox after the forged answer "${m}"`);
     }
     mode = 'none';

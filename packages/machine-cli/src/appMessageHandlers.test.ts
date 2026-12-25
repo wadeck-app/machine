@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { APP_INBOX_MAX_MESSAGES, AppMessageHandlers, appInboxFile, readAppInbox, taskInboxHandler, type ReceivedAppMessage } from './appMessageHandlers.js';
+import { APP_INBOX_MAX_MESSAGES, APP_INBOX_TOPICS, AppMessageHandlers, appInboxFile, readAppInbox, taskInboxHandler, type ReceivedAppMessage } from './appMessageHandlers.js';
 
 let dir: string;
 beforeEach(() => {
@@ -37,5 +37,14 @@ describe('app-message handlers', () => {
   it('a full inbox throws (the sender is not acknowledged) and says how to make room', () => {
     writeFileSync(appInboxFile(dir), JSON.stringify({ v: 1, messages: Array.from({ length: APP_INBOX_MAX_MESSAGES }, (_, i) => ({ id: `x${i}`, origin: 'o', topic: 'task', issuedAt: 1, receivedAt: 1, payloadBase64: '' })) }));
     expect(() => taskInboxHandler(dir, () => 1)(msg(1))).toThrow(/is full.*not acknowledged/);
+  });
+});
+
+describe('topics kept in the app inbox', () => {
+  it('the wrapper topics of task and flow (and the worker presence of flow) are all registered, once each, with valid names', () => {
+    expect([...APP_INBOX_TOPICS].sort()).toEqual(['flow-request', 'flow-result', 'task', 'task-result', 'worker-presence', 'worker-registration']);
+    const handlers = new AppMessageHandlers();
+    for (const topic of APP_INBOX_TOPICS) handlers.register(topic, () => undefined);
+    expect(handlers.topics()).toEqual([...APP_INBOX_TOPICS].sort());
   });
 });

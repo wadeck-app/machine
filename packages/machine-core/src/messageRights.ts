@@ -1,7 +1,6 @@
 import type { Json } from './canonical.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
 import { signDocument, verifyDocument } from './signed.js';
-import { TOPIC_PATTERN } from './appMessage.js';
 import { UUID_V4 } from './document.js';
 
 // The `message-rights` manifest (distributed-mode.md step 5, hard rules 3 and 4): admin-signed, it lists per RECEIVING machine the topics each ORIGIN machine may send,
@@ -10,8 +9,12 @@ import { UUID_V4 } from './document.js';
 export const MESSAGE_RIGHTS_DOMAIN = 'machine/message-rights/v1';
 export const MAX_MESSAGE_RIGHTS_ENTRIES = 256;
 export const MAX_MESSAGE_RIGHTS_TOPICS = 16;
+/**
+ * Same pattern as the topic of an app message (appMessage.ts, a test pins the equality). Defined here and not imported: appMessage.ts needs document.ts at load time,
+ * and document.ts needs this file, so an import would be a load cycle.
+ */
+export const TOPIC_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** A handful of machines (P-1): a larger K is a typo. */
-export { TOPIC_PATTERN };
 export const MAX_QUORUM_K = 16;
 
 export interface MessageRightsEntry {

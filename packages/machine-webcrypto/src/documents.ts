@@ -21,7 +21,7 @@ export const REVOCATION_DOMAIN = 'machine/revocation/v1';
 // Envelope version 2: the payload of every document is sealed to the identity key of the addressee (decision 78). The version 1 domain
 // (clear payload) is not built any more: machine-core only recognises it to refuse it.
 export const DOCUMENT_DOMAIN_V2 = 'machine/document/v2';
-export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy', 'policy-op'] as const;
+export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy', 'policy-op', 'message-rights'] as const;
 export const SHELLS = ['cmd', 'ps', 'bash', 'sh'] as const;
 /** What the relay accepts for one document. */
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -513,6 +513,9 @@ function assertPayloadShape(kind: string, payload: unknown): void {
   else if (kind === 'admin-key-copy') {
     // The kind exists so that the two builders agree on the list of kinds; the page never builds one (the encrypted key file is sent by the CLI of the machine that holds it).
     throw new Error('document: the browser does not build admin-key-copy documents: they are built by `machine admin share-key` on a machine that holds the encrypted admin key (decision 177)');
+  } else if (kind === 'message-rights') {
+    // Same: the manifest is signed on the admin machine by `machine admin message-rights`, which sends it (distributed-mode.md step 6); a loud refusal, never a silent fallback.
+    throw new Error('document: the browser does not build message-rights documents: they are signed and sent by `machine admin message-rights allow|remove|k` on the admin machine');
   } else if (kind === 'policy-op') {
     // Same as above: the kind exists so that the two builders agree on the list; the op builders of the page are package 6 (a loud refusal, never a silent fallback).
     throw new Error('document: the browser does not build policy-op documents yet: send the restriction as a whole policy (remove the entry or add the block in a policy built on a fresh read of the target)');

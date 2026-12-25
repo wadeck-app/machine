@@ -316,6 +316,12 @@ describe('buildDocument (kinds peer, policy, revocation)', () => {
     await expect(buildDocument(input, s.key)).rejects.toThrow(/admin-key-copy.*machine admin share-key/);
   });
 
+  it('knows the message-rights kind but never builds one: the manifest is signed and sent by `machine admin message-rights` (distributed-mode.md step 6)', async () => {
+    const s = await setup();
+    const input = { kind: 'message-rights', to: uuid(), id: coreDocumentId('m'), issuedAt: NOW, expiresAt: NOW + 1000, payload: { body: {}, signature: 'x' }, recipientIdentityPublicKey: s.admin.publicKey } as unknown as DocumentInput;
+    await expect(buildDocument(input, s.key)).rejects.toThrow(/message-rights.*machine admin message-rights/);
+  });
+
   it('knows the policy-op kind but does not build one yet: the page signs restrictions as whole policies until the op builders exist (policy-deltas-candidate.md package 6)', async () => {
     const s = await setup();
     const to = uuid();

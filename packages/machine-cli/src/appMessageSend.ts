@@ -1,4 +1,4 @@
-import { appMessageFrame, buildAppMessage, parseAppMessageAnswer, type SignedAppMessage } from '@wadeck-app/machine-core';
+import { appMessageFrame, buildAppMessage, parseAppMessageAnswer, type OutboxEntry, type SignedAppMessage } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import type { AppMessageOutboxStore } from './appMessageOutbox.js';
 
@@ -8,10 +8,13 @@ import type { AppMessageOutboxStore } from './appMessageOutbox.js';
 
 export const APP_MESSAGE_ANSWER_TIMEOUT_MS = 15_000;
 
+/** What the sender needs of the outbox: the file store, or a handle that re-reads it on every call (`reloadingOutbox`). */
+export type AppMessageOutboxPort = Pick<AppMessageOutboxStore, 'enqueue' | 'list' | 'due' | 'ack' | 'markSent' | 'sweep'>;
+
 export interface AppMessageSenderDeps {
   /** This machine: the origin and the signer. */
   self: { uuid: string; privateKeyPkcs8: Uint8Array };
-  outbox: AppMessageOutboxStore;
+  outbox: AppMessageOutboxPort;
   /** Epoch seconds. */
   now: () => number;
   /** The registered machine for a uuid (its name and the identity key the payload is sealed to and the ack is checked with); undefined when unknown. */
@@ -19,6 +22,8 @@ export interface AppMessageSenderDeps {
   /** Opens a session to the machine (never wakes it). Rejects when it cannot be reached. */
   connect: (uuid: string) => Promise<Pick<PeerSession, 'send' | 'next' | 'close'>>;
   timeoutMs?: number;
+  /** Called with the built message BEFORE it is written to the outbox (the per-message wake preference must exist before a flusher can see the message). */
+  beforeEnqueue?: (message: SignedAppMessage) => void;
 }
 
 export type SendWaitingReason = 'unreachable' | 'no-answer' | 'in-doubt' | 'not-allowed' | 'refused' | 'no-handler' | 'handler-failed' | 'peer-too-old' | 'invalid-answer' | 'bad-ack';
@@ -57,14 +62,51 @@ export async function sendAppMessage(deps: AppMessageSenderDeps, input: SendAppM
     ...(input.lifetimeSeconds !== undefined ? { lifetimeSeconds: input.lifetimeSeconds } : {}),
     ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
   });
+  deps.beforeEnqueue?.(message);
   deps.outbox.enqueue(message);
   return deliverAppMessage(deps, message);
 }
 
+/** Reasons that a later try can fix by itself: the machine is off, unreachable or did not answer in time. The message is `queued`, not failed. */
+export const QUEUED_REASONS: readonly SendWaitingReason[] = ['unreachable', 'no-answer'];
+
+export interface FlushOptions {
+  /**
+   * A CONTACT flush (start, wake, network change, a peer that connects): sends every message not tried in the last `minIntervalSeconds`, even when its retry delay
+   * has not passed (the machine was just seen). Absent: only what the retry schedule says is due (60 s doubling to 1 h).
+   */
+  minIntervalSeconds?: number;
+  /** Only the messages for this machine. */
+  to?: string;
+  /** Called once per addressee, before the first delivery to it (the optional wake of a machine that does not answer). Must not throw. */
+  beforeDial?: (uuid: string) => Promise<void>;
+  /** Whether a message may wake its addressee (default: yes). `beforeDial` is called for an addressee only when at least one of its messages may. */
+  needsWake?: (entry: OutboxEntry) => boolean;
+}
+
 /** Sends again what the outbox says is due (retry delay 60 s doubling to 1 h, expired messages are removed and audited). One result per message. */
-export async function flushAppMessageOutbox(deps: AppMessageSenderDeps): Promise<AppMessageSendResult[]> {
+export async function flushAppMessageOutbox(deps: AppMessageSenderDeps, options: FlushOptions = {}): Promise<AppMessageSendResult[]> {
   const results: AppMessageSendResult[] = [];
-  for (const entry of deps.outbox.due()) results.push(await deliverAppMessage(deps, entry.message));
+  let entries;
+  if (options.minIntervalSeconds === undefined) {
+    entries = deps.outbox.due();
+  } else {
+    // `due()` sweeps the expired ones; a contact flush does the same before it looks.
+    deps.outbox.sweep();
+    const now = deps.now();
+    const min = options.minIntervalSeconds;
+    entries = deps.outbox.list().filter((e) => e.lastAttemptAt === null || now - e.lastAttemptAt >= min);
+  }
+  if (options.to !== undefined) entries = entries.filter((e) => e.to === options.to);
+  const prepared = new Set<string>();
+  const mayWake = options.needsWake ?? (() => true);
+  for (const entry of entries) {
+    if (options.beforeDial !== undefined && !prepared.has(entry.to) && entries.some((e) => e.to === entry.to && mayWake(e))) {
+      prepared.add(entry.to);
+      await options.beforeDial(entry.to);
+    }
+    results.push(await deliverAppMessage(deps, entry.message));
+  }
   return results;
 }
 
@@ -105,7 +147,11 @@ async function deliverAppMessage(deps: AppMessageSenderDeps, message: SignedAppM
       case 'acked': {
         const result = deps.outbox.ack(parsed.ack, (uuid) => (uuid === to ? target.identityPublicKey : undefined));
         if (result.outcome === 'refused') return waiting('bad-ack', `${name} sent an acknowledgement that does not verify (${result.message}).`);
-        // `unknown-message`: the outbox no longer holds it (acknowledged by an earlier attempt): the result is the same.
+        // `unknown-message` is accepted only when the ack names THIS message (the outbox no longer holds it: acknowledged by an earlier attempt). An ack of
+        // another message (replayed by a hostile peer) is not a delivery proof (MACH-270).
+        if (result.outcome === 'unknown-message' && (parsed.ack as { body?: { messageId?: unknown } } | null)?.body?.messageId !== id) {
+          return waiting('bad-ack', `${name} sent a signed acknowledgement of another message, not of ${id}: it is not a delivery proof (a replayed answer?).`);
+        }
         return { state: 'acked', ...base, status: parsed.status };
       }
       case 'not-acked':

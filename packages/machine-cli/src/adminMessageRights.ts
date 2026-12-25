@@ -12,14 +12,17 @@ import {
 import { readAdminPin, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { adminMachineIdentity, requireAdminKeyFile } from './distribute.js';
+import { RETRY_MESSAGE_RIGHTS, adminMachineIdentity, adminMachineUuid, adminRelayAccess, distributeMessageRights, formatForCli, requireAdminKeyFile, type DistributionReport, type FormattedDistribution } from './distribute.js';
+import { directDeliveryFor } from './directDelivery.js';
+import { currentDeliveryWake } from './deliveryWake.js';
+import type { RelayClient } from './relayClient.js';
 import { loadNetwork, trustedRegistrations } from './network.js';
 import { messageRightsFile, installMessageRights, readMessageRights } from './messageRightsStore.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 
 // `machine admin message-rights` (distributed-mode.md step 5): who may send which topic to which machine, and the quorum K of task claims. Admin-signed (hard rule 4):
-// the signature is the only way a right appears or widens; a message never grants one. The manifest is stored on THIS machine only: sending it to the others
-// (a document kind, step 6) does not exist yet, and the output says so.
+// the signature is the only way a right appears or widens; a message never grants one. Every signed change is stored here, then sent to the other machines as a sealed
+// `message-rights` document (direct first, then the relay inbox). A failed or partial sending never undoes the signature: it is reported per machine with the exact retry.
 
 export type MessageRightsAction =
   | { kind: 'list' }
@@ -32,15 +35,21 @@ export interface MessageRightsOptions {
   say: (text: string) => void;
   /** Epoch seconds. */
   now: () => number;
+  /** `out.detail`: where the technical facts of the distribution go (the command log). */
+  detail?: (text: string) => void;
+  /** Tests inject a client; the default uses the admin token of this machine. */
+  client?: RelayClient;
+  /** Tests only: replaces the delivery of the signed manifest. */
+  distribute?: typeof distributeMessageRights;
 }
 
 export interface MessageRightsResult {
   out: string;
   /** Absent for `list`, and when nothing changed. */
   signed?: SignedMessageRights;
+  /** Present when a new manifest was sent (or tried). */
+  distribution?: { report: DistributionReport; formatted: FormattedDistribution };
 }
-
-const NOT_DISTRIBUTED = 'stored on this machine only: sending the manifest to the other machines is not built yet, so no other machine honours it';
 
 /** Name, alias, uuid or unique prefix of a trusted machine, or this machine by its name. */
 function resolveMachine(configDir: string, reference: string, now: number, self: { uuid: string; name: string }): { uuid: string; name: string } {
@@ -108,7 +117,19 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   const signed = signMessageRights(body, key.privateKeyPkcs8);
   installMessageRights(configDir, signed, pin);
   const wideText = widened.length > 0 ? `widened (signed by the admin): ${widened.map((w) => nameWords(w, names)).join('; ')}\n` : '';
-  return { out: `[ok] ${summary} (serial ${serial})\n${wideText}[warn] ${NOT_DISTRIBUTED}\n`, signed };
+  const head = `[ok] ${summary} (serial ${serial})\n${wideText}`;
+  // The sending never undoes the signature (stored above): a failure is reported with the machine and the exact retry. Direct first, then the relay inbox (like the aliases).
+  const access = adminRelayAccess(configDir, o.client);
+  let report: DistributionReport;
+  try {
+    report = await (o.distribute ?? distributeMessageRights)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
+  } catch (e) {
+    report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: 'the message rights', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
+  }
+  const formatted = formatForCli(report, 'the message rights', RETRY_MESSAGE_RIGHTS, { configDir, detail: o.detail });
+  // The command must fail (exit code, stderr) when a machine could not be told, with the signed state said first.
+  if (formatted.failed) throw new Error(`${head}${formatted.out}${formatted.err}`.trimEnd());
+  return { out: `${head}${formatted.out}`, signed, distribution: { report, formatted } };
 }
 
 /** Widening lines carry uuids; show the names this command knows. */

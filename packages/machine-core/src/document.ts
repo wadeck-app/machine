@@ -9,6 +9,7 @@ import { assertAliasesBody, verifyAliases, type SignedAliases } from './aliases.
 import { assertNoticeRecipientsBody, verifyNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { assertAdminKeyCopyPayload, verifyAdminKeyCopy, type SignedAdminKeyCopy } from './adminKeyCopyDocument.js';
 import type { SignedPolicyOp } from './policyOp.js';
+import { assertMessageRightsBody, verifyMessageRights, type SignedMessageRights } from './messageRights.js';
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
 
@@ -25,7 +26,7 @@ export const DOCUMENT_DOMAIN = 'machine/document/v1';
 /** Signature domain of the version 2 envelope (sealed payload). */
 export const DOCUMENT_DOMAIN_V2 = 'machine/document/v2';
 export const DOCUMENT_VERSION = 2;
-export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy', 'policy-op'] as const;
+export const DOCUMENT_KINDS = ['peer', 'policy', 'revocation', 'notice-recipients', 'self-registration', 'aliases', 'admin-key-copy', 'policy-op', 'message-rights'] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 /** What the relay accepts for one document. */
 export const MAX_DOCUMENT_BYTES = 64 * 1024;
@@ -212,7 +213,7 @@ function parsePeerPayload(payload: unknown): PeerPayload {
   return payload as unknown as PeerPayload;
 }
 
-function parseSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases' | 'policy-op'): { body: Record<string, unknown>; signature: string } {
+function parseSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases' | 'policy-op' | 'message-rights'): { body: Record<string, unknown>; signature: string } {
   if (!isObject(payload)) throw new Error(`document: the payload of a ${kind} document must be an object`);
   assertKeys(payload, ['body', 'signature'], `document ${kind} payload`);
   if (!isObject(payload.body) || typeof payload.signature !== 'string') throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
@@ -230,6 +231,8 @@ function assertPayloadShape(kind: DocumentKind, payload: unknown): void {
     parseSelfRegistrationPayload(payload);
   } else if (kind === 'aliases') {
     assertAliasesBody(parseSignedPayload(payload, 'aliases').body);
+  } else if (kind === 'message-rights') {
+    assertMessageRightsBody(parseSignedPayload(payload, 'message-rights').body);
   } else if (kind === 'admin-key-copy') {
     assertAdminKeyCopyPayload(payload);
   } else if (kind === 'policy-op') {
@@ -279,6 +282,10 @@ function policyEntryCount(input: { kind: string; payload: unknown }): number | u
 
 /** The refusal of a document over the relay limit. A policy says what is left and the fix (expired entries were already dropped when the body was built). */
 function tooLargeMessage(input: { id: string; kind: string; payload: unknown }, size: number): string {
+  if (input.kind === 'message-rights') {
+    const entries = (input.payload as { body?: { rights?: unknown } } | undefined)?.body?.rights;
+    return `the message-rights manifest has ${Array.isArray(entries) ? entries.length : 'too many'} entries (${size} bytes sealed, limit ${MAX_DOCUMENT_BYTES}): remove rights you no longer need (machine admin message-rights remove <topic> <origin> <receiver>)`;
+  }
   const entries = policyEntryCount(input);
   if (entries !== undefined) {
     return `the policy has ${entries} entries (${size} bytes sealed, limit ${MAX_DOCUMENT_BYTES}): remove entries you no longer need on the Allowed page (or machine admin allow <machine> --remove --index <n>)`;
@@ -358,7 +365,9 @@ export type VerifiedDocument =
   /** An encrypted copy of the admin key file: verified, NOT stored (the receiver keeps it pending until a human accepts it). */
   | { ok: true; kind: 'admin-key-copy'; body: DocumentBody; copy: SignedAdminKeyCopy }
   /** One restriction op, NOT yet judged: its signature, level, target and window are checked at admission (`admitOp`), which names the reason. */
-  | { ok: true; kind: 'policy-op'; body: DocumentBody; op: SignedPolicyOp };
+  | { ok: true; kind: 'policy-op'; body: DocumentBody; op: SignedPolicyOp }
+  /** The admin-signed message-rights manifest: verified (pinned key and signature); the serial rule is the installer's. */
+  | { ok: true; kind: 'message-rights'; body: DocumentBody; messageRights: SignedMessageRights };
 
 /** `signed` is true when the admin signature was verified before the failure: only then does the failure say something about a document of the admin (and not about junk or a forgery). */
 export type DocumentResult = VerifiedDocument | { ok: false; reason: DocumentFailure; message: string; signed: boolean };
@@ -528,6 +537,12 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
     return { ok: true, kind: 'admin-key-copy', body, copy };
   }
   if (body.kind === 'policy-op') return { ok: true, kind: 'policy-op', body, op: plain as unknown as SignedPolicyOp };
+  if (body.kind === 'message-rights') {
+    const messageRights = plain as unknown as SignedMessageRights;
+    const checkedRights = verifyMessageRights(messageRights, { adminPublicKey: ctx.adminPublicKey });
+    if (!checkedRights.ok) return fail('invalid-payload', `document ${body.id} carries a message-rights manifest that is not valid (${checkedRights.reason}): ${checkedRights.message}`);
+    return { ok: true, kind: 'message-rights', body, messageRights };
+  }
   const revocation = plain as unknown as SignedRevocation;
   const checked = verifyRevocation(revocation, { adminPublicKey: ctx.adminPublicKey });
   if (!checked.ok) return fail('invalid-payload', `document ${body.id} carries a revocation list that is not valid (${checked.reason}): ${checked.message}`);

@@ -95,3 +95,9 @@ export function taskInboxHandler(configDir: string, now: () => number): AppMessa
     });
   };
 }
+
+/**
+ * Topics whose messages the daemon keeps in app-inbox.json for the wrapper to read (`machine inbox --topic <t>`): task and flow wrappers and the worker
+ * presence of flow. A topic is added here by code (hard rule 3), never by a message; the message-rights manifest still decides who may send it.
+ */
+export const APP_INBOX_TOPICS: readonly string[] = ['task', 'task-result', 'flow-request', 'flow-result', 'worker-registration', 'worker-presence'];

@@ -91,7 +91,7 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
     try {
       const self = readMachine(configDir);
       const network = loadNetwork(configDir, at);
-      const resolved = resolveMachineRef(target.uuid, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], new Map());
+      const resolved = resolveMachineRef(target.uuid, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], {});
       const peer = resolved.ok && resolved.uuid !== self.uuid ? network.directory.find(resolved.uuid) : undefined;
       if (peer === undefined) return { state: 'failed', message: `"${target.name}" (${target.uuid}) is not a trusted peer of this machine, so it cannot be woken: see \`machine list\`` };
       const who = { uuid: peer.peerId, name: peer.name };

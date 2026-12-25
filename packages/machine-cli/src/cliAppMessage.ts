@@ -1,9 +1,12 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP_MESSAGE_MAX_LIFETIME_SECONDS, APP_MESSAGE_MAX_PAYLOAD_BYTES, TOPIC_PATTERN, parseLifetime, retryDelaySeconds, type Json, type OutboxEntry, type SignedAppMessage } from '@wadeck-app/machine-core';
+import { APP_MESSAGE_MAX_LIFETIME_SECONDS, APP_MESSAGE_MAX_PAYLOAD_BYTES, TOPIC_PATTERN, parseLifetime, retryDelaySeconds, type Json, type OutboxEntry, type SignedAppMessage, type SignedAppMessageAck } from '@wadeck-app/machine-core';
 import { appInboxFile, readAppInbox, removeFromAppInbox } from './appMessageHandlers.js';
-import { AppMessageOutboxStore, appMessageOutboxFile } from './appMessageOutbox.js';
-import { flushAppMessageOutbox, sendAppMessage, type AppMessageSenderDeps, type AppMessageSendResult } from './appMessageSend.js';
+import { appMessageOutboxFile, type AckResult } from './appMessageOutbox.js';
+import { QUEUED_REASONS, flushAppMessageOutbox, sendAppMessage, type AppMessageOutboxPort, type AppMessageSenderDeps, type AppMessageSendResult } from './appMessageSend.js';
+import { readDaemonState } from './daemonPortFile.js';
+import { reloadingOutbox } from './outboxShared.js';
+import { markWake, pruneWake, readWake } from './outboxWake.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor, type TrustedPeer } from './cliWake.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { withFileLock } from './fsutil.js';
@@ -20,7 +23,8 @@ import { connectWithWake } from './wakeConnect.js';
 // `machine send`, `machine outbox`, `machine inbox` (distributed-mode.md plan step 7, first version): the command line the task, queue and flow wrappers call.
 // A DIRECT message to ONE machine: no quorum, no replication. The core is appMessageSend.ts (outbox first, send, removed only on the signed ack); this file is
 // the command line around it: arguments, the payload, the real connection of the other peer commands (and, only with --wake, its Wake-on-LAN), the output.
-// `--json` documents have stable fields: id, peer, topic, size, status, attempts, expiresAt (the wrappers parse them).
+// `--json` documents have stable fields: id, peer, topic, size, status, attempts, expiresAt (the wrappers parse them). status: acked (exit 0), queued (exit 0: the
+// machine is off or did not answer, the daemon delivers it when it answers), waiting (exit 1: a failure that needs a fix, the message stays in the outbox).
 
 const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
 const epochSecondsOf = (ctx: CommandContext): number => Math.floor((ctx.io.now?.() ?? new Date()).getTime() / 1000);
@@ -34,33 +38,55 @@ interface MessageRow {
   peerUuid: string;
   topic: string;
   size: number;
-  status: 'acked' | 'waiting' | 'received';
+  status: 'acked' | 'queued' | 'waiting' | 'received';
   attempts: number;
   expiresAt: string | null;
 }
 
-/** An outbox that remembers what it was given: the size and the expiry of a message that is acknowledged (and so removed) before the command prints it. */
-class RecordingOutbox extends AppMessageOutboxStore {
+/**
+ * The outbox of one command: every call re-reads the file under its lock (the daemon flushes the same file, `outboxShared.ts`), and it remembers what it was
+ * given: the size and the expiry of a message that is acknowledged (and so removed) before the command prints it.
+ */
+class RecordingOutbox implements AppMessageOutboxPort {
   readonly seen = new Map<string, { size: number; notAfter: number; attempts: number }>();
 
+  constructor(private readonly inner: AppMessageOutboxPort) {}
+
   private remember(): void {
-    for (const e of this.list()) this.seen.set(e.id, { size: e.size, notAfter: e.notAfter, attempts: e.attempts });
+    for (const e of this.inner.list()) this.seen.set(e.id, { size: e.size, notAfter: e.notAfter, attempts: e.attempts });
   }
 
-  override enqueue(message: SignedAppMessage): { created: boolean } {
-    const r = super.enqueue(message);
+  enqueue(message: SignedAppMessage): { created: boolean } {
+    const r = this.inner.enqueue(message);
     this.remember();
     return r;
   }
 
-  override due(): OutboxEntry[] {
-    const due = super.due();
+  due(): OutboxEntry[] {
+    const due = this.inner.due();
     this.remember();
     return due;
+  }
+
+  list(): OutboxEntry[] {
+    return this.inner.list();
+  }
+
+  ack(ack: SignedAppMessageAck, resolveKey: (uuid: string) => string | undefined): AckResult {
+    return this.inner.ack(ack, resolveKey);
+  }
+
+  markSent(ids: readonly string[]): void {
+    this.inner.markSent(ids);
+  }
+
+  sweep(): { expired: OutboxEntry[] } {
+    return this.inner.sweep();
   }
 }
 
 interface Sender {
+  configDir: string;
   deps: AppMessageSenderDeps;
   outbox: RecordingOutbox;
   nameOf: (uuid: string) => string;
@@ -73,16 +99,24 @@ function makeSender(ctx: CommandContext): Sender {
   const self = readMachine(configDir);
   // The outbox is read first: a corrupt file stops here, naming the file (it is never replaced by an empty one).
   const auditFile = join(configDir, 'audit.log');
-  const outbox = new RecordingOutbox(appMessageOutboxFile(configDir), {
-    now,
-    audit: { write: (entry: Record<string, Json>) => withFileLock(auditFile, () => new FileAuditLog(auditFile).write({ ts: iso(now()), ...entry })) },
-  });
+  const outbox = new RecordingOutbox(
+    reloadingOutbox(appMessageOutboxFile(configDir), {
+      now,
+      audit: { write: (entry: Record<string, Json>) => withFileLock(auditFile, () => new FileAuditLog(auditFile).write({ ts: iso(now()), ...entry })) },
+    }),
+  );
+  // A corrupt file stops here, naming it: the handle reads the file at every call, so it is read once now.
+  outbox.list();
   const network = loadNetwork(configDir, now());
   const peerOf = (uuid: string): PeerToReach | undefined => network.directory.find(uuid);
   const deps: AppMessageSenderDeps = {
     self: { uuid: self.uuid, privateKeyPkcs8: self.identity.privateKeyPkcs8 },
     outbox,
     now,
+    // --wake is stored with the message BEFORE the daemon can see it: only a marked message may wake its addressee when the daemon delivers it later.
+    beforeEnqueue: (message) => {
+      if (args.wake) markWake(configDir, message.body.id);
+    },
     peer: (uuid) => {
       const p = peerOf(uuid);
       return p === undefined ? undefined : { name: p.name, identityPublicKey: p.identityPublicKey };
@@ -102,7 +136,7 @@ function makeSender(ctx: CommandContext): Sender {
       return (await connectWithWake(env, target, settings.settings)).connected.session;
     },
   };
-  return { deps, outbox, nameOf: (uuid) => peerOf(uuid)?.name ?? uuid };
+  return { configDir, deps, outbox, nameOf: (uuid) => peerOf(uuid)?.name ?? uuid };
 }
 
 // ---- results ----
@@ -120,7 +154,7 @@ const FIXES: Record<string, (name: string, message: string) => string> = {
   refused: () => 'machine list',
 };
 
-function rowOf(sender: Sender, result: AppMessageSendResult, entry: OutboxEntry | undefined): MessageRow & { delivery?: string; reason?: string; message?: string; fix?: string } {
+function rowOf(sender: Sender, result: AppMessageSendResult, entry: OutboxEntry | undefined): MessageRow & { wake?: boolean; delivery?: string; reason?: string; message?: string; fix?: string } {
   const seen = sender.outbox.seen.get(result.id);
   const base = {
     id: result.id,
@@ -129,16 +163,24 @@ function rowOf(sender: Sender, result: AppMessageSendResult, entry: OutboxEntry 
     topic: result.topic,
     size: entry?.size ?? seen?.size ?? 0,
     expiresAt: entry !== undefined ? iso(entry.notAfter) : seen !== undefined ? iso(seen.notAfter) : null,
+    wake: readWake(sender.configDir).ids.has(result.id),
   };
   if (result.state === 'acked') return { ...base, status: 'acked', delivery: result.status, attempts: (seen?.attempts ?? 0) + 1 };
   const name = sender.nameOf(result.to);
-  return { ...base, status: 'waiting', attempts: entry?.attempts ?? (seen?.attempts ?? 0) + 1, reason: result.reason, message: result.message, fix: (FIXES[result.reason] ?? (() => 'machine outbox flush'))(name, result.message) };
+  // The machine is off or silent: a later try fixes it, nothing for the person to do (queued). Anything else needs a fix (waiting, exit 1).
+  return { ...base, status: QUEUED_REASONS.includes(result.reason) ? 'queued' : 'waiting', attempts: entry?.attempts ?? (seen?.attempts ?? 0) + 1, reason: result.reason, message: result.message, fix: (FIXES[result.reason] ?? (() => 'machine outbox flush'))(name, result.message) };
 }
 
-/** Prints the result of one message; returns its exit code (0 acknowledged, 1 waiting in the outbox). */
-function printResult(ctx: CommandContext, row: ReturnType<typeof rowOf>): number {
+/** Prints the result of one message; returns its exit code (0 acknowledged or queued, 1 failed: it stays in the outbox until fixed). `warnDaemon`: say when nothing here will deliver a queued message. */
+function printResult(ctx: CommandContext, row: ReturnType<typeof rowOf>, warnDaemon = false): number {
   if (row.status === 'acked') {
     ctx.out.result(row, `[ok] ${row.peer} acknowledged ${row.topic} message ${row.id} (${row.delivery ?? 'handled'})\n`);
+    return EXIT.ok;
+  }
+  if (row.status === 'queued') {
+    const why = row.reason === 'no-answer' ? `${row.peer} did not answer in time (it may have handled the message: sending it again is safe)` : `${row.peer} is not reachable now`;
+    ctx.out.result(row, `[ok] queued: ${why}. The message ${row.id} is kept in ${appMessageOutboxFile(ctx.configDir)}; the daemon delivers it when ${row.peer} answers (\`machine outbox\` shows it)\n`);
+    if (warnDaemon && !readDaemonState(ctx.configDir).running) ctx.out.warn('queued, but the daemon is not running: it is delivered by `machine outbox flush` or when the daemon starts', 'machine daemon');
     return EXIT.ok;
   }
   if (ctx.args.json) ctx.io.stdout(`${JSON.stringify(row, null, 2)}\n`);
@@ -214,21 +256,24 @@ export async function runSend(ctx: CommandContext): Promise<number> {
     ...(lifetimeSeconds !== undefined ? { lifetimeSeconds } : {}),
     ...(args.key !== undefined ? { idempotencyKey: args.key } : {}),
   });
-  return printResult(ctx, rowOf(sender, result, sender.outbox.list().find((e) => e.id === result.id)));
+  return printResult(ctx, rowOf(sender, result, sender.outbox.list().find((e) => e.id === result.id)), true);
 }
 
 // ---- machine outbox ----
 
 const OUTBOX_FORM = '[flush] [--wake] [--json]';
 
-function outboxRows(sender: Sender): Array<MessageRow & { enqueuedAt: string; lastAttemptAt: string | null; nextAttemptAt: string | null }> {
+function outboxRows(sender: Sender): Array<MessageRow & { wake: boolean; enqueuedAt: string; lastAttemptAt: string | null; nextAttemptAt: string | null }> {
+  const wakeIds = readWake(sender.configDir);
   return sender.outbox.list().map((e) => ({
     id: e.id,
     peer: sender.nameOf(e.to),
     peerUuid: e.to,
     topic: e.topic,
     size: e.size,
-    status: 'waiting' as const,
+    // Everything in the outbox is queued: delivered when the machine answers, or removed at its expiry.
+    status: 'queued' as const,
+    wake: wakeIds.ids.has(e.id),
     attempts: e.attempts,
     expiresAt: iso(e.notAfter),
     enqueuedAt: iso(e.enqueuedAt),
@@ -246,9 +291,14 @@ export async function runOutbox(ctx: CommandContext): Promise<number> {
   if (args.wake && sub !== 'flush') return usageFail(ctx, problem('--wake only applies to `machine outbox flush`.', 'machine outbox flush --wake', 'listing the outbox sends nothing'));
   const sender = makeSender(ctx);
   if (sub === undefined) {
+    // What passed its expiry is dropped here, said plainly: a message sent every cycle (presence) is meant to expire when its target is off.
+    const expired = sender.outbox.sweep().expired.map((e) => ({ id: e.id, peer: sender.nameOf(e.to), topic: e.topic, expiredAt: iso(e.notAfter) }));
+    const live = sender.outbox.list();
+    pruneWake(ctx.configDir, new Set(live.map((e) => e.id)));
     const rows = outboxRows(sender);
-    const text = rows.length === 0 ? 'no message is waiting in the outbox\n' : `${rows.map((r) => `${r.id}  ${r.peer}  ${r.topic}  ${r.size} B  attempts ${r.attempts}  next try ${r.nextAttemptAt ?? '-'}  expires ${r.expiresAt ?? '-'}`).join('\n')}\n`;
-    ctx.out.result({ messages: rows }, text);
+    const dropped = expired.map((e) => `expired before delivery: ${e.id} ${e.peer} ${e.topic} (not acknowledged by ${e.expiredAt}; nothing to fix)\n`).join('');
+    const text = rows.length === 0 ? 'no message is waiting in the outbox\n' : `${rows.map((r) => `${r.id}  ${r.peer}  ${r.topic}  ${r.size} B  ${r.status}${r.wake ? ' wake' : ''}  attempts ${r.attempts}  next try ${r.nextAttemptAt ?? '-'}  expires ${r.expiresAt ?? '-'}`).join('\n')}\n`;
+    ctx.out.result({ messages: rows, ...(expired.length === 0 ? {} : { expired }) }, dropped + text);
     return EXIT.ok;
   }
   const before = new Map(sender.outbox.list().map((e) => [e.id, e]));

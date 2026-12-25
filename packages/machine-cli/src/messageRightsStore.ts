@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { acceptMessageRights, canonicalSignedMessageRights, verifyMessageRights, type SignedMessageRights } from '@wadeck-app/machine-core';
+import { acceptMessageRights, canonicalSignedMessageRights, canonicalize, verifyMessageRights, type Json, type SignedMessageRights } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
 // <configDir>/message-rights.json: the admin-signed manifest of which machine may send which topic to which machine, and the quorum K (distributed-mode.md step 5).
@@ -30,13 +30,18 @@ export function readMessageRights(configDir: string, adminPublicKey: string): Si
 
 /**
  * Keep a manifest: the admin signature is checked first, then the replace-newer rule (an equal or older serial changes nothing). Throws for a manifest that does not
- * verify: a widening without the admin signature never reaches the file.
+ * verify: a widening without the admin signature never reaches the file. `already-installed`: these very bytes are held; `not-newer`: another content at an equal or
+ * older serial (the caller of a RECEIVED document refuses it loudly, a replayed older manifest must never look like a success).
  */
-export function installMessageRights(configDir: string, signed: SignedMessageRights, adminPublicKey: string): { changed: boolean; reason?: 'not-newer' } {
+export function installMessageRights(configDir: string, signed: SignedMessageRights, adminPublicKey: string): { changed: boolean; reason?: 'already-installed' | 'not-newer' } {
   return withFileLock(messageRightsFile(configDir), () => {
-    const accepted = acceptMessageRights(readMessageRights(configDir, adminPublicKey), signed, { adminPublicKey });
+    const current = readMessageRights(configDir, adminPublicKey);
+    const accepted = acceptMessageRights(current, signed, { adminPublicKey });
     if (!accepted.ok) {
-      if (accepted.reason === 'not-newer') return { changed: false, reason: 'not-newer' as const };
+      if (accepted.reason === 'not-newer') {
+        const same = current !== undefined && current.signature === signed.signature && canonicalize(current.body as unknown as Json) === canonicalize(signed.body as unknown as Json);
+        return { changed: false, reason: same ? ('already-installed' as const) : ('not-newer' as const) };
+      }
       throw new Error(`message-rights manifest refused (${accepted.reason}): ${accepted.message}`);
     }
     writeFileAtomic(messageRightsFile(configDir), `${JSON.stringify({ v: 1, signed: canonicalSignedMessageRights(signed) })}\n`, 0o644);

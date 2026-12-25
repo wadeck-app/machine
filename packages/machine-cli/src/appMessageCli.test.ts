@@ -96,23 +96,28 @@ describe('machine send / outbox / inbox against a real daemon', () => {
     expect(json((await cli(b, ['inbox', '--json'])).out).messages).toHaveLength(1);
   });
 
-  it('a machine that is down: exit 1, status waiting with the cause and the fix, the message is in the outbox; `outbox flush` delivers it once the daemon is up', async () => {
+  it('a machine that is down: exit 0, status queued with the cause, the id and where it is kept, the message is in the outbox; `outbox flush` delivers it once the daemon is up', async () => {
     await allowTask();
     // Nothing listens on this address: nothing is woken (no --wake).
     const waiting = await send(['laptop', 'task', '--stdin', '--address', '127.0.0.1:1', '--json'], stdinOf('hello'));
-    expect(waiting.code).toBe(1);
+    expect(waiting.code, waiting.err).toBe(0);
     const doc = json(waiting.out);
-    expect(doc).toMatchObject({ status: 'waiting', reason: 'unreachable', peer: 'laptop', topic: 'task', attempts: 1 });
+    expect(doc).toMatchObject({ status: 'queued', reason: 'unreachable', peer: 'laptop', topic: 'task', attempts: 1 });
     expect(doc.message).toMatch(/nothing was woken/);
     expect(doc.fix).toContain('machine outbox flush');
-    expect(waiting.err).toContain('Fix: ');
+    // No daemon runs on A in this test: said, with how the message is delivered anyway.
+    expect(waiting.err).toContain('[warn] queued, but the daemon is not running: it is delivered by `machine outbox flush` or when the daemon starts');
 
     const listed = json((await cli(a, ['outbox', '--json'])).out);
     expect(listed.messages).toHaveLength(1);
-    expect(listed.messages[0]).toMatchObject({ id: doc.id, peer: 'laptop', topic: 'task', status: 'waiting', attempts: 1 });
+    expect(listed.messages[0]).toMatchObject({ id: doc.id, peer: 'laptop', topic: 'task', status: 'queued', attempts: 1 });
+    expect(listed.messages[0].nextAttemptAt).toMatch(/^\d{4}-/);
     expect(listed.messages[0].size).toBeGreaterThan(0);
     expect(listed.messages[0].expiresAt).toMatch(/^\d{4}-/);
-    expect((await cli(a, ['outbox'])).out).toContain(doc.id);
+    const plain = (await cli(a, ['outbox'])).out;
+    expect(plain).toContain(doc.id);
+    expect(plain).toContain('queued');
+    expect(plain).toContain(listed.messages[0].nextAttemptAt);
 
     // The retry delay (60 s) has not passed: nothing is due, and the answer says so.
     const early = await cli(a, ['outbox', 'flush', '--json'], undefined, { allowLoopbackPeers: true });
@@ -128,6 +133,81 @@ describe('machine send / outbox / inbox against a real daemon', () => {
     expect(json(flushed.out).results).toEqual([expect.objectContaining({ id: doc.id, status: 'acked', delivery: 'handled', peer: 'laptop' })]);
     expect(json((await cli(a, ['outbox', '--json'])).out).messages).toEqual([]);
     expect(json((await cli(b, ['inbox', '--json'])).out).messages).toHaveLength(1);
+  });
+
+  it('the text of a queued send is one [ok] line with the id and the place; with a daemon running here there is no [warn]; --json says status queued', async () => {
+    await allowTask();
+    writeFileSync(join(a, 'daemon.port.json'), `${JSON.stringify({ pid: process.pid, port: 1, peerPort: 2 })}\n`);
+    const r = await send(['laptop', 'task', '--stdin', '--address', '127.0.0.1:1'], stdinOf('x'));
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toMatch(/^\[ok\] queued: laptop is not reachable now\. The message [0-9a-f-]{36}:\S+ is kept in .*app-message-outbox\.json; the daemon delivers it when laptop answers \(\`machine outbox\` shows it\)\n$/);
+    expect(r.err).not.toContain('daemon is not running');
+  });
+
+  it('a flush of a machine that is still down is exit 0 (queued), not a failure', async () => {
+    await allowTask();
+    const q = json((await send(['laptop', 'task', '--stdin', '--address', '127.0.0.1:1', '--json'], stdinOf('x'))).out);
+    expect(q.status).toBe('queued');
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1']);
+    const later = new Date(Date.now() + 120_000);
+    const flushed = await cli(a, ['outbox', 'flush', '--json'], undefined, { allowLoopbackPeers: true, now: () => later });
+    expect(flushed.code, flushed.err).toBe(0);
+    expect(json(flushed.out)).toMatchObject({ results: [{ id: q.id, status: 'queued', reason: 'unreachable' }], waiting: 1 });
+  });
+
+  it('the daemon of the sender delivers a queued message by itself at its start, once the addressee answers; the audit line has counts, no payload', async () => {
+    await allowTask();
+    // Nothing listens: queued.
+    const queuedSend = await send(['laptop', 'task', '--stdin', '--address', '127.0.0.1:1', '--json'], stdinOf('{"secret":"s3cr3t"}'));
+    expect(queuedSend.code, queuedSend.err).toBe(0);
+    const q = json(queuedSend.out);
+    expect(q.status).toBe('queued');
+    // The last try was two minutes ago (the start flush leaves a message tried less than 30 s ago to the retry schedule).
+    const outboxFile = join(a, 'app-message-outbox.json');
+    const state = JSON.parse(readFileSync(outboxFile, 'utf8'));
+    for (const e of Object.values(state.entries) as Array<{ lastAttemptAt: number }>) e.lastAttemptAt -= 120;
+    writeFileSync(outboxFile, JSON.stringify(state));
+    const daemonB = await startB();
+    expect((await cli(a, ['peer', 'connect', 'laptop', '--address', `127.0.0.1:${daemonB.peerPort}`])).code).toBe(0);
+    const lines: string[] = [];
+    const daemonA = await startMachineDaemon(a, { port: 0, version: 'e2e', peerPort: 0, peerHost: '127.0.0.1', advertise: [], inbox: { timer: idleTimer }, outbox: { timer: idleTimer }, notices: { allowLocal: true }, log: (l) => void lines.push(l) });
+    stoppers.push(daemonA.stop);
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      const listed = await cli(a, ["outbox", "--json"]);
+      if (listed.out === "") throw new Error(`outbox failed: ${listed.err}`);
+      if (json(listed.out).messages.length === 0) break;
+      if (Date.now() > deadline) throw new Error(`the daemon did not deliver the queued message within 15 s; its log: ${lines.join(' | ')}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    expect(json((await cli(b, ['inbox', '--json'])).out).messages).toHaveLength(1);
+    const audit = readFileSync(join(a, 'audit.log'), 'utf8');
+    expect(audit).toContain('app-message-flush');
+    expect(audit).not.toContain('s3cr3t');
+  });
+
+  it('without --wake a message is queued with wake false (listed by `outbox`): the daemon never wakes anything for it; --no-wake is still refused here', async () => {
+    await allowTask();
+    const quiet = json((await send(['laptop', 'presence', '--stdin', '--lifetime', '150s', '--address', '127.0.0.1:1', '--json'], stdinOf('{}'))).out);
+    expect(quiet).toMatchObject({ status: 'queued', wake: false });
+    const listed = json((await cli(a, ['outbox', '--json'])).out).messages;
+    expect(listed.find((m: any) => m.id === quiet.id)).toMatchObject({ wake: false });
+    expect((await cli(a, ['outbox'])).out).not.toMatch(/queued wake/);
+    const noWake = await send(['laptop', 'task', '--stdin', '--no-wake'], stdinOf('{}'));
+    expect(noWake.code).toBe(2);
+    expect(json((await cli(a, ['outbox', '--json'])).out).messages).toHaveLength(1);
+  });
+
+  it('a message past its lifetime is dropped by `outbox` with one plain line (not an error)', async () => {
+    await allowTask();
+    const q = json((await send(['laptop', 'presence', '--stdin', '--lifetime', '150s', '--address', '127.0.0.1:1', '--json'], stdinOf('{}'))).out);
+    const later = new Date(Date.now() + 400_000);
+    const text = await cli(a, ['outbox'], undefined, { now: () => later });
+    expect(text.code, text.err).toBe(0);
+    expect(text.out).toContain(`expired before delivery: ${q.id} `);
+    expect(text.out).toContain('no message is waiting in the outbox');
+    const doc = json((await cli(a, ['outbox', '--json'], undefined, { now: () => later })).out);
+    expect(doc.messages).toEqual([]);
   });
 
   it('a topic the admin did not allow stays waiting with the exact admin command as the Fix', async () => {

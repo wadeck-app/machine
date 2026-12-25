@@ -175,18 +175,27 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      --key <k>: the same key from this machine is the same message id, so a resend after a crash is a duplicate the addressee
                                      acknowledges without handling it again; without a key every send is a new message. --wake: when the addressee cannot be
                                      reached, wake it as machine run --wake does (needs machine peer connect <machine> --wake-mac); it is OFF by default,
-                                     a sleeping machine is said, not woken.
-                                     Exit 0: acknowledged. Exit 1: NOT acknowledged yet (the cause and the Fix are on stderr, the message waits in the outbox: do
-                                     not send it again, machine outbox flush does). Exit 2: usage (nothing was queued). Exit 3: unknown machine.
-                                     --json: one document on stdout for acknowledged and waiting alike: {"id","peer","peerUuid","topic","size","status":"acked"|"waiting",
-                                     "attempts","expiresAt", and "delivery":"handled"|"duplicate" when acked, "reason","message","fix" when waiting}.
+                                     a sleeping machine is said, not woken. --wake is also kept with the message: only a
+                                     message sent with --wake may make the daemon wake its addressee when it delivers it LATER (needs a wake setup:
+                                     machine peer connect --wake-mac); without it nothing is ever woken for that message. For what is sent every cycle (a presence
+                                     signal) send WITHOUT --wake and with a short --lifetime (e.g. 150s): if the machine is off the message expires, said as a plain
+                                     line by machine outbox, never an error. The mark is stored in app-message-wake.json beside the outbox.
+                                     Exit 0: acknowledged, or QUEUED (the machine is off, unreachable or did not answer: one line says where the message is kept; the
+                                     running daemon delivers it when the machine answers, at its start, after a sleep, on a network change and on the retry schedule;
+                                     a [warn] says when no daemon runs here: machine outbox flush delivers it then). Exit 1: FAILED (not allowed, refused, no handler,
+                                     bad answer: the cause and the Fix are on stderr, the message stays in the outbox: do not send it again, machine outbox flush does
+                                     once fixed). Exit 2: usage (nothing was queued). Exit 3: unknown machine.
+                                     --json: one document on stdout for acknowledged, queued and failed alike: {"id","peer","peerUuid","topic","size","status":"acked"|"queued"|"waiting",
+                                     "attempts","expiresAt", and "delivery":"handled"|"duplicate" when acked, "reason","message","fix" when queued or waiting (waiting = failed)}.
 `,
   'outbox': `  outbox [flush] [--wake] [--json]
-                                     the messages sent from this machine and not acknowledged yet. --json: {"messages":[{"id","peer","peerUuid","topic","size","status":"waiting",
+                                     the messages sent from this machine and not acknowledged yet, with their state (queued, wake when sent with --wake) and the time of the next try; a message
+                                     past its expiry is dropped here with one line "expired before delivery: <id> ..." (--json: "expired":[...]). --json: {"messages":[{"id","peer","peerUuid","topic","size","status":"queued","wake":true|false,
                                      "attempts","expiresAt","enqueuedAt","lastAttemptAt","nextAttemptAt"}]}; size is the bytes of the signed message.
                                      flush: sends again what is due (60 s after the last try, then 2 min, 4 min, up to 1 h; a message past its expiry is removed and audited).
-                                     --json: {"results":[<the document of send>],"waiting":<messages still in the outbox>}. Exit 0 when nothing failed, 1 when a message is
-                                     still waiting. --wake is OFF by default, as for send.
+                                     --json: {"results":[<the document of send>],"waiting":<messages still in the outbox>}. Exit 0 when nothing failed (a machine that still
+                                     does not answer stays queued), 1 when a message failed (the Fix is on stderr). The daemon runs the same flush by itself (see send).
+                                     --wake is OFF by default, as for send.
 `,
   'inbox': `  inbox [--topic <topic>] [--json] | ack <id>
                                      the application messages received from other machines (app-inbox.json; the senders were acknowledged when they were stored).

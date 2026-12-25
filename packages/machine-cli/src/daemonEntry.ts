@@ -46,7 +46,12 @@ import type { ReachabilityProbe } from './reachabilityProbe.js';
 import { makeCarryConnect, makeNoticeConnect, makeNoticeRecipients, makeNoticeStoreDeps } from './noticeWiring.js';
 import { makeAllowSetStore } from './allowSetsStore.js';
 import { makeAppMessageDeps } from './appMessageDeps.js';
-import { AppMessageHandlers, taskInboxHandler } from './appMessageHandlers.js';
+import { APP_INBOX_TOPICS, AppMessageHandlers, taskInboxHandler } from './appMessageHandlers.js';
+import { appMessageOutboxFile } from './appMessageOutbox.js';
+import { createWakeForDelivery } from './wakeForDelivery.js';
+import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from './outboxFlusher.js';
+import { reloadingOutbox } from './outboxShared.js';
+import { pruneWake, readWake } from './outboxWake.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
@@ -96,6 +101,8 @@ export interface DaemonStart {
   exec?: Pick<PeerServiceDeps, 'run' | 'timeoutMs' | 'maxOutputBytes'>;
   /** Tests only: replaces the registration of the module with app-core (the default one writes into the real app-core folder). */
   register?: (options: RegisterOnStartOptions) => Promise<unknown>;
+  /** The automatic flush of the app-message outbox (outboxFlusher.ts). Always on; the fields are tests only, except `wakeForDelivery` (asked to wake a machine that does not answer before the flush dials it; NONE by default: nothing is woken). */
+  outbox?: { timer?: CarryFileTimer; connect?: (peer: PeerToReach) => Promise<PeerSession>; interfaces?: () => string; wakeForDelivery?: WakeForDelivery };
 }
 
 export interface RunningDaemon {
@@ -135,6 +142,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let updateCheck: { stop: () => void } | undefined;
   // The carriers (carry.json, the scheduler, the round client): stopped and flushed at stop.
   let carryRuntime: CarryRuntime | undefined;
+  // The automatic flush of the app-message outbox: stopped at stop.
+  let outboxFlusher: OutboxFlusher | undefined;
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
@@ -168,6 +177,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         reachability?.stop();
         inbox?.stop();
         carryRuntime?.stop();
+        outboxFlusher?.stop();
         listener?.close();
         lastUse?.close();
         removeDaemonPortFile(configDir, process.pid);
@@ -372,7 +382,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     });
     // Direct app-messages (distributed-mode.md step 6): handlers are registered by code, here only the `task` stub that keeps the message in app-inbox.json.
     const appHandlers = new AppMessageHandlers();
-    appHandlers.register('task', taskInboxHandler(configDir, now));
+    // Wrapper topics (task, flow, worker presence): every one keeps the message in app-inbox.json for `machine inbox --topic <t>`; a topic without a handler is refused `no-handler`.
+    for (const topic of APP_INBOX_TOPICS) appHandlers.register(topic, taskInboxHandler(configDir, now));
     // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
     const appMessages = makeAppMessageDeps({
       configDir,
@@ -388,7 +399,14 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         appMessages,
         onUnknownPeer: (info) => introduction?.onUnknownPeer(info),
         onRegisteredKnock: (info) => introduction?.onRegisteredKnock(info),
-        directory: { lookup: (key) => network().directory.lookup(key) },
+        // A registered peer that connects or speaks is a contact trigger of the outbox flusher (rate limited per peer, nothing is dialed unless a message waits for it).
+        directory: {
+          lookup: (key) => {
+            const peer = network().directory.lookup(key);
+            if (peer !== undefined) outboxFlusher?.onPeerContact(peer.peerId);
+            return peer;
+          },
+        },
         policy: () => network().policy,
         policyMode: () => network().policyMode,
         usage,
@@ -458,10 +476,48 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       });
       if (options.discovery.pollMs !== 0) discovery.start();
     }
+    // The outbox of app-messages is flushed on contact triggers only (start, sleep, network change, a connecting peer) and on its retry schedule; never otherwise.
+    {
+      const connectPeer = options.outbox?.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true);
+      outboxFlusher = createOutboxFlusher({
+        senderDeps: () => ({
+          self: { uuid: self.uuid, privateKeyPkcs8: self.identity.privateKeyPkcs8 },
+          outbox: reloadingOutbox(appMessageOutboxFile(configDir), { now, audit: { write: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }) } }),
+          now,
+          peer: (uuid) => {
+            const p = network().directory.find(uuid);
+            return p === undefined ? undefined : { name: p.name, identityPublicKey: p.identityPublicKey };
+          },
+          connect: async (uuid) => {
+            const p = network().directory.find(uuid);
+            if (p === undefined) throw new Error(`machine ${uuid} is not registered on this machine`);
+            return connectPeer(p);
+          },
+        }),
+        // Only a message sent with --wake reaches wakeForDelivery.
+        wakeIds: () => readWake(configDir),
+        afterFlush: (live) => pruneWake(configDir, live),
+        nowMs: () => Date.now(),
+        timer: options.outbox?.timer ?? {
+          set: (fn, ms) => {
+            const handle = setTimeout(fn, ms);
+            handle.unref();
+            return handle;
+          },
+          clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+        },
+        interfaces: options.outbox?.interfaces ?? (() => interfaceSignature(networkInterfaces() as never)),
+        log,
+        audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+        // The real wake (D-K5b: only for a message sent with --wake, rate-limited by wakeRatePerHour, audited); tests inject a fake.
+        wakeForDelivery: options.outbox?.wakeForDelivery ?? createWakeForDelivery({ configDir, refreshPeer: (uuid) => started().refreshPeer(uuid) }),
+      });
+    }
     // Last step: the file means "everything is up". A failure here stops the daemon (below) instead of leaving it half alive.
     writeDaemonPortFile(configDir, { pid: process.pid, port: handle.port, peerPort: listener.port });
     // The listener accepts connections: the carriers may call their peers now (the first round of the start, and the barrier of the runs).
     carryRuntime?.start();
+    outboxFlusher?.start();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
     updateCheck = startUpdates(configDir, options.version, options.updates, log);
     // The admin page module is offered to app-core after the daemon is up. Never awaited, never a stop: a failure is a log line.

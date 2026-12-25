@@ -17,6 +17,7 @@ import {
   type Json,
   type SignedAliases,
   type SignedDocument,
+  type SignedMessageRights,
   type SignedNoticeRecipients,
   type SignedPolicy,
   type SignedPolicyOp,
@@ -30,6 +31,7 @@ import { NotInitializedError } from './errors.js';
 import { isNoRelayClient, noRelayClient } from './noRelayClient.js';
 import { exportMachineInfo, loadNetwork, revocationState, signAndInstallRevocation, trustedRegistrations, untoldPeers } from './network.js';
 import { readAliasesList } from './aliasesStore.js';
+import { readMessageRights } from './messageRightsStore.js';
 import { recordNoticeSent } from './noticeRecipientsSent.js';
 import { signNoticeRecipientsFor } from './noticeRecipientsStore.js';
 import { createRelayClient, RelayError, type RelayClient } from './relayClient.js';
@@ -291,7 +293,7 @@ function peerDocument(sender: Sender, to: SignedRegistration, about: SignedRegis
  * Tell every other trusted peer of this admin about `subjectUuid`, and tell the subject about each of them, with ONE fresh pair
  * secret per pair (derived from the admin key, so a retry seals the same secret). The admin's own pair secrets are never handed on.
  */
-export async function distributeMachine(configDir: string, subjectUuid: string, sender: Sender, options: { /** Also send the stored network aliases to the subject (decision 116). Default true; a rename passes false (the machine already holds them). */ aliases?: boolean } = {}): Promise<DistributionReport> {
+export async function distributeMachine(configDir: string, subjectUuid: string, sender: Sender, options: { /** Also send the stored network aliases and message rights to the subject (decision 116, distributed-mode.md step 6). Default true; a rename passes false (the machine already holds them). */ aliases?: boolean } = {}): Promise<DistributionReport> {
   const report = emptyReport();
   const registrations = trustedRegistrations(configDir, sender.now());
   const subject = registrations.find((r) => r.body.uuid === subjectUuid);
@@ -312,6 +314,9 @@ export async function distributeMachine(configDir: string, subjectUuid: string, 
   }
   if (!report.aborted && options.aliases !== false) {
     await sendStoredAliases(configDir, sender, report, subject);
+  }
+  if (!report.aborted && options.aliases !== false) {
+    await sendStoredMessageRights(configDir, sender, report, subject);
   }
   return report;
 }
@@ -596,6 +601,58 @@ export async function distributeAliases(configDir: string, signed: SignedAliases
   for (const target of targets) {
     const to = { uuid: target.body.uuid, name: target.body.name };
     const next = await put(sender, report, to, 'aliases', () => aliasesDocument(sender, signed, target));
+    if (!next) break;
+  }
+  return report;
+}
+
+/** The command that sends the stored message rights again (to one machine) after a failed or partial sending: `distribute` sends the stored manifest with the rest. */
+export const RETRY_MESSAGE_RIGHTS = 'machine admin distribute <machine>';
+
+/**
+ * The message-rights manifest (distributed-mode.md step 6, hard rules 3 and 4): the admin-signed manifest sealed to one machine. The id comes from the manifest
+ * (addressee, serial, signature): sending the same manifest again is idempotent (the relay answers `id_conflict`, counted as already there). A receiver installs it
+ * only when the pinned admin key signed it and its serial is higher than the held one.
+ */
+function messageRightsDocument(sender: Sender, signed: SignedMessageRights, target: SignedRegistration): SignedDocument {
+  const now = sender.now();
+  return buildDocument(
+    {
+      kind: 'message-rights',
+      to: target.body.uuid,
+      id: documentId(`v2:message-rights:${target.body.uuid}:${signed.body.serial}:${signed.signature}`),
+      issuedAt: now,
+      expiresAt: now + DOCUMENT_RETENTION_SECONDS,
+      payload: signed as unknown as Json,
+      recipientIdentityPublicKey: target.body.identityPublicKey,
+    },
+    sender.adminPrivateKeyPkcs8,
+  );
+}
+
+/** The STORED manifest, sealed to `subject` (an approval, `machine admin distribute <machine>`): it signs and changes nothing. No stored manifest: nothing to send. An unreadable one is a failure line with the file and the fix. */
+async function sendStoredMessageRights(configDir: string, sender: Sender, report: DistributionReport, subject: SignedRegistration): Promise<void> {
+  if (sender.adminUuid === subject.body.uuid) return;
+  let signed: SignedMessageRights | undefined;
+  try {
+    signed = readMessageRights(configDir, readAdminPin(configDir).adminPublicKey);
+  } catch (e) {
+    report.failures.push({ toUuid: subject.body.uuid, toName: subject.body.name, kind: 'message-rights', id: undefined, message: `the message rights could not be sent to "${subject.body.name}": ${(e as Error).message}` });
+    return;
+  }
+  if (signed === undefined) return;
+  const manifest = signed;
+  await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'message-rights', () => messageRightsDocument(sender, manifest, subject));
+}
+
+/** Every trusted machine except this admin machine (it holds the file) gets the signed manifest: directly first, then through the relay inbox. */
+export async function distributeMessageRights(configDir: string, signed: SignedMessageRights, sender: Sender): Promise<DistributionReport> {
+  const report = emptyReport();
+  const targets = trustedRegistrations(configDir, sender.now()).filter((r) => r.body.uuid !== sender.adminUuid);
+  report.machines = targets.length;
+  sender.onPlan?.(targets.map((r) => r.body.name));
+  for (const target of targets) {
+    const next = await put(sender, report, { uuid: target.body.uuid, name: target.body.name }, 'message-rights', () => messageRightsDocument(sender, signed, target));
     if (!next) break;
   }
   return report;

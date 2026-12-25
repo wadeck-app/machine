@@ -9,6 +9,7 @@ import { baseHolds, composeCheck, writeAdmitCtx } from './policyWrites.js';
 import { admitWriteOp, type WriteOpAdmission } from './writeAdmit.js';
 import { installAliases } from './aliasesStore.js';
 import { installNoticeRecipients } from './noticeRecipientsStore.js';
+import { installMessageRights, readMessageRights } from './messageRightsStore.js';
 import { installSelfRegistration } from './selfRegistration.js';
 
 // The ONE place where a document of the admin is verified and applied on the machine it is addressed to (distribution.md). The relay inbox
@@ -21,7 +22,7 @@ import { installSelfRegistration } from './selfRegistration.js';
 export const safe = (text: string, max = 300): string => text.replace(/[^\x20-\x7e]/g, '?').slice(0, max);
 
 /** Failures of the installation validators that are verdicts on the document (permanent), as opposed to trouble of this machine. */
-const REFUSAL = /^(this machine does not trust that registration|registration refused \(|the bundle's pair secret is invalid|policy refused \(|notice-recipients list refused \(|aliases list refused \(|revocation refused \(|admin key copy refused \()/;
+const REFUSAL = /^(this machine does not trust that registration|registration refused \(|the bundle's pair secret is invalid|policy refused \(|notice-recipients list refused \(|aliases list refused \(|message-rights manifest refused \(|revocation refused \(|admin key copy refused \()/;
 
 export type ApplyResult =
   /** The document is applied now, or it changed nothing because that very content was already in force. */
@@ -105,6 +106,22 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       // Labels only (decision 116): they change what a reference means here, never a right. The replace-newer rule keeps an older list out.
       const installed = installAliases(o.configDir, verified.aliases, readAdminPin(o.configDir).adminPublicKey);
       return installed.changed ? {} : { reason: 'already-installed' };
+    }
+    if (verified.kind === 'message-rights') {
+      // Who may send which topic to whom, and K (hard rules 3 and 4): the pinned admin signature is checked first by the installer, then the replace-newer rule. An older or
+      // equal serial with other content is a replay: refused loudly, never reported as a success. The audit line names the serial and counts only, never a machine or a topic.
+      const adminPublicKey = readAdminPin(o.configDir).adminPublicKey;
+      const incoming = verified.messageRights;
+      const installed = installMessageRights(o.configDir, incoming, adminPublicKey);
+      if (installed.changed) {
+        o.audit?.({ event: 'message-rights-installed', id: verified.body.id, serial: incoming.body.serial, k: incoming.body.k, entries: incoming.body.rights.length });
+        return {};
+      }
+      if (installed.reason === 'already-installed') return { reason: 'already-installed' };
+      const heldSerial = readMessageRights(o.configDir, adminPublicKey)?.body.serial;
+      throw new Error(
+        `message-rights manifest refused (not-newer): serial ${incoming.body.serial} does not replace the held serial ${String(heldSerial)}: only a higher serial replaces it, so an older or replayed manifest is never installed. If this one is the intended manifest, run \`machine admin message-rights k <n>\` on the admin machine to sign a newer one`,
+      );
     }
     if (verified.kind === 'self-registration') {
       // The admin renamed THIS machine (decision 114): only its name changes, never its key or uuid.
