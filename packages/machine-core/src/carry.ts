@@ -65,7 +65,7 @@ export type CarriedCheck =
 
 /** What an envelope check gives the store (carriers.md D-C22): the document kind is any string, so a kind of another module (a task, a queue event) can be held. */
 export type CarryEnvelopeCheck =
-  | { ok: true; kind: string; to: string; id: string; issuedAt: number; expiresAt: number; size: number }
+  | { ok: true; kind: string; to: string; id: string; issuedAt: number; expiresAt: number; size: number; origin?: string }
   | { ok: false; reason: string; message: string };
 
 /** Which kinds the store keeps (carriers.md D-C8, D-C12). */
@@ -74,6 +74,11 @@ export interface CarryKindRules {
   protected?: readonly string[];
   /** Refused with `not-carried` (D-C8). Default: `admin-key-copy`. */
   notCarried?: readonly string[];
+  /**
+   * Evicted before every other unprotected kind (a kind any machine may send, such as `app-message`): it never pushes out an admin document, and a new
+   * one into a store full of other documents is refused `quota`. Default: none.
+   */
+  expendable?: readonly string[];
 }
 
 export const CARRY_PROTECTED_KINDS: readonly string[] = ['revocation', 'policy-op'];
@@ -84,6 +89,8 @@ export interface CarryCaps {
   perAddressee?: number;
   documents?: number;
   bytes?: number;
+  /** Documents kept per ORIGIN (the envelope check names it, kinds signed by a machine): over it the new one is refused `origin-quota`, nothing is evicted. Default: no limit. */
+  perOrigin?: number;
 }
 
 /**
@@ -131,6 +138,7 @@ interface Held {
   to: string;
   id: string;
   kind: string;
+  origin?: string;
   issuedAt: number;
   expiresAt: number;
   size: number;
@@ -168,6 +176,8 @@ export class CarryStore {
 
   private readonly protectedKinds: ReadonlySet<string>;
   private readonly notCarried: ReadonlySet<string>;
+  private readonly expendable: ReadonlySet<string>;
+  private readonly perOrigin: number | undefined;
   private readonly perAddressee: number;
   private readonly maxDocuments: number;
   private readonly maxBytes: number;
@@ -175,13 +185,16 @@ export class CarryStore {
   constructor(private readonly options: CarryStoreOptions) {
     this.protectedKinds = new Set(options.kindRules?.protected ?? CARRY_PROTECTED_KINDS);
     this.notCarried = new Set(options.kindRules?.notCarried ?? CARRY_NOT_CARRIED_KINDS);
+    this.expendable = new Set(options.kindRules?.expendable ?? []);
+    this.perOrigin = options.caps?.perOrigin;
     this.perAddressee = options.caps?.perAddressee ?? CARRY_MAX_PER_ADDRESSEE;
     this.maxDocuments = options.caps?.documents ?? CARRY_MAX_DOCUMENTS;
     this.maxBytes = options.caps?.bytes ?? CARRY_MAX_BYTES;
   }
 
   put(document: unknown, ctx: CarryContext): CarryPutResult {
-    const checked = (this.options.verifyEnvelope ?? checkCarriedDocument)(document, ctx);
+    const verify: (document: unknown, ctx: CarryContext) => CarryEnvelopeCheck = this.options.verifyEnvelope ?? checkCarriedDocument;
+    const checked = verify(document, ctx);
     if (!checked.ok) return { status: 'refused', reason: checked.reason, message: checked.message };
     const { id, to, kind } = checked;
     if (this.notCarried.has(kind)) {
@@ -201,7 +214,14 @@ export class CarryStore {
       if (existing.fingerprint === fingerprint) return { status: 'duplicate', id, to, kind };
       return { status: 'refused', reason: 'id-conflict', message: `document id ${id} is already held with different bytes: one of the two is not what the admin signed, the first copy is kept` };
     }
-    this.held.set(id, { document: signed, to, id, kind, issuedAt: checked.issuedAt, expiresAt: checked.expiresAt, size: checked.size, fingerprint });
+    if (this.perOrigin !== undefined && checked.origin !== undefined && this.countOfOrigin(checked.origin) >= this.perOrigin) {
+      return {
+        status: 'refused',
+        reason: 'origin-quota',
+        message: `document ${id} was not kept: this carrier already holds ${this.perOrigin} documents from machine ${checked.origin} (the per-origin limit, so one machine cannot fill the carrier). They leave when their addressees acknowledge them or they expire: the sender keeps it in its outbox and retries, or another carrier takes it`,
+      };
+    }
+    this.held.set(id, { document: signed, to, id, kind, ...(checked.origin === undefined ? {} : { origin: checked.origin }), issuedAt: checked.issuedAt, expiresAt: checked.expiresAt, size: checked.size, fingerprint });
     this.totalBytes += checked.size;
     while (this.countOf(to) > this.perAddressee) {
       const outcome = this.evictOne([...this.held.values()].filter((h) => h.to === to), id);
@@ -228,11 +248,14 @@ export class CarryStore {
    * protected) is removed without being remembered. `other`: an older document went.
    */
   private evictOne(candidates: Held[], freshId: string, unknownFirst = false): 'fresh' | 'protected' | 'other' {
-    const unprotected = candidates.filter((h) => !this.protectedKinds.has(h.kind));
-    if (unprotected.length === 0) {
+    const nonProtected = candidates.filter((h) => !this.protectedKinds.has(h.kind));
+    if (nonProtected.length === 0) {
       this.remove(freshId);
       return 'protected';
     }
+    // Expendable kinds go before the other unprotected ones.
+    const expendable = nonProtected.filter((h) => this.expendable.has(h.kind));
+    const unprotected = expendable.length > 0 ? expendable : nonProtected;
     const unknown = unknownFirst ? unprotected.filter((h) => !this.options.isKnownAddressee(h.to)) : [];
     const pool = unknown.length > 0 ? unknown : unprotected;
     const victim = pool.reduce((a, b) => (b.issuedAt < a.issuedAt || (b.issuedAt === a.issuedAt && b.id < a.id) ? b : a));
@@ -383,6 +406,12 @@ export class CarryStore {
   private countOf(to: string): number {
     let n = 0;
     for (const h of this.held.values()) if (h.to === to) n += 1;
+    return n;
+  }
+
+  private countOfOrigin(origin: string): number {
+    let n = 0;
+    for (const h of this.held.values()) if (h.origin === origin) n += 1;
     return n;
   }
 
