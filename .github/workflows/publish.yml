@@ -235,7 +235,8 @@ jobs:
     # app-core folder, home). Skipped when publish did not run. The scripts are the shared ones of @wadeck-app/shared-cli (ci/verify/README.md); what is specific to machine is in packages/machine-cli/ci/scripts/verify-hooks.sh (see its header to run them locally).
     verify-install:
         needs: [publish]
-        if: ${{ !cancelled() && needs.publish.result == 'success' }}
+        # Turned off by the user (2026-12-25, speed): post-publish check, not needed to publish. Restore the previous condition to run it.
+        if: ${{ false }}
         runs-on: ubuntu-latest
         # TODO(user): the duration of this job per OS is not measured yet (it retries while the registry indexes the new version); adjust after the first runs.
         timeout-minutes: 20
@@ -275,7 +276,8 @@ jobs:
     # A separate job from verify-install so that one failure does not hide the other. Skipped, with a log line, on the first publication.
     verify-update:
         needs: [publish]
-        if: ${{ !cancelled() && needs.publish.result == 'success' }}
+        # Turned off by the user (2026-12-25, speed): post-publish check, not needed to publish. Restore the previous condition to run it.
+        if: ${{ false }}
         runs-on: ubuntu-latest
         # TODO(user): the duration of this job per OS is not measured yet; adjust after the first runs.
         timeout-minutes: 20

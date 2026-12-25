@@ -5,15 +5,9 @@ name: Cross-OS (advisory)
 #   - push to main, pull request, manual dispatch: the tests on Windows and macOS.
 #   - end of a successful publish (workflow_run): the packed smoke on macOS, then the install and update checks from the registry on
 #     Windows and macOS.
+# Turned off by the user (2026-12-25, speed): manual dispatch only. Restore push, pull_request and workflow_run to run it again.
 on:
-    push:
-        branches: [main]
-    pull_request:
     workflow_dispatch:
-    workflow_run:
-        workflows: ['CI / Publish']
-        types: [completed]
-        branches: [main]
 
 permissions:
     contents: read

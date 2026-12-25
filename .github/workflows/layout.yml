@@ -3,8 +3,8 @@ name: Layout check
 # UNTESTED: never run. Real-browser check of the table layout (scripts/check-layout.mjs, 1280 and 1024 px), see CLAUDE.md.
 # The browser tool (agent-browser + its Chrome) is installed ON THE RUNNER ONLY, never on a developer machine (decision D-review-2026-12-05, #190).
 # Separate from publish.yml on purpose: it never gates the publish job. continue-on-error stays true until a first green run proves the steps.
+# Turned off by the user (2026-12-25, speed): manual dispatch only. Restore pull_request to run it on pull requests again.
 on:
-    pull_request:
     workflow_dispatch:
 
 permissions:
