@@ -26,6 +26,7 @@ export const PARITY: Record<string, Parity> = {
   'send': { kind: 'planned', item: 'distributed-mode.md step 7', reason: 'the CLI surface the task, queue and flow wrappers call (direct message to one machine, no quorum); no page decides yet whether the app shows or sends messages' },
   'outbox': { kind: 'planned', item: 'distributed-mode.md step 7', reason: 'lists and flushes the messages waiting for an ack; a page view of the outbox is not specified yet' },
   'inbox': { kind: 'planned', item: 'distributed-mode.md step 7', reason: 'lists and removes the messages received from other machines (a local file); a page view of the inbox is not specified yet' },
+  'distribute': { kind: 'planned', item: 'ordered-log demo (wrapper-contract.md)', reason: 'submits commands to the ordered log and lists the replicated demo notes; no page decides yet whether the app shows them' },
   'run-defaults': { kind: 'planned', item: UNASSIGNED, reason: 'a local setting of how `machine run` waits, only meaningful with `run` in the page (P3.5)' },
   'carry': { kind: 'cli-only', reason: 'a LOCAL owner switch of this machine (hold documents for other machines on/off, exclude a machine as carrier): like hold-limits, no spec item decides a page edits it (carriers.md D-C10); the status row is shown by `status`' },
   'hold-limits': { kind: 'planned', item: UNASSIGNED, reason: 'a local owner setting of how many requests this machine holds; no spec item decides if the page edits it' },

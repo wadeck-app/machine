@@ -178,7 +178,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   // Direct app-messages (distributed-mode.md step 7): the flags of `send`, `outbox` and `inbox` belong to them alone.
   const sendFlag: Array<[string, unknown, string]> = [['--file', args.file, 'machine send <machine> <topic> --file <path>'], ['--key', args.key, 'machine send <machine> <topic> --stdin --key <idempotency-key>'], ['--lifetime', args.lifetime, 'machine send <machine> <topic> --stdin --lifetime 2h']];
   const sendUsed = sendFlag.find(([, v]) => v !== undefined);
-  if (sendUsed !== undefined && command !== 'send') return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
+  // MACH-274: `machine admin message-rights set --file <json>` also takes --file.
+  const messageRightsSet = command === 'admin' && rest[0] === 'message-rights' && rest[1] === 'set';
+  if (sendUsed !== undefined && command !== 'send' && !(messageRightsSet && sendUsed[0] === '--file')) return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
   if (args.topic !== undefined && command !== 'inbox') return p('--topic only applies to `machine inbox`.', `machine inbox --topic ${args.topic}`, 'it lists the messages of one topic');
   if (args.noWake && (command === 'send' || command === 'outbox')) return p(`--no-wake is not needed on \`machine ${command}\`: it never wakes a machine unless you add --wake.`, `machine ${command === 'send' ? 'send <machine> <topic> --stdin' : 'outbox flush'}`);
   if (args.wake && args.noWake) {

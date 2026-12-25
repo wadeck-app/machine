@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   TOPIC_PATTERN,
   applyMessageRight,
@@ -7,6 +8,7 @@ import {
   resolveMachineRef,
   signMessageRights,
   type MessageRightsBody,
+  type MessageRightsEntry,
   type SignedMessageRights,
 } from '@wadeck-app/machine-core';
 import { readAdminPin, type Prompt } from './admin.js';
@@ -27,7 +29,9 @@ import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 export type MessageRightsAction =
   | { kind: 'list' }
   | { kind: 'allow' | 'remove'; topic: string; origin: string; receiver: string }
-  | { kind: 'k'; k: number };
+  | { kind: 'k'; k: number }
+  /** MACH-274: the whole target manifest from a JSON file, one signature. */
+  | { kind: 'set'; file: string };
 
 export interface MessageRightsOptions {
   action: MessageRightsAction;
@@ -92,6 +96,46 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
     if (!check.ok) throw new Error(`${check.cause}. Fix: ${check.fix}`);
     k = o.action.k;
     summary = `K = ${k}`;
+  } else if (o.action.kind === 'set') {
+    // MACH-274: the file is the COMPLETE target (K and rights). Everything is validated before the passphrase is asked: a refusal signs nothing.
+    const { file } = o.action;
+    const target = parseManifestFile(file);
+    const check = quorumK({ k: target.k } as MessageRightsBody, networkSize);
+    if (!check.ok) throw new Error(`${file}: ${check.cause}. Fix: ${check.fix}, or edit "k" in the file`);
+    let next: MessageRightsEntry[] = [];
+    const seen = new Set<string>();
+    target.rights.forEach((r, i) => {
+      let from: { uuid: string; name: string };
+      let to: { uuid: string; name: string };
+      try {
+        from = resolveMachine(configDir, r.from, now, self);
+        to = resolveMachine(configDir, r.to, now, self);
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) throw new UnresolvedReferenceError(`${file}: rights[${i}]: ${e.message}`);
+        throw e;
+      }
+      names.set(from.uuid, from.name);
+      names.set(to.uuid, to.name);
+      const id = `${from.uuid}\n${to.uuid}\n${r.topic}`;
+      if (seen.has(id)) throw new Error(`${file}: rights[${i}] is a duplicate: ${from.name} -> ${to.name}: ${r.topic} is listed twice (names and aliases of one machine count as the same). Fix: keep one line for it`);
+      seen.add(id);
+      next = applyMessageRight(next, { kind: 'allow', receiver: to.uuid, origin: from.uuid, topic: r.topic });
+    });
+    const before = flattenRights(rights);
+    const after = flattenRights(next);
+    const diff = [
+      ...[...after].filter((x) => !before.has(x)).sort().map((x) => `  + ${rightLine(x, names, nameOf)}`),
+      ...[...before].filter((x) => !after.has(x)).sort().map((x) => `  - ${rightLine(x, names, nameOf)}`),
+    ];
+    if (k !== target.k) diff.unshift(`  K: ${k ?? '(none)'} -> ${target.k}`);
+    if (diff.length === 0 && current !== undefined) {
+      return { out: `nothing changed: ${file} is already the signed state; nothing was signed\n` };
+    }
+    o.say(`Changes to sign (${file}):\n${diff.join('\n')}\n`);
+    k = target.k;
+    rights = next;
+    const count = seen.size;
+    summary = `message rights set from ${file}: ${count} ${count === 1 ? 'right' : 'rights'}, K = ${k}`;
   } else {
     if (k === undefined) throw new Error(`no K is set yet: choose the quorum of task claims first with \`machine admin message-rights k <1..${networkSize}>\` (${networkSize} machines in this network), then allow the right`);
     if (!TOPIC_PATTERN.test(o.action.topic)) throw new Error(`topic ${JSON.stringify(o.action.topic)} is not valid: it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
@@ -130,6 +174,52 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   // The command must fail (exit code, stderr) when a machine could not be told, with the signed state said first.
   if (formatted.failed) throw new Error(`${head}${formatted.out}${formatted.err}`.trimEnd());
   return { out: `${head}${formatted.out}`, signed, distribution: { report, formatted } };
+}
+
+const flattenRights = (rights: readonly MessageRightsEntry[]): Set<string> => new Set(rights.flatMap((e) => e.topics.map((t) => `${e.origin}\n${e.receiver}\n${t}`)));
+const rightLine = (flat: string, names: ReadonlyMap<string, string>, nameOf: (uuid: string) => string): string => {
+  const [origin, receiver, topic] = flat.split('\n') as [string, string, string];
+  return `${names.get(origin) ?? nameOf(origin)} -> ${names.get(receiver) ?? nameOf(receiver)}: ${topic}`;
+};
+
+interface ManifestFile {
+  k: number;
+  rights: Array<{ from: string; to: string; topic: string }>;
+}
+
+/** The JSON of `set --file`: { "k": number, "rights": [ { "from", "to", "topic" } ] }. Every refusal names the file, the cause and the fix. */
+function parseManifestFile(file: string): ManifestFile {
+  const example = '{ "k": 2, "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }';
+  const refuse = (cause: string, fix = `write the file as ${example}`): never => {
+    throw new Error(`${file}: ${cause}. Fix: ${fix}`);
+  };
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch (e) {
+    return refuse(`cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message})`, 'check the path given to --file');
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    return refuse(`it is not valid JSON (${(e as Error).message})`);
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) return refuse('it must hold one JSON object');
+  const obj = json as Record<string, unknown>;
+  const unknown = Object.keys(obj).find((key) => key !== 'k' && key !== 'rights');
+  if (unknown !== undefined) return refuse(`unknown key "${unknown}" (only "k" and "rights" exist)`, `remove "${unknown}"; the file is ${example}`);
+  if (typeof obj.k !== 'number') return refuse('the "k" number is missing (the file replaces K too)');
+  if (!Array.isArray(obj.rights)) return refuse('the "rights" list is missing (use [] to remove every right)');
+  const rights = obj.rights.map((r: unknown, i): ManifestFile['rights'][number] => {
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) return refuse(`rights[${i}] must be an object`);
+    const e = r as Record<string, unknown>;
+    for (const key of Object.keys(e)) if (key !== 'from' && key !== 'to' && key !== 'topic') return refuse(`rights[${i}] has the unknown key "${key}"`, 'use only "from", "to" and "topic"');
+    for (const key of ['from', 'to', 'topic'] as const) if (typeof e[key] !== 'string' || (e[key] as string).length === 0) return refuse(`rights[${i}] has no "${key}" text`, `give "${key}" as a non-empty string`);
+    if (!TOPIC_PATTERN.test(e.topic as string)) return refuse(`rights[${i}]: topic ${JSON.stringify(e.topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`, 'rename the topic');
+    return { from: e.from as string, to: e.to as string, topic: e.topic as string };
+  });
+  return { k: obj.k, rights };
 }
 
 /** Widening lines carry uuids; show the names this command knows. */

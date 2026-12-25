@@ -49,10 +49,14 @@ import { makeAppMessageDeps } from './appMessageDeps.js';
 import { APP_INBOX_TOPICS, AppMessageHandlers, taskInboxHandler } from './appMessageHandlers.js';
 import { appMessageOutboxFile } from './appMessageOutbox.js';
 import { createWakeForDelivery } from './wakeForDelivery.js';
+import type { AppMessageSenderDeps } from './appMessageSend.js';
 import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from './outboxFlusher.js';
 import { reloadingOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
+import { registerNotes } from './notesApplier.js';
+import type { LogNode, LogService } from './log/logService.js';
+import { createDaemonLog, logCommands } from './log/logWiring.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
 export const DEFAULT_DAEMON_PORT = 47920;
@@ -103,6 +107,8 @@ export interface DaemonStart {
   register?: (options: RegisterOnStartOptions) => Promise<unknown>;
   /** The automatic flush of the app-message outbox (outboxFlusher.ts). Always on; the fields are tests only, except `wakeForDelivery` (asked to wake a machine that does not answer before the flush dials it; NONE by default: nothing is woken). */
   outbox?: { timer?: CarryFileTimer; connect?: (peer: PeerToReach) => Promise<PeerSession>; interfaces?: () => string; wakeForDelivery?: WakeForDelivery };
+  /** The ordered log: called once, after the log service exists and BEFORE it starts applying, to register the appliers of the tools (`service.registerApplier(topic, applier)`). */
+  logAppliers?: (service: LogService) => void;
 }
 
 export interface RunningDaemon {
@@ -144,6 +150,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let carryRuntime: CarryRuntime | undefined;
   // The automatic flush of the app-message outbox: stopped at stop.
   let outboxFlusher: OutboxFlusher | undefined;
+  // The ordered log (log/logService.ts): created with the app-message handlers, started last.
+  let logNode: LogNode | undefined;
   let notifier: RequestNotifier | undefined;
   // The introduction window (relay-free.md): created once the audit log is open, asked through a getter by the local API.
   let introduction: IntroductionService | undefined;
@@ -178,6 +186,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         inbox?.stop();
         carryRuntime?.stop();
         outboxFlusher?.stop();
+        logNode?.stop();
         listener?.close();
         lastUse?.close();
         removeDaemonPortFile(configDir, process.pid);
@@ -186,7 +195,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
     },
     configDir,
-    commands: makeCommands(configDir, options.version, undefined, holds, {
+    commands: {
+    ...makeCommands(configDir, options.version, undefined, holds, {
       // The probe needs the machine identity and the network: it is created when the daemon is up, the first question finds it.
       ask: () => started().ask(),
       refreshPeer: (uuid) => started().refreshPeer(uuid),
@@ -219,6 +229,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       // The log of this daemon: one line per policy signed from the page, or refused (MACH-143).
       log,
     }),
+    // ordered log: the two local commands of the CLI (`submitViaDaemon`, `resultViaDaemon`, log/logClient.ts)
+    ...logCommands(() => logNode),
+    },
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
     idleTimeout: null,
@@ -384,6 +397,27 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     const appHandlers = new AppMessageHandlers();
     // Wrapper topics (task, flow, worker presence): every one keeps the message in app-inbox.json for `machine inbox --topic <t>`; a topic without a handler is refused `no-handler`.
     for (const topic of APP_INBOX_TOPICS) appHandlers.register(topic, taskInboxHandler(configDir, now));
+    // How this daemon sends an app-message (shared by the outbox flusher and the ordered log).
+    const connectPeer = options.outbox?.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true);
+    const senderDeps = (): AppMessageSenderDeps => ({
+      self: { uuid: self.uuid, privateKeyPkcs8: self.identity.privateKeyPkcs8 },
+      outbox: reloadingOutbox(appMessageOutboxFile(configDir), { now, audit: { write: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }) } }),
+      now,
+      peer: (uuid) => {
+        const p = network().directory.find(uuid);
+        return p === undefined ? undefined : { name: p.name, identityPublicKey: p.identityPublicKey };
+      },
+      connect: async (uuid) => {
+        const p = network().directory.find(uuid);
+        if (p === undefined) throw new Error(`machine ${uuid} is not registered on this machine`);
+        return connectPeer(p);
+      },
+    });
+    // The ordered log (log/): seven topics with their OWN handlers (not the inbox-keeping one); the senders need message rights in the manifest. A corrupt log file throws here, naming it.
+    logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log });
+    // The demo replicated tool (`machine distribute note ...`): always registered, before the log starts applying.
+    registerNotes(logNode, configDir);
+    options.logAppliers?.(logNode);
     // A corrupt app-message-handled.json throws here, naming the file: the daemon does not start with an empty set of handled ids.
     const appMessages = makeAppMessageDeps({
       configDir,
@@ -403,7 +437,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         directory: {
           lookup: (key) => {
             const peer = network().directory.lookup(key);
-            if (peer !== undefined) outboxFlusher?.onPeerContact(peer.peerId);
+            if (peer !== undefined) {
+              outboxFlusher?.onPeerContact(peer.peerId);
+              // the ordered log asks this peer for the decided entries it misses (rate limited per peer)
+              logNode?.onPeerContact(peer.peerId);
+            }
             return peer;
           },
         },
@@ -478,22 +516,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     }
     // The outbox of app-messages is flushed on contact triggers only (start, sleep, network change, a connecting peer) and on its retry schedule; never otherwise.
     {
-      const connectPeer = options.outbox?.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true);
       outboxFlusher = createOutboxFlusher({
-        senderDeps: () => ({
-          self: { uuid: self.uuid, privateKeyPkcs8: self.identity.privateKeyPkcs8 },
-          outbox: reloadingOutbox(appMessageOutboxFile(configDir), { now, audit: { write: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }) } }),
-          now,
-          peer: (uuid) => {
-            const p = network().directory.find(uuid);
-            return p === undefined ? undefined : { name: p.name, identityPublicKey: p.identityPublicKey };
-          },
-          connect: async (uuid) => {
-            const p = network().directory.find(uuid);
-            if (p === undefined) throw new Error(`machine ${uuid} is not registered on this machine`);
-            return connectPeer(p);
-          },
-        }),
+        senderDeps,
         // Only a message sent with --wake reaches wakeForDelivery.
         wakeIds: () => readWake(configDir),
         afterFlush: (live) => pruneWake(configDir, live),
@@ -518,6 +542,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     // The listener accepts connections: the carriers may call their peers now (the first round of the start, and the barrier of the runs).
     carryRuntime?.start();
     outboxFlusher?.start();
+    // The ordered log applies and catches up only now: the appliers are registered and the listener is up.
+    logNode?.start();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
     updateCheck = startUpdates(configDir, options.version, options.updates, log);
     // The admin page module is offered to app-core after the daemon is up. Never awaited, never a stop: a failure is a log line.

@@ -255,10 +255,10 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'message-rights',
-        usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | k <number>',
+        usage: 'message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | k <number> | set --file <manifest.json>',
         text: 'sign who may send which topic of application messages to which machine, and K, the number of machines that must agree for a task claim (admin passphrase, typed, never sent). A message never grants a right: only this signature does. Set K first (1 to the number of machines, this one included). Every change is then sent to the other machines (directly, else through the relay) and a machine not told is named with the command to run (machine admin distribute <machine>)',
-        options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'k <number>   the quorum of task claims; above the number of machines it is refused', '--list   show the manifest (no passphrase, no signature)'],
-        examples: ['machine admin message-rights k 2', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
+        options: ['allow|remove   <topic> (lower case letters, digits, . _ -), <origin> the sender and <receiver> the machine that accepts: name, alias, uuid or unique prefix of a trusted machine, or this machine by its name', 'k <number>   the quorum of task claims; above the number of machines it is refused', 'set --file <json>   the COMPLETE target manifest { "k": 2, "rights": [ { "from": "yoga6", "to": "mac-m2", "topic": "task" } ] }: replaces K and every right in one signature (an empty rights list removes all); the diff is shown before signing', '--list   show the manifest (no passphrase, no signature)'],
+        examples: ['machine admin message-rights set --file manifest.json', 'machine admin message-rights k 2', 'machine admin message-rights allow task yoga6 mac-m2', 'machine admin message-rights --list'],
       },
       {
         name: 'share-key',
@@ -699,7 +699,7 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
 }
 
 /** The top-level commands of the global help that are not command groups (the groups are `GROUPS`). */
-export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'send', 'outbox', 'inbox', 'run-defaults', 'hold-limits', 'carry', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info', 'network'];
+export const TOP_LEVEL_COMMANDS: string[] = ['setup', 'init', 'status', 'list', 'resolve', 'allowed', 'run', 'batch-allow', 'send', 'outbox', 'inbox', 'distribute', 'run-defaults', 'hold-limits', 'carry', 'ping', 'daemon', 'stop', 'join', 'requests', 'log', 'wake', 'wake-info', 'network'];
 
 /**
  * Every command id of the CLI, as the help prints it: a top-level command (`status`), a group alone (`admin`, which shows a read-only view) and each

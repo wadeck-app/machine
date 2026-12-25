@@ -1,0 +1,79 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// <configDir>/log-settings.json: the LOCAL settings of the ordered log (ordered-log.md section 14). Owner-written, unsigned, strict fields, every field optional
+// (absent = the default below), a damaged file is an error and never a silent default. Nothing a peer sends can change it. Same pattern as wake-settings.json.
+
+export interface LogSettings {
+  /** Fresh reachability probe of one machine when a proposal fixes its reached set (`log.probeTimeoutMs`). */
+  probeTimeoutMs: number;
+  /** How long a proposer waits for the answers of one phase (prepare, accept, fetch). */
+  replyTimeoutMs: number;
+  /** Randomized wait before a proposer retries after a nack (core ballot.ts `randomizedBackoffMs`): `log.backoffMinMs`, `log.backoffMaxMs`. */
+  backoffMinMs: number;
+  backoffMaxMs: number;
+  /** Largest gap between this machine's clock and the `at` of a command it accepts (`log.skewBoundSeconds`). */
+  skewBoundSeconds: number;
+  /** Rounds one command may take before `result` says failed (a conflict or a missing answer costs one round). */
+  maxAttempts: number;
+  /** Lifetime of the request/answer messages (prepare, promise, accept, accepted, fetch, entries). */
+  requestLifetimeSeconds: number;
+  /** Lifetime of a decide message kept in the outbox for a machine that sleeps. */
+  decideLifetimeSeconds: number;
+  /** Minimum time between two catch-up requests to the same peer on contact. */
+  catchUpMinIntervalMs: number;
+  /** A page of `log-entries` stays under this many bytes (the app-message payload limit is 16 KiB). */
+  pageBytes: number;
+  /** Largest serialized command accepted by `submit`. */
+  maxCommandBytes: number;
+}
+
+export const DEFAULT_LOG_SETTINGS: LogSettings = {
+  probeTimeoutMs: 1500,
+  replyTimeoutMs: 5000,
+  backoffMinMs: 50,
+  backoffMaxMs: 1000,
+  skewBoundSeconds: 120,
+  maxAttempts: 30,
+  requestLifetimeSeconds: 120,
+  decideLifetimeSeconds: 7 * 24 * 3600,
+  catchUpMinIntervalMs: 15_000,
+  pageBytes: 12_000,
+  maxCommandBytes: 6_000,
+};
+
+const MAX = 30 * 24 * 3600 * 1000;
+
+export const logSettingsFile = (configDir: string): string => join(configDir, 'log-settings.json');
+
+export class LogSettingsError extends Error {}
+
+const unusable = (file: string, why: string): LogSettingsError =>
+  new LogSettingsError(`${file} cannot be used (${why}): it holds the local settings of the ordered log, nothing secret. Fix the field named above (every field is optional: ${Object.keys(DEFAULT_LOG_SETTINGS).join(', ')}; whole numbers, "v": 1) or delete the file to go back to the defaults`);
+
+/** Throws a `LogSettingsError` naming the file and the fix when the file exists and is not valid. */
+export function readLogSettings(configDir: string): LogSettings {
+  const file = logSettingsFile(configDir);
+  if (!existsSync(file)) return { ...DEFAULT_LOG_SETTINGS };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (e) {
+    throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
+  }
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unusable(file, 'not an object');
+  const o = raw as Record<string, unknown>;
+  const known = new Set<string>(['v', ...Object.keys(DEFAULT_LOG_SETTINGS)]);
+  for (const key of Object.keys(o)) if (!known.has(key)) throw unusable(file, `unknown field "${key}"`);
+  if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
+  const out = { ...DEFAULT_LOG_SETTINGS };
+  for (const key of Object.keys(DEFAULT_LOG_SETTINGS) as (keyof LogSettings)[]) {
+    const value = o[key];
+    if (value === undefined) continue;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);
+    out[key] = value;
+  }
+  if (out.backoffMaxMs < out.backoffMinMs) throw unusable(file, 'backoffMaxMs must be >= backoffMinMs');
+  if (out.maxAttempts < 1) throw unusable(file, 'maxAttempts must be >= 1');
+  return out;
+}

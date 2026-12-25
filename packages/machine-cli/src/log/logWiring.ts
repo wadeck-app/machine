@@ -1,0 +1,141 @@
+import type { PeerToReach } from '../peerConnect.js';
+import type { AppMessageHandlers } from '../appMessageHandlers.js';
+import { sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
+import type { MachineIdentity } from '../identity.js';
+import type { Network } from '../network.js';
+import { LOG_TOPICS, createLogService, type LogNode, type LogResult, type LogService, type LogWire } from './logService.js';
+import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSettings.js';
+import { FileAppliedStore, FileCounterStore, FileDecidedStore, FileVoterStore } from './logStores.js';
+
+// Glue between the log service and the daemon: file stores under <configDir>/log/, the app-message wire (sendAppMessage: signed, acked, deduped, outbox for
+// a machine that is off), a FRESH reachability probe with the `log.probeTimeoutMs` setting, the seven topic handlers registered by code, and the two local
+// commands the CLI calls (`logSubmit`, `logResult`).
+
+export interface DaemonLogOptions {
+  configDir: string;
+  self: MachineIdentity;
+  /** Epoch seconds. */
+  now: () => number;
+  network: () => Network;
+  /** The same sender deps as the outbox flusher (a fresh view of the outbox file on each call). */
+  senderDeps: () => AppMessageSenderDeps;
+  /** Opens the authenticated channel (the path of `machine run`, never a wake). */
+  connect: (peer: PeerToReach) => Promise<{ close(): void }>;
+  handlers: AppMessageHandlers;
+  log: (line: string) => void;
+  /** Tests: the settings (default: log-settings.json of the config directory, read again every 5 s). */
+  settings?: () => LogSettings;
+}
+
+const SETTINGS_REREAD_MS = 5000;
+
+/** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
+export function createDaemonLog(o: DaemonLogOptions): LogNode {
+  let cached: { at: number; settings: LogSettings } = { at: Date.now(), settings: readLogSettings(o.configDir) };
+  const settings =
+    o.settings ??
+    ((): LogSettings => {
+      if (Date.now() - cached.at > SETTINGS_REREAD_MS) {
+        try {
+          cached = { at: Date.now(), settings: readLogSettings(o.configDir) };
+        } catch (e) {
+          // keeps the last valid settings, says so once per read (not silent)
+          o.log(`[warn] log: ${(e as Error).message}. Using the last valid settings until it is fixed`);
+          cached = { ...cached, at: Date.now() };
+        }
+      }
+      return cached.settings;
+    });
+  const peerIds = (): string[] => o.network().directory.machines().map((m) => m.uuid);
+  const wire: LogWire = {
+    send: async (to, topic, payload, lifetimeSeconds) => {
+      await sendAppMessage(o.senderDeps(), { to, topic, payload, lifetimeSeconds });
+    },
+  };
+  const probe = async (): Promise<string[]> => {
+    const limit = settings().probeTimeoutMs;
+    const reached = await Promise.all(
+      peerIds().map(async (uuid) => {
+        const peer = o.network().directory.find(uuid);
+        if (peer === undefined) return undefined;
+        let late = false;
+        let timer: NodeJS.Timeout | undefined;
+        const connecting = o.connect(peer);
+        // a handshake that ends after the limit is closed, never kept
+        connecting.then(
+          (s) => {
+            if (late) s.close();
+          },
+          () => undefined,
+        );
+        try {
+          const session = await Promise.race([
+            connecting,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                late = true;
+                reject(new Error(`no handshake within ${limit} ms`));
+              }, limit);
+            }),
+          ]);
+          session.close();
+          return uuid;
+        } catch {
+          return undefined;
+        } finally {
+          clearTimeout(timer);
+        }
+      }),
+    );
+    return reached.filter((u): u is string => u !== undefined);
+  };
+  const service = createLogService({
+    self: { uuid: o.self.uuid, privateKeyPkcs8: o.self.identity.privateKeyPkcs8 },
+    stores: { voter: new FileVoterStore(o.configDir), counter: new FileCounterStore(o.configDir), decided: new FileDecidedStore(o.configDir), applied: new FileAppliedStore(o.configDir) },
+    wire,
+    peers: peerIds,
+    probe,
+    resolveKey: (uuid) => (uuid === o.self.uuid ? o.self.identity.publicKey : o.network().directory.find(uuid)?.identityPublicKey),
+    nameOf: (uuid) => (uuid === o.self.uuid ? o.self.name : (o.network().directory.find(uuid)?.name ?? uuid)),
+    now: o.now,
+    settings,
+    random: Math.random,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    log: o.log,
+  });
+  // The handlers are registered BY CODE (hard rule 3). They need message rights in the manifest (`message-rights set`): without them the sender gets `not-allowed` with the fix.
+  for (const topic of LOG_TOPICS) o.handlers.register(topic, (m) => service.handle(m.topic, m.origin, m.payload));
+  return service;
+}
+
+// ---- the local commands of the daemon (the CLI reaches them through the daemon-kit client: loopback HTTP + bearer token, like every other verb) ----
+
+export type LogSubmitAnswer = { ok: true; id: string } | { ok: false; message: string };
+export type LogResultAnswer = { ok: true; result: LogResult } | { ok: false; message: string };
+
+const starting = (): { ok: false; message: string } => ({ ok: false, message: 'the log of the daemon is still starting: ask again in a moment' });
+
+export function logCommands(service: () => Pick<LogService, 'submit' | 'result'> | undefined): { logSubmit: (payload?: unknown) => Promise<LogSubmitAnswer>; logResult: (payload?: unknown) => Promise<LogResultAnswer> } {
+  return {
+    async logSubmit(payload) {
+      const s = service();
+      if (s === undefined) return starting();
+      const p = typeof payload === 'object' && payload !== null ? (payload as { topic?: unknown; args?: unknown }) : {};
+      if (typeof p.topic !== 'string') return { ok: false, message: 'expected {"topic": "<topic>", "args": <json>}' };
+      try {
+        return { ok: true, id: (await s.submit({ topic: p.topic, args: p.args })).id };
+      } catch (e) {
+        return { ok: false, message: (e as Error).message };
+      }
+    },
+    async logResult(payload) {
+      const s = service();
+      if (s === undefined) return starting();
+      const id = typeof payload === 'object' && payload !== null ? (payload as { id?: unknown }).id : undefined;
+      if (typeof id !== 'string') return { ok: false, message: 'expected {"id": "<proposalId>"}' };
+      return { ok: true, result: s.result(id) };
+    },
+  };
+}
+
+export { DEFAULT_LOG_SETTINGS };

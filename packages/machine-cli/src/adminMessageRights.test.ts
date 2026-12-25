@@ -168,6 +168,98 @@ describe('machine admin message-rights distribution', () => {
   });
 });
 
+describe('machine admin message-rights set --file (MACH-274)', () => {
+  const fileOf = (content: unknown): string => {
+    const f = join(root, 'manifest.json');
+    writeFileSync(f, typeof content === 'string' ? content : JSON.stringify(content));
+    return f;
+  };
+  const set = (content: unknown, extra: Partial<MessageRightsOptions> = {}) => run({ kind: 'set', file: fileOf(content) }, extra);
+  const right = (from: string, to: string, topic: string) => ({ from, to, topic });
+
+  it('replaces K and rights in ONE signature and ONE distribution, printing the diff before signing', async () => {
+    const r = set({ k: 2, rights: [right('desktop', 'laptop', 'task'), right('laptop', 'desktop', 'task'), right('desktop', 'laptop', 'flow-request')] });
+    const result = await r.done;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual(result.signed);
+    const body = held()?.body;
+    expect(body?.k).toBe(2);
+    const self = adminMachineIdentity(a)?.uuid ?? '';
+    const laptop = body?.rights.find((e) => e.origin === self)?.receiver ?? '';
+    expect(rightFor(body, self, 'task', laptop)).toEqual({ ok: true });
+    expect(rightFor(body, self, 'flow-request', laptop)).toEqual({ ok: true });
+    expect(rightFor(body, laptop, 'task', self)).toEqual({ ok: true });
+    const said = r.said.join('');
+    expect(said).toContain('+ desktop -> laptop: task');
+    expect(said).toContain('K: (none) -> 2');
+    expect(said.indexOf('+ desktop -> laptop: task')).toBeLessThan(said.indexOf('Signing...'));
+    expect(result.out).toContain('3 rights');
+  });
+
+  it('is the COMPLETE target: rights absent from the file are removed, shown as -, serial rises once', async () => {
+    await set({ k: 2, rights: [right('desktop', 'laptop', 'task'), right('laptop', 'desktop', 'task')] }).done;
+    const serial = held()?.body.serial ?? 0;
+    const r = set({ k: 1, rights: [right('desktop', 'laptop', 'task')] });
+    await r.done;
+    expect(r.said.join('')).toContain('- laptop -> desktop: task');
+    expect(r.said.join('')).toContain('K: 2 -> 1');
+    expect(held()?.body.k).toBe(1);
+    expect(held()?.body.rights).toHaveLength(1);
+    expect(held()?.body.serial).toBeGreaterThan(serial);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('an empty rights list undoes everything', async () => {
+    await set({ k: 2, rights: [right('desktop', 'laptop', 'task')] }).done;
+    await set({ k: 2, rights: [] }).done;
+    expect(held()?.body.rights).toEqual([]);
+  });
+
+  it('the same manifest again signs and sends nothing', async () => {
+    await set({ k: 2, rights: [right('desktop', 'laptop', 'task')] }).done;
+    sent.length = 0;
+    const again = await set({ k: 2, rights: [right('laptop', 'desktop', 'x'), right('desktop', 'laptop', 'task')].slice(1) }).done;
+    expect(again.out).toContain('nothing changed');
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ['unknown machine', { k: 1, rights: [right('ghost', 'laptop', 'task')] }, /ghost/],
+    ['unknown topic', { k: 1, rights: [right('desktop', 'laptop', 'Task!')] }, /topic.*Fix/s],
+    ['duplicate right', { k: 1, rights: [right('desktop', 'laptop', 'task'), right('desktop', 'laptop', 'task')] }, /duplicate.*Fix/is],
+    ['k above the machine count', { k: 9, rights: [] }, /K is 9 but .* 2 machines/],
+    ['k zero', { k: 0, rights: [] }, /valid quorum K/],
+    ['k missing', { rights: [] }, /"k".*Fix/s],
+    ['rights missing', { k: 1 }, /"rights".*Fix/s],
+    ['entry without topic', { k: 1, rights: [{ from: 'desktop', to: 'laptop' }] }, /rights\[0\].*topic.*Fix/s],
+    ['unknown key', { k: 1, rights: [], extra: 1 }, /extra.*Fix/s],
+    ['not JSON', '{nope', /not valid JSON.*Fix/s],
+  ])('%s: refused with cause and fix, nothing signed, no passphrase asked', async (_name, content, expected) => {
+    await expect(set(content, { prompt: async () => { throw new Error('passphrase must not be asked'); } }).done).rejects.toThrow(expected);
+    expect(existsSync(messageRightsFile(a))).toBe(false);
+    expect(sent).toEqual([]);
+  });
+
+  it('a missing file is refused with the path', async () => {
+    await expect(run({ kind: 'set', file: join(root, 'absent.json') }).done).rejects.toThrow(/absent\.json.*Fix/s);
+  });
+
+  it('reports a failed delivery like the other verbs (signed state kept, command fails)', async () => {
+    answer = () => report({ failures: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', id: undefined, message: 'the relay refused it' }] });
+    await expect(set({ k: 1, rights: [right('desktop', 'laptop', 'task')] }).done).rejects.toThrow(/laptop\s+failed: the relay refused it/);
+    expect(held()?.body.rights).toHaveLength(1);
+  });
+
+  it('the command line: set --file works, and set without --file is a usage error with the example', async () => {
+    const prompt = async () => passphrase;
+    const ok = await cli(a, ['admin', 'message-rights', 'set', '--file', fileOf({ k: 1, rights: [] })], prompt);
+    expect(ok.code, ok.err).toBe(0);
+    const bad = await cli(a, ['admin', 'message-rights', 'set'], prompt);
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain('machine admin message-rights set --file');
+  });
+});
+
 describe('machine admin message-rights (the command line)', () => {
   it('k, allow, then --list: exit 0 and the stored state; a bad word is a usage error with the example', async () => {
     const prompt = async () => passphrase;

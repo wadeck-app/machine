@@ -203,6 +203,16 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      "payloadBase64"}]}; size is the payload bytes. Read-only and local: no daemon, no network.
                                      ack <id>: the consumer is done with the message, it is removed from the inbox (exit 1 when the id is not there).
 `,
+  'distribute': `  distribute note add <text> | note list | result <id> [--json]
+                                     commands of the ordered log: accepted by the network, then applied in the same order on EVERY machine (demo state: notes).
+                                     note add: submits the command to the local daemon (it must run: machine daemon) and waits for the result; text 1 to 500 printable characters.
+                                     The wait is waitSeconds of <configDir>/distribute-settings.json ({"v":1,"waitSeconds":20,"pollMillis":500}, default 20 s, 0 to 600).
+                                     Exit 0: done ("done (entry <n>)"), or still pending (the reason and "queued as <id>; check with: machine distribute result <id>").
+                                     Exit 1: failed (cause and Fix on stderr) or the daemon is not running. Exit 2: usage (nothing was submitted).
+                                     note list: the notes of THIS machine (n, text, origin, time), read from <configDir>/log/notes.json: no daemon, no network.
+                                     result <id>: the state of one command (exit 1 when failed).
+                                     --json: {"id","state":"pending"|"done"|"failed","reason","fix","index"}; note list: {"appliedUpTo","notes":[{"n","id","text","origin","at"}]}.
+`,
   'ping': `  ping [<machine>] [--count <n>] [--address <host:port>] [--wake | --no-wake] [--verbose] [--json]
                                      without a machine: relay.json, the relay answers (time, version), the token is accepted and its
                                      access level (machine, machine-admin, full), the local daemon runs, this machine's address record is

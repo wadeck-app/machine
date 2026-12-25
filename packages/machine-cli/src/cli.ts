@@ -27,6 +27,8 @@ import { runWake, runWakeInfo } from './cliWake.js';
 import { runNetworkSets } from './cliNetworkSets.js';
 import { runBatchAllow } from './batchAllow.js';
 import { runInbox, runOutbox, runSend } from './cliAppMessage.js';
+import { runDistribute } from './cliDistribute.js';
+import { daemonDistributePort } from './distributeClientPort.js';
 import { runAuditCommand } from './cliAudit.js';
 import { runHoldLimits } from './cliHoldLimits.js';
 import { originStatus } from './carryOrigin.js';
@@ -95,6 +97,7 @@ Commands:
   send <machine> <topic> --stdin|--file <f>  send an application message to one machine (kept until it acknowledges)
   outbox [flush]                     the messages sent and not yet acknowledged; flush sends the due ones again
   inbox [ack <id>]                   the messages received from other machines; ack removes one once handled
+  distribute note add <text>|list    add a note replicated in order on every machine; distribute result <id> checks a command
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions
@@ -450,6 +453,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     if (command === 'send') return await runSend(ctx);
     if (command === 'outbox') return await runOutbox(ctx);
     if (command === 'inbox') return runInbox(ctx);
+    if (command === 'distribute') return await runDistribute(ctx, daemonDistributePort);
 
     // The result of a background update, once, on stderr. Not for `daemon` (it reads the state for its update-loop guard) nor `cli` (the updater and post-update).
     if (command !== 'daemon' && command !== 'cli') printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr, { blockedShownElsewhere: command === 'status' });
