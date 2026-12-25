@@ -1,3 +1,5 @@
+import { gunzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { syncAllowViews } from './allowSync.js';
@@ -21,7 +23,7 @@ function setup(p: PolicyBody | undefined, over: { send?: (to: string, payload: U
       selfName: 'laptop',
       policy: () => p,
       peers: () => PEERS,
-      send: over.send ?? (async (to, payload) => void sent.push({ to, body: JSON.parse(Buffer.from(payload).toString('utf8')) as PolicyBody })),
+      send: over.send ?? (async (to, payload) => void sent.push({ to, body: JSON.parse(gunzipSync(payload).toString('utf8')) as PolicyBody })),
       log: (l) => void logs.push(l),
     });
   return { sent, logs, run };
@@ -44,8 +46,16 @@ describe('syncAllowViews', () => {
     expect(s.sent).toEqual([]);
   });
 
+  it('a long but ordinary list (190 entries, 20 KiB as text) is sent: the wire form is packed', async () => {
+    const long = Array.from({ length: 190 }, (_, i) => entry(`command-number-${i} --with --some --flags`));
+    const s = setup(policy({ [A]: long }));
+    await s.run();
+    expect(s.logs).toEqual([]);
+    expect(s.sent.map((m) => m.to)).toContain(A);
+  });
+
   it('a view above the payload cap is not sent: a log line names the machine, the size and the fix, the others still go', async () => {
-    const big = Array.from({ length: 400 }, (_, i) => entry(`some-long-command-number-${i} --with --many --flags --to --fill --the --payload`));
+    const big = Array.from({ length: 400 }, (_, i) => entry(`cmd-${randomBytes(24).toString('hex')} --${randomBytes(12).toString('hex')}`));
     const s = setup(policy({ [A]: big, [B]: [entry('small')] }));
     await s.run();
     expect(s.sent.map((m) => m.to)).toEqual([B]);

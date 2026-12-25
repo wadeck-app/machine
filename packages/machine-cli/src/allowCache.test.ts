@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { acceptAllowView, allowCacheFile, readAllowViews } from './allowCache.js';
@@ -11,7 +12,7 @@ const T = '11111111-1111-4111-8111-111111111111';
 const OTHER = '33333333-3333-4333-8333-333333333333';
 const view = (version: number, command = 'tool-exe push x', target = T): PolicyBody =>
   ({ v: 5, target, version, baseVersion: version - 1, adminKeyId: '0123456789abcdef0123456789abcdef', issuedAt: 1766620800, notBefore: 1766620800, notAfter: 1766620800 + 86400, defaults: [{ shell: 'sh', command } as PolicyEntry], peers: {}, aliases: [{ name: 'tool', text: 'tool-exe' }] }) as PolicyBody;
-const bytes = (v: unknown): Uint8Array => Buffer.from(JSON.stringify(v));
+const bytes = (v: unknown): Uint8Array => gzipSync(JSON.stringify(v));
 
 let dir: string;
 beforeEach(() => {
@@ -24,6 +25,12 @@ afterEach(() => {
 describe('allow cache', () => {
   it('no file is no view (not an error)', () => {
     expect(readAllowViews(dir)).toEqual({});
+  });
+
+  it('accepts a long list (190 entries, 20 KiB unpacked)', () => {
+    const big = { ...view(2), defaults: Array.from({ length: 190 }, (_, i) => ({ shell: 'sh', command: `command-number-${i} --with --some --flags` }) as PolicyEntry) };
+    expect(acceptAllowView(dir, T, bytes(big))).toEqual({ stored: true });
+    expect(readAllowViews(dir)[T]?.defaults).toHaveLength(190);
   });
 
   it('keeps a view per sender and a higher body.version replaces it', () => {
@@ -45,7 +52,7 @@ describe('allow cache', () => {
   });
 
   it('refuses text that is not JSON or not a policy body, with the cause', () => {
-    expect(() => acceptAllowView(dir, T, Buffer.from('nope'))).toThrow(/allow-sync.*not valid JSON/);
+    expect(() => acceptAllowView(dir, T, Buffer.from('nope'))).toThrow(/allow-sync.*not a packed JSON view/);
     expect(() => acceptAllowView(dir, T, bytes({ target: T }))).toThrow(/allow-sync.*not a policy/);
   });
 

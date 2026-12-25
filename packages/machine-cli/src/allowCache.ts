@@ -1,11 +1,18 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { assertPolicyBody, type PolicyBody } from '@wadeck-app/machine-core';
 import { writeFileAtomic } from './fsutil.js';
 
 // D-LOG-14: what each OTHER machine says it allows THIS machine (topic `allow-sync`, allowView.ts of machine-core), in `<configDir>/allow-cache.json`. The sender is
 // authenticated by the app-message envelope only: no signature is checked, so this is DISPLAY and PREDICTION data (the pre-check of `machine distribute`) and grants
 // nothing; the apply side re-checks with its own signed policy.
+
+/** The wire form of a view: gzip of its JSON (a list of 190 entries is 20 KiB as text, over the 16 KiB of an app message, and about 2 KiB packed). */
+export const packAllowView = (view: PolicyBody): Buffer => gzipSync(JSON.stringify(view));
+
+/** Largest view a receiver unpacks (a bomb guard; a policy body is at most a few tens of KiB). */
+const MAX_UNPACKED_BYTES = 256 * 1024;
 
 export const allowCacheFile = (configDir: string): string => join(configDir, 'allow-cache.json');
 
@@ -35,9 +42,9 @@ export function readAllowViews(configDir: string): Record<string, PolicyBody> {
 export function acceptAllowView(configDir: string, origin: string, payload: Uint8Array): { stored: boolean } {
   let body: unknown;
   try {
-    body = JSON.parse(Buffer.from(payload).toString('utf8'));
+    body = JSON.parse(gunzipSync(payload, { maxOutputLength: MAX_UNPACKED_BYTES }).toString('utf8'));
   } catch (e) {
-    throw new Error(`allow-sync from ${origin} is not valid JSON (${(e as Error).message}): the sender runs an incompatible version, update it (machine cli update)`);
+    throw new Error(`allow-sync from ${origin} is not a packed JSON view (${(e as Error).message}): the sender runs an incompatible version, update it (machine cli update)`);
   }
   try {
     assertPolicyBody(body);
