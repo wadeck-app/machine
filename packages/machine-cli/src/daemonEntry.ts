@@ -34,6 +34,7 @@ import { FileAuditLog, FileUsageStore } from './stores.js';
 import { sweepWakeAudit, wakeAuditFile } from './wakeAudit.js';
 import { LastUseStore } from './lastUseStore.js';
 import { policyFingerprint } from './policyMode.js';
+import { createNetworkCache } from './networkCache.js';
 import { reconcileAtStart } from './policyStore.js';
 import { makeRequestsListDeps } from './requestsView.js';
 import { makePolicyReadDeps } from './policyReadView.js';
@@ -295,17 +296,22 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     };
     const usage = new FileUsageStore(join(configDir, 'usage.json'));
 
-    let cached: { at: number; network: Network; policyKey: string } | undefined;
-    const network = (): Network => {
-      // A change of the policy files (`machine policy allow`, `delegate`, `admin allow` on this machine) applies at once, not after the cache delay.
-      const policyKey = policyFingerprint(configDir);
-      if (!cached || cached.policyKey !== policyKey || now() - cached.at >= NETWORK_CACHE_SECONDS) {
+    // A change of the policy files (`machine policy allow`, `delegate`, `admin allow` on this machine) applies at once, not after the cache delay. It is also sent to the
+    // peers (D-LOG-14): the CLI of the admin machine installs the policy of ITS OWN machine without telling the daemon, so no `onInstalled` runs for it.
+    let previousNetwork: Network | undefined;
+    const networkCache = createNetworkCache<Network>({
+      load: () => {
         const loaded = loadNetwork(configDir, now());
-        for (const problem of loaded.problems) if (!cached || !cached.network.problems.includes(problem)) log(`network: ${problem}`);
-        cached = { at: now(), network: loaded, policyKey };
-      }
-      return cached.network;
-    };
+        for (const problem of loaded.problems) if (!previousNetwork || !previousNetwork.problems.includes(problem)) log(`network: ${problem}`);
+        previousNetwork = loaded;
+        return loaded;
+      },
+      fingerprint: () => policyFingerprint(configDir),
+      now,
+      maxAgeSeconds: NETWORK_CACHE_SECONDS,
+      onPolicyFilesChanged: () => syncAllow?.(),
+    });
+    const network = (): Network => networkCache.get();
     // A store target takes in what an older build installed under the old names (logged, never silent), then loads.
     reconcileAtStart(configDir, now(), log);
     // Load once now so that a corrupt file stops the start instead of the first connection.
@@ -338,11 +344,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       events: queueEvents,
       // A new peer or a new policy applies at once, like for a document of the inbox: no cache delay.
       onInstalled: () => {
-        cached = undefined;
+        networkCache.invalidate();
         syncAllow?.();
       },
       onRevocationInstalled: () => {
-        cached = undefined;
+        networkCache.invalidate();
         listener?.revalidate();
       },
     });
@@ -371,7 +377,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
           state: () => revocationState(configDir),
           install: (signed) => {
             const result = installRevocation(configDir, signed, { now: now() });
-            cached = undefined;
+            networkCache.invalidate();
             return result;
           },
           seen: (peerUuid, announced) => recordRevocationSeen(configDir, peerUuid, announced, now(), (warning) => log(`revocation: ${warning}`)),
@@ -492,7 +498,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
           // A list that was installed must take effect now, not after the cache delay: D must not connect right after C learned of it.
           install: (signed) => {
             const result = installRevocation(configDir, signed, { now: now() });
-            cached = undefined;
+            networkCache.invalidate();
             return result;
           },
           seen: (peerUuid, announced) => recordRevocationSeen(configDir, peerUuid, announced, now(), (warning) => log(`revocation: ${warning}`)),
@@ -634,12 +640,12 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         publisher,
         // A revocation installed from the inbox takes effect now: no cache delay, and the open sessions of the revoked peer are closed.
         onRevocationInstalled: () => {
-          cached = undefined;
+          networkCache.invalidate();
           listener?.revalidate();
         },
         // A new peer or a new policy applies at once too: `machine run` right after `machine admin allow` must not be refused by a cache.
         onInstalled: () => {
-          cached = undefined;
+          networkCache.invalidate();
           syncAllow?.();
         },
         log: (line) => log(line),
