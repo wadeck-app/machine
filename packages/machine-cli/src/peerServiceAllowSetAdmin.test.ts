@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  type MachineEvent,
   applyPolicy,
   buildAllowSetResolve,
   generateSigningKeyPair,
@@ -17,6 +18,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expectDeclaredPayload } from './machineEventsCheck.testUtil.js';
 import { createMemoryAllowSets, type AllowSetStore } from './allowSetsStore.js';
 import { startPeerListener, type PeerServiceDeps } from './peerService.js';
 
@@ -55,6 +57,7 @@ async function world(over: { recipients?: string[] | undefined | 'none'; store?:
   const policy = applied.body;
   const policyBefore = JSON.stringify(policy);
   const store = over.store ?? createMemoryAllowSets();
+  const events: MachineEvent[] = [];
   const recipients = over.recipients === 'none' ? undefined : (over.recipients ?? [C]);
   const deps: PeerServiceDeps = {
     self: { uuid: B, name: 'target', createdAt: '', identity: target },
@@ -71,6 +74,7 @@ async function world(over: { recipients?: string[] | undefined | 'none'; store?:
     },
     now: () => now.value,
     onProblem: (m) => void problems.push(m),
+    events: { emit: (e) => void events.push(e) },
     requests: {
       adminPublicKey: () => admin.publicKey,
       list: () => ({ machine: { uuid: B, name: 'target' }, policyMode: 'admin' as const, chain: { ok: true as const }, pendingTotal: 0, allowedNow: 0, waiting: [], pending: [] }),
@@ -92,7 +96,7 @@ async function world(over: { recipients?: string[] | undefined | 'none'; store?:
   const submit = async (): Promise<any> => exchange(caller, { type: 'allow-set-request', request: signAllowSetRequest(newAllowSetRequest({ source: A, target: B, mode: 'submit', ttl: 3600, manifest: manifestOf(), why: 'agent run', now: now.value }), caller.privateKeyPkcs8) });
   const status = async (): Promise<any> => exchange(caller, { type: 'allow-set-request', request: signAllowSetRequest(newAllowSetRequest({ source: A, target: B, mode: 'status', ttl: 3600, manifest: manifestOf(), now: now.value }), caller.privateKeyPkcs8) });
   const list = async (): Promise<any> => exchange(adminMachine, { type: 'requests-list', request: signRequestsList(newRequestsList({ source: C, target: B, limit: 10, now: now.value }), admin.privateKeyPkcs8) });
-  return { submit, status, list, exchange, adminMachine, stranger, caller, store, sets: () => store.transact((d) => ({ data: d, changed: false, result: d })), audit, problems, now, policy, policyBefore, resolve: (key: typeof caller, frame: unknown) => exchange(key, frame) };
+  return { submit, status, list, exchange, adminMachine, stranger, caller, store, sets: () => store.transact((d) => ({ data: d, changed: false, result: d })), audit, problems, now, policy, policyBefore, events, resolve: (key: typeof caller, frame: unknown) => exchange(key, frame) };
 }
 
 describe('requests-list carries the sets that wait', () => {
@@ -169,6 +173,18 @@ describe('allow-set-resolve on the target', () => {
     expect(status.entries.map((e: { state: string }) => e.state)).toEqual(['declined', 'declined', 'declined']);
     expect(w.audit.find((e) => e.event === 'allow-set-ended' && e.outcome === 'denied')).toMatchObject({ setId: sent.setId, by: C, note: 'not on this machine' });
     expect(JSON.stringify(w.policy)).toBe(w.policyBefore);
+  });
+
+  it('MACH-289: a Deny is told to the queue as machine.request.decided (the set id, the asking peer, denied), a decline that leaves the set open is not', async () => {
+    const w = await world();
+    const sent = await w.submit();
+    await w.resolve(w.adminMachine, buildAllowSetResolve({ id: sent.setId, declined: [2] }));
+    expect(w.events).toEqual([]);
+    await w.resolve(w.adminMachine, buildAllowSetResolve({ id: sent.setId, deny: true, reason: 'no' }));
+    expect(w.events).toEqual([{ name: 'machine.request.decided', payload: { machine: B, peer: A, id: sent.setId, decision: 'denied', version: null, at: '2027-01-15T08:00:00.000Z' } }]);
+    expectDeclaredPayload(w.events[0]!);
+    await w.resolve(w.adminMachine, buildAllowSetResolve({ id: sent.setId, deny: true }));
+    expect(w.events).toHaveLength(1);
   });
 
   it('refuses a machine that is not in the notice-recipients list, naming the fix; nothing changes', async () => {

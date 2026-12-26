@@ -1001,3 +1001,20 @@ export * from './appMessageWire.js';
 
 // ordered log (block 6): per-slot Paxos, certificates, apply, store interfaces
 export * from './log/index.js';
+export {
+  MACHINE_EVENT_NAMES,
+  MACHINE_QUEUE_SOURCE,
+  policyChangedEvent,
+  policyOpEvents,
+  type ChangeContext,
+  WHOLE_POLICY,
+  isoAt,
+  machineEventDeclarations,
+  type InboxReceivedFields,
+  type MachineEvent,
+  type MachineEventDeclaration,
+  type MachineEventName,
+  type MachineEventSink,
+  type PolicyChangeFields,
+  type RequestDecidedFields,
+} from './machineEvents.js';

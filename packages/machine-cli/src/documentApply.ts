@@ -1,4 +1,4 @@
-import { POLICY_OP_ALLOW_VERSION, StoreError, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { POLICY_OP_ALLOW_VERSION, StoreError, policyChangedEvent, policyOpEvents, type MachineEvent, type MachineEventSink, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
 import { DEFERRED_REASONS, DeferredError, type DeferredReason } from './deferredError.js';
 import { admitOpToStore, nodeStoreCtx, withSleepBudget, type StoreCtx } from './policyStore.js';
 import { adminKeyFile, readAdminPin } from './admin.js';
@@ -61,6 +61,8 @@ export interface DocumentApplierOptions {
   /** Tests: the store context of an op admission (a fake file system), and lower caps of the retained ops. */
   storeContext?: (configDir: string, now: number) => StoreCtx;
   storeCaps?: StoreCaps;
+  /** Told AFTER a policy or an op is saved here (MACH-289): never before, never for a replay. A failure of the sink never fails the document. */
+  events?: MachineEventSink;
 }
 
 export const STORE_WAIT_MS = 250;
@@ -74,6 +76,16 @@ function describeKind(document: unknown): string {
 
 export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplier {
   const selfUuid = o.self.uuid;
+
+  const emit = (events: readonly MachineEvent[]): void => {
+    for (const event of events) {
+      try {
+        o.events?.emit(event);
+      } catch (e) {
+        o.log?.(`[warn] the event ${event.name} was not published (${(e as Error).message}); the document is applied`);
+      }
+    }
+  };
 
   const install = (verified: Exclude<VerifiedDocument, { kind: 'policy-op' }>, networkPolicy: unknown): { reason?: string } => {
     const now = o.now();
@@ -94,6 +106,7 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
         }
         throw e;
       }
+      emit([policyChangedEvent({ machine: selfUuid, id: verified.body.id, at: now }, verified.policy.body.version)]);
       o.onInstalled?.();
       return {};
     }
@@ -196,6 +209,8 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       const lost = admission.items.filter((i) => i.outcome !== 'won').length;
       // Ids and counts only: never the command text.
       o.audit?.({ event: 'policy-op-admitted', id, gen: admission.gen ?? 0, items: admission.items.length, writes: true, shadowed: lost });
+      // Only the items that won changed something here; one that lost to a later write did not.
+      emit(policyOpEvents({ machine: selfUuid, id, at: now }, verified.op.body.items, new Set(admission.items.filter((i) => i.outcome === 'won').map((i) => i.index))));
       o.onInstalled?.();
       return { status: 'installed', kind, id };
     }
@@ -219,6 +234,7 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
     if (admission.status === 'admitted') {
       // Ids and counts only: never the command text.
       o.audit?.({ event: 'policy-op-admitted', id: verified.op.body.id, gen: admission.gen ?? 0, entered: admission.entered, items: verified.op.body.items.length });
+      emit(policyOpEvents({ machine: selfUuid, id, at: now }, verified.op.body.items));
       o.onInstalled?.();
       return { status: 'installed', kind, id };
     }

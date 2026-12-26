@@ -55,6 +55,7 @@ import { syncAllowViews } from './allowSync.js';
 import { createOutboxFlusher, type OutboxFlusher, type WakeForDelivery } from './outboxFlusher.js';
 import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
+import { createQueueEventSink } from './queueEventSink.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
@@ -141,6 +142,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
 
   // The requests held for approval (`run --wait`): in memory, shared by the peer service and the `deny` command of the local API.
   // How many it keeps is the owner's setting (hold-limits.json): read now (a bad file is a [warn] at start) and again at each admission, no restart needed.
+  // What this daemon tells the queue about its own changes (MACH-289): pushed in the background after the change is saved; a queue failure is a log line, never an error of the command.
+  const queueEvents = createQueueEventSink({ log: (line) => log(`[warn] ${line}`) });
+  void queueEvents.declareEvents();
   const holdLimits = createHoldLimitsReader(configDir, log);
   holdLimits();
   const holds = new HoldTable(holdLimits);
@@ -190,6 +194,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         carryRuntime?.stop();
         outboxFlusher?.stop();
         logNode?.stop();
+        // Started, not awaited (a synchronous hook): the pushes in flight get their chance, the others are lost with the process.
+        void queueEvents.flush();
         listener?.close();
         lastUse?.close();
         removeDaemonPortFile(configDir, process.pid);
@@ -329,6 +335,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       now,
       log: (line) => log(line),
       audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+      events: queueEvents,
       // A new peer or a new policy applies at once, like for a document of the inbox: no cache delay.
       onInstalled: () => {
         cached = undefined;
@@ -403,7 +410,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     // Direct app-messages (distributed-mode.md step 6): handlers are registered by code, here only the `task` stub that keeps the message in app-inbox.json.
     const appHandlers = new AppMessageHandlers();
     // Wrapper topics (task, flow, worker presence): every one keeps the message in app-inbox.json for `machine inbox --topic <t>`; a topic without a handler is refused `no-handler`.
-    for (const topic of APP_INBOX_TOPICS) appHandlers.register(topic, taskInboxHandler(configDir, now));
+    for (const topic of APP_INBOX_TOPICS) appHandlers.register(topic, taskInboxHandler(configDir, now, queueEvents));
     // How this daemon sends an app-message (shared by the outbox flusher and the ordered log).
     const connectPeer = options.outbox?.connect ?? makeCarryConnect(configDir, self, now, options.notices?.allowLocal === true);
     const senderDeps = (): AppMessageSenderDeps & { outbox: DroppableOutbox } => ({
@@ -498,6 +505,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // The outcome of every hold is kept, so the Requests page can tell the person that the command was released (or why not) after an Allow.
         holds: { table: holds, onChange: () => inbox?.holdChanged(), onEnded: (id, outcome, failure) => recordNoticeEndOutcome(configDir, { machine: self.uuid, id, outcome, at: now(), ...(failure !== undefined ? { failure } : {}) }, now()) },
         notices: makeNoticeStoreDeps(configDir),
+        events: queueEvents,
         notifier,
         // The sets of commands that callers ask for (allow-set-request.md): kept in allow-sets.json, they grant nothing.
         ...(options.allowSets === false ? {} : { allowSets: { store: makeAllowSetStore(configDir), recipients: makeNoticeRecipients(configDir) } }),
@@ -617,6 +625,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       });
       inbox = startInboxLoop({
         configDir,
+        events: queueEvents,
         self,
         handled: handledIds,
         client,

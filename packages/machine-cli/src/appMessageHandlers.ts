@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TOPIC_PATTERN } from '@wadeck-app/machine-core';
+import { TOPIC_PATTERN, isoAt, type MachineEventSink } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
 // The handlers of app-messages (distributed-mode.md plan step 6): a daemon-side registry keyed by topic. A handler is registered BY CODE (hard rule 3: a message
@@ -82,17 +82,20 @@ export function removeFromAppInbox(configDir: string, id: string): boolean {
 }
 
 /** Stores the message in `<configDir>/app-inbox.json` (payload as base64, never interpreted). A full inbox throws: the sender is not acknowledged and keeps the message. */
-export function taskInboxHandler(configDir: string, now: () => number): AppMessageHandler {
+export function taskInboxHandler(configDir: string, now: () => number, events?: MachineEventSink): AppMessageHandler {
   return (m) => {
-    withFileLock(appInboxFile(configDir), () => {
+    const stored = withFileLock(appInboxFile(configDir), () => {
       const inbox = readAppInbox(configDir);
-      if (inbox.messages.some((x) => x.id === m.id)) return;
+      if (inbox.messages.some((x) => x.id === m.id)) return false;
       if (inbox.messages.length >= APP_INBOX_MAX_MESSAGES) {
         throw new Error(`the app inbox ${appInboxFile(configDir)} is full (${APP_INBOX_MAX_MESSAGES} messages): the message was NOT stored and is not acknowledged. Read and clear the inbox, then the sender's retry is accepted`);
       }
       inbox.messages.push({ id: m.id, origin: m.origin, topic: m.topic, issuedAt: m.issuedAt, notAfter: m.notAfter, receivedAt: now(), payloadBase64: Buffer.from(m.payload).toString('base64') });
       writeFileAtomic(appInboxFile(configDir), `${JSON.stringify(inbox)}\n`, 0o600);
+      return true;
     });
+    // After the message is stored (and the lock released), once per id; the body is never part of the event.
+    if (stored) events?.emit({ name: 'machine.inbox.received', payload: { topic: m.topic, id: m.id, from: m.origin, at: isoAt(now()) } });
   };
 }
 

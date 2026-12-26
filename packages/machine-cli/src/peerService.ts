@@ -6,6 +6,9 @@ import {
   rightFor,
   impliedByEnrolment,
   type AppMessageAnswer,
+  type MachineEvent,
+  type MachineEventSink,
+  isoAt,
   type MessageRightsBody,
   type RightResult,
   signAppMessageAck,
@@ -225,6 +228,8 @@ export interface PeerServiceDeps {
   requests?: RequestsListDeps;
   /** Hold of a refused request (`run --wait`, hold-for-approval.md). Absent: a wait is ignored and the refusal is answered at once, as with an older build. */
   holds?: HoldDeps;
+  /** Told when a held request ends and when an allow set is decided (MACH-289), after the decision is recorded. Absent: nothing is published. */
+  events?: MachineEventSink;
   /** Request notices received from other machines (request-notices.md). Absent: `request-notice` is an unknown message, as with an older build. */
   notices?: NoticeStoreDeps;
   /** Tells the notice recipients about held and refused requests (best effort, never awaited). Absent: nobody is told. */
@@ -968,6 +973,7 @@ class PeerService {
     // The page and the recipients are told by `announce`. For an Allow it is the caller of the run that calls it, once the command started (or could not): "released" is only true then.
     const announce: Announce = (outcome, failure) => {
       this.notify((n) => n.ended(id, outcome, failure));
+      this.publish({ name: 'machine.request.decided', payload: { machine: deps.self.uuid, peer: session.peerId, id, decision: outcome, version: null, at: isoAt(deps.now()) } });
       try {
         holds.onEnded?.(id, outcome, failure);
       } catch (e) {
@@ -1411,7 +1417,20 @@ class PeerService {
     if (resolve.deny && decision.changed) {
       this.recordQuiet({ event: 'allow-set-ended', source: decision.set.peer, setId: decision.set.id, digest: shortDigest(decision.set.digest), outcome: 'denied', by: session.peerId, ...(resolve.reason !== undefined ? { note: resolve.reason } : {}) });
     }
+    // The set left the open state through this call: the machine that holds it tells the queue (a resolve that changed nothing, or a set still open, is not a decision).
+    if (decision.kind === 'ack' && decision.changed && decision.ack.state !== 'open') {
+      this.publish({ name: 'machine.request.decided', payload: { machine: this.deps.self.uuid, peer: decision.set.peer, id: decision.set.id, decision: decision.ack.state, version: null, at: isoAt(now) } });
+    }
     return decision.ack;
+  }
+
+  /** Tells the queue (MACH-289). The sink never throws; a sink that does is reported and the request is not affected. */
+  private publish(event: MachineEvent): void {
+    try {
+      this.deps.events?.emit(event);
+    } catch (e) {
+      this.problem(`the event ${event.name} was not published (${(e as Error).message}); the request itself is not affected`);
+    }
   }
 
   private readonly deliverLimiter = new PeerRateLimiter(MAX_DELIVERS_PER_MINUTE, 'document-delivery-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));

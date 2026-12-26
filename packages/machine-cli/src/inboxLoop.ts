@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Json } from '@wadeck-app/machine-core';
+import type { Json, MachineEventSink } from '@wadeck-app/machine-core';
 import { HandledIds, MAX_HANDLED_IDS } from './handledIds.js';
 import type { MachineIdentity } from './identity.js';
 import { createDocumentApplier, safe } from './documentApply.js';
@@ -39,6 +39,8 @@ export interface AuditWriter {
 
 export interface InboxLoopOptions {
   configDir: string;
+  /** Told after a policy or an op of the inbox is saved (MACH-289); passed to the document applier. */
+  events?: MachineEventSink;
   self: MachineIdentity;
   /** Client with the token of THIS machine (relay.json). */
   client: RelayClient;
@@ -226,6 +228,7 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     // A failed write throws: the document is then neither remembered nor acknowledged, and the next round handles it again.
     audit: (entry) => o.audit.write({ ts: new Date(o.now() * 1000).toISOString(), ...entry }),
     ...(o.storeContext ? { storeContext: o.storeContext } : {}),
+    ...(o.events ? { events: o.events } : {}),
     ...(o.onInstalled ? { onInstalled: o.onInstalled } : {}),
     ...(o.onRevocationInstalled ? { onRevocationInstalled: o.onRevocationInstalled } : {}),
   });

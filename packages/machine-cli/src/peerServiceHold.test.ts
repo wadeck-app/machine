@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { HoldTable, applyPolicy, generateSigningKeyPair, keyId, newRequest, signPolicy, signRequest, type Json, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
+import { HoldTable, applyPolicy, type MachineEvent, generateSigningKeyPair, keyId, newRequest, signPolicy, signRequest, type Json, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
 import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
+import { expectDeclaredPayload } from './machineEventsCheck.testUtil.js';
 import { runOnPeer, startPeerListener, type PeerAnswer, type PeerServiceDeps } from './peerService.js';
 
 // Hold of a refused request (hold-for-approval.md): `run` with a wait is kept open on the target until an Allow runs it, a Deny or the deadline refuses it.
@@ -63,6 +64,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
   const ends: Array<{ id: string; outcome: string; failure?: { reason: string; message: string } }> = [];
   const notified: Array<{ id: string; outcome: string }> = [];
   const helds: unknown[] = [];
+  const events: MachineEvent[] = [];
   const refusedNotices: unknown[] = [];
   const table = over.holds ?? new HoldTable();
   let policy: PolicyBody | undefined;
@@ -109,6 +111,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
       }),
     notifier: { held: (n) => void helds.push(n), refused: (n) => void refusedNotices.push(n), ended: (id, outcome) => void notified.push({ id, outcome }), whenIdle: async () => undefined, close: () => undefined },
     onProblem: () => undefined,
+    events: { emit: (e) => void events.push(e) },
     ...(over.noHolds ? {} : { holds: { table, pollMs: 3, onEnded: (id, outcome, failure) => void ends.push({ id, outcome, ...(failure !== undefined ? { failure } : {}) }),...(over.capSeconds !== undefined ? { capSeconds: over.capSeconds } : {}) } }),
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
@@ -123,7 +126,7 @@ async function world(over: { holds?: HoldTable; capSeconds?: number; noHolds?: b
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(waitSeconds !== undefined ? { waitSeconds } : {}) });
     return body.id;
   };
-  return { a, listener, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds, refusedNotices };
+  return { a, listener, audit, runs, now, state, table, setPolicy, connect, send, usage, ends, notified, helds, refusedNotices, events };
 }
 
 const answerOf = async (session: PeerSession): Promise<PeerAnswer> => (await session.next()) as PeerAnswer;
@@ -454,6 +457,34 @@ describe('runOnPeer with a wait', () => {
     await until('the hold', () => w.table.list().length === 1);
     s.close();
     await expect(pending).rejects.toThrow(/waiting for approval/);
+  });
+});
+
+// MACH-289: the end of a hold is told to the queue, once, by the machine that held the request.
+describe('machine.request.decided', () => {
+  it('is emitted when an Allow released the request, with the peer, the request id and the decision', async () => {
+    const w = await world();
+    const s = await w.connect();
+    const id = w.send(s, 'echo later', 600);
+    await until('the hold', () => w.table.list().length === 1);
+    expect(w.events).toEqual([]);
+    w.setPolicy([{ shell: SHELL as 'cmd', command: 'echo later' }]);
+    expect(await answerOf(s)).toMatchObject({ type: 'result' });
+    expect(w.events).toEqual([{ name: 'machine.request.decided', payload: { machine: B, peer: A, id, decision: 'allowed', version: null, at: '2027-01-15T08:00:00.000Z' } }]);
+    expectDeclaredPayload(w.events[0]!);
+  });
+
+  it('is emitted with the decision denied when the owner denies, and not for a request refused at once', async () => {
+    const w = await world();
+    const s = await w.connect();
+    w.send(s, 'echo not-held');
+    expect(await answerOf(s)).toMatchObject({ type: 'refused' });
+    expect(w.events).toEqual([]);
+    const id = w.send(s, 'echo later', 600);
+    await until('the hold', () => w.table.list().length === 1);
+    w.table.deny(id, 'no');
+    await answerOf(s);
+    expect(w.events.map((e) => [e.name, (e.payload as { decision: string; id: string }).decision, (e.payload as { id: string }).id])).toEqual([['machine.request.decided', 'denied', id]]);
   });
 });
 
