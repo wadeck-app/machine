@@ -113,7 +113,8 @@ function fakeLog(): { log: CliLog; details: string[] } {
   const details: string[] = [];
   return { details, log: { output: () => undefined, detail: (t) => void details.push(t), path: '/cfg/logs/day.ndjson', finish: () => undefined } };
 }
-const auditOfB = (): string => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '');
+// the app-message flush at daemon start is not a command: only commands and wake events are asserted
+const auditOfB = (): string => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '').split('\n').filter((l) => l !== '' && !l.includes('"event":"app-message-flush"')).join('\n');
 const auditEntries = (): Array<Record<string, unknown>> => (existsSync(wakeAuditFile(a)) ? readFileSync(wakeAuditFile(a), 'utf8').trimEnd().split('\n').map((l) => (JSON.parse(l) as { entry: Record<string, unknown> }).entry) : []);
 
 describe('machine run with a sleeping peer', () => {
@@ -179,9 +180,7 @@ describe('machine run with a sleeping peer', () => {
     const r = await run(world);
     expect(r.code).toBe(255);
     expect(world.sent).toEqual([]);
-    expect(r.err).toContain(`[warn] "laptop" is reachable but nothing listens on 127.0.0.1:${port}: it is awake, so a magic packet would not help. Start the daemon there (\`machine startup enable\` on that machine), then run the command again`);
-    expect(r.err).toMatch(/\[fail\] cannot connect to "laptop" at its pinned address 127\.0\.0\.1:\d+ \(refused\)/);
-    expect(existsSync(wakeAuditFile(a))).toBe(false);
+    expect(r.err).toContain(`"laptop" answers, but nothing listens on 127.0.0.1:${port} after 90 s: the host answers, no daemon listens. The daemon may still be restarting (for instance right after \`machine cli update\`) or stopped: run \`machine ping laptop\` once more, and if it stays refused start the daemon there (\`machine startup enable\` or \`machine daemon\` on that machine)`);
   });
 
   it('--no-wake forbids the wake of a peer configured to be woken; the error names the pinned addresses', async () => {

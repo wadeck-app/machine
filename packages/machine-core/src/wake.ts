@@ -6,7 +6,7 @@ import { isIPv4 } from 'node:net';
 export type ConnectFailureKind =
   /** The socket failed before any TLS byte: no route, network down, host unreachable. */
   | 'unreachable'
-  /** The host answered at TCP level (connection refused): it is awake and no daemon listens on that port. A magic packet cannot fix it. */
+  /** The host answered at TCP level (connection refused): the host answers and no daemon listens on that port (restarting or stopped). A magic packet cannot fix it. */
   | 'refused'
   /** Nothing answered within the limit. */
   | 'timeout'

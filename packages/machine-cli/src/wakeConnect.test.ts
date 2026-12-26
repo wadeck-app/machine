@@ -356,22 +356,39 @@ describe('connectWithWake', () => {
       expect(w.log.info.join('\n')).toMatch(/not waking "linux-box"/);
     });
 
-    it('a refused connection (the host answered, no daemon listens): no packet, and the message says to start the daemon', async () => {
+    const NOTHING_LISTENS = (seconds: number): string =>
+      `"linux-box" answers, but nothing listens on 192.168.1.40:47921 after ${seconds} s: the host answers, no daemon listens. The daemon may still be restarting (for instance right after \`machine cli update\`) or stopped: run \`machine ping linux-box\` once more, and if it stays refused start the daemon there (\`machine startup enable\` or \`machine daemon\` on that machine)`;
+
+    it('a refused first attempt that stays refused through the whole wait: no packet, probes to the end of the window, then the restart-or-stopped message', async () => {
       const w = world({ down: ['refused'], costMs: 100 });
-      await expect(connectWithWake(w.env, target(), settings())).rejects.toBeInstanceOf(AllAddressesFailedError);
+      const e = await connectWithWake(w.env, target(), settings({ waitSeconds: 10 })).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(WakeError);
+      expect((e as Error).message).toContain(NOTHING_LISTENS(10));
+      expect((e as Error).message).not.toMatch(/it is awake|magic packet would not help/);
       expect(w.log.sends).toEqual([]);
-      expect(existsSync(wakeAuditFile(dir))).toBe(false);
       expect(existsSync(wakeStateFile(dir))).toBe(false);
-      // It says what to do: a warning, not a fact for the log.
-      expect(w.log.warn).toContain('"linux-box" is reachable but nothing listens on 192.168.1.40:47921: it is awake, so a magic packet would not help. Start the daemon there (`machine startup enable` on that machine), then run the command again');
-      expect(w.log.progress).toEqual([]);
+      expect(w.log.connects.length).toBeGreaterThan(5);
+      expect(w.now()).toBeGreaterThanOrEqual(10_000);
+      expect(w.log.progress.join('\n')).toMatch(/probing for up to 10 s/);
+      expect(auditEntries().at(-1)).toMatchObject({ event: 'wake.result', outcome: 'refused', packets: 0 });
     });
 
-    it('a refusal mixed with a timeout is still a refusal: the host is up', async () => {
-      const w = world({ down: ['timeout', 'refused'], costMs: 100 });
-      await expect(connectWithWake(w.env, target(), settings())).rejects.toBeInstanceOf(AllAddressesFailedError);
+    it('a first attempt refused while the daemon restarts, answered inside the window: connects, no packet', async () => {
+      const w = world({ upAtMs: 0, afterUp: ['refused'], daemonAtMs: 3000, costMs: 100 });
+      const r = await connectWithWake(w.env, target(), settings({ waitSeconds: 30 }));
+      expect(r.connected).toBeDefined();
       expect(w.log.sends).toEqual([]);
-      expect(w.log.warn.join('\n')).toMatch(/reachable but nothing listens on 192\.168\.1\.40:47921/);
+      expect(existsSync(wakeStateFile(dir))).toBe(false);
+      expect(r.wake).toMatchObject({ outcome: 'answered', packets: 0 });
+      expect(w.log.warn).toEqual([]);
+    });
+
+    it('a refusal mixed with a timeout is still a refusal: the host answers, no packet', async () => {
+      const w = world({ down: ['timeout', 'refused'], costMs: 100 });
+      const e = await connectWithWake(w.env, target(), settings({ waitSeconds: 10 })).catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(WakeError);
+      expect(w.log.sends).toEqual([]);
+      expect((e as Error).message).toMatch(/nothing listens on 192\.168\.1\.40:47921 after 10 s/);
     });
 
     it('one address unreachable and another refusing authentication: not woken (the peer is up)', async () => {
@@ -402,8 +419,7 @@ describe('connectWithWake', () => {
       const w = world({ upAtMs: 6000, costMs: 1000, afterUp: ['refused'] });
       const e = await connectWithWake(w.env, target(), settings()).catch((x: unknown) => x);
       expect(e).toBeInstanceOf(WakeError);
-      expect((e as Error).message).toContain('"linux-box" is reachable but nothing listens on 192.168.1.40:47921: it is awake, so a magic packet would not help. Start the daemon there (`machine startup enable` on that machine), then run the command again');
-      expect((e as Error).message).toMatch(/still refused after 90 s of probing/);
+      expect((e as Error).message).toContain(NOTHING_LISTENS(90));
       // Two packets before the refusal at 6 s, none after; the probes went on to the 90 s of the wait.
       expect(w.log.sends.length).toBe(2);
       expect(w.log.connects.filter((c) => c.at > 20_000).length).toBeGreaterThan(20);

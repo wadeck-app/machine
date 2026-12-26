@@ -150,9 +150,9 @@ function refusedAddresses(error: unknown, target: PeerTarget): string {
   return [...new Set(refused.map(describeAddress))].join(', ');
 }
 
-/** The host answered (connection refused) and no daemon listens: what to do. Said at once when the first attempt is refused, and after the wait when the probes of the wake were. */
-const nothingListens = (name: string, where: string): string =>
-  `"${name}" is reachable but nothing listens on ${where}: it is awake, so a magic packet would not help. Start the daemon there (\`machine startup enable\` on that machine), then run the command again`;
+/** The connection was refused through the whole wait: the host answers, no daemon listens (restarting, or stopped). Never says why: it is not known. */
+const nothingListens = (name: string, where: string, waitSeconds: number): string =>
+  `"${name}" answers, but nothing listens on ${where} after ${waitSeconds} s: the host answers, no daemon listens. The daemon may still be restarting (for instance right after \`machine cli update\`) or stopped: run \`machine ping ${name}\` once more, and if it stays refused start the daemon there (\`machine startup enable\` or \`machine daemon\` on that machine)`;
 
 const hostsOf =(target: PeerTarget): string[] => target.addresses.map((a) => a.host);
 
@@ -299,6 +299,7 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   let cooldown = 0;
   let lastWakeAt: number | undefined;
   let steps: readonly WakeStep[] = [];
+  let refusedFirst = false;
   if (settled.ok) {
     // Answered by the first attempt. With no packet sent, this is a plain connection.
     if (!hedged) return { connected: settled.value };
@@ -308,35 +309,37 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   } else {
     const first = settled.error;
     const kinds = kindsOfConnectFailure(first);
-    if (kinds.includes('refused')) {
-      // The host answered at TCP level: it is awake and no daemon listens. Said before anything else, with where and what to do; no (further) packet.
-      env.warn(nothingListens(name, refusedAddresses(first, target)));
+    refusedFirst = kinds.includes('refused');
+    if (refusedFirst) {
+      // The host answered at TCP level: no packet (none after the hedged one), but the probes go on for the wait window: the daemon may only be restarting.
       if (hedged) env.info(hedgeNote());
-      throw first;
-    }
-    if (!isWakeableFailure(kinds)) {
+      steps = hedged ? (prepared as Prepared).steps.slice(0, 1) : [];
+      startWaiting(`"${name}" answers but nothing listens on ${refusedAddresses(first, target)}: probing for up to ${tuning.waitSeconds} s in case the daemon is restarting`);
+    } else if (!isWakeableFailure(kinds)) {
       // Said for a connection failure only: a missing address record or a relay error is not about the peer being up or down.
       if (first instanceof AllAddressesFailedError || first instanceof ConnectError) env.info(`not waking "${name}": ${describeFailure(first)}. A magic packet cannot fix that (only "unreachable" and "timeout" can mean a sleeping machine)`);
       if (hedged) env.info(hedgeNote());
       throw first;
     }
-    if (hedgeError !== undefined) throw new WakeError(`the magic packet 1/${hedgeTotal} could not be sent: ${hedgeError.message}. No packet was sent: fix the cause above, then run the command again`);
+    if (!refusedFirst) {
+      if (hedgeError !== undefined) throw new WakeError(`the magic packet 1/${hedgeTotal} could not be sent: ${hedgeError.message}. No packet was sent: fix the cause above, then run the command again`);
 
-    if (prepared === undefined) {
-      const p = prepare(target);
-      if (!p.ok) throw new WakeError(`"${name}" is unreachable (${describeFailure(first)}) and Wake-on-LAN cannot be tried: ${p.message}`);
-      prepared = p.prepared;
-    }
-    ({ cooldown, lastWakeAt, steps } = prepared);
+      if (prepared === undefined) {
+        const p = prepare(target);
+        if (!p.ok) throw new WakeError(`"${name}" is unreachable (${describeFailure(first)}) and Wake-on-LAN cannot be tried: ${p.message}`);
+        prepared = p.prepared;
+      }
+      ({ cooldown, lastWakeAt, steps } = prepared);
 
-    env.info(`"${name}" is unreachable (${describeFailure(first)})`);
-    if (!hedged) {
-      if (cooldown > 0) {
-        env.info(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago from this machine: no new packet for another ${cooldown} s (cooldown ${WAKE_COOLDOWN_SECONDS} s), waiting for it to answer`);
-        startWaiting(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago: waiting up to ${tuning.waitSeconds} s for it to answer`);
-      } else {
-        startWaiting();
-        announce(prepared);
+      env.info(`"${name}" is unreachable (${describeFailure(first)})`);
+      if (!hedged) {
+        if (cooldown > 0) {
+          env.info(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago from this machine: no new packet for another ${cooldown} s (cooldown ${WAKE_COOLDOWN_SECONDS} s), waiting for it to answer`);
+          startWaiting(`"${name}" was woken ${fmt((lastWakeAt === undefined ? 0 : env.epochSeconds() - lastWakeAt))} s ago: waiting up to ${tuning.waitSeconds} s for it to answer`);
+        } else {
+          startWaiting();
+          announce(prepared);
+        }
       }
     }
 
@@ -431,14 +434,14 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   if (outcome.outcome === 'refused') {
     result({ outcome: 'refused', awakeAfterMs: Math.round(outcome.awakeAtMs) });
     throw new WakeError(
-      `${nothingListens(name, refusedAddresses(outcome.lastError, current))}. It was still refused after ${tuning.waitSeconds} s of probing (first refused ${fmt(Math.round(rel(outcome.awakeAtMs) / 100) / 10)} s after ${hedged ? 'the start of the first attempt' : 'the first failure'}; ${outcome.packets} packet(s) sent before that, none after)`,
+      `${nothingListens(name, refusedAddresses(outcome.lastError, current), tuning.waitSeconds)} (first refused ${fmt(Math.round(rel(outcome.awakeAtMs) / 100) / 10)} s after ${hedged ? 'the start of the first attempt' : 'the first failure'}; ${outcome.packets} packet(s) sent)`,
     );
   }
 
   if (outcome.outcome === 'aborted') {
     result({ outcome: 'aborted', kinds: outcome.kinds });
     throw new WakeError(
-      `"${name}" answers, but the connection fails for another reason, so waking is not the problem (after ${outcome.packets} packet(s), ${fmt(Math.round(rel(outcome.elapsedMs) / 100) / 10)} s): ${(outcome.error as Error).message}${outcome.kinds.includes('refused') ? `. The host is awake but nothing listens: start the daemon there (\`machine startup enable\` on that machine), then run the command again` : ''}`,
+      `"${name}" answers, but the connection fails for another reason, so waking is not the problem (after ${outcome.packets} packet(s), ${fmt(Math.round(rel(outcome.elapsedMs) / 100) / 10)} s): ${(outcome.error as Error).message}${outcome.kinds.includes('refused') ? `. The host answers but no daemon listens on at least one address: run \`machine ping ${name}\` once more, and if it stays refused start the daemon there (\`machine startup enable\` or \`machine daemon\` on that machine)` : ''}`,
     );
   }
 

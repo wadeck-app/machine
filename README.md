@@ -370,7 +370,7 @@ machine peer connect laptop --remove    # forget the settings of that peer
 - The address and the MAC are typed by you, stored in `connections.json` and never learned from the relay. A pinned address wins over the relay record; `--address` on `run` wins over both.
 - After `peer connect` with a MAC, `machine run` and `machine ping` wake the peer when it cannot be reached. `--type direct` keeps it manual (then `--wake` wakes on demand).
 - `machine run laptop --wake -- ...` forces the wake for one command, `--no-wake` forbids it. Same on `machine ping laptop`.
-- Only an unreachable or silent peer is woken. A refused connection is never woken (the machine answered, so it is awake and no daemon listens: start it there with `machine startup enable`), nor is an authentication, registration or revocation failure.
+- Only an unreachable or silent peer is woken. A refused connection is never woken (the host answered, no daemon listens) but is probed for the whole wait window in case the daemon is restarting; if it stays refused, run `machine ping <name>` once more, then start the daemon there (`machine startup enable` or `machine daemon`). Nor is an authentication, registration or revocation failure.
 - A second wake of the same peer within 60 s by `run --wake` or `ping --wake` sends no packet (it still waits). `machine wake` ignores that cooldown.
 
 ### Timing options (per peer, on `peer connect`)

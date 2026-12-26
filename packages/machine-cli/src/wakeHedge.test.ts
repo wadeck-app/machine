@@ -41,6 +41,8 @@ interface Options {
   /** Later attempts: each costs this, and connects from `upAtMs` on. */
   costMs?: number;
   upAtMs?: number;
+  /** Failure kinds of the later attempts (default: unreachable). */
+  later?: ConnectFailureKind[];
   interfaces?: LocalInterface[];
 }
 
@@ -118,7 +120,7 @@ function world(options: Options) {
       }
       if (options.upAtMs !== undefined && t >= options.upAtMs) return { session, address, failures: [] };
       t += options.costMs ?? 0;
-      throw failure(address, ['unreachable']);
+      throw failure(address, options.later ?? ['unreachable']);
     },
   };
   return { env, log, now: () => t };
@@ -183,15 +185,24 @@ describe('hedged first packet (decision 97): the first magic packet leaves while
     expect((e as Error).message).toMatch(/2 packets \(1 unicast, 1 broadcast\)/);
   });
 
-  it('a refused connection that arrives BEFORE 500 ms: no packet', async () => {
-    const w = world({ first: { ms: 100, then: ['refused'] } });
-    await expect(connectWithWake(w.env, target(), settings())).rejects.toBeInstanceOf(AllAddressesFailedError);
+  it('a refused connection that arrives BEFORE 500 ms: no packet, the probes go on for the wait window, then the daemon message', async () => {
+    const w = world({ first: { ms: 100, then: ['refused'] }, later: ['refused'] });
+    const e = await connectWithWake(w.env, target(), settings({ waitSeconds: 10 })).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(WakeError);
+    expect((e as Error).message).toMatch(/"linux-box" answers, but nothing listens on 192\.168\.1\.40:47921 after 10 s/);
     expect(w.log.sends).toEqual([]);
-    expect(existsSync(wakeAuditFile(dir))).toBe(false);
-    expect(said(w)).toMatch(/reachable but nothing listens/);
   });
 
-  it.each(['refused', 'auth-closed', 'pair-proof', 'pin-mismatch', 'bad-certificate', 'protocol', 'unresolved', 'unknown'] as ConnectFailureKind[])(
+  it('a refused connection that arrives AFTER the hedge: the packet already left (said honestly), no other one, then the daemon message', async () => {
+    const w = world({ first: { ms: 900, then: ['refused'] }, later: ['refused'] });
+    const e = await connectWithWake(w.env, target(), settings({ waitSeconds: 10 })).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(WakeError);
+    expect((e as Error).message).toMatch(/nothing listens on 192\.168\.1\.40:47921 after 10 s/);
+    expect(sends(w)).toEqual(['broadcast@500']);
+    expect(said(w)).toMatch(/one magic packet was already sent at 0\.5 s/);
+  });
+
+  it.each(['auth-closed', 'pair-proof', 'pin-mismatch', 'bad-certificate', 'protocol', 'unresolved', 'unknown'] as ConnectFailureKind[])(
     '%s that arrives AFTER the hedge: the packet already left (said honestly), the original error is rethrown, nothing more is sent',
     async (kind) => {
       const w = world({ first: { ms: 900, then: [kind] } });
