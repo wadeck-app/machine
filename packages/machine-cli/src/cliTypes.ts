@@ -133,6 +133,10 @@ export interface Parsed {
   machines?: string;
   /** `machine admin allow-set-all --alias-defs <file|->`: the alias definitions of each machine (JSON `{ "<machine>": [ { name, text } ] }`). */
   aliasDefs?: string;
+  /** `machine admin allow-set-all --replace-alias <name>` (repeatable): the definition of that alias replaces the signed text on every machine that has it (MACH-292). */
+  replaceAlias?: string[];
+  /** `machine admin allow-set-all --drop-alias <name>` (repeatable): that alias and the entries that use it are removed on every machine that has it (MACH-292). */
+  dropAlias?: string[];
   /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>` (allow-set-request.md, slice 1). */
   batchStatus?: true;
   withdraw?: string;

@@ -10,8 +10,11 @@ import {
   pickSetEntries,
   planSetAliases,
   planSetEntries,
+  proposalConflicts,
+  rewriteAliases,
   setEntryLifetime,
   signPolicy,
+  type AliasRewriteResult,
   type LifetimeInput,
   type Manifest,
   type PolicyBody,
@@ -27,6 +30,7 @@ import { readVerifiedBase, type SessionRunner } from './editBase.js';
 import { buildAllowEntry, entryLine, expansionLines, platformOfShell, renewalLines } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
+import { aliasChangeLines, aliasChecks, useHead } from './cmdAliasText.js';
 import type { Prompt } from './admin.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { sessionRunnerFor } from './editAccess.js';
@@ -44,7 +48,7 @@ import { arityProblem, problem, usageFail } from './usageFail.js';
 // its own base and sent as `machine admin allow-set` sends it (the same entries in the `defaults` list and the same alias table, each with its own compare-and-set). Nothing is
 // widened without the admin signature (hard rule 4); a machine in mode local, or that cannot be read, is listed and skipped with the fix, never signed on a guess.
 
-const DETAIL = 'usage: machine admin allow-set-all --manifest <file|-> [--machines <a,b,...>] [--times <n> | --for <duration> | --until <date>] [--check]';
+const DETAIL = 'usage: machine admin allow-set-all --manifest <file|-> [--machines <a,b,...>] [--alias-defs <file|->] [--replace-alias <name>]... [--drop-alias <name>]... [--times <n> | --for <duration> | --until <date>] [--check]';
 const RERUN = (name: string): string => `machine admin allow-set-all --manifest <file|-> --machines ${name}`;
 
 export interface AllowSetAllOptions {
@@ -54,6 +58,10 @@ export interface AllowSetAllOptions {
   machines?: string[] | undefined;
   /** `--alias-defs` JSON: the alias definitions of EACH machine (they replace the `aliases` of the manifest, so the commands are the same everywhere and each path is local). */
   aliasDefs?: string | undefined;
+  /** `--replace-alias <name>` (repeatable): the definition of that alias in the manifest or `--alias-defs` REPLACES the signed text on every machine that has it (without it a changed text is refused). */
+  replaceAlias?: string[] | undefined;
+  /** `--drop-alias <name>` (repeatable): that alias AND every entry that uses it are removed on every machine that has it. */
+  dropAlias?: string[] | undefined;
   lifetime: LifetimeInput;
   /** Validate and show the plan from the copies held here: no unlock, no connection, nothing signed. */
   check: boolean;
@@ -94,7 +102,7 @@ export interface AllowSetAllResult {
 type Verdict =
   | { kind: 'skip'; cause: string; fix: string }
   | { kind: 'unchanged' }
-  | { kind: 'change'; current: PolicyBody | undefined; edit: Extract<PolicyEditMany, { changed: true }>; aliases: PolicyBody['aliases']; entries: PolicyEntry[]; refused: SetEntryPlan[] };
+  | { kind: 'change'; current: PolicyBody | undefined; edit: Extract<PolicyEditMany, { changed: true }>; aliases: PolicyBody['aliases']; entries: PolicyEntry[]; refused: SetEntryPlan[]; rewrite: AliasRewriteResult; warnings: string[]; unreplaced: string[] };
 
 interface Row {
   ref: string;
@@ -102,33 +110,57 @@ interface Row {
   manifest?: Manifest;
   lifetimes?: Array<{ input: LifetimeInput; source: 'hint' | 'chosen' }>;
   verdict?: Verdict;
+  /** What `--replace-alias` and `--drop-alias` did on this machine (set when the machine was planned). */
+  rewrite?: AliasRewriteResult;
 }
 
 const skip = (cause: string, fix: string): Verdict => ({ kind: 'skip', cause, fix });
 const localFix = (name: string): string => `run \`machine batch-allow ${name} --manifest <file|->\` to send the manifest to it as a set, then decide it ON ${name}: \`machine requests\` there lists it, \`machine policy allow-set <set-id> --all-entries\` signs it (or \`machine policy delegate\` there gives the list back to the admin first)`;
 
 /** What the policy of `row` becomes: the entries of the manifest that are new, renewed or different, in the DEFAULT list, with the aliases they use (the same plan as `admin allow-set --all-entries`). */
-function planOf(row: Row, current: PolicyBody | undefined, now: number): Verdict {
+function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<AllowSetAllOptions, 'replaceAlias' | 'dropAlias'>): Verdict {
   const { base, manifest, lifetimes } = row as Required<Row>;
-  const plan = manifest.entries.flatMap((e) => planSetEntries([e], [], current, now, platformOfShell(e.shell), manifest.aliases));
+  const ctx = { target: base.target.uuid, adminKeyId: base.pin.adminKeyId, now, machineName: base.target.name };
+  const name = base.target.name;
+  const using = new Set(manifest.entries.flatMap((e) => e.aliases ?? []));
+  const contradicted = (o.dropAlias ?? []).filter((n) => using.has(n));
+  if (contradicted.length > 0) {
+    return skip(`the entries of the manifest use ${contradicted.map((n) => `<@${n}>`).join(', ')} and --drop-alias removes it (with every entry that uses it): the manifest and the flag contradict each other`, `send a manifest without those entries, or do not drop the alias, then \`${RERUN(name)}\``);
+  }
+  // The signed aliases are changed FIRST (the same editor as `cmd-alias set | rm`): the entries are then planned against the table the machine will have, at the version the policy starts from.
+  const rewrite = rewriteAliases(current, ctx, { replace: (manifest.aliases ?? []).filter((d) => o.replaceAlias?.includes(d.name) === true), drop: o.dropAlias ?? [] });
+  row.rewrite = rewrite;
+  const start = rewrite.body;
+  const rewritten = rewrite.replaced.length > 0 || rewrite.dropped.length > 0;
+  const checks = rewrite.replaced.map((r) => aliasChecks(r));
+  const refusals = checks.flatMap((c) => c.refusals);
+  if (refusals.length > 0) throw new Error(refusals.join('\n'));
+  // A text that differs from the signed one and that --replace-alias does not name stays refused (planSetEntries): the way out is the flag.
+  const unreplaced = proposalConflicts(manifest.aliases, start?.aliases).map((c) => c.name);
+  const flagHint = unreplaced.length === 0 ? '' : `. <@${unreplaced.join('>, <@')}> is signed here with another text than the manifest gives: add ${unreplaced.map((n) => `--replace-alias ${n}`).join(' ')} to replace it (the review then shows every entry that uses it, before and after)`;
+  const plan = manifest.entries.flatMap((e) => planSetEntries([e], [], start, now, platformOfShell(e.shell), manifest.aliases));
   const picked = pickSetEntries({ kind: 'all' }, plan);
   // A definition an entry uses and the machine lacks is signed even when the entry, once expanded, is already allowed: the entry is stored in alias form, the machine must hold the alias.
-  const wanted = planSetAliases(manifest.entries, manifest.aliases, current).filter((r) => r.status === 'new' && r.usedBy.length > 0).map((r) => r.name);
-  if (!picked.ok && wanted.length === 0) return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them), then \`${RERUN(base.target.name)}\``);
+  const wanted = planSetAliases(manifest.entries, manifest.aliases, start).filter((r) => r.status === 'new' && r.usedBy.length > 0).map((r) => r.name);
+  if (!picked.ok && wanted.length === 0 && !rewritten) {
+    return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them)${flagHint}, then \`${RERUN(name)}\``);
+  }
   const indices = picked.ok ? picked.indices : [];
   const defined = aliasesToSign(plan, indices, manifest.aliases, wanted);
-  const aliases = effectiveTable(current?.aliases, defined);
+  const aliases = effectiveTable(start?.aliases, defined);
   const entries = indices.map((i) => {
     const p = plan[i - 1] as SetEntryPlan;
     const built = buildAllowEntry(p.text, p.shell, (lifetimes[i - 1] as { input: LifetimeInput }).input, now, manifest.entries[i - 1]?.stdin, aliases);
     refuseUnsafePathTokens(built, aliases);
     return built;
   });
-  const edit = nextPolicyBodyMany(current, { target: base.target.uuid, adminKeyId: base.pin.adminKeyId, now, machineName: base.target.name }, entries, defined);
-  if (!edit.changed) return { kind: 'unchanged' };
-  const size = checkPolicySize(edit.body, base.target.name);
-  if (size.over) return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(base.target.name)}\``);
-  return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed') };
+  const many = entries.length === 0 && defined.length === 0 ? undefined : nextPolicyBodyMany(start, ctx, entries, defined);
+  // Only aliases changed: the policy itself, one version up (nextPolicyBodyMany has nothing to add).
+  const edit: PolicyEditMany | undefined = many?.changed === true ? many : rewritten && start !== undefined ? { changed: true, body: { ...start, version: start.version + 1, baseVersion: start.version }, added: [], renewed: [], skipped: [], addedAliases: [], peersWithOwnList: Object.keys(start.peers), prunedExpired: 0, prunedEntries: [] } : undefined;
+  if (edit?.changed !== true) return { kind: 'unchanged' };
+  const size = checkPolicySize(edit.body, name);
+  if (size.over) return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(name)}\``);
+  return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed'), rewrite, warnings: checks.flatMap((c) => c.warnings), unreplaced };
 }
 
 /** `--alias-defs`: `{ "<machine>": [{ name, text }] }`; a name that is not a trusted machine (or this one) is refused (a typo would silently leave a machine without its definition). */
@@ -204,12 +236,20 @@ function reviewLines(row: Row, now: number): string[] {
   if (v.kind === 'skip') return [`${name}  SKIPPED: ${v.cause}. Fix: ${v.fix}`];
   if (v.kind === 'unchanged') return [`${name}  nothing to sign: every entry is already allowed`];
   const { body, added, renewed, addedAliases, peersWithOwnList } = v.edit;
+  const { replaced, dropped } = v.rewrite;
+  const droppedEntries = dropped.reduce((n, d) => n + d.uses.length, 0);
   const size = checkPolicySize(body, name);
+  const nameOf = row.base.nameOf;
   return [
-    `${name}  sign policy version ${body.baseVersion} -> ${body.version}${v.current === undefined ? ' (built from nothing)' : ''}: ${[count(added.length, 'entry added', 'entries added'), ...(renewed.length > 0 ? [`${renewed.length} renewed`] : []), ...(addedAliases.length > 0 ? [count(addedAliases.length, 'alias', 'aliases')] : [])].join(', ')}`,
+    `${name}  sign policy version ${body.baseVersion} -> ${body.version}${v.current === undefined ? ' (built from nothing)' : ''}: ${[count(added.length, 'entry added', 'entries added'), ...(renewed.length > 0 ? [`${renewed.length} renewed`] : []), ...(addedAliases.length > 0 ? [count(addedAliases.length, 'alias', 'aliases')] : []), ...(replaced.length > 0 ? [count(replaced.length, 'alias replaced', 'aliases replaced')] : []), ...(dropped.length > 0 ? [count(dropped.length, 'alias dropped', 'aliases dropped'), count(droppedEntries, 'entry dropped', 'entries dropped')] : [])].join(', ')}`,
+    // The same review as `machine admin cmd-alias set`: old and new text in full and EVERY entry that uses the alias, before and after.
+    ...replaced.flatMap((r) => aliasChangeLines(r, name, nameOf).map((l) => `  ${l}`)),
+    ...v.warnings.map((w) => `  [warn] ${w.trimEnd()}`),
+    ...dropped.flatMap((d) => [`  - alias <@${d.name}> = ${d.text}`, ...d.uses.flatMap((u) => [`    - entry ${useHead(u, nameOf)}`, `        was: ${u.before}`]), ...d.emptiedPeerLists.map((p) => `  [warn] ${nameOf(p)} has no entry left in its own list: the default list does not apply to it, so it may run nothing`)]),
     ...added.flatMap((e) => [`  + ${entryLine(e, now)}`, ...expansionLines(e, v.aliases, '      ')]),
     ...renewalLines(renewed, now),
     ...addedAliases.map((a) => `  + alias <@${a.name}> = ${a.text}`),
+    ...(v.unreplaced.length > 0 ? [`  [info] ${v.unreplaced.map((n) => `<@${n}>`).join(', ')} is signed here with another text than the manifest gives and is NOT changed: add ${v.unreplaced.map((n) => `--replace-alias ${n}`).join(' ')} to replace it`] : []),
     ...v.refused.map((p) => `  [warn] entry ${p.index} (${p.id}) is not signed: ${p.note ?? p.status}`),
     ...v.entries.flatMap((e) => unsafeTypedWarnings(e, v.aliases).map((w) => w.trimEnd())),
     ...[size.warning, size.olderBuildsNote].filter((t): t is string => t !== undefined).map((t) => `  [info] ${t}`),
@@ -219,11 +259,17 @@ function reviewLines(row: Row, now: number): string[] {
 
 export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Promise<AllowSetAllResult> {
   const now = o.now();
+  const both = (o.dropAlias ?? []).filter((n) => o.replaceAlias?.includes(n) === true);
+  if (both.length > 0) throw new Error(`<@${both.join('>, <@')}> is named by both --replace-alias and --drop-alias: choose one. Nothing was signed`);
   const trusted = [exportMachineInfo(configDir).name, ...loadNetwork(configDir, now).directory.machines().map((m) => m.name)];
   const refs = [...new Set(o.machines ?? trusted)];
   const bases = refs.map((ref) => adminEditBase(configDir, ref, now, { deferRemote: !o.check }));
   const defs = o.aliasDefs === undefined ? undefined : parseAliasDefs(o.aliasDefs, trusted);
   const rows = refs.map((ref, i) => prepareRow(configDir, ref, bases[i] as AdminEditBase, defs, o, i === 0));
+  // A typo must not leave the flag doing nothing: a replaced alias needs a definition (manifest or --alias-defs) on at least one machine, before any passphrase.
+  const defined = new Set(rows.flatMap((r) => (r.manifest?.aliases ?? []).map((d) => d.name)));
+  const lost = (o.replaceAlias ?? []).filter((n) => !defined.has(n));
+  if (lost.length > 0 && rows.some((r) => r.manifest !== undefined)) throw new Error(`--replace-alias ${lost.join(', ')}: no machine has a definition for ${lost.length === 1 ? 'it' : 'them'} in the manifest "aliases" or in --alias-defs, so there is no new text to sign. Give the definition, or remove the flag. Nothing was signed`);
   const needsRead = !o.check && rows.some((r) => r.verdict === undefined && !r.base.toSelf);
 
   // Phase 2: ONE unlock (it signs every read and every policy), then the base of every machine and its plan.
@@ -259,11 +305,15 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       for (const w of fetched.warnings) o.say(`${w}\n`);
     }
     try {
-      row.verdict = planOf(row, current, o.now());
+      row.verdict = planOf(row, current, o.now(), o);
     } catch (e) {
       row.verdict = skip((e as Error).message, `fix the cause, then \`${RERUN(name)}\``);
     }
   }
+  // --drop-alias of a name that no machine holds is a typo, not a no-op: nothing is reviewed or signed.
+  const planned = rows.filter((r) => r.rewrite !== undefined);
+  const nothing = (o.dropAlias ?? []).filter((n) => planned.length > 0 && !planned.some((r) => r.rewrite?.dropped.some((d) => d.name === n) === true));
+  if (nothing.length > 0) throw new Error(`--drop-alias ${nothing.join(', ')}: no machine read here defines ${nothing.length === 1 ? 'it' : 'them'} (${planned.map((r) => r.base.target.name).join(', ')}): check the name with \`machine admin cmd-alias list <machine>\`. Nothing was signed`);
 
   // Phase 3: the review, one block per machine.
   const changes = rows.filter((r) => r.verdict?.kind === 'change');
@@ -353,6 +403,8 @@ export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (
       manifest: read.text,
       machines,
       aliasDefs: defs?.text,
+      replaceAlias: args.replaceAlias,
+      dropAlias: args.dropAlias,
       lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
       check: args.check,
       allowMsysPaths: args.allowMsysPaths === true,

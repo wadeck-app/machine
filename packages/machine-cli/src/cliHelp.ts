@@ -206,7 +206,7 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow-set-all',
-        usage: 'allow-set-all --manifest <file|-> [--machines <a,b,...>] [--alias-defs <file|->] [--times <n> | --for <duration> | --until <date>] [--check]',
+        usage: 'allow-set-all --manifest <file|-> [--machines <a,b,...>] [--alias-defs <file|->] [--replace-alias <name>]... [--drop-alias <name>]... [--times <n> | --for <duration> | --until <date>] [--check]',
         text: 'allow the commands of a tool manifest (batch-allow manifest v1) on SEVERAL machines: ONE passphrase, ONE review that names every machine and every entry that changes on it, then one policy per machine, each signed on its own base and sent like `admin allow-set` does',
         options: [
           '--manifest <file|->   the JSON a tool prints (`<tool> remote manifest | machine admin allow-set-all --manifest -`); the entries and aliases go to the default list and the alias table of EACH machine',
@@ -217,9 +217,11 @@ const GROUPS: GroupHelp[] = [
           'own list   a machine that holds an own list for some peer applies the entries to the default list only: that peer is named as NOT affected (allow it with `machine policy allow --peer` there)',
           'result   one line per machine: installed, queued (signed, applies when the machine is online), already allowed, skipped or failed with cause and fix; exit 0 only when none is skipped or failed',
           '--alias-defs <file|->   JSON { "<machine>": [ { "name": "flow", "text": "<path on that machine>" } ] }: the entries are the same everywhere, each machine gets ITS definitions (they replace the manifest aliases; same rules as `admin cmd-alias set`, shown in full on the review). A machine that uses an alias with no definition is skipped before the passphrase; a name that is not a trusted machine is an error',
+          '--replace-alias <name>   (repeatable) the definition of that alias (manifest or --alias-defs) REPLACES the text already signed on every machine that has it, in the same policy and with the same passphrase. Every entry that uses it then runs the new text (it widens): the review shows, per machine, old and new text in full and every such entry before and after, like `admin cmd-alias set`. Without the flag a changed text stays refused; a name no machine defines is an error',
+          '--drop-alias <name>   (repeatable) removes that alias AND every entry that uses it (default and own lists) on every machine that has it, all listed on the review. An alias used by a block is refused (remove the block first); a manifest whose entries use the alias contradicts the flag and skips that machine; a name no machine defines is an error',
           'per OS   without --alias-defs the manifest alias table is the same text for every machine; the manifest has no per-OS field',
         ],
-        examples: ['machine admin allow-set-all --manifest manifest.json --check', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server --for 30d'],
+        examples: ['machine admin allow-set-all --manifest manifest.json --check', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server --for 30d', 'machine admin allow-set-all --manifest manifest.json --alias-defs defs.json --replace-alias flow --check', 'machine admin allow-set-all --manifest manifest.json --drop-alias old-tool --check'],
       },
       {
         name: 'block',

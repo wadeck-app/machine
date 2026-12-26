@@ -364,3 +364,92 @@ describe('machine admin allow-set-all --alias-defs: the same commands everywhere
     expect(run.prompts).toHaveLength(0);
   });
 });
+
+describe('machine admin allow-set-all --replace-alias / --drop-alias: change or drop a signed alias with the same passphrase (MACH-292)', () => {
+  const withFlow = (text: string): string => JSON.stringify({ ...MANIFEST, aliases: [{ name: 'flow', text }] });
+  /** Every machine given holds <@flow> = /opt/bin/flow and the entries of the manifest (signed by a first run). */
+  async function seeded(machines: string[]): Promise<void> {
+    await setup({ machines }).call();
+  }
+
+  it('without --replace-alias a changed text stays refused, and the review names the flag', async () => {
+    await seeded(['laptop']);
+    const { run, call } = setup({ manifest: withFlow('/new/bin/flow'), machines: ['laptop'], check: true });
+    await call();
+    expect(screen(run)).toContain('--replace-alias flow');
+  });
+
+  it('--replace-alias: ONE passphrase, the text is replaced on every machine, the review shows old and new text and every entry that uses it', async () => {
+    await seeded(['laptop', 'server']);
+    const { run, call } = setup({ manifest: withFlow('/new/bin/flow'), machines: ['laptop', 'server'], replaceAlias: ['flow'] });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed', server: 'installed' });
+    expect(run.prompts).toHaveLength(1);
+    expect(run.asked).toHaveLength(1);
+    expect(run.signed).toHaveLength(2);
+    for (const s of run.signed) {
+      expect(s.body.aliases).toEqual([{ name: 'flow', text: '/new/bin/flow' }]);
+    }
+    // One version up on each base: laptop held 1 then the first run signed 2, server was built from nothing (1 then 2).
+    expect(run.signed.map((s) => [s.body.target === uuid(b) ? 'laptop' : 'server', s.body.version])).toEqual([['laptop', 3], ['server', 2]]);
+    const text = screen(run);
+    expect(text).toContain('old: /opt/bin/flow');
+    expect(text).toContain('new: /new/bin/flow');
+    expect(text).toContain('was: /opt/bin/flow sbx');
+    expect(text).toContain('now: /new/bin/flow sbx');
+    expect(text).toMatch(/1 alias replaced/);
+  });
+
+  it('--check shows the same replacement and signs nothing', async () => {
+    await seeded(['laptop']);
+    const { run, call } = setup({ manifest: withFlow('/new/bin/flow'), machines: ['laptop'], replaceAlias: ['flow'], check: true });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'planned' });
+    expect(screen(run)).toContain('new: /new/bin/flow');
+    expect(run.signed).toHaveLength(0);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('--replace-alias of a name that no definition gives is refused BEFORE the passphrase', async () => {
+    const { run, call } = setup({ machines: ['laptop'], replaceAlias: ['nope'] });
+    await expect(call()).rejects.toThrow(/--replace-alias[\s\S]*nope[\s\S]*Nothing was signed/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('--drop-alias: the alias AND the entries that use it are removed in the same policy, all listed in the review; the other entries stay', async () => {
+    await seeded(['laptop']);
+    const rest = { v: 1, name: 'x', entries: [{ id: 'up', text: 'uptime', for: '30d' }] };
+    const { run, call } = setup({ manifest: JSON.stringify(rest), machines: ['laptop'], dropAlias: ['flow'] });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed' });
+    const body = run.signed[0]?.body;
+    expect(body?.aliases).toBeUndefined();
+    const texts = body?.defaults.map((x) => x.command ?? x.template);
+    expect(texts).toEqual(expect.arrayContaining(['plain command', 'uptime']));
+    expect(texts).not.toContain('<@flow> sbx');
+    const text = screen(run);
+    expect(text).toContain('- alias <@flow> = /opt/bin/flow');
+    expect(text).toContain('<@flow> sbx');
+    expect(text).toMatch(/1 alias dropped/);
+  });
+
+  it('--drop-alias of a name no machine defines is refused once the machines are read, before anything is signed', async () => {
+    const { run, call } = setup({ machines: ['laptop'], dropAlias: ['ghost'] });
+    await expect(call()).rejects.toThrow(/--drop-alias[\s\S]*ghost[\s\S]*Nothing was signed/);
+    expect(run.signed).toHaveLength(0);
+  });
+
+  it('a manifest whose entries use a dropped alias skips the machine with the cause', async () => {
+    await seeded(['laptop']);
+    const { call } = setup({ machines: ['laptop'], dropAlias: ['flow'] });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'skipped' });
+    expect(r.machines[0]?.cause).toMatch(/<@flow>[\s\S]*--drop-alias/);
+  });
+
+  it('--replace-alias and --drop-alias on one name is refused', async () => {
+    const { run, call } = setup({ machines: ['laptop'], replaceAlias: ['flow'], dropAlias: ['flow'] });
+    await expect(call()).rejects.toThrow(/both/);
+    expect(run.prompts).toHaveLength(0);
+  });
+});

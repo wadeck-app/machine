@@ -59,6 +59,8 @@ const CASES: Array<[string[], string, string]> = [
   [['list', '--stdin-format', 'json'], '--stdin-format only applies to `machine run`.', 'machine run <machine> --stdin <file> --stdin-format json --stdin-chars letters -- <command>'],
   [['list', '--stdin-max', '8k'], '--stdin-max only applies with --stdin on `machine admin allow`, `machine policy allow` and `machine run`.', 'machine admin allow <machine> --stdin json --stdin-chars letters+digits+space -- <command>'],
   [['admin', 'allow', 'm', '--stdin', 'json', '--list'], '--stdin cannot be combined with --list or --remove.', 'machine admin allow <machine> --list'],
+  [['list', '--replace-alias', 'flow'], '--replace-alias only applies to `machine admin allow-set-all`.', 'machine admin allow-set-all --manifest <file|-> --replace-alias flow --check'],
+  [['list', '--drop-alias', 'flow'], '--drop-alias only applies to `machine admin allow-set-all`.', 'machine admin allow-set-all --manifest <file|-> --drop-alias flow --check'],
   [['list', '--manifest', 'm.json'], '--manifest only applies to `machine batch-allow` and `machine admin allow-set-all`.', 'machine batch-allow <machine> --manifest m.json --check'],
   [['list', '--status'], '--status only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest <file> --status'],
   [['list', '--withdraw', 'ab12cd34'], '--withdraw only applies to `machine batch-allow`.', 'machine batch-allow <machine> --withdraw ab12cd34'],

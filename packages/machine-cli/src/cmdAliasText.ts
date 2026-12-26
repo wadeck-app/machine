@@ -15,7 +15,7 @@ export function useWhere(use: Pick<CommandAliasUse, 'list' | 'index'>, nameOf: (
   return `own list of ${nameOf(use.list)} #${use.index}`;
 }
 
-const useHead = (use: CommandAliasUse, nameOf: (uuid: string) => string): string => `${useWhere(use, nameOf)}  ${use.shell}  ${JSON.stringify(use.text)}  (${use.list === 'deny' ? 'block, ' : ''}${use.typed ? 'typed' : 'exact'})`;
+export const useHead = (use: CommandAliasUse, nameOf: (uuid: string) => string): string => `${useWhere(use, nameOf)}  ${use.shell}  ${JSON.stringify(use.text)}  (${use.list === 'deny' ? 'block, ' : ''}${use.typed ? 'typed' : 'exact'})`;
 
 /** The approval of one definition (new, changed, removed): old and new text in full, EVERY use with its full expansion before and after, and whether it widens. */
 export function aliasApprovalLines(edit: ChangedEdit, machine: string, nameOf: (uuid: string) => string): string[] {

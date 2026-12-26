@@ -166,6 +166,7 @@ export {
   type SignedAllowSetWithdraw,
   type StoredAllowSet,
 } from './allowSet.js';
+export { rewriteAliases, type AliasRewrite, type AliasRewriteResult, type DroppedAlias } from './aliasRewrite.js';
 export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from './aliasProposal.js';
 export { aliasesToSign, describeEntryInput, parseAliasPick, parsePick, pickSetEntries, planSetAliases, planSetEntries, setEntryLifetime, type AliasPlan, type SetEntryPlan, type SetEntryStatus, type SetLifetime, type SetPickAction } from './allowSetAdmin.js';
 export { MAX_SENT_SETS, dropSentSet, markSentSetDelivered, parseSentSetsData, recordSentSet, sentSetView, unusableSentSets, type RecordSentInput, type SentSet, type SentSetsData, type SentSetState } from './sentSets.js';
