@@ -71,6 +71,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return p(`${flag} only applies to \`machine admin allow-set-all\`.`, `machine admin allow-set-all --manifest <file|-> ${flag} ${values[0] as string} --check`, flag === '--replace-alias' ? 'the definition of the alias in the manifest or --alias-defs replaces the signed text on every machine' : 'the alias and the entries that use it are removed on every machine that has it');
     }
   }
+  if (args.messageRight !== undefined && !adminAllowSetAll) {
+    return p('--message-right only applies to `machine admin allow-set-all`.', `machine admin allow-set-all --message-right ${args.messageRight[0] as string} --check`, 'adds a message right <topic>:<origin>:<receiver> to the network-wide document, signed with the same passphrase as the policies (to add one alone: `machine admin message-rights allow`)');
+  }
   if (args.machines !== undefined && !adminAllowSetAll) {
     return p('--machines only applies to `machine admin allow-set-all`.', `machine admin allow-set-all --manifest <file|-> --machines ${args.machines}`, 'the machines the manifest is allowed on (default: every trusted machine)');
   }

@@ -1,9 +1,12 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SignedPolicy } from '@wadeck-app/machine-core';
+import type { SignedMessageRights, SignedPolicy } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readAdminPin } from './admin.js';
 import { allowSetAll, type AllowSetAllOptions } from './adminAllowSetAll.js';
+import { runMessageRights } from './adminMessageRights.js';
+import { messageRightsFile, readMessageRights } from './messageRightsStore.js';
 import { updateConnection } from './connectionsStore.js';
 import type { DistributionReport } from './distribute.js';
 import { readMachine } from './identity.js';
@@ -451,5 +454,132 @@ describe('machine admin allow-set-all --replace-alias / --drop-alias: change or 
     const { run, call } = setup({ machines: ['laptop'], replaceAlias: ['flow'], dropAlias: ['flow'] });
     await expect(call()).rejects.toThrow(/both/);
     expect(run.prompts).toHaveLength(0);
+  });
+});
+
+describe('machine admin allow-set-all --message-right: the policies and the message rights under ONE passphrase', () => {
+  const RIGHT = 'flow-request:desktop:laptop';
+  const RIGHT2 = 'flow-result:laptop:desktop';
+  const held = () => readMessageRights(a, readAdminPin(a).adminPublicKey);
+  const report = (over: Partial<DistributionReport> = {}): DistributionReport => ({ delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, ...over });
+  /** Message rights that the admin machine already signed (one right), so the new document must keep it. */
+  async function seedRights(): Promise<void> {
+    await runMessageRights(a, { action: { kind: 'allow', topic: 'task', origin: 'desktop', receiver: 'laptop' }, prompt: async () => passphrase, say: () => undefined, now, distribute: async () => report() });
+  }
+  const rightsSetup = (over: Partial<AllowSetAllOptions> = {}) => {
+    const sentRights: SignedMessageRights[] = [];
+    const s = setup({ distributeRights: async (_c, signed) => (sentRights.push(signed), report()), ...over });
+    return { ...s, sentRights };
+  };
+
+  it('policies and rights: ONE passphrase, ONE y/N, the rights table in the review, the new document keeps the existing right and its serial goes up', async () => {
+    await seedRights();
+    const before = held() as SignedMessageRights;
+    const { run, call, sentRights } = rightsSetup({ machines: ['laptop'], messageRights: [RIGHT, RIGHT2] });
+    const r = await call();
+    expect(run.prompts).toHaveLength(1);
+    expect(run.asked).toHaveLength(1);
+    expect(run.asked[0]).toMatch(/message rights/);
+    expect(states(r)).toEqual({ laptop: 'installed' });
+    expect(r.messageRights?.state).toBe('signed');
+    expect(run.signed).toHaveLength(1);
+    expect(sentRights).toHaveLength(1);
+    const topics = (held() as SignedMessageRights).body.rights.flatMap((e) => e.topics);
+    expect(topics.sort()).toEqual(['flow-request', 'flow-result', 'task']);
+    expect((held() as SignedMessageRights).body.serial).toBeGreaterThan(before.body.serial);
+    expect(screen(run)).toMatch(/flow-request\s+desktop -> laptop\s+new/);
+    expect(screen(run)).toMatch(/message rights/);
+  });
+
+  it('without --manifest only the rights are signed: one passphrase, no machine is read', async () => {
+    const { run, call } = rightsSetup({ manifest: undefined, machines: undefined, messageRights: [RIGHT] });
+    const r = await call();
+    expect(run.prompts).toHaveLength(1);
+    expect(r.machines).toEqual([]);
+    expect(r.messageRights?.state).toBe('signed');
+    expect(run.signed).toHaveLength(0);
+    expect((held() as SignedMessageRights).body.rights.flatMap((e) => e.topics)).toEqual(['flow-request']);
+  });
+
+  it('--check shows the table, signs and stores nothing, asks no passphrase', async () => {
+    await seedRights();
+    const before = held();
+    const { run, call } = rightsSetup({ machines: ['laptop'], messageRights: [RIGHT], check: true });
+    const r = await call();
+    expect(run.prompts).toHaveLength(0);
+    expect(r.messageRights?.state).toBe('planned');
+    expect(screen(run)).toMatch(/flow-request\s+desktop -> laptop\s+new/);
+    expect(held()).toEqual(before);
+  });
+
+  it('a right that is already signed is shown as already present, and nothing is signed or asked', async () => {
+    await seedRights();
+    const { run, call } = rightsSetup({ manifest: undefined, machines: undefined, messageRights: ['task:desktop:laptop'] });
+    const r = await call();
+    expect(run.prompts).toHaveLength(0);
+    expect(run.asked).toHaveLength(0);
+    expect(r.messageRights?.state).toBe('unchanged');
+    expect(screen(run)).toMatch(/already present/);
+  });
+
+  it('a stored document that does not verify stops BEFORE the passphrase, with the fix', async () => {
+    await seedRights();
+    writeFileSync(messageRightsFile(a), 'garbage');
+    const { run, call } = rightsSetup({ machines: ['laptop'], messageRights: [RIGHT] });
+    await expect(call()).rejects.toThrow(/cannot be used.*Delete it/s);
+    expect(run.prompts).toHaveLength(0);
+    expect(run.signed).toHaveLength(0);
+  });
+
+  it('a malformed --message-right or an unknown machine is refused BEFORE the passphrase', async () => {
+    for (const bad of ['flow-request:desktop', 'Bad Topic:desktop:laptop', 'flow-request:nobody:laptop']) {
+      const { run, call } = rightsSetup({ machines: ['laptop'], messageRights: [bad] });
+      await expect(call()).rejects.toThrow();
+      expect(run.prompts).toHaveLength(0);
+    }
+  });
+
+  it('flags that only act on a manifest are refused when no --manifest is given', async () => {
+    const { run, call } = rightsSetup({ manifest: undefined, machines: undefined, messageRights: [RIGHT], replaceAlias: ['flow'] });
+    await expect(call()).rejects.toThrow(/--replace-alias.*no --manifest/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('the rights are signed but a machine could not be told: said as failed with signed state, the policies stay installed', async () => {
+    const { run, call } = rightsSetup({ machines: ['laptop'], messageRights: [RIGHT], distributeRights: async () => report({ failures: [{ toUuid: 'u', toName: 'laptop', kind: 'message-rights', id: undefined, message: 'asleep' }] }) });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed' });
+    expect(r.messageRights).toMatchObject({ state: 'failed', signed: true });
+    expect(held()?.body.rights).toHaveLength(1);
+    expect(run.warned.join('')).toMatch(/Signed: the policy of laptop, the message rights/);
+  });
+
+  it('the rights cannot be signed after the passphrase: the policies are kept, the message says what is missing and the command to finish', async () => {
+    const { run, call } = rightsSetup({
+      machines: ['laptop'],
+      messageRights: [RIGHT],
+      // The stored document breaks between the review and the signature.
+      ask: async (l) => (run.asked.push(l), writeFileSync(messageRightsFile(a), 'garbage'), 'y'),
+    });
+    const r = await call();
+    expect(states(r)).toEqual({ laptop: 'installed' });
+    expect(r.messageRights).toMatchObject({ state: 'failed', signed: false });
+    const warned = run.warned.join('');
+    expect(warned).toMatch(/message rights NOT signed/);
+    expect(warned).toContain('machine admin allow-set-all --message-right flow-request:desktop:laptop');
+    expect(warned).toMatch(/Signed: the policy of laptop\. Not signed or not delivered: the message rights/);
+  });
+
+  it('the command: --message-right alone with --check works with no manifest', async () => {
+    const r = await cli(a, ['admin', 'allow-set-all', '--message-right', RIGHT, '--check'], async () => { throw new Error('no passphrase in --check'); });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toMatch(/flow-request\s+desktop -> laptop\s+new/);
+    expect(existsSync(messageRightsFile(a))).toBe(false);
+  });
+
+  it('the command: neither --manifest nor --message-right is a usage failure with the fix', async () => {
+    const r = await cli(a, ['admin', 'allow-set-all', '--check']);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('--message-right');
   });
 });

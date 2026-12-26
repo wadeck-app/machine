@@ -137,6 +137,8 @@ export interface Parsed {
   replaceAlias?: string[];
   /** `machine admin allow-set-all --drop-alias <name>` (repeatable): that alias and the entries that use it are removed on every machine that has it (MACH-292). */
   dropAlias?: string[];
+  /** `machine admin allow-set-all --message-right <topic>:<origin>:<receiver>` (repeatable): a message right ADDED in the same signature request as the policies. */
+  messageRight?: string[];
   /** `machine batch-allow --status`, `--withdraw <set-id>`, `--ttl <duration>` (allow-set-request.md, slice 1). */
   batchStatus?: true;
   withdraw?: string;

@@ -141,25 +141,106 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   if (current !== undefined && JSON.stringify(body.rights) === JSON.stringify(current.body.rights)) {
     return { out: `nothing changed: ${summary} is already the signed state; nothing was signed\n` };
   }
-  const widened = messageRightsWidenings(current?.body, body);
   const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
-  const signed = signMessageRights(body, key.privateKeyPkcs8);
+  const sent = await signAndSendMessageRights(configDir, { pin, current, body, names, summary, selfUuid: self.uuid }, key.privateKeyPkcs8, o);
+  if (sent.failed !== undefined) throw new Error(sent.failed);
+  return sent.result;
+}
+
+export interface MessageRightsSigning {
+  pin: string;
+  current: SignedMessageRights | undefined;
+  body: MessageRightsBody;
+  /** uuid -> name, to word the widenings. */
+  names: ReadonlyMap<string, string>;
+  summary: string;
+  selfUuid: string;
+}
+
+/**
+ * Sign `plan.body` with an already unlocked admin key, store it here, then send it (direct first, then the relay inbox). Shared by `admin message-rights` and `admin allow-set-all --message-right`
+ * so one passphrase can sign both. A throw means NOTHING was kept (signing or storing failed); `failed` is set when the document IS signed and stored but a machine could not be told.
+ */
+export async function signAndSendMessageRights(
+  configDir: string,
+  plan: MessageRightsSigning,
+  privateKeyPkcs8: Parameters<typeof signMessageRights>[1],
+  o: Pick<MessageRightsOptions, 'now' | 'detail' | 'client' | 'distribute'>,
+): Promise<{ result: MessageRightsResult; failed?: string }> {
+  const { pin, current, body, names, summary } = plan;
+  const widened = messageRightsWidenings(current?.body, body);
+  const signed = signMessageRights(body, privateKeyPkcs8);
   installMessageRights(configDir, signed, pin);
   const wideText = widened.length > 0 ? `widened (signed by the admin): ${widened.map((w) => nameWords(w, names)).join('; ')}\n` : '';
-  const head = `[ok] ${summary} (serial ${serial})\n${wideText}`;
+  const head = `[ok] ${summary} (serial ${body.serial})\n${wideText}`;
   // The sending never undoes the signature (stored above): a failure is reported with the machine and the exact retry. Direct first, then the relay inbox (like the aliases).
   const access = adminRelayAccess(configDir, o.client);
   let report: DistributionReport;
   try {
-    report = await (o.distribute ?? distributeMessageRights)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: key.privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
+    report = await (o.distribute ?? distributeMessageRights)(configDir, signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: o.now, configDir, direct: directDeliveryFor(configDir, { now: o.now, wake: currentDeliveryWake() }) });
   } catch (e) {
-    report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: 'the message rights', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
+    report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: plan.selfUuid, toName: 'the message rights', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
   const formatted = formatForCli(report, 'the message rights', RETRY_MESSAGE_RIGHTS, { configDir, detail: o.detail });
   // The command must fail (exit code, stderr) when a machine could not be told, with the signed state said first.
-  if (formatted.failed) throw new Error(`${head}${formatted.out}${formatted.err}`.trimEnd());
-  return { out: `${head}${formatted.out}`, signed, distribution: { report, formatted } };
+  if (formatted.failed) return { result: { out: head, signed, distribution: { report, formatted } }, failed: `${head}${formatted.out}${formatted.err}`.trimEnd() };
+  return { result: { out: `${head}${formatted.out}`, signed, distribution: { report, formatted } } };
+}
+
+export interface MessageRightRow {
+  topic: string;
+  origin: string;
+  receiver: string;
+  status: 'new' | 'present';
+}
+
+export interface MessageRightsAddPlan extends MessageRightsSigning {
+  rows: MessageRightRow[];
+  /** Rights that are not signed yet; 0 means nothing to sign. */
+  added: number;
+}
+
+/** `<topic>:<origin>:<receiver>` (`allow-set-all --message-right`). */
+function parseMessageRightSpec(text: string): { topic: string; origin: string; receiver: string } {
+  const parts = text.split(':').map((p) => p.trim());
+  if (parts.length !== 3 || parts.some((p) => p === '')) throw new Error(`--message-right ${JSON.stringify(text)} is not <topic>:<origin>:<receiver>. Fix: write it like flow-request:yoga6:mac-m2 (machine names as \`machine list\` prints them). Nothing was signed`);
+  const [topic, origin, receiver] = parts as [string, string, string];
+  if (!TOPIC_PATTERN.test(topic)) throw new Error(`--message-right ${JSON.stringify(text)}: topic ${JSON.stringify(topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters). Nothing was signed`);
+  return { topic, origin, receiver };
+}
+
+/**
+ * Offline plan of ADDING rights (never removing) to the CURRENT signed document: it is read and verified here (a stored file that does not verify stops the caller), the
+ * new body keeps every existing right. No passphrase, nothing written. Every refusal says the cause and the fix and happens before the passphrase.
+ */
+export function planMessageRightsAdd(configDir: string, specs: readonly string[], now: number): MessageRightsAddPlan {
+  const self = adminMachineIdentity(configDir);
+  if (self === null) throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights. Nothing was signed');
+  requireAdminKeyFile(configDir);
+  const pin = readAdminPin(configDir).adminPublicKey;
+  const current = readMessageRights(configDir, pin);
+  const names = new Map<string, string>([[self.uuid, self.name]]);
+  const before = flattenRights(current?.body.rights ?? []);
+  let rights = current?.body.rights ?? [];
+  const rows: MessageRightRow[] = [];
+  const seen = new Set<string>();
+  for (const text of specs) {
+    const spec = parseMessageRightSpec(text);
+    const origin = resolveMachine(configDir, spec.origin, now, self);
+    const receiver = resolveMachine(configDir, spec.receiver, now, self);
+    names.set(origin.uuid, origin.name);
+    names.set(receiver.uuid, receiver.name);
+    const id = `${origin.uuid}\n${receiver.uuid}\n${spec.topic}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    rows.push({ topic: spec.topic, origin: origin.name, receiver: receiver.name, status: before.has(id) ? 'present' : 'new' });
+    rights = applyMessageRight(rights, { kind: 'allow', receiver: receiver.uuid, origin: origin.uuid, topic: spec.topic });
+  }
+  const added = rows.filter((r) => r.status === 'new').length;
+  const serial = Math.max(now, (current?.body.serial ?? 0) + 1);
+  const body: MessageRightsBody = { v: 1, adminKeyId: keyId(pin), serial, issuedAt: now, rights };
+  return { pin, current, body, names, summary: `message rights: ${added} ${added === 1 ? 'right' : 'rights'} added`, selfUuid: self.uuid, rows, added };
 }
 
 const flattenRights = (rights: readonly MessageRightsEntry[]): Set<string> => new Set(rights.flatMap((e) => e.topics.map((t) => `${e.origin}\n${e.receiver}\n${t}`)));
