@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { usePollTick } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import {
   closeIntroduction,
@@ -63,25 +64,26 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
       alive = false;
     };
   }, [backend]);
+  // Then, while it is open, one more read per tick (the tick is 0 until the first interval has passed: the read above already covers it).
+  const tick = usePollTick({ active: open, intervalMs: pollMs });
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || tick === 0) return undefined;
     let alive = true;
-    const timer = setInterval(() => {
-      setNow(nowSeconds());
-      readIntroduction(backend).then(
-        (next) => {
-          if (alive) take(next);
-        },
-        (e: unknown) => {
-          if (alive) setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
-        },
-      );
-    }, pollMs);
+    setNow(nowSeconds());
+    readIntroduction(backend).then(
+      (next) => {
+        if (alive) take(next);
+      },
+      (e: unknown) => {
+        if (alive) setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+      },
+    );
     return () => {
       alive = false;
-      clearInterval(timer);
     };
-  }, [backend, open, pollMs]);
+    // Only a new tick reads: `open` and the backend are read at that moment, they do not start a read by themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
 
   // The expiry time is reached: the PIN goes now, without waiting for the daemon to be asked again.
   useEffect(() => {

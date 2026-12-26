@@ -18,6 +18,8 @@ type SignedRegistration = Awaited<ReturnType<typeof signRegistration>>;
 export interface PassphraseSignerProps {
   /** Where the encrypted admin key file is read (GET). The file is encrypted: it is not a secret by itself. */
   keyFileUrl: string;
+  /** Reads the file at `keyFileUrl` and answers its text (a GET handler of the view: the component makes no request itself). */
+  readKeyFile: (url: string) => Promise<string>;
   /** The registration to sign once unlocked. */
   registration: RegistrationBody;
   /** How long the key stays unlocked, in seconds. Absent: the person's choice "Keep unlocked for" (default 5 minutes; with "Ask every time", the key is locked right after the signature). */
@@ -31,17 +33,18 @@ export interface PassphraseSignerProps {
 /** "Ask every time" still needs the key between the Unlock and the Sign click of this component: it is kept this long, and locked after the signature. */
 const ASK_WINDOW_MS = 5 * 60_000;
 
-async function readKeyFile(url: string): Promise<string> {
-  let response: Response;
+/** Reads the key file through the handler of the view; the failure says where and what to check. */
+async function readKeyFile(read: PassphraseSignerProps['readKeyFile'], url: string): Promise<string> {
+  let file: unknown;
   try {
-    response = await fetch(url);
+    file = await read(url);
   } catch (e) {
-    throw new Error(`Cannot read the admin key file at ${url}: ${(e as Error).message}. Check that the machine daemon and app-core are running.`);
+    throw new Error(`Cannot read the admin key file at ${url}: ${(e as Error).message}. Check that the machine daemon and app-core are running, that this machine holds the admin key (machine admin init) and that the module is up to date.`);
   }
-  if (!response.ok) {
-    throw new Error(`Cannot read the admin key file at ${url}: the server answered ${response.status}. Check that this machine holds the admin key (machine admin init) and that the module is up to date.`);
+  if (typeof file !== 'string') {
+    throw new Error(`Cannot read the admin key file at ${url}: the handler answered ${typeof file}, not the text of the file. Make the readKeyFile handler of the view return the body as text.`);
   }
-  return response.text();
+  return file;
 }
 
 /**
@@ -51,7 +54,7 @@ async function readKeyFile(url: string): Promise<string> {
  * @registryCategory composite
  * @registryTags passphrase signing admin
  */
-export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSigned, onUnlocked }: PassphraseSignerProps) {
+export function PassphraseSigner({ keyFileUrl, readKeyFile: read, registration, unlockSeconds, onSigned, onUnlocked }: PassphraseSignerProps) {
   const passphraseInput = useRef<FieldSecretHandle>(null);
   const { unlocked } = useAdminKey();
   const viaExtension = useSignerRoute().enabled;
@@ -62,7 +65,7 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
   // The hint is stored in clear in the key file: shown before the passphrase is typed. A file that cannot be read says so now, not at the unlock.
   useEffect(() => {
     let cancelled = false;
-    readKeyFile(keyFileUrl).then(
+    readKeyFile(read, keyFileUrl).then(
       (file) => {
         try {
           if (!cancelled) {
@@ -83,6 +86,8 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
     return () => {
       cancelled = true;
     };
+    // `read` is a handler of the page: a new identity per render must not read the file again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyFileUrl]);
 
   const unlock = async () => {
@@ -94,7 +99,7 @@ export function PassphraseSigner({ keyFileUrl, registration, unlockSeconds, onSi
     setError(null);
     setBusy(true);
     try {
-      const file = await readKeyFile(keyFileUrl);
+      const file = await readKeyFile(read, keyFileUrl);
       const key = await unlockAdminKey(file, passphrase, { extractable: false });
       const ms = unlockSeconds !== undefined ? unlockSeconds * 1000 : adminKeyHolder.keepChoice() === 'ask' ? ASK_WINDOW_MS : undefined;
       adminKeyHolder.hold(key, ms === undefined ? {} : { ms });

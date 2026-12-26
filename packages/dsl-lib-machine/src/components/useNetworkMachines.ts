@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTickingClock } from '@wadeck-app/dsl-ui';
 import { HOLD_MS, deriveNetwork, holdStates, type HeldEntry, type NetworkMachine, type NetworkReach } from '../lib/networkState.js';
 import type { RemoteRequests } from './useRemoteRequests.js';
 
@@ -20,17 +21,11 @@ export function useNetworkMachines({ peers, reachability, remoteState, held }: N
   const kept = useRef<Record<string, HeldEntry>>({});
   const pulling = remoteState.reading;
 
+  // Renders again every 500 ms while a read runs (to tell it after a second); the clock is the instant the states are derived for.
+  const nowMs = useTickingClock({ active: pulling, intervalMs: 500 });
   useEffect(() => {
-    if (!pulling) {
-      startedAt.current = null;
-      return undefined;
-    }
-    startedAt.current ??= Date.now();
-    const timer = setInterval(() => setTick((n) => n + 1), 500);
-    return () => clearInterval(timer);
+    startedAt.current = pulling ? (startedAt.current ?? Date.now()) : null;
   }, [pulling]);
-
-  const nowMs = Date.now();
   const derived = deriveNetwork({
     peers,
     reachability,

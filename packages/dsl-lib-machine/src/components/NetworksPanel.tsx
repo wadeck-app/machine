@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, ButtonAction, Card, CodeBlock, HorizontalStack, Notice, RefreshButton, Text, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { Badge, ButtonAction, Card, CodeBlock, HorizontalStack, Notice, RefreshButton, Text, usePollTick, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
 import { shellAllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { effectLines, emptyNetworkLines, notOnNetwork, resultSummary, type NetworkData, type NetworksData, type ResultRow, type SwitchData } from '../lib/networksFlow.js';
@@ -134,10 +134,10 @@ export function NetworksPanel(_props: NetworksPanelProps) {
   }, [load]);
 
   const pending = switched !== undefined && data !== undefined && resultSummary(data, switched.switchedAt).pending && Date.now() - switched.at < AFTER_SWITCH_MAX_MS;
+  const tick = usePollTick({ active: true, intervalMs: pending ? AFTER_SWITCH_MS : REFRESH_MS });
   useEffect(() => {
-    const timer = setInterval(load, pending ? AFTER_SWITCH_MS : REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load, pending]);
+    if (tick > 0) load();
+  }, [tick, load]);
 
   const doSwitch = (name: string): void => {
     if (data === undefined) return;

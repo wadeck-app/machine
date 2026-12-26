@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip, useTickingClock, VerticalStack } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import { KeyChipMenu } from './KeyChipMenu.js';
@@ -30,9 +30,10 @@ export interface UnlockedKeyBarProps {
 
 export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   const { unlocked, expiresAt, keep } = useAdminKey();
-  const [now, setNow] = useState(() => Date.now());
   const pageHasPill = useSyncExternalStore(subscribePills, hasPill);
   const isPill = variant === 'chip';
+  // The bar (dialogs and inline prompts) ticks once per second while a key is held. The chip owns its clock (useKeyClock), stepped every 5 minutes.
+  const now = useTickingClock({ active: unlocked && !isPill, intervalMs: 1000 });
   const me = useRef(Symbol('key chip')).current;
   const drawsChip = useSyncExternalStore(subscribePills, firstPill) === me;
   useEffect(() => {
@@ -46,16 +47,6 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
       pillsChanged();
     };
   }, [isPill, me]);
-
-  // The bar (dialogs and inline prompts) ticks once per second while a key is held. The chip owns its clock (useKeyClock), stepped every 5 minutes.
-  useEffect(() => {
-    if (!unlocked || isPill) {
-      return undefined;
-    }
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [unlocked, isPill, expiresAt]);
 
   // The pill tells a screen reader once that the key locked (the countdown itself is not announced).
   const wasUnlocked = useRef(false);

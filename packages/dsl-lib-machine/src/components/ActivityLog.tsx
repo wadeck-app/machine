@@ -83,7 +83,7 @@ export function ActivityLog({ pageSize = DEFAULT_PAGE_SIZE }: ActivityLogProps) 
         <ButtonAction label="Last" ariaLabel="Last page" variant="secondary" size="xs" disabled={atLast || !data?.totalExact} onClick={() => goTo(pageCount)} />
         <HorizontalStack align="items-center" gap="gap-2">
           <Text size="xs" tone="muted" text="Rows per page" />
-          <CompactSelect size="sm" ariaLabel="Rows per page" tooltip="Rows per page" value={String(size)} options={(data?.pageSizes ?? PAGE_SIZES).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => { setSize(Number(v)); setPage(1); }} />
+          <CompactSelect size="sm" ariaLabel="Rows per page" tooltip="Rows per page" value={String(size)} options={(data?.pageSizes ?? PAGE_SIZES).map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => setSize(Number(v))} />
         </HorizontalStack>
       </HorizontalStack>
     </VerticalStack>

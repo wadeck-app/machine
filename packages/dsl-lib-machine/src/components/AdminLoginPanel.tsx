@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ButtonAction, Card, HorizontalStack, Link, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Card, HorizontalStack, Link, Notice, Text, usePollTick, VerticalStack } from '@wadeck-app/dsl-ui';
 import { cancelAdminLogin, readAdminLogin, startAdminLogin, type AdminLoginState } from '../lib/adminLoginFlow.js';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { CommandNotice } from './CommandNotice.js';
@@ -60,26 +60,26 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
     onWaiting(waiting);
     return () => onWaiting(false);
   }, [waiting, onWaiting]);
+  const tick = usePollTick({ active: waiting, intervalMs: pollMs });
   useEffect(() => {
-    if (!waiting) return undefined;
+    if (!waiting || tick === 0) return undefined;
     let alive = true;
-    const timer = setInterval(() => {
-      readAdminLogin(backend).then(
-        (state) => {
-          if (!alive) return;
-          setProblem(undefined);
-          setLogin(phaseOf(state));
-        },
-        (e: unknown) => {
-          if (alive) setProblem(`Could not read the state of the login: ${errorText(e)}`);
-        },
-      );
-    }, pollMs);
+    readAdminLogin(backend).then(
+      (state) => {
+        if (!alive) return;
+        setProblem(undefined);
+        setLogin(phaseOf(state));
+      },
+      (e: unknown) => {
+        if (alive) setProblem(`Could not read the state of the login: ${errorText(e)}`);
+      },
+    );
     return () => {
       alive = false;
-      clearInterval(timer);
     };
-  }, [waiting, backend, pollMs]);
+    // Only a new tick reads: `waiting` and the backend are read at that moment, they do not start a read by themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tick]);
 
   // The token is saved: the sources are loaded again, once (the failure goes away with them).
   useEffect(() => {

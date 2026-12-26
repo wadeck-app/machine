@@ -2905,11 +2905,12 @@ export const PassphraseSignerEntry: ComponentRegistryEntry = {
 	nodeSchema: null as never,
 	render: ({ node, ctx }: RegistryRenderProps) => {
 		const keyFileUrl = coerceProp(resolveExpressionValue(node['keyFileUrl'], ctx), 'PassphraseSigner.keyFileUrl', 'string', true) as import('../components/PassphraseSigner.js').PassphraseSignerProps['keyFileUrl']
+		const readKeyFile = coerceProp(resolveExpressionValue(node['readKeyFile'], ctx), 'PassphraseSigner.readKeyFile', 'function', true) as import('../components/PassphraseSigner.js').PassphraseSignerProps['readKeyFile']
 		const registration = coerceProp(resolveExpressionValue(node['registration'], ctx), 'PassphraseSigner.registration', 'object', true) as import('../components/PassphraseSigner.js').PassphraseSignerProps['registration']
 		const unlockSeconds = coerceProp(resolveExpressionValue(node['unlockSeconds'], ctx), 'PassphraseSigner.unlockSeconds', 'primitive', false) as import('../components/PassphraseSigner.js').PassphraseSignerProps['unlockSeconds']
 		const onSigned = coerceProp(resolveExpressionValue(node['onSigned'], ctx), 'PassphraseSigner.onSigned', 'function', false) as import('../components/PassphraseSigner.js').PassphraseSignerProps['onSigned']
 		const onUnlocked = coerceProp(resolveExpressionValue(node['onUnlocked'], ctx), 'PassphraseSigner.onUnlocked', 'function', false) as import('../components/PassphraseSigner.js').PassphraseSignerProps['onUnlocked']
-		return <PassphraseSigner keyFileUrl={keyFileUrl} registration={registration} unlockSeconds={unlockSeconds} onSigned={onSigned} onUnlocked={onUnlocked} />
+		return <PassphraseSigner keyFileUrl={keyFileUrl} readKeyFile={readKeyFile} registration={registration} unlockSeconds={unlockSeconds} onSigned={onSigned} onUnlocked={onUnlocked} />
 	},
 }
 
@@ -3278,5 +3279,5 @@ MachinesTableEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["emptyMe
 NetworksPanelEntry.knownKeys = [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PageInfoTipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","text"] : [];
-PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","registration","unlockSeconds"] : [];
+PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","readKeyFile","registration","unlockSeconds"] : [];
 RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sets","setsError","sourceErrors"] : [];

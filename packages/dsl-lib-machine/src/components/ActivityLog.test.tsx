@@ -1,4 +1,6 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render as renderBare, screen, waitFor, within } from '@testing-library/react';
+import { BrowserRouter } from 'react-router-dom';
+import { RouterProvider } from '@wadeck-app/dsl-ui';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityLog, type ActivityPageData } from './ActivityLog.js';
@@ -10,6 +12,14 @@ import { variantOf } from '../lib/variants.testUtil.js';
 // globalThis; the module backend is a fake that records the URL of every request (the filters and the page are its query string).
 
 type Row = ActivityPageData['rows'][number];
+
+// The page runner of the app puts the page under a router and the url params of dsl-ui: so does every render here (the address is the state of the page).
+const render = (ui: React.ReactElement) =>
+  renderBare(
+    <BrowserRouter>
+      <RouterProvider>{ui}</RouterProvider>
+    </BrowserRouter>,
+  );
 
 function row(n: number, over: Partial<Row> = {}): Row {
   return {

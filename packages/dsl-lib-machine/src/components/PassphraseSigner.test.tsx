@@ -24,20 +24,20 @@ const body = (): RegistrationBody => ({
   adminKeyId: keyId(admin.publicKey),
 });
 
-function stubFetch(answer: Response | Error) {
-  const fetchMock = vi.fn(async () => {
+// The handler the view gives the component (a GET action): answers the text of the file, or rejects with the cause.
+let reader: (url: string) => Promise<string> = async () => keyFile;
+function stubReader(answer: Response | Error) {
+  const read = vi.fn(async (_url: string): Promise<string> => {
     if (answer instanceof Error) throw answer;
-    return answer.clone();
+    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+    return answer.clone().text();
   });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
+  reader = read;
+  return read;
 }
 
 beforeEach(() => {
-  stubFetch(new Response(keyFile, { status: 200 }));
-});
-afterEach(() => {
-  vi.unstubAllGlobals();
+  stubReader(new Response(keyFile, { status: 200 }));
 });
 
 async function unlock(passphrase = PASSPHRASE) {
@@ -51,7 +51,7 @@ describe('PassphraseSigner', () => {
   // User rule (same day): the browser must still HELP (save and fill), but under its own login, never mixed with the PIN: the browser keys a
   // saved password by site + username, so the form carries a fixed username (read-only, visually hidden) and a current-password field.
   it('the passphrase is a saved login of its own for the browser: fixed username field, own name and id, current-password, no opt-out', () => {
-    const { container } = render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    const { container } = render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     const field = screen.getByLabelText('Admin passphrase') as HTMLInputElement;
     expect(field).toHaveAttribute('name', 'machine-admin-passphrase');
     expect(field).toHaveAttribute('id', 'machine-admin-passphrase');
@@ -68,7 +68,7 @@ describe('PassphraseSigner', () => {
   });
 
   it('starts locked: asks for the passphrase and offers no signing', () => {
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     expect(screen.getByLabelText('Admin passphrase')).toHaveAttribute('type', 'password');
     expect(screen.queryByRole('button', { name: 'Sign' })).toBeNull();
   });
@@ -76,7 +76,7 @@ describe('PassphraseSigner', () => {
   it('unlocks, signs the registration in the page and hands over a signature machine-core verifies', async () => {
     const onSigned = vi.fn();
     const registration = body();
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={registration} onSigned={onSigned} unlockSeconds={300} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={registration} onSigned={onSigned} unlockSeconds={300} />);
     await unlock();
     const sign = await screen.findByRole('button', { name: 'Sign' });
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
@@ -89,7 +89,7 @@ describe('PassphraseSigner', () => {
   }, 120_000);
 
   it('a wrong passphrase gives the actionable message, keeps the field, and never echoes the passphrase', async () => {
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     await unlock('definitely not the passphrase 123');
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('wrong passphrase or damaged key file');
@@ -98,8 +98,8 @@ describe('PassphraseSigner', () => {
   }, 120_000);
 
   it('a key file the backend cannot serve is reported with the status and the address', async () => {
-    stubFetch(new Response('nope', { status: 404 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    stubReader(new Response('nope', { status: 404 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     await unlock();
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('404');
@@ -107,23 +107,23 @@ describe('PassphraseSigner', () => {
   });
 
   it('a network failure is reported with the cause', async () => {
-    stubFetch(new Error('connect ECONNREFUSED'));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    stubReader(new Error('connect ECONNREFUSED'));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     await unlock();
     expect(await screen.findByRole('alert')).toHaveTextContent('ECONNREFUSED');
   });
 
   it('refuses an empty passphrase without unlocking (the file was read once at mount, for the hint)', async () => {
-    const fetchMock = stubFetch(new Response(keyFile, { status: 200 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const readMock = stubReader(new Response(keyFile, { status: 200 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    await waitFor(() => expect(readMock).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: 'Unlock' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the admin passphrase');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readMock).toHaveBeenCalledTimes(1);
   });
 
   it('"Lock now" locks: the signing button goes away and the passphrase is asked again', async () => {
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} unlockSeconds={300} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} unlockSeconds={300} />);
     await unlock();
     await screen.findByRole('button', { name: 'Sign' });
     await userEvent.click(screen.getByRole('button', { name: 'Lock now' }));
@@ -132,7 +132,7 @@ describe('PassphraseSigner', () => {
   }, 120_000);
 
   it('locks itself when the unlock time runs out', async () => {
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} unlockSeconds={1} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} unlockSeconds={1} />);
     await unlock();
     // The unlock must have happened first (the field is on screen while the key is still being derived): then the time runs out.
     await screen.findByRole('button', { name: 'Sign' }, { timeout: 20_000 });
@@ -143,14 +143,14 @@ describe('PassphraseSigner', () => {
   it('does NOT lock on unmount (decision 92): the key survives a navigation inside the SPA, and the next mount signs without asking the passphrase again', async () => {
     const onUnlocked = vi.fn();
     const onSigned = vi.fn();
-    const first = render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} onUnlocked={onUnlocked} unlockSeconds={300} />);
+    const first = render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} onUnlocked={onUnlocked} unlockSeconds={300} />);
     await unlock();
     await screen.findByRole('button', { name: 'Sign' });
     const { isLocked } = onUnlocked.mock.calls[0]![0] as { isLocked: () => boolean };
     expect(isLocked()).toBe(false);
     first.unmount();
     expect(isLocked()).toBe(false);
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} onSigned={onSigned} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} onSigned={onSigned} />);
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(screen.getByText(/Admin key unlocked, locks in/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign' }));
@@ -160,7 +160,7 @@ describe('PassphraseSigner', () => {
   it('"Ask every time" (and no explicit duration): the key is locked again right after the signature', async () => {
     adminKeyHolder.setKeep('ask');
     const onSigned = vi.fn();
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} onSigned={onSigned} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} onSigned={onSigned} />);
     await unlock();
     await userEvent.click(await screen.findByRole('button', { name: 'Sign' }));
     await waitFor(() => expect(onSigned).toHaveBeenCalledTimes(1));
@@ -170,7 +170,7 @@ describe('PassphraseSigner', () => {
 
   it('rejects a body machine-webcrypto refuses, naming the field, and calls nothing', async () => {
     const onSigned = vi.fn();
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={{ ...body(), name: '!!' }} onSigned={onSigned} unlockSeconds={300} />);
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={{ ...body(), name: '!!' }} onSigned={onSigned} unlockSeconds={300} />);
     await unlock();
     await userEvent.click(await screen.findByRole('button', { name: 'Sign' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('registration: name');
@@ -182,8 +182,8 @@ describe('PassphraseSigner passphrase hint (decision 57)', () => {
   const hinted = JSON.stringify(encryptAdminKey(admin, PASSPHRASE, { hint: 'the street of my first school' }));
 
   it('shows the hint of the key file before anything is typed', async () => {
-    stubFetch(new Response(hinted, { status: 200 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    stubReader(new Response(hinted, { status: 200 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     const field = await screen.findByLabelText('Admin passphrase');
     await waitFor(() => expect(document.getElementById(field.getAttribute('aria-describedby') ?? 'none')).toHaveTextContent('Hint: the street of my first school'));
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
@@ -191,23 +191,23 @@ describe('PassphraseSigner passphrase hint (decision 57)', () => {
   });
 
   it('shows nothing when the key has no hint', async () => {
-    const fetchMock = stubFetch(new Response(keyFile, { status: 200 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const readMock = stubReader(new Response(keyFile, { status: 200 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    await waitFor(() => expect(readMock).toHaveBeenCalled());
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('a malformed hint is refused with the message of the key file reader', async () => {
-    stubFetch(new Response(JSON.stringify({ ...JSON.parse(hinted), hint: 'x'.repeat(81) }), { status: 200 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    stubReader(new Response(JSON.stringify({ ...JSON.parse(hinted), hint: 'x'.repeat(81) }), { status: 200 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/the hint is malformed.*restore the file from another machine/);
     expect(screen.queryByTestId('passphrase-hint')).toBeNull();
   });
 
   it('a key file that cannot be read is reported at once with the fix, not at the unlock', async () => {
-    stubFetch(new Response('nope', { status: 500 }));
-    render(<PassphraseSigner keyFileUrl={KEY_FILE_URL} registration={body()} />);
+    stubReader(new Response('nope', { status: 500 }));
+    render(<PassphraseSigner readKeyFile={(url) => reader(url)} keyFileUrl={KEY_FILE_URL} registration={body()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/Cannot read the admin key file.*500/);
   });
 });

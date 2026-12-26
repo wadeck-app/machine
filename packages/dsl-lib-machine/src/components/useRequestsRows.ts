@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useTickingClock } from '@wadeck-app/dsl-ui';
 import { hiddenTotal } from '../lib/hiddenRequests.js';
 import { buildRows, forgetConfirmedAllowed, refusedKey, type Capability, type RefusedGroup, type TableRow } from '../lib/requestsTableRows.js';
 import { filterEntries } from '../lib/requestsTable.js';
@@ -34,14 +35,8 @@ export interface BadgeSources {
 export function useRequestsRows({ held, refused, sets, allow, entries, hiddenStore, state, setTicks, badge }: RowsHookInput) {
   // The seconds left of every row are those of the moment the rows arrived: a new list (a refresh) starts the count again.
   const fetchedAt = useMemo(() => Date.now(), [held]);
-  const [now, setNow] = useState(() => Date.now());
   const ticking = held.length > 0 || sets.length > 0 || refused.some((g) => g.rows.length > 0);
-  useEffect(() => {
-    if (!ticking) return undefined;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [ticking, held, sets]);
+  const now = useTickingClock({ active: ticking, intervalMs: 1000 });
 
   // A list that no longer carries an allowed refused row confirms the machine caught up: forget it, so the same command refused again shows again (every machine's lists when known: the machine filter must not forget).
   const listedKeys = useMemo(() => new Set((badge?.refused ?? refused).flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r)))), [badge, refused]);

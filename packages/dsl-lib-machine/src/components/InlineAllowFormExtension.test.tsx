@@ -50,7 +50,7 @@ describe('InlineAllowForm with the extension', () => {
 
 describe('PassphraseSigner with the extension', () => {
   it('shows a loud notice and NO passphrase field (it types the passphrase in the page, which the setting forbids)', () => {
-    render(<PassphraseSigner keyFileUrl="/key" registration={{} as never} />);
+    render(<PassphraseSigner readKeyFile={async () => ""} keyFileUrl="/key" registration={{} as never} />);
     expect(screen.getByText(/Signing only with the extension is on.*passphrase typed in the page/s)).toBeInTheDocument();
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
   });

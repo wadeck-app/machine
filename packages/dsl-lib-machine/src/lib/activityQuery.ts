@@ -73,35 +73,20 @@ export function withCurrent(options: Array<{ value: string; label: string }>, cu
 export const NO_FILTERS: Filters = { direction: '', machine: '', outcome: '', since: '', text: '' };
 export const FILTER_KEYS = Object.keys(NO_FILTERS) as Array<keyof Filters>;
 
-/** What the address says; anything that is not a choice of the page (a hand-edited link) is dropped for its default. */
-export function stateFromAddress(defaultSize: number): { filters: Filters; page: number; pageSize: number } {
-  const params = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
-  const filters = { ...NO_FILTERS };
-  for (const key of FILTER_KEYS) {
-    filters[key] = (params.get(key) ?? '').slice(0, 100);
-  }
-  const size = Number(params.get('pageSize'));
-  const page = Number(params.get('page'));
-  return { filters, page: Number.isSafeInteger(page) && page >= 1 ? page : 1, pageSize: PAGE_SIZES.includes(size) ? size : defaultSize };
+/** The page number the address says (`page`); anything that is not a whole number from 1 (a hand-edited link) is the first page. */
+export function pageFromParam(value: string | null): number {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }
 
-/** The address of the page for a state: only what differs from the defaults, so a plain page keeps a plain address. */
-export function addressOf(filters: Filters, page: number, pageSize: number, defaultSize: number): string {
-  const params = new URLSearchParams();
-  for (const key of FILTER_KEYS) {
-    if (filters[key] !== '') {
-      params.set(key, filters[key]);
-    }
-  }
-  if (pageSize !== defaultSize) {
-    params.set('pageSize', String(pageSize));
-  }
-  if (page > 1) {
-    params.set('page', String(page));
-  }
-  const search = params.toString();
-  return `${window.location.pathname}${search === '' ? '' : `?${search}`}${window.location.hash}`;
+/** The page size the address says (`pageSize`); one the page does not offer (a hand-edited link) is the default. */
+export function sizeFromParam(value: string | null, defaultSize: number): number {
+  const size = Number(value);
+  return PAGE_SIZES.includes(size) ? size : defaultSize;
 }
+
+/** The text of a filter in the address, cut to what the page accepts. */
+export const filterFromParam = (value: string | null): string => (value ?? '').slice(0, 100);
 
 export function urlOf(filters: Filters, page: number, pageSize: number): string {
   const params = new URLSearchParams();

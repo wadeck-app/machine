@@ -1,25 +1,25 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { addressOf, grouped, NO_FILTERS, sourceErrorOf, stateFromAddress, urlOf, withCurrent } from './activityQuery.js';
+import { describe, expect, it } from 'vitest';
+import { filterFromParam, grouped, NO_FILTERS, pageFromParam, sizeFromParam, sourceErrorOf, urlOf, withCurrent } from './activityQuery.js';
 
-// The address of the Activity page keeps only what differs from the defaults, and reads back only what is a choice of the page.
+// What the address of the Activity page says is read back only as a choice of the page; the route URL always carries the page and its size.
 
 describe('activityQuery', () => {
-  afterEach(() => window.history.replaceState(null, '', '/'));
-
-  it('a plain state keeps a plain address', () => {
-    expect(addressOf(NO_FILTERS, 1, 25, 25)).toBe('/');
+  it('reads a page number from the address and drops what is not one', () => {
+    expect(pageFromParam('3')).toBe(3);
+    expect(pageFromParam(null)).toBe(1);
+    expect(pageFromParam('-2')).toBe(1);
+    expect(pageFromParam('abc')).toBe(1);
   });
 
-  it('writes the filters, the page and a page size that is not the default', () => {
-    expect(addressOf({ ...NO_FILTERS, machine: 'a' }, 3, 50, 25)).toBe('/?machine=a&pageSize=50&page=3');
+  it('reads a page size from the address and drops one the page does not offer', () => {
+    expect(sizeFromParam('50', 25)).toBe(50);
+    expect(sizeFromParam('7', 25)).toBe(25);
+    expect(sizeFromParam(null, 100)).toBe(100);
   });
 
-  it('reads the address back and drops what is not a choice of the page', () => {
-    window.history.replaceState(null, '', '/?outcome=ran&pageSize=7&page=-2');
-    const state = stateFromAddress(25);
-    expect(state.filters.outcome).toBe('ran');
-    expect(state.pageSize).toBe(25);
-    expect(state.page).toBe(1);
+  it('cuts a filter of the address to 100 characters, and reads an absent one as empty', () => {
+    expect(filterFromParam(null)).toBe('');
+    expect(filterFromParam('x'.repeat(150))).toHaveLength(100);
   });
 
   it('the route URL always carries the page and its size', () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePollTick } from '@wadeck-app/dsl-ui';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import type { AllowApi } from '../lib/allowFlow.js';
@@ -265,34 +266,26 @@ export function useRemoteRequests(input: { api: AllowApi; selfUuid: string | und
     );
   }, [merge]);
 
+  const pulls = input.enabled && input.peers.length > 0;
+  // Every 15 s while visible (a tick that falls while the tab is hidden is skipped, the tab showing again counts once).
+  const pollTick = usePollTick({ active: pulls, intervalMs: PULL_EVERY_MS });
   useEffect(() => {
-    if (!input.enabled || input.peers.length === 0) {
-      return undefined;
+    if (!pulls) {
+      return;
     }
-    const visible = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden';
-    // `gated`: a tick of the timer. It always reads (unsigned peek, no secret), except right after a machine refused for the app-core PIN: the person's Refresh asks again.
-    const tick = (gated: boolean): void => {
-      if (!visible()) {
-        return;
-      }
-      if (gated && pinRefused.current) {
-        return;
-      }
-      void pull(null, true).catch(() => undefined);
-    };
-    // Right away, or right after the unlock or the lock (a pull with the passphrase may have just run: it is not repeated), then every 15 s.
+    // Right away, or right after the unlock or the lock (a pull with the passphrase may have just run: it is not repeated).
     if (lastSigned.current !== unlocked || Date.now() - lastStart.current >= SETTLE_MS) {
-      tick(false);
+      void pull(null, true).catch(() => undefined);
     }
-    const timer = setInterval(() => tick(true), PULL_EVERY_MS);
-    const onVisible = (): void => tick(true);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
     // `peers` is read through `latest`: only a change of WHICH machines are trusted restarts the pulls.
-  }, [input.enabled, unlocked, peersKey, pull]);
+  }, [pulls, unlocked, peersKey, pull]);
+  useEffect(() => {
+    // A tick of the timer always reads (unsigned peek, no secret), except right after a machine refused for the app-core PIN: the person's Refresh asks again.
+    if (pollTick === 0 || pinRefused.current) {
+      return;
+    }
+    void pull(null, true).catch(() => undefined);
+  }, [pollTick, pull]);
 
   const refresh = useCallback(() => {
     // The person asks again: a PIN refusal no longer holds the timer back.

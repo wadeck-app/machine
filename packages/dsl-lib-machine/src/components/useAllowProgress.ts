@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTickingClock } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { initialProgress, reduceProgress, startHoldPolling, type ProgressEvent, type ProgressRecord } from '../lib/allowProgress.js';
 import type { AllowDialogEvent } from './allowDialogEvent.js';
@@ -24,20 +25,12 @@ export interface AllowProgressState<R> {
 
 export function useAllowProgress<R extends { id: string }>(api: AllowApi | null): AllowProgressState<R> {
   const [entries, setEntries] = useState<Record<string, ProgressEntry<R>>>({});
-  const [now, setNow] = useState(() => Date.now());
   const stops = useRef(new Map<string, () => void>());
   const apiRef = useRef(api);
   apiRef.current = api;
 
   const unfinished = Object.values(entries).some((e) => e.record.finishedAt === undefined);
-  useEffect(() => {
-    if (!unfinished) {
-      return undefined;
-    }
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [unfinished]);
+  const now = useTickingClock({ active: unfinished, intervalMs: 1000 });
 
   useEffect(
     () => () => {
