@@ -1,10 +1,10 @@
-# Awaited call: `await machine.distribute(...)` (MACH-313)
+# Awaited call: `await distribute(...)` (MACH-313)
 
 **Status:** DRAFT v1 2026-12-27, design only: nothing built, nothing run. Marks as in `ordered-log.md`: [V] read in code or spec at the cited place; UNVERIFIED = not checked; INVENTED = a name or rule proposed here. Builds on `ordered-log.md`, `tool-applier-contract.md` (applier contract), `wrapper-contract.md`; rules for tool authors: `docs/tool-integration-rules.md`.
 
 ## 1. Goal and decided semantics
 
-A Node/TypeScript caller writes `const r = await machine.distribute('<@queue> push build.done')`. The call comes back by itself when the command has been executed everywhere. No polling by the caller, no blocking CLI, no delay the caller can set.
+A Node/TypeScript caller writes `const r = await distribute('<@queue> push build.done')`. The call comes back by itself when the command has been executed everywhere. No polling by the caller, no blocking CLI, no delay the caller can set.
 
 | # | Semantics | Decision |
 |---|---|---|
@@ -99,14 +99,13 @@ Transport: the existing loopback HTTP + bearer token of the daemon-kit (`createD
 Named by function (it calls `distribute` and waits). Workspace package `packages/machine-distribute-client/`, ESM + CJS, Node >= 24, runtime dependency only `@wadeck-app/singleton-daemon-kit` (`latest`, port file and token discovery, the same as `logClient.ts`). Private or published: Q2.
 
 ```ts
-export function createMachine(options?: { configDir?: string }): Machine;
+// Plain functions: nothing is kept between calls (the daemon-kit client re-reads port file and token on every send).
+export interface MachineOptions { configDir?: string; reconnectGraceMs?: number; reconnectPauseMs?: number }
 
-export interface Machine {
-  /** Resolves when every machine awake at submission has finished. Never resolves early, never polls. */
-  distribute(command: string, options?: { stdin?: string; signal?: AbortSignal; onProgress?: (p: Progress) => void }): Promise<DistributeResult>;
-  /** The same result for an id, final or in progress (it does not wait). */
-  result(id: string): Promise<DistributeResult>;
-}
+/** Resolves when every machine awake at submission has finished. Never resolves early, never polls. */
+export function distribute(command: string, options?: MachineOptions & { stdin?: string; signal?: AbortSignal; onProgress?: (p: Progress) => void }): Promise<DistributeResult>;
+/** The same result for an id, final or in progress (it does not wait). */
+export function result(id: string, options?: MachineOptions): Promise<DistributeResult>;
 
 export type MachineState = 'applied' | 'refused' | 'failed' | 'pending-delivered-on-wake' | 'unreachable';
 

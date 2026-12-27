@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Every rejection carries `message` (cause) and `fix`. When `id` is set the command was submitted: read `await machine.result(id)` before anything else.
+Every rejection carries `message` (cause) and `fix`. When `id` is set the command was submitted: read `await result(id)` before anything else.
 
 | `code` | Cause | What to do |
 |---|---|---|

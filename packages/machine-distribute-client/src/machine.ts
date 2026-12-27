@@ -14,7 +14,7 @@ export interface MachineOptions {
   reconnectPauseMs?: number;
 }
 
-export interface DistributeOptions {
+export interface DistributeOptions extends MachineOptions {
   /** Body of the command, UTF-8 text. */
   stdin?: string;
   /** Aborting rejects `AbortedError`. The command is NOT cancelled: nothing can be revoked from the log. */
@@ -56,11 +56,11 @@ export interface DistributeResult {
   machines: MachineOutcome[];
 }
 
-export interface Machine {
-  /** Resolves when every machine awake at submission has finished (applied, refused or failed). Never resolves early, never polls. Per-machine failures are data, not rejections. */
-  distribute(command: string, options?: DistributeOptions): Promise<DistributeResult>;
-  /** The same result for an id, final or in progress. Does not wait. */
-  result(id: string): Promise<DistributeResult>;
+interface Ctx {
+  configDir: string;
+  graceMs: number;
+  pauseMs: number;
+  client: Client;
 }
 
 type Client = { send(command: string, payload?: unknown, opts?: { timeoutMs?: number }): Promise<unknown> };
@@ -125,110 +125,115 @@ function undecided(w: WireWatch): NotDecidedError {
   return new NotDecidedError(w.id, w.error?.message ?? `the daemon reports phase ${w.phase}`, w.error?.fix ?? 'the daemon gave no advice');
 }
 
-export function createMachine(options: MachineOptions = {}): Machine {
+/** Per-call context. The kit client keeps nothing (it re-reads the port file and token on every send), so building it per call is free. */
+function context(options: MachineOptions): Ctx {
   const configDir = options.configDir ?? defaultConfigDir();
-  const graceMs = options.reconnectGraceMs ?? 30_000;
-  const pauseMs = options.reconnectPauseMs ?? 1000;
-  const client = createDaemonClient({ configDir, commands: {} }) as unknown as Client;
-
-  /** One request. Translates what the daemon-kit client throws into this SDK's errors; a daemon that is away is `DaemonNotRunningError`, which the wait loop retries. */
-  async function send(command: string, payload: unknown, timeoutMs?: number): Promise<unknown> {
-    try {
-      return await client.send(command, payload, timeoutMs === undefined ? undefined : { timeoutMs });
-    } catch (e) {
-      if (e instanceof KitNotRunning) throw new DaemonNotRunningError(e.message);
-      if (e instanceof DaemonCommandNotFoundError) {
-        throw new DaemonTooOldError(`the daemon does not know "${command}": it is older than this SDK (${e.message})`);
-      }
-      if (e instanceof DaemonAuthError) {
-        throw new DistributeRefusedError('daemon-auth', `the daemon refused the token of ${configDir} (${e.message})`, 'another daemon (another config dir) may answer on that port: check the configDir option and `machine status`');
-      }
-      // a daemon that dies while a request is held cuts the connection: the kit client does not map that to "not running"
-      if (e instanceof Error && /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE/.test(e.message)) {
-        throw new DaemonNotRunningError(`connection lost (${e.message})`);
-      }
-      throw new DistributeRefusedError('daemon-error', `the daemon failed on "${command}": ${e instanceof Error ? e.message : String(e)}`, 'check `machine status`, then run the call again');
-    }
-  }
-
-  async function submit(command: string, stdin: string | undefined, signal: AbortSignal | undefined): Promise<WireSubmit> {
-    const sent = send('distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}) });
-    const answer = await raceAbort(sent, signal, () => new AbortedError(undefined, 'submitting'));
-    if (isRefusal(answer)) throw fromRefusal(answer);
-    if (!isSubmit(answer)) throw new BadAnswerError('distributeSubmit', JSON.stringify(answer));
-    const { daemon } = answer;
-    if (majorOf(daemon.protocol) < majorOf(PROTOCOL)) {
-      throw new DaemonTooOldError(`the daemon speaks distribute protocol ${daemon.protocol}, this SDK needs ${PROTOCOL} or newer`);
-    }
-    if (!satisfies(PROTOCOL, daemon.accepts)) {
-      throw new SdkTooOldError(`the daemon (protocol ${daemon.protocol}) accepts clients ${daemon.accepts}, this SDK speaks ${PROTOCOL}`);
-    }
-    return answer;
-  }
-
-  /** The request timeout must be longer than the daemon hold (the kit client reports a timeout as "not running"). */
-  const timeoutFor = (holdMs: number): number => holdMs * 2 + 5000;
-
-  async function watchOnce(id: string, revision: number, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<WireWatch | 'retry'> {
-    const sent = send('distributeWatch', { protocol: PROTOCOL, id, revision }, timeoutMs);
-    const answer = await raceAbort(sent, signal, () => new AbortedError(id, 'waiting'));
-    if (isRefusal(answer)) {
-      if (answer.code === 'starting') return 'retry';
-      throw fromRefusal(answer, id);
-    }
-    if (!isWatch(answer)) throw new BadAnswerError('distributeWatch', JSON.stringify(answer), id);
-    return answer;
-  }
-
-  async function follow(id: string, holdMs: number, options: DistributeOptions): Promise<DistributeResult> {
-    const { signal, onProgress } = options;
-    const timeoutMs = timeoutFor(holdMs);
-    let revision = 0;
-    let awaySince: number | undefined;
-    let lastCause = '';
-    for (;;) {
-      let w: WireWatch | 'retry';
-      try {
-        w = await watchOnce(id, revision, timeoutMs, signal);
-      } catch (e) {
-        if (!(e instanceof DaemonNotRunningError)) throw e;
-        w = 'retry';
-        lastCause = e.message;
-      }
-      if (w === 'retry') {
-        awaySince ??= Date.now();
-        if (Date.now() - awaySince > graceMs) throw new DaemonLostError(id, graceMs, lastCause || 'the daemon is still starting');
-        await pause(pauseMs, signal, () => new AbortedError(id, 'waiting'));
-        continue;
-      }
-      awaySince = undefined;
-      if (onProgress !== undefined && w.revision !== revision) {
-        const awaiting = w.machines.filter((m) => m.state === 'awaiting').map((m) => m.machine);
-        onProgress({ phase: w.phase, awaiting, ...(w.reason !== undefined ? { reason: w.reason } : {}) });
-      }
-      if (w.final) {
-        if (isUndecided(w)) throw undecided(w);
-        return toResult(w);
-      }
-      revision = w.revision;
-    }
-  }
-
   return {
-    async distribute(command, opts = {}) {
-      if (opts.signal?.aborted === true) throw new AbortedError(undefined, 'before');
-      const sub = await submit(command, opts.stdin, opts.signal);
-      return follow(sub.id, sub.daemon.watchHoldMs, opts);
-    },
+    configDir,
+    graceMs: options.reconnectGraceMs ?? 30_000,
+    pauseMs: options.reconnectPauseMs ?? 1000,
+    client: createDaemonClient({ configDir, commands: {} }) as unknown as Client,
+  };
+}
 
-    async result(id) {
-      // revision 0 is always behind the state: the daemon answers at once, so the default request timeout is enough
-      const w = await watchOnce(id, 0, undefined, undefined);
-      if (w === 'retry') {
-        throw new MachineDistributeError('starting', 'the daemon log is still starting', 'ask again in a moment', id);
-      }
+/** One request. Translates what the daemon-kit client throws into this SDK's errors; a daemon that is away is `DaemonNotRunningError`, which the wait loop retries. */
+async function send(ctx: Ctx, command: string, payload: unknown, timeoutMs?: number): Promise<unknown> {
+  try {
+    return await ctx.client.send(command, payload, timeoutMs === undefined ? undefined : { timeoutMs });
+  } catch (e) {
+    if (e instanceof KitNotRunning) throw new DaemonNotRunningError(e.message);
+    if (e instanceof DaemonCommandNotFoundError) {
+      throw new DaemonTooOldError(`the daemon does not know "${command}": it is older than this SDK (${e.message})`);
+    }
+    if (e instanceof DaemonAuthError) {
+      throw new DistributeRefusedError('daemon-auth', `the daemon refused the token of ${ctx.configDir} (${e.message})`, 'another daemon (another config dir) may answer on that port: check the configDir option and `machine status`');
+    }
+    // a daemon that dies while a request is held cuts the connection: the kit client does not map that to "not running"
+    if (e instanceof Error && /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE/.test(e.message)) {
+      throw new DaemonNotRunningError(`connection lost (${e.message})`);
+    }
+    throw new DistributeRefusedError('daemon-error', `the daemon failed on "${command}": ${e instanceof Error ? e.message : String(e)}`, 'check `machine status`, then run the call again');
+  }
+}
+
+async function submit(ctx: Ctx, command: string, stdin: string | undefined, signal: AbortSignal | undefined): Promise<WireSubmit> {
+  const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}) });
+  const answer = await raceAbort(sent, signal, () => new AbortedError(undefined, 'submitting'));
+  if (isRefusal(answer)) throw fromRefusal(answer);
+  if (!isSubmit(answer)) throw new BadAnswerError('distributeSubmit', JSON.stringify(answer));
+  const { daemon } = answer;
+  if (majorOf(daemon.protocol) < majorOf(PROTOCOL)) {
+    throw new DaemonTooOldError(`the daemon speaks distribute protocol ${daemon.protocol}, this SDK needs ${PROTOCOL} or newer`);
+  }
+  if (!satisfies(PROTOCOL, daemon.accepts)) {
+    throw new SdkTooOldError(`the daemon (protocol ${daemon.protocol}) accepts clients ${daemon.accepts}, this SDK speaks ${PROTOCOL}`);
+  }
+  return answer;
+}
+
+/** The request timeout must be longer than the daemon hold (the kit client reports a timeout as "not running"). */
+const timeoutFor = (holdMs: number): number => holdMs * 2 + 5000;
+
+async function watchOnce(ctx: Ctx, id: string, revision: number, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<WireWatch | 'retry'> {
+  const sent = send(ctx, 'distributeWatch', { protocol: PROTOCOL, id, revision }, timeoutMs);
+  const answer = await raceAbort(sent, signal, () => new AbortedError(id, 'waiting'));
+  if (isRefusal(answer)) {
+    if (answer.code === 'starting') return 'retry';
+    throw fromRefusal(answer, id);
+  }
+  if (!isWatch(answer)) throw new BadAnswerError('distributeWatch', JSON.stringify(answer), id);
+  return answer;
+}
+
+async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeOptions): Promise<DistributeResult> {
+  const { signal, onProgress } = options;
+  const timeoutMs = timeoutFor(holdMs);
+  let revision = 0;
+  let awaySince: number | undefined;
+  let lastCause = '';
+  for (;;) {
+    let w: WireWatch | 'retry';
+    try {
+      w = await watchOnce(ctx, id, revision, timeoutMs, signal);
+    } catch (e) {
+      if (!(e instanceof DaemonNotRunningError)) throw e;
+      w = 'retry';
+      lastCause = e.message;
+    }
+    if (w === 'retry') {
+      awaySince ??= Date.now();
+      if (Date.now() - awaySince > ctx.graceMs) throw new DaemonLostError(id, ctx.graceMs, lastCause || 'the daemon is still starting');
+      await pause(ctx.pauseMs, signal, () => new AbortedError(id, 'waiting'));
+      continue;
+    }
+    awaySince = undefined;
+    if (onProgress !== undefined && w.revision !== revision) {
+      const awaiting = w.machines.filter((m) => m.state === 'awaiting').map((m) => m.machine);
+      onProgress({ phase: w.phase, awaiting, ...(w.reason !== undefined ? { reason: w.reason } : {}) });
+    }
+    if (w.final) {
       if (isUndecided(w)) throw undecided(w);
       return toResult(w);
-    },
-  };
+    }
+    revision = w.revision;
+  }
+}
+
+/** Resolves when every machine awake at submission has finished (applied, refused or failed). Never resolves early, never polls. Per-machine failures are data, not rejections. */
+export async function distribute(command: string, options: DistributeOptions = {}): Promise<DistributeResult> {
+  if (options.signal?.aborted === true) throw new AbortedError(undefined, 'before');
+  const ctx = context(options);
+  const sub = await submit(ctx, command, options.stdin, options.signal);
+  return follow(ctx, sub.id, sub.daemon.watchHoldMs, options);
+}
+
+/** The same result for an id, final or in progress. Does not wait. */
+export async function result(id: string, options: MachineOptions = {}): Promise<DistributeResult> {
+  // revision 0 is always behind the state: the daemon answers at once, so the default request timeout is enough
+  const w = await watchOnce(context(options), id, 0, undefined, undefined);
+  if (w === 'retry') {
+    throw new MachineDistributeError('starting', 'the daemon log is still starting', 'ask again in a moment', id);
+  }
+  if (isUndecided(w)) throw undecided(w);
+  return toResult(w);
 }

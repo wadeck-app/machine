@@ -2,7 +2,7 @@
   "name": "@wadeck-app/machine-distribute-client",
   "version": "0.1.0",
   "private": true,
-  "description": "Awaited call of machine for Node programs: await machine.distribute(...) resolves when every awake machine has finished. Talks to the local daemon with held requests, no polling.",
+  "description": "Awaited call of machine for Node programs: await distribute(...) resolves when every awake machine has finished. Talks to the local daemon with held requests, no polling.",
   "type": "module",
   "main": "./dist/cjs/index.cjs",
   "module": "./dist/esm/index.js",

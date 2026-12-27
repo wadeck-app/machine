@@ -1,6 +1,8 @@
 # Reference
 
-## `createMachine(options?)`
+## Options shared by `distribute` and `result`
+
+Plain functions: nothing is kept between calls, so each call takes these options (all optional).
 
 | Option | Default | Meaning |
 |---|---|---|
@@ -11,6 +13,8 @@
 There is no option for the wait itself: the daemon holds each request and answers when the state changes, so the caller is woken by a push, not by a timer.
 
 ## `distribute(command, options?)`
+
+`options` = the shared options above + the table below. `result(id, options?)` takes the shared options only.
 
 `command` is the alias command text (`<@queue> push build.done`): 1 to 2048 printable ASCII characters. Put data in `stdin` (UTF-8 text), or send a reference (an id) in the text.
 
@@ -24,7 +28,7 @@ Resolves with:
 
 | Field | Meaning |
 |---|---|
-| `id` | The call; give it to `result(id)` |
+| `id` | The call; give it to `result(id, options?)` |
 | `index` | Log slot, once decided |
 | `complete` | No machine is still awaited |
 | `machines[]` | One per enrolled machine, origin included, sorted by name |
@@ -37,18 +41,18 @@ Per machine:
 | `refused` | The machine's tool refused (exit 10); `reason` is its first stderr line, at most 200 characters |
 | `failed` | Failed, timed out, not allowed there, unknown alias; see `code`, `exit`; `divergent` is set |
 | `pending-delivered-on-wake` | Asleep at submission; applies the command when it wakes; not awaited |
-| `unreachable` | Awake at submission, decided, no outcome (`no-answer`, `no-outcome-in-time`). Unknown whether it applied; a late outcome appears in `result(id)` |
-| `awaiting` | Only in `result(id)` of a call in progress |
+| `unreachable` | Awake at submission, decided, no outcome (`no-answer`, `no-outcome-in-time`). Unknown whether it applied; a late outcome appears in `result(id, options?)` |
+| `awaiting` | Only in `result(id, options?)` of a call in progress |
 
 `code` is an opaque string (new values may appear); an unknown `state` of a newer daemon is reported as `failed`, never as `applied`. `divergent` marks a machine that failed this or an earlier command (`divergentSince` is the log index). The result is what each machine reports, not a proof.
 
-## `result(id)`
+## `result(id, options?)`
 
 One request, no wait. Rejects `NotDecidedError` for a call that was never decided, `DistributeRefusedError` (`unknown-await`) for an id this daemon does not know.
 
 ## Abort
 
-Aborting rejects `AbortedError` at once. The command is not cancelled: nothing can be revoked from the log, so it may still be decided and applied; read `result(id)`. Aborted before the command is sent: nothing was submitted. Aborted while the daemon takes the command: it may have been submitted and the SDK has no id. The request in flight is left to end on its own (at most the daemon hold, 25 s by default).
+Aborting rejects `AbortedError` at once. The command is not cancelled: nothing can be revoked from the log, so it may still be decided and applied; read `result(id, options?)`. Aborted before the command is sent: nothing was submitted. Aborted while the daemon takes the command: it may have been submitted and the SDK has no id. The request in flight is left to end on its own (at most the daemon hold, 25 s by default).
 
 ## Reconnect
 

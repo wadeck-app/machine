@@ -14,7 +14,7 @@ export class MachineDistributeError extends Error {
   }
 }
 
-const READ_RESULT = (id: string): string => `read what happened with \`await machine.result('${id}')\` (or \`machine distribute result ${id}\`)`;
+const READ_RESULT = (id: string): string => `read what happened with \`await result('${id}')\` (or \`machine distribute result ${id}\`)`;
 
 export class DaemonNotRunningError extends MachineDistributeError {
   constructor(detail: string) {

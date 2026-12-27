@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { AbortedError, CommandTooLargeError, createMachine, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, type Progress } from './index.js';
+import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, distribute, result, type Progress } from './index.js';
 import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
 
 // The SDK against a fake daemon that speaks the protocol of docs/distribute-protocol.md over the real daemon-kit HTTP shape.
@@ -23,7 +23,12 @@ afterEach(async () => {
   daemon = undefined;
 });
 const start = async (handlers: Record<string, Handler>) => (daemon = await startFakeDaemon(handlers));
-const machine = (d: FakeDaemon, o: { reconnectGraceMs?: number; reconnectPauseMs?: number } = {}) => createMachine({ configDir: d.configDir, reconnectPauseMs: 10, ...o });
+type Timing = { reconnectGraceMs?: number; reconnectPauseMs?: number };
+// binds the config dir and timing of the fake daemon; the SDK itself keeps nothing between calls
+const machine = (d: FakeDaemon, o: Timing = {}) => ({
+  distribute: (text: string, x: Parameters<typeof distribute>[1] = {}) => distribute(text, { configDir: d.configDir, reconnectPauseMs: 10, ...o, ...x }),
+  result: (id: string) => result(id, { configDir: d.configDir, reconnectPauseMs: 10, ...o }),
+});
 /** Resolves once the daemon has received a watch request (the call is held there). Fails loudly instead of hanging. */
 async function untilWatching(d: FakeDaemon): Promise<void> {
   for (let i = 0; i < 500; i++) {
@@ -115,7 +120,7 @@ describe('result(id)', () => {
 
 describe('typed errors', () => {
   it('no daemon: DaemonNotRunningError names how to start it', async () => {
-    const e = await failure(createMachine({ configDir: 'C:/definitely/not/a/config/dir' }).distribute('<@queue> push x'));
+    const e = await failure(distribute('<@queue> push x', { configDir: 'C:/definitely/not/a/config/dir' }));
     expect(e).toBeInstanceOf(DaemonNotRunningError);
     expect(e.fix).toMatch(/machine startup enable/);
     expect(e.fix).toMatch(/orch restart-job machine/);
@@ -227,7 +232,7 @@ describe('abort', () => {
   it('aborting during the pause of a reconnect rejects at once', async () => {
     const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => new Promise(() => undefined) });
     const ac = new AbortController();
-    const p = createMachine({ configDir: d.configDir, reconnectPauseMs: 60_000, reconnectGraceMs: 120_000 }).distribute('<@queue> push x', { signal: ac.signal });
+    const p = distribute('<@queue> push x', { configDir: d.configDir, reconnectPauseMs: 60_000, reconnectGraceMs: 120_000, signal: ac.signal });
     // the first watch is the held request; the daemon dies, the SDK pauses before re-asking
     await untilWatching(d);
     await d.stop();
@@ -283,5 +288,14 @@ describe('reconnect', () => {
       },
     });
     await expect(machine(d, { reconnectGraceMs: 1000 }).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  });
+});
+
+describe('surface', () => {
+  it('exports plain functions, no instance factory', async () => {
+    const sdk = (await import('./index.js')) as Record<string, unknown>;
+    expect(typeof sdk['distribute']).toBe('function');
+    expect(typeof sdk['result']).toBe('function');
+    expect(sdk['createMachine']).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
-export { createMachine } from './machine.js';
-export type { DistributeOptions, DistributeResult, Machine, MachineOptions, MachineOutcome, Progress } from './machine.js';
+export { distribute, result } from './machine.js';
+export type { DistributeOptions, DistributeResult, MachineOptions, MachineOutcome, Progress } from './machine.js';
 export type { MachineState } from './protocol.js';
 export { PROTOCOL } from './protocol.js';
 export {
