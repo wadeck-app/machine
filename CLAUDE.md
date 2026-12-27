@@ -11,6 +11,7 @@ Private network between the user's machines: a CLI and daemon (`machine`) that r
 | `.claude/specs/2026-11-13_machine-network/guiding-principles.md` | P-1 to P-7 |
 | `.claude/specs/2026-11-13_machine-network/out-of-scope.md` | Exclusions |
 | `.claude/plans/2026-11-14_machine-network-phase1.md` | Work packages and owners |
+| `docs/tool-integration-rules.md` | Rules a tool's commands follow to go through machine (CMD-*, NET-*, DEL-3, aliases, applier exit codes/env) |
 
 `.claude/product-vision.md` does not exist: the spec's `_index.md` summary plays that role.
 
