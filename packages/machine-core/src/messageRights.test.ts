@@ -70,18 +70,19 @@ describe('rightFor', () => {
   // D-LOG-13: the 7 topics of the ordered log are implied by enrolment (the admin signature on the registration), no manifest entry needed.
   // The caller has already proven the origin is enrolled (registered, not revoked) before asking.
   describe('log topics (D-LOG-13)', () => {
-    it('exactly the 7 log topics are implied by enrolment', () => {
-      expect([...LOG_TOPICS]).toHaveLength(7);
+    it('exactly the 8 log topics (the 7 of the log and log-outcome, D-LOG-OUTCOME-IMPLIED) are implied by enrolment', () => {
+      expect([...LOG_TOPICS]).toHaveLength(8);
+      expect(LOG_TOPICS).toContain('log-outcome');
       for (const t of LOG_TOPICS) expect(impliedByEnrolment(t)).toBe(true);
       for (const t of ['task', 'log', 'log-prepare-x', 'chat']) expect(impliedByEnrolment(t)).toBe(false);
     });
   });
 
   // D-LOG-14: the topic that carries the view of an allow list is implied by enrolment too (prediction data, grants nothing).
-  it('allow-sync is implied by enrolment, the 7 log topics stay 7', () => {
+  it('allow-sync is implied by enrolment, the log topics stay 8', () => {
     expect(ALLOW_SYNC_TOPIC).toBe('allow-sync');
     expect(impliedByEnrolment(ALLOW_SYNC_TOPIC)).toBe(true);
-    expect([...LOG_TOPICS]).toHaveLength(7);
+    expect([...LOG_TOPICS]).toHaveLength(8);
     expect(impliedByEnrolment('allow-sync-x')).toBe(false);
   });
 

@@ -155,7 +155,7 @@ Agreement-affecting settings are identical on every voter: an admin-signed netwo
 
 ## 10. Rights and security
 
-Rights: the 7 log topics are implied by enrolment (D-LOG-13: `impliedByEnrolment`, `messageRights.ts`), no manifest entry; the executor runs its own allow check, which is what protects a command; a revoked machine loses log access at once (hard rules 3, 4).
+Rights: the 8 log topics (the 7 of the log and `log-outcome`, D-LOG-OUTCOME-IMPLIED) are implied by enrolment (D-LOG-13: `impliedByEnrolment`, `messageRights.ts`), no manifest entry; the executor runs its own allow check, which is what protects a command; a revoked machine loses log access at once (hard rules 3, 4).
 
 D-LOG-14 `allow-sync` (pre-check of `machine distribute`, `tool-applier-contract.md` section 5): the view each machine sends a peer is gzip-packed on the wire (`packAllowView`, `allowCache.ts`) because a 190-entry list is 19.7 KB as text, over the 16 KiB app message, and about 2 KiB packed; the receiver unpacks with a size cap. `leftAside` in `log-settings.json` (list of machine names, default none, `logSettings.ts`) leaves a machine out of probe, quorum and pre-check; it still fetches and applies on contact.
 

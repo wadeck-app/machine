@@ -189,8 +189,10 @@ export function acceptMessageRights(current: SignedMessageRights | undefined, in
 /**
  * D-LOG-13: the 7 topics of the ordered log need no manifest entry. Enrolment (the admin signature on the registration) is the right: the caller checks that the origin
  * is registered and not revoked first. What protects a command is the `allow` list of each machine, not this right.
+ * D-LOG-OUTCOME-IMPLIED (2026-12-27): `log-outcome` (a machine tells the submitter the outcome of its own apply, awaited-call.md) is implied the same way: it grants no
+ * execution, the receiver acts on it only for a proposalId it submitted. The single source of truth is this list: no manifest row, no signature.
  */
-export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries'] as const;
+export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries', 'log-outcome'] as const;
 /** D-LOG-14: the view of an allow list (prediction data, grants nothing) is implied by enrolment too. */
 export const ALLOW_SYNC_TOPIC = 'allow-sync';
 export const impliedByEnrolment = (topic: string): boolean => topic === ALLOW_SYNC_TOPIC || (LOG_TOPICS as readonly string[]).includes(topic);

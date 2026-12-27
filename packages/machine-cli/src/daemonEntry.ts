@@ -466,8 +466,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     syncAllow = (): void => {
       syncAllowViews({ selfName: self.name, policy: () => network().policy, peers: () => network().directory.machines(), send: (to, payload) => sendAppMessage(senderDeps(), { to, topic: ALLOW_SYNC_TOPIC, payload }), log }).catch((e: unknown) => log(`[warn] allow-sync: ${(e as Error).message}`));
     };
-    // The ordered log (log/): seven topics with their OWN handlers (not the inbox-keeping one); the senders need message rights in the manifest. A corrupt log file throws here, naming it.
-    logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log });
+    // The ordered log (log/): eight topics (the 7 of the log and log-outcome) with their OWN handlers (not the inbox-keeping one), all implied by enrolment (no manifest entry). A corrupt log file throws here, naming it.
+    logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record) });
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
     registerCmdApplier(logNode, {
       configDir,

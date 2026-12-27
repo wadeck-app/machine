@@ -56,6 +56,10 @@ export interface LogSettings {
   awaitCeilingSeconds: number;
   /** Bound of the reason and fix text kept from a reported outcome (the refused first stderr line: 200), 1 to 4096. */
   awaitMaxReasonChars: number;
+  /** Node side (awaited-call.md section 2.3): an applied outcome is reported to the origin only while the command is younger than this, and the report lives that long in the outbox (`log.outcomeLifetimeSeconds`, 1 s to 30 days). */
+  outcomeLifetimeSeconds: number;
+  /** Origin side: outcomes refused as `unknown-await` that are listed in the audit per sender and run; past it one `log.outcome.flood` line (`log.awaitMaxRejectsPerSender`, 1 to 1000000). */
+  awaitMaxRejectsPerSender: number;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -82,6 +86,8 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   awaitProbeMisses: 3,
   awaitCeilingSeconds: 600,
   awaitMaxReasonChars: 200,
+  outcomeLifetimeSeconds: 86_400,
+  awaitMaxRejectsPerSender: 100,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -171,6 +177,8 @@ export function readLogSettings(configDir: string): LogSettings {
     ['awaitProbeMisses', 1, 1000],
     ['awaitCeilingSeconds', 1, MAX / 1000],
     ['awaitMaxReasonChars', 1, 4096],
+    ['outcomeLifetimeSeconds', 1, MAX / 1000],
+    ['awaitMaxRejectsPerSender', 1, 1_000_000],
   ];
   for (const [key, min, max] of awaitRanges) {
     if ((out[key] as number) < min || (out[key] as number) > max) {

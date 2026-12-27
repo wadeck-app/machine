@@ -2,6 +2,7 @@ import { MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore, generateSigni
 import { createLogService, type AppliedCommand, type LogApplier, type LogNode, type LogTopic, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, type LogSettings } from './logSettings.js';
 import { MemoryAppliedStore, MemoryPendingStore } from './logStores.js';
+import { AwaitTracker, MemoryAwaitStore } from './awaitTracker.js';
 
 // Test helper (not production code): N daemons-in-memory running the REAL log service over a fake network. A machine is `awake` (its handlers are called) or
 // asleep (messages to it are lost). Backoff randomness is seeded per machine.
@@ -23,15 +24,25 @@ export interface TestMachine {
   applied: AppliedCommand[];
   appliedStore: MemoryAppliedStore;
   stores: { voter: MemoryVoterStore; counter: MemoryCounterStore; decided: MemoryDecidedStore; applied: MemoryAppliedStore; pending: MemoryPendingStore };
+  /** Origin side of the awaited call (only with `reports: true`): receives the `log-outcome` of the others. */
+  awaits: AwaitTracker;
+  /** What this machine's tracker audited. */
+  awaitAudit: Record<string, unknown>[];
 }
 
 export interface TestCluster {
   ids: string[];
   machines: Map<string, TestMachine>;
   asleep: Set<string>;
+  /** Tests: the clock of every service (epoch seconds) and their settings (mutable). */
+  clock: { seconds: number };
+  settings: LogSettings;
   sent: { from: string; to: string; topic: LogTopic }[];
   /** Every line the services logged, prefixed by the machine id. */
   logs: string[];
+  /** `reports: true`: every `log-outcome` handed to the wire, delivered or kept in `outbox` (the origin or the sender is asleep: like the app-message outbox, delivered at the wake of the origin). */
+  reports: { from: string; to: string; body: Record<string, unknown>; lifetimeSeconds: number }[];
+  outbox: { from: string; to: string; payload: Uint8Array }[];
   m: (id: string) => TestMachine;
   /** The signing keys of the machines (a test can forge or sign as one of them). */
   keys: Map<string, SigningKeyPair>;
@@ -43,7 +54,7 @@ export interface TestCluster {
   restart: (id: string) => void;
 }
 
-export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier> } = {}): TestCluster {
+export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier>; reports?: boolean } = {}): TestCluster {
   const ids = Array.from({ length: n }, (_, i) => `m${i + 1}`);
   const keys = new Map<string, SigningKeyPair>(ids.map((id) => [id, generateSigningKeyPair()]));
   const settings: LogSettings = { ...DEFAULT_LOG_SETTINGS, replyTimeoutMs: 400, backoffMinMs: 1, backoffMaxMs: 15, ...options.settings };
@@ -55,6 +66,10 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     asleep,
     sent: [],
     logs: [],
+    reports: [],
+    clock: { seconds: 1_000_000 },
+    settings,
+    outbox: [],
     m: (id) => machines.get(id)!,
     keys,
     sleep: (id) => void asleep.add(id),
@@ -67,6 +82,11 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     wake: async (id) => {
       asleep.delete(id);
       machines.get(id)!.node.start();
+      // the app-message outbox delivers what waited for this machine
+      for (const queued of cluster.outbox.filter((q) => q.to === id)) {
+        cluster.outbox.splice(cluster.outbox.indexOf(queued), 1);
+        await machines.get(id)!.node.handle('log-outcome', queued.from, queued.payload);
+      }
     },
   };
   const build = (id: string, i: number, stores: TestMachine['stores']): LogNode => {
@@ -91,11 +111,26 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
       peers: () => ids.filter((x) => x !== id),
       probe: async () => ids.filter((x) => x !== id && !asleep.has(x)),
       resolveKey: (u) => keys.get(u)?.publicKey,
-      now: () => 1_000_000,
+      now: () => cluster.clock.seconds,
       settings: () => settings,
       random: seeded(options.seeds?.[i] ?? 1000 + i * 7919),
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       log: (line) => void cluster.logs.push(`${id}: ${line}`),
+      ...(options.reports === true
+        ? {
+            awaits: machines.get(id)!.awaits,
+            report: {
+              send: async (to: string, payload: Uint8Array, lifetimeSeconds: number) => {
+                cluster.reports.push({ from: id, to, body: JSON.parse(Buffer.from(payload).toString('utf8')) as Record<string, unknown>, lifetimeSeconds });
+                if (asleep.has(id) || asleep.has(to)) {
+                  cluster.outbox.push({ from: id, to, payload });
+                  return;
+                }
+                await machines.get(to)!.node.handle('log-outcome', id, payload);
+              },
+            },
+          }
+        : {}),
     });
     node.registerApplier('demo', {
       // the demo applier only records the call: calling it again is harmless
@@ -111,7 +146,9 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     const appliedStore = new MemoryAppliedStore();
     const stores = { voter: new MemoryVoterStore(), counter: new MemoryCounterStore(), decided: new MemoryDecidedStore(), applied: appliedStore, pending: new MemoryPendingStore() };
     const applied: AppliedCommand[] = [];
-    machines.set(id, { id, node: undefined as unknown as LogNode, applied, appliedStore, stores });
+    const awaitAudit: Record<string, unknown>[] = [];
+    const awaits = new AwaitTracker({ store: new MemoryAwaitStore(), settings, now: () => 1_000_000_000, self: id, probe: async () => false, audit: (r) => void awaitAudit.push(r) });
+    machines.set(id, { id, node: undefined as unknown as LogNode, applied, appliedStore, stores, awaits, awaitAudit });
     machines.get(id)!.node = build(id, i, stores);
   });
   if (options.startAll !== false) {

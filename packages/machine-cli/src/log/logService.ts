@@ -7,6 +7,8 @@ import {
 
   randomizedBackoffMs,
   TOPIC_PATTERN,
+  buildOutcomeBody,
+  decodeOutcomeBody,
   checkCommandOrigin,
   signCommand,
   type AcceptReply,
@@ -21,6 +23,7 @@ import {
   type Transport,
   type VoterStore,
 } from '@wadeck-app/machine-core';
+import type { AwaitTracker } from './awaitTracker.js';
 import type { LogSettings } from './logSettings.js';
 import type { AppliedOutcome, AppliedState, AppliedStore, DivergentSince, PendingRecord, PendingStore } from './logStores.js';
 
@@ -115,6 +118,13 @@ export interface LogServiceDeps {
   /** `pending` keeps the proposals across a restart; without it they are lost at restart (the service says so at start). */
   stores: { voter: VoterStore; counter: CounterStore; decided: DecidedStore; applied: AppliedStore; pending?: PendingStore };
   wire: LogWire;
+  /**
+   * Node side of an awaited call: sends the `log-outcome` to the submitter through the app-message OUTBOX (resolves when the report is acknowledged or durably queued,
+   * the outbox retries it while the origin is off). Without it no outcome is reported (said at start).
+   */
+  report?: { send(to: string, payload: Uint8Array, lifetimeSeconds: number): Promise<void> };
+  /** Origin side: where a received `log-outcome` goes. Without it a received `log-outcome` is refused with the cause. */
+  awaits?: Pick<AwaitTracker, 'receiveOutcome'>;
   /** The other registered machines. */
   peers: () => string[];
   /** The other machines that answer a FRESH probe now (the cached reachability can be 30 s stale). */
@@ -207,6 +217,8 @@ export class LogNode implements LogService {
   private applying: Promise<void> | undefined;
   private applyAgain = false;
   private syncing: Promise<boolean> | undefined;
+  /** Outcomes being sent now (a report is never sent twice at once). */
+  private readonly reporting = new Set<string>();
 
   constructor(private readonly deps: LogServiceDeps) {
     const { stores } = deps;
@@ -402,6 +414,11 @@ export class LogNode implements LogService {
     if (d !== undefined) {
       this.deps.log(`[warn] ordered log: this machine is DIVERGENT since entry ${d.index}: ${d.cause}. Fix: ${d.fix}`);
     }
+    if (this.deps.report === undefined) {
+      this.deps.log('[warn] log: no report wire is wired: the outcomes applied here are not reported to the machine that submitted them (an awaited call shows this machine as unreachable). Fix: pass report (the app-message outbox) when the log service is created');
+    } else {
+      void this.reportPending().catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent at start: ${errText(e)}`));
+    }
     if (this.deps.stores.pending === undefined) {
       this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
     }
@@ -432,6 +449,9 @@ export class LogNode implements LogService {
       return;
     }
     this.lastContact.set(uuid, now);
+    if (this.deps.report !== undefined) {
+      void this.reportPending(uuid).catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent to ${this.name(uuid)}: ${errText(e)}`));
+    }
     void this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${errText(e)}`));
   }
 
@@ -495,6 +515,19 @@ export class LogNode implements LogService {
           await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue, true);
         }
         this.settle(m['rid'] as string, origin, m);
+        return;
+      }
+      case 'log-outcome': {
+        // the envelope signature proves `origin`; the body must speak for it (v1), and only a call submitted here is looked at (the tracker audits the rest)
+        const d = decodeOutcomeBody(m, { maxReasonChars: this.deps.settings().awaitMaxReasonChars });
+        if (!d.ok) {
+          throw new Error(d.cause);
+        }
+        need(d.body.v !== 1 || d.body.node === origin, topic, `the body names ${d.body.node} but the sender is ${origin}`);
+        if (this.deps.awaits === undefined) {
+          throw new Error('log-outcome refused: this machine does not track awaited calls (no awaits tracker is wired). Fix: update this machine (`machine cli update`) and restart its daemon');
+        }
+        this.deps.awaits.receiveOutcome(origin, d.body);
         return;
       }
       default:
@@ -770,6 +803,68 @@ export class LogNode implements LogService {
       if (this.proposals.delete(proposalId)) {
         this.persist();
       }
+      // reported AFTER the write (a crash in between is found by `reportPending` at start); never blocks the apply loop
+      if (outcome !== undefined && this.deps.report !== undefined) {
+        void this.reportOne(proposalId, String(c['origin']), entry.value.at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(String(c['origin']))}: ${errText(e)}. It is sent again at the next start or contact`));
+      }
+    }
+  }
+
+  /** Sends the stored outcome of `proposalId` to its submitter and marks it `reported`. Returns false when nothing was sent (self, already reported, in flight, too old). */
+  private async reportOne(proposalId: string, origin: string, at: number): Promise<boolean> {
+    const { report } = this.deps;
+    const o = this.applied.results[proposalId];
+    // the submitter's own outcome comes from its local apply (the origin side of the await reads it there), nothing travels
+    if (report === undefined || o === undefined || o.reported === true || origin === this.deps.self.uuid || this.reporting.has(proposalId)) {
+      return false;
+    }
+    const s = this.deps.settings();
+    const remaining = at + s.outcomeLifetimeSeconds - this.deps.now();
+    if (remaining <= 0) {
+      return false;
+    }
+    const marker = this.divergence();
+    const body = buildOutcomeBody({ proposalId, index: o.index, node: this.deps.self.uuid, state: o.state === 'failed' ? 'failed' : 'done', ...(o.kind !== undefined ? { kind: o.kind } : {}), ...(o.code !== undefined ? { code: o.code } : {}), ...(o.exit !== undefined ? { exit: o.exit } : {}), ...(o.durationMs !== undefined ? { durationMs: o.durationMs } : {}), ...(o.startedAt !== undefined ? { startedAt: o.startedAt } : {}), ...(o.reason !== undefined ? { reason: o.reason } : {}), divergent: marker !== undefined, ...(marker !== undefined ? { divergentSince: marker.index } : {}) }, { maxReasonChars: s.awaitMaxReasonChars });
+    this.reporting.add(proposalId);
+    try {
+      await report.send(origin, Buffer.from(JSON.stringify(body), 'utf8'), Math.ceil(remaining));
+      // read again: the apply loop may have written since
+      const now = this.applied.results[proposalId];
+      if (now !== undefined) {
+        const next: AppliedState = { ...this.applied, results: { ...this.applied.results, [proposalId]: { ...now, reported: true } } };
+        this.deps.stores.applied.write(next);
+        this.applied = next;
+      }
+      return true;
+    } finally {
+      this.reporting.delete(proposalId);
+    }
+  }
+
+  /** Sends every outcome not reported yet (all, or only those of one submitter): at start, and when that machine is back. One line says how many were too old to be worth sending. */
+  private async reportPending(only?: string): Promise<void> {
+    let tooOld = 0;
+    for (const [proposalId, o] of Object.entries(this.applied.results)) {
+      if (o.reported === true) {
+        continue;
+      }
+      const entry = await this.deps.stores.decided.get(o.index);
+      const origin = entry === undefined ? undefined : String(entry.value.command['origin']);
+      if (entry === undefined || origin === undefined || (only !== undefined && origin !== only)) {
+        continue;
+      }
+      if (origin !== this.deps.self.uuid && entry.value.at + this.deps.settings().outcomeLifetimeSeconds <= this.deps.now()) {
+        tooOld++;
+        continue;
+      }
+      try {
+        await this.reportOne(proposalId, origin, entry.value.at);
+      } catch (e) {
+        this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(origin)}: ${errText(e)}. It is sent again at the next start or contact`);
+      }
+    }
+    if (tooOld > 0 && only === undefined) {
+      this.deps.log(`[warn] log: ${tooOld} outcome(s) older than log.outcomeLifetimeSeconds were not reported (nobody waits for them any more); result(id) still shows them here`);
     }
   }
 

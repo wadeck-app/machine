@@ -209,6 +209,22 @@ describe('direct send of an app-message (step 6)', () => {
     expect(existsSync(join(bDir, 'message-rights.json'))).toBe(false);
   });
 
+  // D-LOG-OUTCOME-IMPLIED: log-outcome needs no entry anywhere: a manifest that lists only `task` (or none) still lets an enrolled machine report an outcome.
+  it('log-outcome from an enrolled machine is handled with a rights document that does not list it, and with none', async () => {
+    await mkdirs();
+    writeRights(['task']);
+    const withDoc = await startB();
+    withDoc.handlers.register('log-outcome', (m) => void withDoc.seen.push(m));
+    expect(await sendAppMessage(senderFor(() => withDoc.listener.port), { to: UB, topic: 'log-outcome', payload })).toMatchObject({ state: 'acked', status: 'handled', topic: 'log-outcome' });
+    expect(withDoc.seen).toHaveLength(1);
+    await withDoc.listener.close();
+    rmSync(join(bDir, 'message-rights.json'));
+    const none = await startB();
+    none.handlers.register('log-outcome', (m) => void none.seen.push(m));
+    expect(await sendAppMessage(senderFor(() => none.listener.port), { to: UB, topic: 'log-outcome', payload, idempotencyKey: 'second' })).toMatchObject({ state: 'acked', status: 'handled' });
+    expect(none.seen).toHaveLength(1);
+  });
+
   it('with the same empty manifest, another topic is still refused with its fix', async () => {
     await mkdirs();
     writeRights(['task']);

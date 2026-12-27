@@ -50,7 +50,7 @@ Limits of this machine, `log-settings.json` (every field optional, a damaged fil
 
 ## 5. Rights
 
-The command topic needs NO message right: only the seven log topics have handlers (`LOG_TOPICS` in `logWiring.ts`) and a command travels inside their payload. The seven log topics need NO message-rights entry either (D-LOG-13): enrolment implies them (`impliedByEnrolment` in machine-core), a revoked or unregistered machine is refused before the check. What protects a command is the `allow` list of each machine, not a message right.
+The command topic needs NO message right: only the log topics (seven, plus `log-outcome` of the awaited call) have handlers (`LOG_TOPICS` in `logWiring.ts`) and a command travels inside their payload. The log topics need NO message-rights entry either (D-LOG-13): enrolment implies them (`impliedByEnrolment` in machine-core), a revoked or unregistered machine is refused before the check. What protects a command is the `allow` list of each machine, not a message right.
 
 ### Pre-check before submit (D-LOG-14)
 

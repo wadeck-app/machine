@@ -225,9 +225,28 @@ describe('AwaitTracker: persistence', () => {
   });
 });
 
+describe('AwaitTracker: per-sender cap on rejected outcomes', () => {
+  it('lists the first awaitMaxRejectsPerSender unknown-await rejections of a sender, then ONE flood line, nothing more', () => {
+    const { tracker, audit } = make();
+    const cap = settings.awaitMaxRejectsPerSender;
+    for (let i = 0; i < cap + 5; i++) tracker.receiveOutcome('b', body({ proposalId: `x${i}` }));
+    expect(audit.filter((a) => a['event'] === 'log.outcome.rejected')).toHaveLength(cap);
+    const flood = audit.filter((a) => a['event'] === 'log.outcome.flood');
+    expect(flood).toHaveLength(1);
+    expect(flood[0]).toMatchObject({ node: 'b', cap });
+    // another sender has its own count
+    tracker.receiveOutcome('c', body({ proposalId: 'y' }));
+    expect(audit.filter((a) => a['event'] === 'log.outcome.rejected')).toHaveLength(cap + 1);
+  });
+});
+
 describe('await settings', () => {
   it('have defaults in log-settings (no constants in the tracker) and are validated', () => {
-    expect(DEFAULT_LOG_SETTINGS).toMatchObject({ awaitProbeIntervalMs: 5000, awaitProbeMisses: 3, awaitCeilingSeconds: 600, awaitMaxReasonChars: 200 });
+    expect(DEFAULT_LOG_SETTINGS).toMatchObject({ awaitProbeIntervalMs: 5000, awaitProbeMisses: 3, awaitCeilingSeconds: 600, awaitMaxReasonChars: 200, outcomeLifetimeSeconds: 86_400, awaitMaxRejectsPerSender: 100 });
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, outcomeLifetimeSeconds: 0 }));
+    expect(() => readLogSettings(dir)).toThrow(/outcomeLifetimeSeconds/);
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, awaitMaxRejectsPerSender: 0 }));
+    expect(() => readLogSettings(dir)).toThrow(/awaitMaxRejectsPerSender/);
     writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, awaitCeilingSeconds: 90 }));
     expect(readLogSettings(dir).awaitCeilingSeconds).toBe(90);
     writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, awaitProbeMisses: 0 }));

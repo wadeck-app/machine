@@ -1,6 +1,7 @@
 import type { PeerToReach } from '../peerConnect.js';
 import type { AppMessageHandlers } from '../appMessageHandlers.js';
-import { sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
+import { QUEUED_REASONS, sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
+import { AwaitTracker, FileAwaitStore } from './awaitTracker.js';
 import type { DroppableOutbox } from '../outboxShared.js';
 import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
@@ -10,7 +11,7 @@ import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSe
 import { type DivergentSince, FileAppliedStore,FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
 
 // Glue between the log service and the daemon: file stores under <configDir>/log/, the app-message wire (sendAppMessage: signed, acked, deduped, outbox for
-// a machine that is off), a FRESH reachability probe with the `log.probeTimeoutMs` setting, the seven topic handlers registered by code, and the two local
+// a machine that is off), a FRESH reachability probe with the `log.probeTimeoutMs` setting, the eight topic handlers registered by code, and the two local
 // commands the CLI calls (`logSubmit`, `logResult`).
 
 export interface DaemonLogOptions {
@@ -25,6 +26,8 @@ export interface DaemonLogOptions {
   connect: (peer: PeerToReach) => Promise<{ close(): void }>;
   handlers: AppMessageHandlers;
   log: (line: string) => void;
+  /** The audit log of the daemon: the lines of the awaited calls (rejected and conflicting outcomes, unreachable machines). */
+  audit: (record: Record<string, Json>) => void;
   /** Tests: the settings (default: log-settings.json of the config directory, read again every 5 s). */
   settings?: () => LogSettings;
 }
@@ -52,7 +55,7 @@ export function originKeyResolver(self: Pick<MachineIdentity, 'uuid'> & { identi
 }
 
 /** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
-export function createDaemonLog(o: DaemonLogOptions): LogNode {
+export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitTracker } {
   let cached: { at: number; settings: LogSettings } = { at: Date.now(), settings: readLogSettings(o.configDir) };
   const settings =
     o.settings ??
@@ -76,51 +79,62 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
       .filter((m) => !settings().leftAside.includes(m.name))
       .map((m) => m.uuid);
   const wire = neverQueuedWire(o.senderDeps);
-  const probe = async (): Promise<string[]> => {
+  // `uuid` when the machine answers a fresh handshake within `log.probeTimeoutMs`
+  const probeOne = async (uuid: string): Promise<string | undefined> => {
     const limit = settings().probeTimeoutMs;
-    const reached = await Promise.all(
-      peerIds().map(async (uuid) => {
-        const peer = o.network().directory.find(uuid);
-        if (peer === undefined) {
-          return undefined;
+    const peer = o.network().directory.find(uuid);
+    if (peer === undefined) {
+      return undefined;
+    }
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const connecting = o.connect(peer);
+    // a handshake that ends after the limit is closed, never kept
+    connecting.then(
+      (s) => {
+        if (late) {
+          s.close();
         }
-        let late = false;
-        let timer: NodeJS.Timeout | undefined;
-        const connecting = o.connect(peer);
-        // a handshake that ends after the limit is closed, never kept
-        connecting.then(
-          (s) => {
-            if (late) {
-              s.close();
-            }
-          },
-          () => undefined,
-        );
-        try {
-          const session = await Promise.race([
-            connecting,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => {
-                late = true;
-                reject(new Error(`no handshake within ${limit} ms`));
-              }, limit);
-            }),
-          ]);
-          session.close();
-          return uuid;
-        } catch {
-          return undefined;
-        } finally {
-          clearTimeout(timer);
-        }
-      }),
+      },
+      () => undefined,
     );
-    return reached.filter((u): u is string => u !== undefined);
+    try {
+      const session = await Promise.race([
+        connecting,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            late = true;
+            reject(new Error(`no handshake within ${limit} ms`));
+          }, limit);
+        }),
+      ]);
+      session.close();
+      return uuid;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const probe = async (): Promise<string[]> => (await Promise.all(peerIds().map(probeOne))).filter((u): u is string => u !== undefined);
+  // Origin side of an awaited call (W4 tracker): `log-outcome` messages land in it. `start`, `decided` and `step` are not called by anything yet (W5).
+  const awaits = new AwaitTracker({ store: new FileAwaitStore(o.configDir), settings: settings(), now: () => Date.now(), self: o.self.uuid, probe: async (uuid) => (await probeOne(uuid)) !== undefined, audit: o.audit });
+  // Node side: the report goes through the app-message OUTBOX (acked, or kept and retried while the origin is off), never through `neverQueuedWire`.
+  const report = {
+    send: async (to: string, payload: Uint8Array, lifetimeSeconds: number): Promise<void> => {
+      const r = await sendAppMessage(o.senderDeps(), { to, topic: 'log-outcome', payload, lifetimeSeconds });
+      if (r.state === 'waiting' && !QUEUED_REASONS.includes(r.reason)) {
+        // kept in the outbox, but a retry will not fix it by itself: the cause names the fix (an older build, a missing registration)
+        o.log(`[warn] log: the outcome report to ${to} waits in the outbox: ${r.message}`);
+      }
+    },
   };
   const service = createLogService({
     self: { uuid: o.self.uuid, privateKeyPkcs8: o.self.identity.privateKeyPkcs8 },
     stores: { voter: new FileVoterStore(o.configDir), counter: new FileCounterStore(o.configDir), decided: new FileDecidedStore(o.configDir), applied: new FileAppliedStore(o.configDir), pending: new FilePendingStore(o.configDir) },
     wire,
+    report,
+    awaits,
     peers: peerIds,
     probe,
     resolveKey: originKeyResolver(o.self, o.network),
@@ -131,9 +145,9 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: o.log,
   });
-  // The handlers are registered BY CODE (hard rule 3). They need no message-rights entry: enrolment implies the 7 log topics (D-LOG-13).
+  // The handlers are registered BY CODE (hard rule 3). They need no message-rights entry: enrolment implies the 8 log topics, log-outcome included (D-LOG-13, D-LOG-OUTCOME-IMPLIED).
   for (const topic of LOG_TOPICS) o.handlers.register(topic, (m) => service.handle(m.topic, m.origin, m.payload));
-  return service;
+  return Object.assign(service, { awaits });
 }
 
 // ---- the local commands of the daemon (the CLI reaches them through the daemon-kit client: loopback HTTP + bearer token, like every other verb) ----

@@ -7,8 +7,8 @@ import { logDir } from './logStores.js';
 
 // Origin side of an awaited call (awaited-call.md sections 2.3 to 2.5, W4). The pure reducer is machine-core `awaitAggregate`; this file adds what it cannot do:
 // the persistent store (`<configDir>/log/awaits.json`), the clock, the liveness probes of the silent machines, the audit lines. Clock and probe are injected.
-// NOT wired yet: `receiveOutcome` is the handler of the `log-outcome` message but nothing calls it from the wire (rights decision Q1 open, W3 sender not written),
-// and nothing calls `start`, `decided` or `step` from the log service (W5).
+// Wired (W3): `receiveOutcome` is called by the log service for every received `log-outcome` (implied by enrolment, D-LOG-OUTCOME-IMPLIED). NOT wired yet:
+// nothing calls `start`, `decided` or `step` from the log service (W5).
 
 export interface AwaitRecord {
   state: AwaitState;
@@ -88,6 +88,8 @@ export class AwaitTracker {
   private readonly records = new Map<string, AwaitRecord>();
   /** Next probe time per `id/node` (memory only: after a restart the first probe is one interval away). */
   private readonly nextProbe = new Map<string, number>();
+  /** Outcomes refused as `unknown-await` per sender (memory only, this run). */
+  private readonly rejects = new Map<string, number>();
 
   constructor(private readonly deps: AwaitTrackerDeps) {
     for (const r of deps.store.read()) {
@@ -115,7 +117,15 @@ export class AwaitTracker {
   /** Handler of a `log-outcome` already authenticated by the envelope (`node` = the signer). Never throws: a refused outcome is audited. */
   receiveOutcome(node: string, body: AwaitOutcomeBody): void {
     if (!this.records.has(body.proposalId)) {
-      this.deps.audit({ ts: this.ts(), event: 'log.outcome.rejected', node, proposalId: String(body.proposalId), cause: 'unknown-await' });
+      // a sender cannot fill the audit log: past the cap (this run, per sender) one line says so and the rest is dropped
+      const n = (this.rejects.get(node) ?? 0) + 1;
+      this.rejects.set(node, n);
+      const cap = this.deps.settings.awaitMaxRejectsPerSender;
+      if (n <= cap) {
+        this.deps.audit({ ts: this.ts(), event: 'log.outcome.rejected', node, proposalId: String(body.proposalId), cause: 'unknown-await' });
+      } else if (n === cap + 1) {
+        this.deps.audit({ ts: this.ts(), event: 'log.outcome.flood', node, cap, cause: 'more outcomes for unknown calls than log.awaitMaxRejectsPerSender: the next ones from this machine are not listed until the daemon restarts' });
+      }
       return;
     }
     this.apply(body.proposalId, { kind: 'outcome', node, body });
