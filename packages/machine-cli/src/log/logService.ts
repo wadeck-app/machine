@@ -61,9 +61,28 @@ export interface LogApplier {
   apply(cmd: AppliedCommand): void | ApplyHint | Promise<void | ApplyHint>;
 }
 /** What an applier can return to end a command otherwise than done/failed: `refused` (the tool's own deterministic rule, recorded as done with the reason: not a failure) or `unsupported` (recorded failed, kind unsupported). */
-export type ApplyHint = { kind: 'done'; note: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string };
+export type ApplyHint = ({ kind: 'done'; note?: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string }) & ApplyDetail;
+/** What an applier knows about the run, kept in the outcome (awaited-call.md section 2.3): all optional, nothing is invented when the applier reports none. */
+export interface ApplyDetail {
+  code?: string;
+  exit?: number;
+  durationMs?: number;
+  /** ISO spawn time. */
+  startedAt?: string;
+}
+/** A failure of an applier that carries its detail (code, exit, ...): the message is the cause and the fix, as for any thrown error. */
+export class ApplyFailure extends Error {
+  constructor(
+    message: string,
+    readonly detail: ApplyDetail,
+  ) {
+    super(message);
+    this.name = 'ApplyFailure';
+  }
+}
+const detailOf = (d: ApplyDetail): ApplyDetail => ({ ...(d.code !== undefined ? { code: d.code } : {}), ...(d.exit !== undefined ? { exit: d.exit } : {}), ...(d.durationMs !== undefined ? { durationMs: d.durationMs } : {}), ...(d.startedAt !== undefined ? { startedAt: d.startedAt } : {}) });
 export type OutcomeKind = 'refused' | 'unsupported';
-export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
+export type LogResult = ApplyDetail & { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
 /** How far the apply is behind the decided log here, and the divergent marker. */
 /** `lastNote`: the newest note a done command left on this machine (a slow tool, a stderr warning), among the kept outcomes. */
 export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string } };
@@ -332,10 +351,11 @@ export class LogNode implements LogService {
     const done =this.applied.results[id];
     if (done !== undefined) {
       const kind = done.kind === undefined ? {} : { kind: done.kind };
+      const detail = detailOf(done);
       if (done.state === 'failed') {
-        return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
+        return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}), ...detail };
       }
-      return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.note !== undefined ? { note: done.note } : {}), index: done.index };
+      return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.note !== undefined ? { note: done.note } : {}), index: done.index, ...detail };
     }
     const p = this.proposals.get(id);
     if (p === undefined) {
@@ -679,11 +699,11 @@ export class LogNode implements LogService {
         const topic = String(c['topic']);
         const applier = this.appliers.get(topic);
         if (applier === undefined) {
-          outcome = { index, state: 'failed', reason: noApplierReason(topic), fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
+          outcome = { index, state: 'failed', code: 'no-applier', reason: noApplierReason(topic), fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
         } else if (this.applied.started?.index === index && applier.idempotent !== true) {
           // a previous run wrote `started` and never wrote the cursor: the effect may or may not have happened, and calling a non-idempotent applier again could do it twice
           this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: not retried, the applier is not declared idempotent (a crash left its start record)`);
-          outcome = { index, state: 'failed', reason: `the applier of "${topic}" was started at index ${index} and the daemon stopped before it finished; it is not declared idempotent, so it was not called again: its effect may or may not have happened`, fix: 'check the state of the tool on this machine and repair it by hand if needed (the log goes on); a tool whose apply can safely run twice declares `idempotent: true` when it registers its applier' };
+          outcome = { index, state: 'failed', code: 'outcome-unknown-after-crash', reason: `the applier of "${topic}" was started at index ${index} and the daemon stopped before it finished; it is not declared idempotent, so it was not called again: its effect may or may not have happened`, fix: 'check the state of the tool on this machine and repair it by hand if needed (the log goes on); a tool whose apply can safely run twice declares `idempotent: true` when it registers its applier' };
         } else {
           if (this.applied.started?.index === index) {
             this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: a crash left its start record, the applier is idempotent and is called again`);
@@ -697,14 +717,15 @@ export class LogNode implements LogService {
             if (hint === undefined) {
               outcome = { index, state: 'done' };
             } else if (hint.kind === 'done') {
-              outcome = { index, state: 'done', note: hint.note };
+              outcome = { index, state: 'done', ...(hint.note !== undefined ? { note: hint.note } : {}), ...detailOf(hint) };
             } else if (hint.kind === 'refused') {
-              outcome = { index, state: 'done', kind: 'refused', reason: hint.reason };
+              outcome = { index, state: 'done', kind: 'refused', reason: hint.reason, ...detailOf(hint) };
             } else {
-              outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix };
+              outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix, ...detailOf(hint) };
             }
           } catch (e) {
-            outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${errText(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on' };
+            // an ApplyFailure brings its own code; any other throw is `applier-threw`
+            outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${errText(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on', ...(e instanceof ApplyFailure ? detailOf(e.detail) : { code: 'applier-threw' }) };
           }
         }
       }

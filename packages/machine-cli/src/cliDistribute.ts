@@ -20,6 +20,12 @@ const DAEMON_FIX = 'machine daemon';
 
 const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (entry ${r.index})`);
 
+/** `code ok, exit 0, 42 ms, started <ISO>` (only what the applier reported), with a newline; empty when nothing was reported. */
+function detailText(r: LogResult): string {
+  const parts = [r.code === undefined ? '' : `code ${r.code}`, r.exit === undefined ? '' : `exit ${r.exit}`, r.durationMs === undefined ? '' : `${r.durationMs} ms`, r.startedAt === undefined ? '' : `started ${r.startedAt}`].filter((p) => p !== '');
+  return parts.length === 0 ? '' : `${parts.join(', ')}\n`;
+}
+
 const warnDivergent = (ctx: CommandContext, d: DivergentSince): void => ctx.out.warn(`this machine is DIVERGENT since entry ${d.index}: ${d.cause}`, d.fix);
 
 /** `distribute status [--acknowledge]`: how far the apply is, the divergent marker; --acknowledge clears the marker (the daemon audits it). */
@@ -48,10 +54,11 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
   if (r.divergent !== undefined) {
     warnDivergent(ctx, r.divergent);
   }
-  const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.index !== undefined ? { index: r.index } : {}) };
+  const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.index !== undefined ? { index: r.index } : {}), ...(r.code !== undefined ? { code: r.code } : {}), ...(r.exit !== undefined ? { exit: r.exit } : {}), ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}), ...(r.startedAt !== undefined ? { startedAt: r.startedAt } : {}) };
+  const detail = detailText(r);
   if (r.state === 'done') {
     // refused: the tool's own rule said no on this machine, the same on every machine: not a failure
-    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n` : `done${entryText(r)}\n${r.note === undefined ? '' : `note: ${r.note}\n`}`);
+    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n${detail}` : `done${entryText(r)}\n${r.note === undefined ? '' : `note: ${r.note}\n`}${detail}`);
     return EXIT.ok;
   }
   if (r.state === 'pending') {
@@ -62,7 +69,7 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
   if (ctx.args.json) {
     ctx.io.stdout(`${JSON.stringify(doc, null, 2)}\n`);
   }
-  return ctx.out.fail(r.reason ?? 'the command failed', r.fix ?? `machine distribute result ${id}`, EXIT.failure);
+  return ctx.out.fail(`${r.reason ?? 'the command failed'}${detail === '' ? '' : ` (${detail.trimEnd()})`}`, r.fix ?? `machine distribute result ${id}`, EXIT.failure);
 }
 
 function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string): number | undefined {

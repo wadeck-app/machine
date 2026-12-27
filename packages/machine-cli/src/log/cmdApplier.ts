@@ -3,7 +3,7 @@ import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { noPolicyMessage } from '../noPolicy.js';
-import { CMD_TOPIC, type AppliedCommand, type ApplyHint, type LogApplier, type LogService } from './logService.js';
+import { ApplyFailure, CMD_TOPIC, type AppliedCommand, type ApplyDetail, type ApplyHint, type LogApplier, type LogService } from './logService.js';
 import { readLogSettings } from './logSettings.js';
 
 // APPLIER OF THE REPLICATED ALIAS COMMAND (D-LOG-12, tool-applier-contract.md section 1): the topic `cmd` carries `{ text, stdin? }`, the text of an alias command
@@ -48,7 +48,8 @@ export interface CmdApplierDeps {
   run?: (options: RunOptions) => Promise<RunResult>;
 }
 
-const refuse = (why: string, fix: string): Error => new Error(`${why}. Fix: ${fix}`);
+/** A failure of this applier: the cause, the fix and the detail (`code` at least) kept in the outcome. */
+const refuse = (why: string, fix: string, detail: ApplyDetail): ApplyFailure => new ApplyFailure(`${why}. Fix: ${fix}`, detail);
 
 /** The body of a `cmd` command, or the problem. */
 function readBody(args: unknown): { text: string; stdin?: string } | string {
@@ -83,16 +84,16 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       }
       const body = readBody(cmd.args);
       if (typeof body === 'string') {
-        throw refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape');
+        throw refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape', { code: 'applier-threw' });
       }
       const proposerName = deps.nameOf(cmd.proposer);
       if (!deps.isKnownMachine(cmd.proposer)) {
-        throw refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it');
+        throw refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it', { code: 'not-allowed-here' });
       }
       const policy = deps.policy();
       const mode = deps.policyMode();
       if (policy === undefined) {
-        throw new Error(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`);
+        throw new ApplyFailure(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`, { code: 'not-allowed-here' });
       }
 
       // The same decision function as a request of a peer: expansion with the signed table of THIS node, deny list, the list of the PROPOSER, limits. The first shell that allows it.
@@ -101,12 +102,12 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const r = judged.refusal;
         const fixAllow = mode === 'local' ? `machine policy allow --peer ${proposerName} --shell ${shells[0] as string} -- ${body.text}` : `on the admin machine: machine admin allow ${deps.self.name} --shell ${shells[0] as string} -- ${body.text} (the proposer ${proposerName} must be covered by the list that applies to it on this machine; the same entry is needed on every machine that applies this command)`;
         if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') {
-          throw new Error(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`);
+          throw new ApplyFailure(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`, { code: 'alias-unknown' });
         }
         if (r.reason === 'invalid-request') {
-          throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters');
+          throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters', { code: 'not-allowed-here' });
         }
-        throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow);
+        throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow, { code: 'not-allowed-here' });
       }
       const { decision, shell } = judged;
 
@@ -116,11 +117,11 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const settings = readLogSettings(deps.configDir);
         stdin = Buffer.from(body.stdin, 'utf8');
         if (stdin.length > settings.cmdMaxInputBytes) {
-          throw refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`);
+          throw refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`, { code: 'not-allowed-here' });
         }
         const refused = inputRefusal(decision.entry, stdin, undefined);
         if (refused !== undefined) {
-          throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`);
+          throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`, { code: 'not-allowed-here' });
         }
       }
       const settings = readLogSettings(deps.configDir);
@@ -138,7 +139,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       try {
         deps.audit.write(record);
       } catch (e) {
-        throw refuse(`cannot write the audit log (${(e as Error).message}): the command at index ${cmd.index} was not run`, 'fix the disk or the permissions of the audit log of this machine');
+        throw refuse(`cannot write the audit log (${(e as Error).message}): the command at index ${cmd.index} was not run`, 'fix the disk or the permissions of the audit log of this machine', { code: 'applier-threw' });
       }
       deps.usage.record(decision.entryKey);
 
@@ -169,21 +170,22 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         } catch {
           // the run already failed: the cause below is what the owner must read
         }
-        throw refuse(`${name} could not be started: ${oneLine((e as Error).message, 300)}`, 'check the shell and the program of the alias on this machine (machine admin cmd-alias set ...), then submit the command again');
+        throw refuse(`${name} could not be started: ${oneLine((e as Error).message, 300)}`, 'check the shell and the program of the alias on this machine (machine admin cmd-alias set ...), then submit the command again', { code: 'start-failed' });
       }
+      const ran: ApplyDetail = { durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }) };
       try {
         deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }) });
       } catch (e) {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
-        throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');
+        throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine', { code: 'applier-threw', ...(r.exitCode === null ? {} : { exit: r.exitCode }), ...ran });
       }
       // a suspend of the machine is not counted (the timeout is active time): said when it happened, never silent
       const suspend = r.suspendedMs === undefined ? '' : `a suspend of ${r.suspendedMs} ms was not counted`;
       if (r.timedOut) {
-        throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms${suspend === '' ? ' (timeout)' : ` of active time (${suspend})`}`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
+        throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms${suspend === '' ? ' (timeout)' : ` of active time (${suspend})`}`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine', { code: 'timeout', ...ran });
       }
       if (r.truncated) {
-        throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
+        throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine', { code: 'output-too-large', ...ran });
       }
       const first = oneLine(r.stderr, STDERR_CHARS);
       if (r.exitCode === 0) {
@@ -192,19 +194,16 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           ? `slow: "${body.text}" took ${r.durationMs} ms (more than ${settings.cmdSlowPercent} % of cmdTimeoutMs ${settings.cmdTimeoutMs}): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent`
           : '';
         const note = [slow, suspend, first === '' ? '' : `stderr: ${first}`].filter((p) => p !== '');
-        if (note.length === 0) {
-          return undefined;
-        }
         // the stderr line alone stays as before (no prefix) when nothing else is told
-        return { kind: 'done', note: note.length === 1 && first !== '' ? first : note.join('; ') };
+        return { kind: 'done', ...(note.length === 0 ? {} : { note: note.length === 1 && first !== '' ? first : note.join('; ') }), code: 'ok', exit: 0, ...ran };
       }
       if (r.exitCode === EXIT_REFUSED) {
-        return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
+        return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first, code: 'refused', exit: EXIT_REFUSED, ...ran };
       }
       if (r.exitCode === EXIT_UNSUPPORTED) {
-        return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed' };
+        return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed', code: 'unsupported', exit: EXIT_UNSUPPORTED, ...ran };
       }
-      throw refuse(`${name} failed with exit code ${String(r.exitCode)}${first === '' ? ' (nothing on stderr)' : `: ${first}`}`, 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on');
+      throw refuse(`${name} failed with exit code ${String(r.exitCode)}${first === '' ? ' (nothing on stderr)' : `: ${first}`}`, 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on', { code: 'exit-nonzero', ...(r.exitCode === null ? {} : { exit: r.exitCode }), ...ran });
     },
   };
 }

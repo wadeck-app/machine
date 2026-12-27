@@ -6,6 +6,7 @@ import type { PolicyBody, PolicyEntry, Shell } from '@wadeck-app/machine-core';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
 import type { AppliedCommand } from '../distributeTypes.js';
 import { cmdApplier, type CmdApplierDeps } from './cmdApplier.js';
+import type { ApplyFailure } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, logSettingsFile, readLogSettings } from './logSettings.js';
 
 // The apply of a replicated alias command (D-LOG-12, tool-applier-contract.md section 1): THIS node expands the alias with its own signed table, matches the line
@@ -62,7 +63,7 @@ const apply = (c: AppliedCommand, over: Partial<CmdApplierDeps> = {}) => Promise
 describe('replicated alias command: allow check', () => {
   it('expands the alias with this node table, matches the PROPOSER own list, launches the expanded line and gives the context in the environment', async () => {
     const r = await apply(cmd('<@tool> push build.done', { catchup: true }));
-    expect(r).toBeUndefined();
+    expect(r).toEqual({ kind: 'done', code: 'ok', exit: 0, durationMs: 1 });
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ shell: SHELL, command: 'tool-exe push build.done' });
     expect(runs[0]?.stdin).toBeUndefined();
@@ -164,15 +165,28 @@ describe('replicated alias command: stdin', () => {
 describe('replicated alias command: result mapping', () => {
   it('exit 10 is refused by the tool: the first stderr line, not a failure', async () => {
     answer = result({ exitCode: 10, stderr: 'no such task KEY-3\nsecond line' });
-    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'refused', reason: 'no such task KEY-3' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'refused', reason: 'no such task KEY-3', code: 'refused', exit: 10, durationMs: 1 });
   });
   it('exit 0 with a warning on stderr is done with the first line as a note', async () => {
     answer = result({ exitCode: 0, stderr: 'config is deprecated\nsecond line' });
-    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'config is deprecated' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'config is deprecated', code: 'ok', exit: 0, durationMs: 1 });
   });
-  it('exit 0 with nothing on stderr is done without a note', async () => {
-    answer = result({ exitCode: 0, stderr: '  \n' });
-    expect(await apply(cmd('<@tool> push build.done'))).toBeUndefined();
+  it('exit 0 with nothing on stderr is done without a note, with the detail', async () => {
+    answer = result({ exitCode: 0, stderr: '  \n', durationMs: 12, startedAtMs: Date.UTC(2026, 11, 27, 10) });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', code: 'ok', exit: 0, durationMs: 12, startedAt: '2026-12-27T10:00:00.000Z' });
+  });
+  it('every failure thrown carries its code, exit, durationMs (ApplyFailure)', async () => {
+    const failure = async (r: RunResult): Promise<ApplyFailure> => {
+      answer = r;
+      return (await apply(cmd('<@tool> push build.done')).catch((x: unknown) => x)) as ApplyFailure;
+    };
+    expect(await failure(result({ exitCode: 3, durationMs: 9 }))).toMatchObject({ detail: { code: 'exit-nonzero', exit: 3, durationMs: 9 } });
+    expect(await failure(result({ exitCode: null, timedOut: true, durationMs: 30000 }))).toMatchObject({ detail: { code: 'timeout', durationMs: 30000 } });
+    expect(await failure(result({ exitCode: null, truncated: true }))).toMatchObject({ detail: { code: 'output-too-large' } });
+    const e = (await apply(cmd('<@tool> push build.done'), { run: async () => Promise.reject(new Error('boom')) }).catch((x: unknown) => x)) as ApplyFailure;
+    expect(e.detail).toEqual({ code: 'start-failed' });
+    const denied = (await apply(cmd('<@tool> push other')).catch((x: unknown) => x)) as ApplyFailure;
+    expect(denied.detail).toEqual({ code: 'not-allowed-here' });
   });
   it('exit 75 is unsupported: skipped with the fix to update the tool', async () => {
     answer = result({ exitCode: 75, stderr: 'needs version 3' });
@@ -199,9 +213,9 @@ describe('replicated alias command: result mapping', () => {
   });
   it('a suspend gap that was not counted is told in the done note, and the slow test uses the active duration', async () => {
     answer = result({ durationMs: 300, suspendedMs: 46_000 });
-    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted', code: 'ok', exit: 0, durationMs: 300 });
     answer = result({ durationMs: 300, suspendedMs: 46_000, stderr: 'warn x' });
-    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted; stderr: warn x' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted; stderr: warn x', code: 'ok', exit: 0, durationMs: 300 });
   });
   it('a real timeout after a suspend says how much was not counted', async () => {
     answer = result({ exitCode: null, timedOut: true, suspendedMs: 46_000 });
@@ -209,19 +223,22 @@ describe('replicated alias command: result mapping', () => {
   });
   it('a fast command leaves no slow note', async () => {
     answer = result({ durationMs: 7500 });
-    expect(await apply(cmd('<@tool> push build.done'))).toBeUndefined();
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', code: 'ok', exit: 0, durationMs: 7500 });
   });
   it('a command slower than cmdSlowPercent of cmdTimeoutMs is done with a note naming the alias form and the duration', async () => {
     answer = result({ durationMs: 9200 });
     expect(await apply(cmd('<@tool> push build.done'))).toEqual({
       kind: 'done',
+      code: 'ok',
+      exit: 0,
+      durationMs: 9200,
       note: 'slow: "<@tool> push build.done" took 9200 ms (more than 25 % of cmdTimeoutMs 30000): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent',
     });
   });
   it('the slow note follows the settings and keeps the first stderr line', async () => {
     writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdTimeoutMs: 1000, cmdSlowPercent: 50 }));
     answer = result({ durationMs: 500, stderr: 'warn x' });
-    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'warn x' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'warn x', code: 'ok', exit: 0, durationMs: 500 });
     answer = result({ durationMs: 501, stderr: 'warn x' });
     expect(await apply(cmd('<@tool> push build.done'))).toMatchObject({ kind: 'done', note: expect.stringMatching(/^slow: .*took 501 ms \(more than 50 % of cmdTimeoutMs 1000\).*; stderr: warn x$/s) as string });
   });

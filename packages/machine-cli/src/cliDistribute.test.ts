@@ -178,6 +178,20 @@ describe('machine distribute result', () => {
     expect(r3.code).toBe(1);
     expect(r3.err).toContain('Fix: do x');
   });
+  it('prints code, exit, duration and start time of a done command, in text and in JSON', async () => {
+    const d = { code: 'ok', exit: 0, durationMs: 42, startedAt: '2026-12-27T10:00:00.000Z' };
+    const r = await run(['result', 'cmd-1'], fakePort([{ state: 'done', index: 4, ...d }]));
+    expect(r.out).toContain('code ok, exit 0, 42 ms, started 2026-12-27T10:00:00.000Z');
+    const j = await run(['result', 'cmd-1'], fakePort([{ state: 'done', index: 4, ...d }]), true);
+    expect(JSON.parse(j.out)).toEqual({ id: 'cmd-1', state: 'done', index: 4, ...d });
+  });
+  it('prints the detail of a refused and of a failed command', async () => {
+    const refused = await run(['result', 'cmd-1'], fakePort([{ state: 'done', kind: 'refused', reason: 'no task', code: 'refused', exit: 10 }]));
+    expect(refused.out).toContain('refused by the tool: no task');
+    expect(refused.out).toContain('code refused, exit 10');
+    const failed = await run(['result', 'cmd-1'], fakePort([{ state: 'failed', reason: 'killed', fix: 'do x', code: 'timeout', durationMs: 30000 }]));
+    expect(failed.err).toContain('code timeout, 30000 ms');
+  });
   it('needs an id', async () => {
     expect((await run(['result'], fakePort([]))).code).toBe(2);
   });
