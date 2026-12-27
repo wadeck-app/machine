@@ -156,6 +156,8 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           // the context of the command, set by the daemon: never part of the replicated text
           extraEnv: {
             MACHINE_LOG_INDEX: String(cmd.index),
+            // MACHINE_LOG_ID is the signal "this process is the application of a log entry"; the long name stays until the installed wrappers stop reading it
+            MACHINE_LOG_ID: cmd.proposalId,
             MACHINE_LOG_PROPOSAL_ID: cmd.proposalId,
             MACHINE_LOG_AT: String(cmd.at),
             MACHINE_LOG_ORIGIN: cmd.origin,

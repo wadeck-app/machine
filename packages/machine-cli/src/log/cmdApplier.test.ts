@@ -69,6 +69,7 @@ describe('replicated alias command: allow check', () => {
     expect(runs[0]?.stdin).toBeUndefined();
     expect(runs[0]?.extraEnv).toEqual({
       MACHINE_LOG_INDEX: '7',
+      MACHINE_LOG_ID: 'pid-1',
       MACHINE_LOG_PROPOSAL_ID: 'pid-1',
       MACHINE_LOG_AT: '1766620800',
       MACHINE_LOG_ORIGIN: ORIGIN,
