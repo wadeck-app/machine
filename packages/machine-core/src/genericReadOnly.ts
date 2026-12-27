@@ -1,5 +1,5 @@
 // The GENERIC form of a read-only request (user rule 2026-12-05: for a read-only command be generic, never one signature per variant of the same read). Pure,
-// no I/O; copied byte for byte into machine-webcrypto (a test keeps the copies identical).
+// no I/O; imported by path by machine-webcrypto: keep it free of node: imports.
 //
 // Given a command that `classifyReadOnly` recognises, it proposes a typed template where the values the table of readOnly.ts reads as a name or a number
 // become placeholders of the EXISTING types (`name`, `int`): `systemctl status foo` -> `systemctl status <unit:name(dot)>`. Everything else stays a fixed

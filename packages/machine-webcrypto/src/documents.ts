@@ -2,13 +2,13 @@ import type { DocumentBody, DocumentInput, PolicyBody, PolicyEntry, Registration
 import { decodeBase64urlAny, decodeBase64urlStrict, encodeBase64url } from './base64url.js';
 import { assertAliasesBody } from './aliases.js';
 import { canonicalize, type Json } from './canonical.js';
-import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
-import { InputDeclarationError, assertInputDeclaration } from './inputDeclaration.js';
+import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from '@wadeck-app/machine-core/src/commandAlias.js';
+import { InputDeclarationError, assertInputDeclaration } from '@wadeck-app/machine-core/src/inputDeclaration.js';
 import { sha256 } from './keys.js';
 import { sealTo } from './seal.js';
 import { signBody, type AdminSigner } from './signed.js';
-import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from './template.js';
-import { TemplateError } from './typedParams.js';
+import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from '@wadeck-app/machine-core/src/template.js';
+import { TemplateError } from '@wadeck-app/machine-core/src/typedParams.js';
 
 // Signing of what the admin page produces: registrations, policies, revocation lists, network aliases and the documents that carry them.
 // The shape validators are copies of the pure validators of machine-core (registration.ts, policy.ts, revocation.ts,

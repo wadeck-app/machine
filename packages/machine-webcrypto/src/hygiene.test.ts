@@ -33,9 +33,33 @@ describe('browser safety of the sources', () => {
       if (spec.startsWith('./')) {
         continue;
       }
+      // One pure file of machine-core by its path (the barrel imports node:); its closure is checked below.
+      if (/^@wadeck-app\/machine-core\/src\/[A-Za-z]+\.js$/.test(spec)) {
+        continue;
+      }
       expect(line, `only type imports of machine-core are allowed in ${file}`).toMatch(/^\s*(?:import|export) type\b/);
       expect(spec).toBe('@wadeck-app/machine-core');
     }
+  });
+
+  it('the machine-core files imported by path, and everything they import, are pure (no node: import)', () => {
+    const core = join(here, '..', '..', 'machine-core', 'src');
+    const seen = new Set<string>();
+    const queue = sources.flatMap(f => [...readFileSync(join(here, f), 'utf8').matchAll(/'@wadeck-app\/machine-core\/src\/([A-Za-z]+)\.js'/g)].map(m => m[1] as string));
+    expect(queue.length).toBeGreaterThan(0);
+    while (queue.length > 0) {
+      const name = queue.pop() as string;
+      if (seen.has(name)) {
+        continue;
+      }
+      seen.add(name);
+      const text = readFileSync(join(core, `${name}.ts`), 'utf8');
+      expect(text, `${name}.ts must stay browser-safe (it is bundled into the admin page and the signer extension)`).not.toMatch(/from 'node:|\bBuffer\b|\bprocess\./);
+      for (const m of text.matchAll(/from '\.\/([A-Za-z]+)\.js'/g)) {
+        queue.push(m[1] as string);
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(10);
   });
 
   it('package.json declares no runtime dependency', () => {

@@ -1,5 +1,5 @@
-// Typed parameters of an allow-list entry (typed-parameters.md, phase 1). Pure, no I/O, no import: this file is copied byte for byte into
-// machine-webcrypto (the browser builds the next policy itself) and a test keeps the two identical.
+// Typed parameters of an allow-list entry (typed-parameters.md, phase 1). Pure, no I/O, no import: machine-webcrypto
+// (the browser builds the next policy itself) imports this file by path.
 //
 // RULE (user decision 2026-11-21): every check below is a WHITELIST. A type states the exact characters it accepts and refuses anything
 // else. This file holds no list of forbidden characters, and typedParams.hygiene.test.ts fails if one is added.

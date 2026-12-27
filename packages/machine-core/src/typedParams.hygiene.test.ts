@@ -9,8 +9,6 @@ import { describe, expect, it } from 'vitest';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const VALIDATOR_SOURCES = ['typedParams.ts', 'template.ts', 'lifetime.ts', 'readOnly.ts', 'genericReadOnly.ts', 'commandAlias.ts'];
-/** The copies of the browser (machine-webcrypto) are scanned too. */
-const COPIES = VALIDATOR_SOURCES.map((file) => join(here, '..', '..', 'machine-webcrypto', 'src', file));
 
 /** Characters that appear in no whitelist of any type: a constant holding several of them, without a letter, is a deny list. */
 const DANGEROUS = ';&$`"\'\\*?~!#%^<>{}[]';
@@ -48,10 +46,6 @@ describe('the validator holds no blacklist of characters', () => {
 
   it.each(VALIDATOR_SOURCES)('%s has no negated class, no dangerous-character constant, no deny-list wording', (file) => {
     expect(blacklistFindings(readFileSync(join(here, file), 'utf8'))).toEqual([]);
-  });
-
-  it.each(COPIES)('the browser copy %s is clean too', (file) => {
-    expect(blacklistFindings(readFileSync(file, 'utf8'))).toEqual([]);
   });
 
   it('the scan itself catches the blacklist styles it is meant to catch', () => {

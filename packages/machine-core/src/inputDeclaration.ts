@@ -1,5 +1,5 @@
-// The declaration of an allow entry that accepts a payload on stdin (stdin-input.md, decision 114). Pure, no Node import: the browser copy
-// (machine-webcrypto) is byte for byte this file, checked by a test.
+// The declaration of an allow entry that accepts a payload on stdin (stdin-input.md, decision 114). Pure, no Node import: machine-webcrypto (the browser)
+// imports this file by path.
 
 export const INPUT_FORMATS = ['text', 'json'] as const;
 export type InputFormat = (typeof INPUT_FORMATS)[number];

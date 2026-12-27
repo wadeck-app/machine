@@ -31,6 +31,10 @@ describe('the signer folder is pure: no browser extension API, no DOM, no Node',
       if (spec.startsWith('./') || spec.startsWith('../')) {
         continue;
       }
+      // A pure machine-core file by its path: its purity (and its closure) is checked in ../hygiene.test.ts.
+      if (/^@wadeck-app\/machine-core\/src\/[A-Za-z]+\.js$/.test(spec)) {
+        continue;
+      }
       expect(line, `${file}: a package import must be a type import`).toMatch(/^\s*(?:import|export) type\b/);
       expect(spec).toBe('@wadeck-app/machine-core');
     }

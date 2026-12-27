@@ -1,5 +1,5 @@
 // A command text cut into plain text and typed placeholders, and the plain-words description of a placeholder (what a front-end shows
-// in a tooltip). Pure, no I/O. Copied byte for byte into machine-webcrypto (the browser renders the text) and a test keeps the two identical.
+// in a tooltip). Pure, no I/O. machine-webcrypto (the browser renders the text) imports this file by path.
 import { parseTemplate } from './template.js';
 import { checkValue, describeType, sampleValues, type Platform, type TypeSpec } from './typedParams.js';
 

@@ -161,7 +161,7 @@ Exact entries only, or not allow-listed.
 
 ## Implementation notes (phase 1, 2026-11-21)
 
-Built: `packages/machine-core` `typedParams.ts` (types, whitelists), `template.ts` (grammar, match, canonical form, examples), `lifetime.ts` (`--times`, `--for`, `--until`), `policy.ts` (v2, `authorize`), `policyEdit.ts`; `machine-webcrypto` holds byte-identical copies of the three pure files (`typedCopies.test.ts` keeps them identical) and a ported `policyEdit.ts` and policy validator (equivalence tests extended to v2, limits, renewal, seeding, numbered removal); `machine-cli` `allowText.ts`, `allowSafety.ts`, `adminAllow.ts`, `policyLocal.ts`, `allowedView.ts`, `peerService.ts`.
+Built: `packages/machine-core` `typedParams.ts` (types, whitelists), `template.ts` (grammar, match, canonical form, examples), `lifetime.ts` (`--times`, `--for`, `--until`), `policy.ts` (v2, `authorize`), `policyEdit.ts`; `machine-webcrypto` imports the pure files by path (`@wadeck-app/machine-core/src/<file>.js`, one source, no copy; MACH-302) and holds a ported `policyEdit.ts` and policy validator (equivalence tests extended to v2, limits, renewal, seeding, numbered removal); `machine-cli` `allowText.ts`, `allowSafety.ts`, `adminAllow.ts`, `policyLocal.ts`, `allowedView.ts`, `peerService.ts`.
 
 Decisions taken while building (flag them to the user):
 - A v2 body holds exact entries (`command`) and typed entries (`template`) side by side; an entry has exactly one of the two fields. A v1 body cannot hold `template`.
@@ -180,6 +180,6 @@ Old builds: a target built before this change refuses a v2 policy with `unsuppor
 ## Lifetime choice in the Allow dialog (built 2026-11-21)
 
 - The dialog of the Requests page (held requests, other machines, the refused list) offers `Once (1 call)`, `15 minutes`, `1 hour`, `1 day`, `Permanent`, `Custom` (a number of calls 1..10000, or a duration `<digits>s|m|h|d` up to 365 days). Default: Once for a held request, Permanent for the refused list.
-- The choice is a `LifetimeInput` (`--times` / `--for` flags) parsed at signing time by the byte-identical copy of `lifetime.ts` in machine-webcrypto: the signed entry equals what `machine admin allow --times/--for` writes (`allowFlow.test.ts` compares with machine-core). A duration counts from the signature.
+- The choice is a `LifetimeInput` (`--times` / `--for` flags) parsed at signing time by `lifetime.ts` of machine-core (imported by path by machine-webcrypto): the signed entry equals what `machine admin allow --times/--for` writes (`allowFlow.test.ts` compares with machine-core). A duration counts from the signature.
 - The summary shown before the passphrase has a `Lifetime` row: `allowed once`, `allowed N times`, `until 22:45 (in 15 min)`, `permanent, until you remove it`. An invalid custom value shows a message and signs nothing; the typed passphrase stays.
 - NOT built: showing the lifetime of existing entries in the page.

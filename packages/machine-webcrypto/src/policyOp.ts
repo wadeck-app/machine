@@ -1,10 +1,10 @@
 import type { OpItem, PolicyOpBody, SignedPolicyOp } from '@wadeck-app/machine-core';
 import { encodeBase64url } from './base64url.js';
 import { canonicalize, type Json } from './canonical.js';
-import { hasAliasMarker } from './commandAlias.js';
+import { hasAliasMarker } from '@wadeck-app/machine-core/src/commandAlias.js';
 import { SHELLS, UPDATE_HINT, assertEntries, commandTextProblem } from './documents.js';
 import { hex, sha256 } from './keys.js';
-import { looksLikePlaceholder } from './template.js';
+import { looksLikePlaceholder } from '@wadeck-app/machine-core/src/template.js';
 import { signBody, type AdminSigner } from './signed.js';
 
 // The signed restriction op of the page (policy-deltas-candidate.md 2.1): ONE signed batch of restrictions (remove an allow entry, add a block) for ONE target, valid in a

@@ -1,11 +1,11 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
-import { describeInput } from '../inputDeclaration.js';
-import { describeLimits } from '../lifetime.js';
-import { describePlaceholder, splitTypedText } from '../placeholderText.js';
+import { describeInput } from '@wadeck-app/machine-core/src/inputDeclaration.js';
+import { describeLimits } from '@wadeck-app/machine-core/src/lifetime.js';
+import { describePlaceholder, splitTypedText } from '@wadeck-app/machine-core/src/placeholderText.js';
 import { DEFAULT_MAX_ITEMS, SummaryBuilder, esc, iso, plural, type Summary, type SummaryOptions, type SummarySegment } from './summaryTypes.js';
 import { POLICY_DOMAIN } from '../documents.js';
 import { canonicalize, type Json } from '../canonical.js';
-import { expandAliases, hasAliasMarker, type CommandAlias } from '../commandAlias.js';
+import { expandAliases, hasAliasMarker, type CommandAlias } from '@wadeck-app/machine-core/src/commandAlias.js';
 
 // policy/v1: without a baseline, the whole resulting allow list, entry by entry. The signer has no trusted previous version, so it never claims a difference: every allowed
 // command is shown as granted (spec 4.2 and review M8: the full list, no diff against a page-supplied base). With a baseline the caller signed and verified itself (spec section 18), only what

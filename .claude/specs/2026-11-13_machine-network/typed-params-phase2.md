@@ -11,14 +11,14 @@ Non-goals: a type never makes a program safe (see 7). Free text, URL, IPv6, rege
 
 ## 2. Common rules (all three types)
 
-- Pure grammar check in `machine-core` (`checkValue`, `typedParams.ts:292`), no I/O, byte-identical copy in `machine-webcrypto` (existing `typedCopies.test.ts`). V1-V5 hold: printable ASCII, whitelist only, no leading `-`, validation on the exact string, no normalization.
+- Pure grammar check in `machine-core` (`checkValue`, `typedParams.ts:292`), no I/O, imported by path by `machine-webcrypto` (one source, MACH-302). V1-V5 hold: printable ASCII, whitelist only, no leading `-`, validation on the exact string, no normalization.
 - Each type has a description and sample values (`describeType`, `sampleValues`) so the pre-signing summary shows two accepted and two refused values produced by the same validator.
 - Platform argument: `windows` when the target runs Windows (the target's platform, strict `windows` when unknown, as phase 1).
 - Parser: the three heads move out of `PHASE_2` (`typedParams.ts:50,108`). Arguments are `key=value` pairs; unknown key, duplicate key, empty value: refused at signing with the accepted forms listed.
 
 ## 3. Compound tokens and constrained names
 
-**Status:** BUILT (code in `template.ts` and `typedParams.ts`, copied byte for byte into `machine-webcrypto`). Replaces the draft `path(root=...)`. The bare type `path` stays **FAIL / refused**: the `PHASE_2` guard of `typedParams.ts` still throws "planned for phase 2" for `path`, `host` and `ref`. Files under a root are reached by a fixed prefix, never by a free path value.
+**Status:** BUILT (code in `template.ts` and `typedParams.ts`, imported by path by `machine-webcrypto`, MACH-302). Replaces the draft `path(root=...)`. The bare type `path` stays **FAIL / refused**: the `PHASE_2` guard of `typedParams.ts` still throws "planned for phase 2" for `path`, `host` and `ref`. Files under a root are reached by a fixed prefix, never by a free path value.
 
 ### 3.1 Compound token
 
@@ -126,7 +126,7 @@ Yes, but at the granularity of the WHOLE policy document, not of one entry.
 | A build before this design refuses `path`, `host` or `ref`: this tree throws `TemplateError` "planned for phase 2 and is not available in this build"; a build without `PHASE_2` throws `unknown type` | `typedParams.ts:108-110`, `typedParams.ts:195` |
 | `readEntryText` turns the `TemplateError` into `policy: <where> template "<text>" is refused: ...` | `policy.ts:178-186` |
 | `assertPolicyBody` is called by `applyPolicy`; the throw becomes `{ ok: false, reason: 'malformed' }`: the document is not applied, version and previous lists stay unchanged | `policy.ts:296`, `policy.ts:379-385` |
-| The webcrypto copy has the same `PHASE_2` guard: an admin page built before this change cannot sign such an entry either | `machine-webcrypto/src/typedParams.ts:50,108,195` |
+| The webcrypto build uses the same `typedParams.ts` (imported by path), hence the same `PHASE_2` guard: an admin page built before this change cannot sign such an entry either | `machine-core/src/typedParams.ts` |
 | The message that an old build prints names the type but NOT `machine cli update` (the hint exists only on the version-mismatch messages) | `policy.ts:314,317` against `typedParams.ts:108` |
 
 Consequences:
@@ -159,7 +159,7 @@ Additions to the table of `typed-parameters.md`:
 1. Table tests per type: every row of 3.3, 4.3, 5.2 refused with its rule name; boundaries (260, 261; 63, 64; 253, 254; 100, 101; 32, 33 segments); one accepted example per grammar branch.
 2. Parser tests: missing `root=`, bare `host`, two options, unknown option, duplicate option, `ref` without a later `--`, `ref` after `--`, `path` as program or flag.
 3. Real temp folders (POSIX and Windows CI): symlink out of `root`, symlinked `root`, FIFO, junction, `/var/log-evil`, same name in home and `root`, hard link (record the decision), case mismatch on macOS.
-4. Wire tests: a build with `readsUpTo` below the new version refuses the body with the update hint; one with phase-1 grammar returns `malformed` naming the type; the webcrypto copy is byte-identical; a policy with only phase-1 types stays at its lowest version.
+4. Wire tests: a build with `readsUpTo` below the new version refuses the body with the update hint; one with phase-1 grammar returns `malformed` naming the type; machine-webcrypto imports the same file (no copy); a policy with only phase-1 types stays at its lowest version.
 5. End to end per shell (`cmd`, `ps`, `bash`, `sh`): sign, run an accepted value, run a refused value, read the audit log; with real `git`, `ping` on the target.
 6. Counter test: a value refused by the run-time stage does not consume `maxCalls`.
 
@@ -214,14 +214,14 @@ Non-goals: a type never makes a program safe (see 7). Free text, URL, IPv6, rege
 
 ## 2. Common rules (all three types)
 
-- Pure grammar check in `machine-core` (`checkValue`, `typedParams.ts:292`), no I/O, byte-identical copy in `machine-webcrypto` (existing `typedCopies.test.ts`). V1-V5 hold: printable ASCII, whitelist only, no leading `-`, validation on the exact string, no normalization.
+- Pure grammar check in `machine-core` (`checkValue`, `typedParams.ts:292`), no I/O, imported by path by `machine-webcrypto` (one source, MACH-302). V1-V5 hold: printable ASCII, whitelist only, no leading `-`, validation on the exact string, no normalization.
 - Each type has a description and sample values (`describeType`, `sampleValues`) so the pre-signing summary shows two accepted and two refused values produced by the same validator.
 - Platform argument: `windows` when the target runs Windows (the target's platform, strict `windows` when unknown, as phase 1).
 - Parser: the three heads move out of `PHASE_2` (`typedParams.ts:50,108`). Arguments are `key=value` pairs; unknown key, duplicate key, empty value: refused at signing with the accepted forms listed.
 
 ## 3. Compound tokens and constrained names
 
-**Status:** BUILT (code in `template.ts` and `typedParams.ts`, copied byte for byte into `machine-webcrypto`). Replaces the draft `path(root=...)`. The bare type `path` stays **FAIL / refused**: the `PHASE_2` guard of `typedParams.ts` still throws "planned for phase 2" for `path`, `host` and `ref`. Files under a root are reached by a fixed prefix, never by a free path value.
+**Status:** BUILT (code in `template.ts` and `typedParams.ts`, imported by path by `machine-webcrypto`, MACH-302). Replaces the draft `path(root=...)`. The bare type `path` stays **FAIL / refused**: the `PHASE_2` guard of `typedParams.ts` still throws "planned for phase 2" for `path`, `host` and `ref`. Files under a root are reached by a fixed prefix, never by a free path value.
 
 ### 3.1 Compound token
 
@@ -329,7 +329,7 @@ Yes, but at the granularity of the WHOLE policy document, not of one entry.
 | A build before this design refuses `path`, `host` or `ref`: this tree throws `TemplateError` "planned for phase 2 and is not available in this build"; a build without `PHASE_2` throws `unknown type` | `typedParams.ts:108-110`, `typedParams.ts:195` |
 | `readEntryText` turns the `TemplateError` into `policy: <where> template "<text>" is refused: ...` | `policy.ts:178-186` |
 | `assertPolicyBody` is called by `applyPolicy`; the throw becomes `{ ok: false, reason: 'malformed' }`: the document is not applied, version and previous lists stay unchanged | `policy.ts:296`, `policy.ts:379-385` |
-| The webcrypto copy has the same `PHASE_2` guard: an admin page built before this change cannot sign such an entry either | `machine-webcrypto/src/typedParams.ts:50,108,195` |
+| The webcrypto build uses the same `typedParams.ts` (imported by path), hence the same `PHASE_2` guard: an admin page built before this change cannot sign such an entry either | `machine-core/src/typedParams.ts` |
 | The message that an old build prints names the type but NOT `machine cli update` (the hint exists only on the version-mismatch messages) | `policy.ts:314,317` against `typedParams.ts:108` |
 
 Consequences:
@@ -362,7 +362,7 @@ Additions to the table of `typed-parameters.md`:
 1. Table tests per type: every row of 3.3, 4.3, 5.2 refused with its rule name; boundaries (260, 261; 63, 64; 253, 254; 100, 101; 32, 33 segments); one accepted example per grammar branch.
 2. Parser tests: missing `root=`, bare `host`, two options, unknown option, duplicate option, `ref` without a later `--`, `ref` after `--`, `path` as program or flag.
 3. Real temp folders (POSIX and Windows CI): symlink out of `root`, symlinked `root`, FIFO, junction, `/var/log-evil`, same name in home and `root`, hard link (record the decision), case mismatch on macOS.
-4. Wire tests: a build with `readsUpTo` below the new version refuses the body with the update hint; one with phase-1 grammar returns `malformed` naming the type; the webcrypto copy is byte-identical; a policy with only phase-1 types stays at its lowest version.
+4. Wire tests: a build with `readsUpTo` below the new version refuses the body with the update hint; one with phase-1 grammar returns `malformed` naming the type; machine-webcrypto imports the same file (no copy); a policy with only phase-1 types stays at its lowest version.
 5. End to end per shell (`cmd`, `ps`, `bash`, `sh`): sign, run an accepted value, run a refused value, read the audit log; with real `git`, `ping` on the target.
 6. Counter test: a value refused by the run-time stage does not consume `maxCalls`.
 

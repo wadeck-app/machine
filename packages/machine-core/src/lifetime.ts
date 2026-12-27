@@ -1,7 +1,7 @@
 import { DURATION_MAX_SECONDS, durationSeconds } from './typedParams.js';
 
 // Lifetime of an allow-list entry: permanent (no limits), N calls, a duration or a date (typed-parameters.md, "Lifetimes"). Pure, no import
-// of the policy module: copied byte for byte into machine-webcrypto (the Allow modal), a test keeps the two identical.
+// of the policy module: machine-webcrypto (the Allow modal) imports this file by path.
 
 export interface LifetimeLimits {
   maxCalls?: number;

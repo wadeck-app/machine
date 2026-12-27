@@ -1,5 +1,5 @@
 // Is this command line READ-ONLY, so that the Allow page may pre-select "Permanent" for it (hold-for-approval.md, "Read-only requests"). Pure, no I/O;
-// copied byte for byte into machine-webcrypto (a test keeps the copies identical).
+// imported by path by machine-webcrypto: keep it free of node: imports.
 //
 // The daemon runs the text through a shell (`sh -c`, `cmd /c`, PowerShell -EncodedCommand), so any metacharacter turns a harmless command into a dangerous
 // one. Therefore this is a WHITELIST at every level, with no list of bad things anywhere:

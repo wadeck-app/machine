@@ -1,12 +1,12 @@
 import type { DenyEntry, Limits, PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
-import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
-import { aliasProgramProblem } from './aliasProgram.js';
-import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
+import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from '@wadeck-app/machine-core/src/commandAlias.js';
+import { aliasProgramProblem } from '@wadeck-app/machine-core/src/aliasProgram.js';
+import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from '@wadeck-app/machine-core/src/aliasProposal.js';
 import { POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, POLICY_MAX_WINDOW_SECONDS, assertPolicyBody } from './documents.js';
-import { inputEqual } from './inputDeclaration.js';
-import { limitsEqual } from './lifetime.js';
-import { canonicalEntry, matchTemplate, parseEntryText, parseTemplate, templateExamples, type EntryText } from './template.js';
-import { TemplateError, type Platform } from './typedParams.js';
+import { inputEqual } from '@wadeck-app/machine-core/src/inputDeclaration.js';
+import { limitsEqual } from '@wadeck-app/machine-core/src/lifetime.js';
+import { canonicalEntry, matchTemplate, parseEntryText, parseTemplate, templateExamples, type EntryText } from '@wadeck-app/machine-core/src/template.js';
+import { TemplateError, type Platform } from '@wadeck-app/machine-core/src/typedParams.js';
 
 // What `machine admin allow` does before and after the passphrase, for the page: the next version of a policy (a COPY of machine-core policyEdit.ts,
 // kept line for line; policyEdit.test.ts proves it answers the same on fixed and random inputs). The inbox document that carries it is

@@ -1,6 +1,6 @@
 import { canonicalType, checkValue, parseTypeSpec, sampleValues, TemplateError, type Platform, type TypeSpec } from './typedParams.js';
 
-// The entry grammar of typed-parameters.md. Pure, no I/O; copied byte for byte into machine-webcrypto (a test keeps the copies identical).
+// The entry grammar of typed-parameters.md. Pure, no I/O; imported by path by machine-webcrypto: keep it free of node: imports.
 //
 // An entry text is exact (any printable ASCII, compared byte for byte, written by the admin) or typed: space-separated tokens, each one of
 //   fixed word          orch, --tail, -n                     (whitelist of characters below)

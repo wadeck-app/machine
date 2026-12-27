@@ -32,7 +32,7 @@ export { OP_DEFAULT_WINDOW_SECONDS, OP_MAX_BYTES, OP_MAX_ITEMS, OP_MAX_WINDOW_SE
 export { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_LIFETIME_SECONDS, REQUESTS_LIST_MAX_LIMIT, newRequestsListBody, signRequestsList, type RequestsListBody } from './requestsList.js';
 export { DEFAULT_APPLY_WINDOW_SECONDS, POLICY_MAX_ENTRIES_PER_LIST, entryCapOf, listCapMessage, entryFromText, nextPolicyBody, nextPolicyBodyMany, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, nextPolicyBodyPruneExpired, type PolicyPrune, type EditContext, type EntryRef, type PolicyChange, type PolicyEdit, type PolicyEditEntries, type PolicyEditMany } from './policyEdit.js';
 export { withAddedAliases } from './policyEdit.js';
-export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from './aliasProposal.js';
+export { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, usedProposals, type ProposalConflict } from '@wadeck-app/machine-core/src/aliasProposal.js';
 export { candidacyCode, finalCode, formatFinalCode, formatVerificationCode } from './sas.js';
 export { ed25519PublicToX25519, sealTo } from './seal.js';
 export {
@@ -60,9 +60,9 @@ export {
   type SignedNoticeRecipients,
 } from './noticeRecipients.js';
 export { MAX_VALID_DAYS, NO_EXPIRY_SECONDS, hasNoExpiry, registrationValidTo } from './validity.js';
-export { MAX_LIFETIME_SECONDS, MAX_TIMES, describeLimits, limitsEqual, parseLifetime, type LifetimeInput, type LifetimeLimits } from './lifetime.js';
-export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from './readOnly.js';
-export { proposeGenericEntry, type GenericParam, type GenericProposal } from './genericReadOnly.js';
+export { MAX_LIFETIME_SECONDS, MAX_TIMES, describeLimits, limitsEqual, parseLifetime, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-core/src/lifetime.js';
+export { MAX_READ_ONLY_TEXT, READ_ONLY_COMMANDS, SECRET_NAME_MARKERS, classifyReadOnly, type ReadOnlyRule, type ReadOnlyVerdict } from '@wadeck-app/machine-core/src/readOnly.js';
+export { proposeGenericEntry, type GenericParam, type GenericProposal } from '@wadeck-app/machine-core/src/genericReadOnly.js';
 export { buildDistribution, selfRegistrationDocument, type BuildDistributionInput, type BuiltDistribution, type DistributionBuildFailure } from './distributionBuilder.js';
 export { approveWith, distributeWith, NO_OPERATIONS_MESSAGE, type ApprovalRequest, type DistributionRequest, type SignerOperations } from './operationSigner.js';
 export { buildRevocation, type BuildRevocationInput, type BuiltRevocation, type RevocationBuildFailure } from './revocationBuilder.js';
@@ -85,7 +85,7 @@ export {
 export { buildRename, buildRenameSelf, type BuildRenameInput, type BuildRenameSelfInput, type BuiltRename, type RenameBuildFailure } from './renameBuilder.js';
 export { buildNoticeRecipients, type BuildNoticeRecipientsInput, type BuiltNoticeRecipients, type NoticeRecipientsBuildFailure } from './noticeRecipientsBuilder.js';
 export { buildAliases, type AliasesBuildFailure, type BuildAliasesInput, type BuiltAliases } from './aliasesBuilder.js';
-export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from './inputDeclaration.js';
-export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from './placeholderText.js';
+export { INPUT_DEFAULT_MAX_BYTES, describeInput, type InputDeclaration } from '@wadeck-app/machine-core/src/inputDeclaration.js';
+export { describePlaceholder, splitTypedText, type PlaceholderDescription, type TextSegment } from '@wadeck-app/machine-core/src/placeholderText.js';
 export * from './signer/index.js';
 export { POLICY_OP_ALLOW_VERSION, isWideningItem, type PolicyOpReadOptions } from './policyOp.js';

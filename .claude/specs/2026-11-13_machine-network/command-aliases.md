@@ -33,7 +33,7 @@ Alias text may not contain `<@` (no recursion) or a placeholder shape (`placehol
 
 ## 3. Grammar and expansion
 
-One pure function in `machine-core` (`commandAlias.ts`, byte-identical copy in `machine-webcrypto`, `typedCopies.test.ts` extended): `expandAliases(text, table) -> { ok, text, uses } | { ok: false, rule }`. No I/O.
+One pure function in `machine-core` (`commandAlias.ts`, imported by path by `machine-webcrypto`, one source (MACH-302)): `expandAliases(text, table) -> { ok, text, uses } | { ok: false, rule }`. No I/O.
 
 | Rule | Detail |
 |---|---|

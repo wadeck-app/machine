@@ -1,6 +1,6 @@
 import { placeholderShape } from './template.js';
 
-// Command aliases `<@name>` (command-aliases.md, decision 183). Pure, no I/O; copied byte for byte into machine-webcrypto (a test keeps the copies identical).
+// Command aliases `<@name>` (command-aliases.md, decision 183). Pure, no I/O; imported by path (`@wadeck-app/machine-core/src/commandAlias.js`) by machine-webcrypto: keep it free of node: imports.
 //
 // An alias is a fixed text defined by the admin per target machine and signed in the policy body (version 5). An entry or a request names it as a WHOLE
 // space-separated token `<@name>`; `expandAliases` replaces the token by the text, in ONE pass (the output is never rescanned). Every later step (shape
