@@ -20,7 +20,7 @@ import {
 import { PortError, type ExtensionPort } from './port.js';
 import { domainWords } from './extensionCoverage.js';
 import { signerRoute } from './signerRoute.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The page side of ONE signature: the page proposes `{ domain, body }`, the extension shows it, a human clicks in its popup, the signature comes back and is
 // checked here against the admin key this machine pinned. The page never holds a key or a passphrase on this route.

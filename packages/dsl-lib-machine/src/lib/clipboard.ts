@@ -1,4 +1,4 @@
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 export type CopyNote = { ok: boolean; text: string };
 

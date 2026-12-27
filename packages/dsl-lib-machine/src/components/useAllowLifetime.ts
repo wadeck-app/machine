@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_ALLOW_LIFETIME, readAllowLifetime, writeAllowLifetime } from '../lib/allowLifetimePref.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The lifetime of the row Allow of the Requests page, kept in the browser storage. Never silent: what the storage cannot do is a `problem` line, and a stored value that is not an
 // option is also one console warning. Every table of the page shows the same dropdown: a choice in one is told to the others through a window event (no module state).

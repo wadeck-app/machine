@@ -9,7 +9,7 @@ import { sealTo } from './seal.js';
 import { signBody, type AdminSigner } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from '@wadeck-app/machine-core/src/template.js';
 import { TemplateError } from '@wadeck-app/machine-core/src/typedParams.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // Signing of what the admin page produces: registrations, policies, revocation lists, network aliases and the documents that carry them.
 // The shape validators are copies of the pure validators of machine-core (registration.ts, policy.ts, revocation.ts,

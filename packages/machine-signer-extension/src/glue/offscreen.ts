@@ -4,7 +4,7 @@ import { handleInternalAtOffscreen } from '../routers.js';
 import { isOwnExtensionPage } from '../originGate.js';
 import { createSignerCore, type SignerCore } from '../signerCore.js';
 import { chromeApi } from './chromeTypes.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The offscreen document: the core with the real clock, the real unlock and the storage of the worker. The unlocked key lives in this document's memory only.
 

@@ -3,7 +3,7 @@ import { ButtonAction, Card, HorizontalStack, Link, Notice, Text, usePollTick, V
 import { cancelAdminLogin, readAdminLogin, startAdminLogin, type AdminLoginState } from '../lib/adminLoginFlow.js';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { CommandNotice } from './CommandNotice.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 type Login =
   | { phase: 'idle' }

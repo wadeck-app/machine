@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
 import { readIntroductionCandidates } from '../lib/introductionFlow.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 /**
  * The machine waiting for a decision, as the module lists it (the key and random the approval is computed from; public values it sent), read once per machine,

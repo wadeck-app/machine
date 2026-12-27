@@ -7,7 +7,7 @@ import type { SignedNoticeRecipients } from './noticeRecipients.js';
 import { normalizeMachineName, type MachineEntry } from './reference.js';
 import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
 import { verifyBody, type AdminSigner } from './signed.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // Rename from the page (decision 114; admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` signs and sends, built in the
 // browser with the unlocked admin key. Twin of machine-cli `adminRename.ts` (the plan, the re-issued registration) and `distribute.ts` `distributeRename` (the peer

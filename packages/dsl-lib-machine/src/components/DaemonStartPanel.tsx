@@ -3,7 +3,7 @@ import { ButtonAction, HorizontalStack, Notice, VerticalStack } from '@wadeck-ap
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { startDaemonFromPage, type StartMode } from '../lib/daemonStartFlow.js';
 import { CommandNotice } from './CommandNotice.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The daemon is meant to run as the supervised orch job, so the first button asks orch. The second button (not supervised) appears only after a start failed with orch,
 // and only a press starts it: there is no automatic fallback from one to the other.

@@ -5,7 +5,7 @@ import { loadFailureView, SOURCE_SUBJECTS, type FailureView, type SourceError } 
 import { AdminLoginPanel } from './AdminLoginPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { DaemonStartPanel } from './DaemonStartPanel.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // A failed source of a page, told by what it is (lib/loadFailure.ts, admin-ui.md "A failed source: three cases"): an internal error says so and copies its details; a
 // missing admin relay token is a state to configure, with a button that logs in from the page; the relay that does not answer is the cause and Retry. A command is never

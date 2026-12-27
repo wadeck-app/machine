@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { copyText } from '../lib/clipboard.js';
 import { retryOfflineAllow, type OfflineRetryOutcome } from '../lib/offlineRetry.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The state of "Retry delivery" of a policy Allow whose target was offline (#279), shared by the panel of the card (layout A) and the notice of the row (variant B): one retry at a time, the
 // last outcome, the refusal of the daemon, the result of Copy command. Nothing is signed here: no passphrase.

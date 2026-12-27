@@ -50,7 +50,7 @@ import { checkBodyClock } from './clockBound.js';
 import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
 import { inspectKeyFile } from './pairKeyFile.js';
 import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The brain of the signer extension: every decision, with no chrome API in sight (the glue passes the clock, the storage, the unlock and the "open the
 // window" call). It lives in the offscreen document, next to the unlocked key (the service worker only routes), so a restart of the worker loses nothing.

@@ -4,7 +4,7 @@ import { shellAllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { effectLines, emptyNetworkLines, notOnNetwork, resultSummary, type NetworkData, type NetworksData, type ResultRow, type SwitchData } from '../lib/networksFlow.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The page is read again this often, and every 3 s for at most a minute after a Switch while a machine has not been checked with the new addresses
 // (the daemon probes every 30 s while a page asks, so the first answers can still be the old ones).

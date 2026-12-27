@@ -1,6 +1,6 @@
 import type { AdminAction, AdminStage } from '@wadeck-app/machine-core';
 import type { AllowApi } from './allowFlow.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // A FAILED admin action of the page leaves ONE line in the audit log of this machine (decision 125, threat-model.md "Failed admin actions"). The refusal happens here, in the
 // browser (the text the policy cannot hold, a base the pinned key did not sign, a wrong passphrase), before any daemon route: this is the ONE place that tells the daemon, so no flow

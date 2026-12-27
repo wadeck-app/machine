@@ -10,7 +10,7 @@ import {
   type IntroductionOpened,
   type IntroductionStatus,
 } from '../lib/introductionFlow.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The acceptance window of this machine as the "Add a machine" panel sees it: the status read from the daemon (at once, then while open), the PIN this page alone holds,
 // the expiry clock, and the open / close / reopen actions with their busy and problem state.

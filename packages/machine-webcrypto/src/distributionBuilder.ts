@@ -8,7 +8,7 @@ import { NOTICE_RECIPIENTS_DOMAIN, nextNoticeRecipientsBody, sealedNoticeRecipie
 import { derivePairSecretFromSignature } from './pairSecret.js';
 import { sealTo } from './seal.js';
 import { verifyBody, type AdminSigner } from './signed.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // Approve from the page, lot 5 (admin-ui.md): after the approval, the other peers learn the new machine and the new machine learns them. Built in the browser
 // with the SAME unlocked key as the approval (one passphrase), delivered by the daemon of the admin machine, which verifies every document against the pinned

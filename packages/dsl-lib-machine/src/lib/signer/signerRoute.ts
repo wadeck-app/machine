@@ -3,7 +3,7 @@ import { createChromePort, type ChromeLike } from './chromePort.js';
 import { FAKE_EXTENSION_VERSION, createFakeExtensionPort, type FakeBehavior, type FakeExtension } from './fakePort.js';
 import { PortError, type Detection, type ExtensionPort } from './port.js';
 import { appFetcher } from '../shellApi.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // Which route signs: the page passphrase (today, the DEFAULT) or the signer extension (`signOnlyWithExtension`, default OFF). One module-level store, like
 // adminKeyHolder, so every dialog and the key chip read the same answer. With the setting ON there is no fallback to the page passphrase: an absent extension

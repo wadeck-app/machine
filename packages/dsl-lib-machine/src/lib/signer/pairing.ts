@@ -1,7 +1,7 @@
 import { SIGNER_PROTOCOL_VERSION } from '@wadeck-app/machine-webcrypto';
 import { SignerError } from './bodySigner.js';
 import { PortError, type ExtensionPort } from './port.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // "Pair the extension": the page proposes the admin key id and public key it pinned, with the ENCRYPTED key file of this machine; the extension checks that the file
 // gives that id, and the human types the passphrase THERE, the only step. No field of the message can carry a passphrase (parsePageMessage refuses extra fields), and

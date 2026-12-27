@@ -4,7 +4,7 @@ import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOM
 import { keyId } from './keys.js';
 import { nextNoticeRecipientsBody, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { verifyBody, type AdminSigner } from './signed.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // Revoke from the page (admin-ui.md, "Revoke from the page"): what `machine admin revoke` signs and sends, built in the browser with the unlocked admin key. Twin of
 // machine-cli `adminRevoke.ts` (the union list, dated above the held version) and `distribute.ts` `distributeRevocation` (one revocation document per machine still

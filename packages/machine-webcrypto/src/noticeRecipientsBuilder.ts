@@ -4,7 +4,7 @@ import { REGISTRATION_DOMAIN } from './documents.js';
 import { keyId } from './keys.js';
 import { assertNoticeRecipientsBody, nextNoticeRecipientsBody, NOTICE_RECIPIENTS_DOMAIN, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { verifyBody, type AdminSigner } from './signed.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The list of notice recipients from the page (request-notices.md, decisions 83 and 84; admin-ui.md): what `machine admin notify-to <machine>...` signs and sends, built
 // in the browser with the unlocked admin key. Twin of machine-cli `noticeRecipientsStore.ts` `signNoticeRecipientsFor` (serial = the later of now and the stored serial + 1,

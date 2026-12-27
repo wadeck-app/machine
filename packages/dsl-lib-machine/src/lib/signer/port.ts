@@ -1,5 +1,5 @@
 import { SIGNER_PROTOCOL_VERSION, type PageMessage, type StatusReply } from '@wadeck-app/machine-webcrypto';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The page side of the signer extension (spec browser-signer-extension.md sections 5, 6, 11): the ONE interface the flows talk to. The real implementation is
 // `createChromePort` (chrome.runtime.sendMessage), the tests and the dev scenarios use `createFakeExtensionPort`. Nothing here is silent: a port that cannot

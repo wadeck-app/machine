@@ -1,5 +1,5 @@
 import type { SourceError } from './loadFailure.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The model of the Activity page: the rows and pages the route answers, the filters, and the address / route URL they make (pure: the component only reads and writes them).
 
