@@ -1,0 +1,221 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { awaitProgress, createAwait, reduceAwait, type AwaitAuditEntry, type AwaitMachineRef, type AwaitOutcomeBody, type AwaitSleeperRef, type AwaitState, type AwaitView, type Json } from '@wadeck-app/machine-core';
+import { withFileLock, writeFileAtomic } from '../fsutil.js';
+import type { LogSettings } from './logSettings.js';
+import { logDir } from './logStores.js';
+
+// Origin side of an awaited call (awaited-call.md sections 2.3 to 2.5, W4). The pure reducer is machine-core `awaitAggregate`; this file adds what it cannot do:
+// the persistent store (`<configDir>/log/awaits.json`), the clock, the liveness probes of the silent machines, the audit lines. Clock and probe are injected.
+// NOT wired yet: `receiveOutcome` is the handler of the `log-outcome` message but nothing calls it from the wire (rights decision Q1 open, W3 sender not written),
+// and nothing calls `start`, `decided` or `step` from the log service (W5).
+
+export interface AwaitRecord {
+  state: AwaitState;
+  /** Grows by one at every change of the state: the long-poll of the daemon commands (W5) asks "anything past revision n". */
+  revision: number;
+}
+
+export interface AwaitStore {
+  read(): AwaitRecord[];
+  write(records: AwaitRecord[]): void;
+}
+
+export class MemoryAwaitStore implements AwaitStore {
+  records: AwaitRecord[] = [];
+  read(): AwaitRecord[] {
+    return structuredClone(this.records);
+  }
+  write(records: AwaitRecord[]): void {
+    this.records = structuredClone(records);
+  }
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+
+export class FileAwaitStore implements AwaitStore {
+  private readonly file: string;
+  constructor(configDir: string) {
+    this.file = join(logDir(configDir), 'awaits.json');
+  }
+  read(): AwaitRecord[] {
+    if (!existsSync(this.file)) {
+      return [];
+    }
+    try {
+      const raw: unknown = JSON.parse(readFileSync(this.file, 'utf8'));
+      if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['records'])) {
+        throw new Error('unexpected shape');
+      }
+      for (const r of raw['records'] as unknown[]) {
+        const s = isObject(r) ? r['state'] : undefined;
+        if (!isObject(r) || !Number.isSafeInteger(r['revision']) || !isObject(s) || typeof s['id'] !== 'string' || !isObject(s['settings']) || !Array.isArray(s['awake']) || !Array.isArray(s['asleep']) || !isObject(s['outcomes']) || !isObject(s['bonus'])) {
+          throw new Error('a record is not { state, revision }');
+        }
+      }
+      return raw['records'] as AwaitRecord[];
+    } catch (e) {
+      throw new Error(`${this.file} is corrupt or invalid (${(e as Error).message}): it holds the awaited calls submitted on this machine and the outcomes reported so far. It is NOT replaced by an empty one. Restore it from a backup, or move it aside once you accept to lose those results (the commands themselves are in the log and unaffected)`);
+    }
+  }
+  write(records: AwaitRecord[]): void {
+    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    withFileLock(this.file, () => writeFileAtomic(this.file, `${JSON.stringify({ v: 1, records })}\n`, 0o600));
+  }
+}
+
+export interface AwaitTrackerDeps {
+  store: AwaitStore;
+  /** Read once per await at `start` (thresholds are frozen with the await); `resultHistory` bounds the stored awaits. */
+  settings: LogSettings;
+  /** Wall clock in ms. */
+  now: () => number;
+  /** This machine's uuid: its outcome comes from its own apply, it is never probed. */
+  self: string;
+  /** The same probe function as the proposer loop (`probe()` of the log service): true = the machine answered. */
+  probe: (uuid: string) => Promise<boolean>;
+  audit: (record: Record<string, Json>) => void;
+}
+
+export interface AwaitRead {
+  revision: number;
+  /** True once the call resolved or rejected (a late outcome still shows in `view`, never changes this). */
+  settled: boolean;
+  view: AwaitView;
+}
+
+export class AwaitTracker {
+  private readonly records = new Map<string, AwaitRecord>();
+  /** Next probe time per `id/node` (memory only: after a restart the first probe is one interval away). */
+  private readonly nextProbe = new Map<string, number>();
+
+  constructor(private readonly deps: AwaitTrackerDeps) {
+    for (const r of deps.store.read()) {
+      this.records.set(r.state.id, r);
+    }
+  }
+
+  /** `awake` includes this machine. Throws when the id is already tracked: a proposal id is submitted once. */
+  start(input: { id: string; awake: AwaitMachineRef[]; asleep: AwaitSleeperRef[] }): void {
+    if (this.records.has(input.id)) {
+      throw new Error(`the await ${input.id} already exists on this machine: a proposal id is submitted once, read its result instead`);
+    }
+    const s = this.deps.settings;
+    const state = createAwait({ ...input, submittedAt: this.deps.now(), settings: { probeMisses: s.awaitProbeMisses, ceilingMs: s.awaitCeilingSeconds * 1000, maxReasonChars: s.awaitMaxReasonChars } });
+    this.records.set(input.id, { state, revision: 1 });
+    this.bound();
+    this.save();
+  }
+
+  /** The command was decided at `index`. */
+  decided(id: string, index: number): void {
+    this.apply(id, { kind: 'decided', index });
+  }
+
+  /** Handler of a `log-outcome` already authenticated by the envelope (`node` = the signer). Never throws: a refused outcome is audited. */
+  receiveOutcome(node: string, body: AwaitOutcomeBody): void {
+    if (!this.records.has(body.proposalId)) {
+      this.deps.audit({ ts: this.ts(), event: 'log.outcome.rejected', node, proposalId: String(body.proposalId), cause: 'unknown-await' });
+      return;
+    }
+    this.apply(body.proposalId, { kind: 'outcome', node, body });
+  }
+
+  /** One pass: moves the clock (ceiling), then probes the silent machines that are due. Called by a timer of the daemon; tests call it by hand. */
+  async step(): Promise<void> {
+    for (const id of [...this.records.keys()]) {
+      this.apply(id, { kind: 'tick', now: this.deps.now() });
+      const rec = this.records.get(id)!;
+      if (rec.state.settled !== undefined || rec.state.index === undefined) {
+        continue;
+      }
+      for (const m of rec.state.awake) {
+        if (m.uuid === this.deps.self || this.records.get(id)!.state.settled !== undefined) {
+          continue;
+        }
+        const s = this.records.get(id)!.state;
+        if (s.outcomes[m.uuid] !== undefined || s.unreachable[m.uuid] !== undefined) {
+          continue;
+        }
+        const key = `${id}/${m.uuid}`;
+        const due = this.nextProbe.get(key);
+        const now = this.deps.now();
+        if (due === undefined) {
+          this.nextProbe.set(key, now + this.deps.settings.awaitProbeIntervalMs);
+          continue;
+        }
+        if (now < due) {
+          continue;
+        }
+        this.nextProbe.set(key, now + this.deps.settings.awaitProbeIntervalMs);
+        let ok = false;
+        try {
+          ok = await this.deps.probe(m.uuid);
+        } catch (e) {
+          this.deps.audit({ ts: this.ts(), event: 'log.await.probe-error', id, node: m.uuid, error: (e as Error).message });
+        }
+        this.apply(id, { kind: 'probe', node: m.uuid, ok, at: this.deps.now() });
+      }
+    }
+  }
+
+  /** The reduced state for the daemon commands (W5), undefined for an unknown id (never tracked, or forgotten past `resultHistory`). */
+  read(id: string): AwaitRead | undefined {
+    const rec = this.records.get(id);
+    return rec === undefined ? undefined : { revision: rec.revision, settled: rec.state.settled !== undefined, view: awaitProgress(rec.state) };
+  }
+
+  /** Ids with a call still awaited (the daemon timer runs `step` while this is not empty). */
+  open(): string[] {
+    return [...this.records.values()].filter((r) => r.state.settled === undefined).map((r) => r.state.id);
+  }
+
+  private apply(id: string, event: Parameters<typeof reduceAwait>[1]): void {
+    const rec = this.records.get(id);
+    if (rec === undefined) {
+      throw new Error(`no await ${id} on this machine: start it before reporting a decision, a probe or a tick`);
+    }
+    const before = rec.state;
+    const after = reduceAwait(before, event);
+    if (JSON.stringify(after) === JSON.stringify(before)) {
+      return;
+    }
+    this.records.set(id, { state: after, revision: rec.revision + 1 });
+    this.save();
+    this.auditChange(before, after);
+  }
+
+  // Lines carry ids, node, code and cause only: never a reason text or args (hard rule 8).
+  private auditChange(before: AwaitState, after: AwaitState): void {
+    const line = (event: string, extra: Record<string, Json>): void => this.deps.audit({ ts: this.ts(), event, id: after.id, ...extra });
+    for (const e of after.audit.slice(before.audit.length) as AwaitAuditEntry[]) {
+      line(e.kind === 'outcome-conflict' ? 'log.outcome.conflict' : 'log.outcome.rejected', { node: e.node, proposalId: e.proposalId, ...(e.kind === 'outcome-rejected' ? { cause: e.cause } : {}) });
+    }
+    for (const [node, u] of Object.entries(after.unreachable)) {
+      if (before.unreachable[node] === undefined) {
+        line('log.await.unreachable', { node, code: u.code });
+      }
+    }
+    if (before.settled === undefined && after.settled !== undefined) {
+      line(after.settled.kind === 'not-decided' ? 'log.await.not-decided' : 'log.await.settled', {});
+    }
+  }
+
+  // Oldest settled awaits are forgotten first (an open one is waited on); only when all are open, the oldest open one.
+  private bound(): void {
+    const max = this.deps.settings.resultHistory;
+    while (this.records.size > max) {
+      const all = [...this.records.values()].sort((a, b) => a.state.submittedAt - b.state.submittedAt);
+      const victim = all.find((r) => r.state.settled !== undefined) ?? all[0]!;
+      this.records.delete(victim.state.id);
+    }
+  }
+
+  private save(): void {
+    this.deps.store.write([...this.records.values()]);
+  }
+
+  private ts(): string {
+    return new Date(this.deps.now()).toISOString();
+  }
+}

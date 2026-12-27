@@ -48,6 +48,14 @@ export interface LogSettings {
    * a vote; the commands they miss are fetched by them on contact and applied on their own rules (a command they cannot run is recorded failed there).
    */
   leftAside: string[];
+  /** Awaited call, origin side (awaited-call.md section 2.5): period of the liveness probe of a silent machine after the decision (`log.awaitProbeIntervalMs`, 1 to 1 h). */
+  awaitProbeIntervalMs: number;
+  /** Consecutive missed probes before a silent machine is unreachable `no-answer` (`log.awaitProbeMisses`, 1 to 1000). */
+  awaitProbeMisses: number;
+  /** From the submit, every awake machine still silent is unreachable `no-outcome-in-time`, an undecided command is not-decided (`log.awaitCeilingSeconds`, at least 1). */
+  awaitCeilingSeconds: number;
+  /** Bound of the reason and fix text kept from a reported outcome (the refused first stderr line: 200), 1 to 4096. */
+  awaitMaxReasonChars: number;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -70,6 +78,10 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   cmdMaxInputBytes: 32_768,
   cmdMaxOutputBytes: 4096,
   leftAside: [],
+  awaitProbeIntervalMs: 5000,
+  awaitProbeMisses: 3,
+  awaitCeilingSeconds: 600,
+  awaitMaxReasonChars: 200,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -152,6 +164,17 @@ export function readLogSettings(configDir: string): LogSettings {
   for (const key of ['cmdMaxInputBytes', 'cmdMaxOutputBytes'] as const) {
     if (out[key] < 1 || out[key] > 1024 * 1024) {
       throw unusable(file, `${key} must be from 1 to 1048576`);
+    }
+  }
+  const awaitRanges: [keyof LogSettings, number, number][] = [
+    ['awaitProbeIntervalMs', 1, 3600 * 1000],
+    ['awaitProbeMisses', 1, 1000],
+    ['awaitCeilingSeconds', 1, MAX / 1000],
+    ['awaitMaxReasonChars', 1, 4096],
+  ];
+  for (const [key, min, max] of awaitRanges) {
+    if ((out[key] as number) < min || (out[key] as number) > max) {
+      throw unusable(file, `${key} must be a whole number from ${min} to ${max}`);
     }
   }
   return out;
