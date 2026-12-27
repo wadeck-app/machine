@@ -1,9 +1,7 @@
 import { msysGuard } from './msysGuard.js';
 import {
   DEFAULT_APPLY_WINDOW_SECONDS,
-  aliasesToSign,
   checkPolicySize,
-  effectiveTable,
   nextPolicyBodyMany,
   parseAliasPick,
   pickSetEntries,
@@ -13,16 +11,16 @@ import {
   signPolicy,
   type LifetimeInput,
   type PolicyBody,
-  type PolicyEntry,
   type SetEntryPlan,
   type SetPickAction,
 } from '@wadeck-app/machine-core';
 import { withPassphraseRetry } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
-import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
+import { unsafeTypedWarnings } from './allowSafety.js';
+import { buildSetEntries } from './allowSetBuild.js';
 import { localSets, resolveFailure, resolveLocal } from './allowSetLocalClient.js';
 import { setReviewScreen } from './allowSetReview.js';
-import { buildAllowEntry, platformOfShell } from './allowText.js';
+import { platformOfShell } from './allowText.js';
 import { clockText, relativeText } from './humanTime.js';
 import { exportMachineInfo, installPolicy, loadNetwork, activePolicyState } from './network.js';
 import { readPolicyMode } from './policyMode.js';
@@ -94,10 +92,7 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   }
   const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
   const flags = o.lifetime ?? {};
-  // The alias definitions the picked entries use, signed in the SAME body as the entries (the owner reads what the target will expand).
-  const defined = aliasesToSign(plan, picked.indices, view.aliases, aliasPick.names);
-  const aliases = effectiveTable(current?.aliases, defined);
-  const entries: PolicyEntry[] = [];
+  const lifetimes: LifetimeInput[] = [];
   let fromHint = 0;
   // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
   for (const p of chosenPlan) {
@@ -117,10 +112,10 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
     if (life.source === 'hint') {
       fromHint += 1;
     }
-    const built = buildAllowEntry(p.text, p.shell, life.input, o.now(), view.entries.find((e) => e.index === p.index)?.stdin, aliases);
-    refuseUnsafePathTokens(built, aliases);
-    entries.push(built);
+    lifetimes.push(life.input);
   }
+  // The alias definitions the picked entries use, signed in the SAME body as the entries (the owner reads what the target will expand).
+  const { defined, aliases, entries } = buildSetEntries({ plan, indices: picked.indices, proposals: view.aliases, explicit: aliasPick.names, held: current?.aliases, lifetimes, stdinOf: (p) => view.entries.find((e) => e.index === p.index)?.stdin, now: o.now() });
   const edit = nextPolicyBodyMany(current, { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS }, entries, defined);
   if (!edit.changed) {
     o.say(`every picked entry is already allowed on "${self.name}": nothing to sign\n`);

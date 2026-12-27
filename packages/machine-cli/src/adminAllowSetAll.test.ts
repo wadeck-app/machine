@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { SignedMessageRights, SignedPolicy } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin } from './admin.js';
-import { allowSetAll, type AllowSetAllOptions } from './adminAllowSetAll.js';
+import { allowSetAll, allowSetAllExit, type AllowSetAllOptions } from './adminAllowSetAll.js';
 import { runMessageRights } from './adminMessageRights.js';
 import { messageRightsFile, readMessageRights } from './messageRightsStore.js';
 import { updateConnection } from './connectionsStore.js';
@@ -615,5 +615,53 @@ describe('machine admin allow-set-all --message-right: the policies and the mess
     const r = await cli(a, ['admin', 'allow-set-all', '--check']);
     expect(r.code).not.toBe(0);
     expect(r.err).toContain('--message-right');
+  });
+});
+
+describe('machine admin allow-set-all: review items of MACH-282 (guard once, drop typo first, exit code)', () => {
+  const withMsys = JSON.stringify({ ...MANIFEST, entries: [...MANIFEST.entries, { id: 'ls-home', text: 'ls C:/Program Files/Git/Users/me', for: '30d' }] });
+  // laptop (the FIRST machine) has no definition for <@flow>: it is skipped while the manifest is prepared.
+  const defsWithoutLaptop = JSON.stringify({ server: [{ name: 'flow', text: '/opt/bin/flow' }], tablet: [{ name: 'flow', text: '/usr/local/bin/flow' }] });
+
+  it('the msys guard runs once for the whole manifest even when the first machine is skipped', async () => {
+    const { run, call } = setup({ manifest: withMsys, aliasDefs: defsWithoutLaptop, machines: ['laptop', 'server', 'tablet'] });
+    await expect(call()).rejects.toThrow(/entry 4 \(ls-home\)[\s\S]*--allow-msys-paths/);
+    expect(run.prompts).toHaveLength(0);
+  });
+
+  it('acknowledged: ONE warning for the manifest, not one per machine', async () => {
+    const { run, call } = setup({ manifest: withMsys, machines: ['laptop', 'server', 'tablet'], allowMsysPaths: true });
+    await call();
+    expect(run.warned.filter((w) => w.includes('entry 4 (ls-home)'))).toHaveLength(1);
+  });
+
+  it('--drop-alias typo: refused BEFORE the passphrase and before any machine is read', async () => {
+    const { run, call } = setup({ machines: ['laptop', 'server'], dropAlias: ['ghost'] });
+    await expect(call()).rejects.toThrow(/--drop-alias[\s\S]*ghost[\s\S]*Nothing was signed/);
+    expect(run.prompts).toHaveLength(0);
+    expect(screen(run)).not.toMatch(/reading/);
+    expect(run.warned.join('')).not.toMatch(/Reading the policy/);
+  });
+
+  it('exit code: a machine skipped by design (local policy mode) does not make the exit non-zero, the warning line stays', async () => {
+    const { run, call } = setup();
+    const r = await call();
+    expect(r.machines.find((m) => m.name === 'kiosk')).toMatchObject({ state: 'skipped', byDesign: true });
+    expect(allowSetAllExit(r)).toBe(0);
+    expect(run.warned.join('')).toMatch(/\[skip\] kiosk[\s\S]*machine policy allow-set/);
+  });
+
+  it('exit code: an unreachable machine (a real failure) is still 1, even next to a local one', async () => {
+    const { call } = setup({}, [], { server: targetHoldingCache(a, uuid(c), false) });
+    const r = await call();
+    expect(r.machines.find((m) => m.name === 'server')).toMatchObject({ state: 'skipped' });
+    expect(r.machines.find((m) => m.name === 'server')?.byDesign).toBeUndefined();
+    expect(allowSetAllExit(r)).toBe(1);
+  });
+
+  it('exit code: a failed delivery is 1; a refused rights document is 1', () => {
+    const failed = { kind: 'allow-set-all' as const, checked: false, machines: [{ name: 'x', uuid: 'u', state: 'failed' as const }] };
+    expect(allowSetAllExit(failed)).toBe(1);
+    expect(allowSetAllExit({ kind: 'allow-set-all', checked: false, machines: [], messageRights: { state: 'failed', signed: false, rows: [] } })).toBe(1);
   });
 });

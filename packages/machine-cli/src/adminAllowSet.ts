@@ -3,8 +3,6 @@ import { existsSync } from 'node:fs';
 import {
   checkPolicySize,
   nextPolicyBodyMany,
-  aliasesToSign,
-  effectiveTable,
   parseAliasPick,
   pickSetEntries,
   planSetAliases,
@@ -13,7 +11,6 @@ import {
   signPolicy,
   type AdminSetView,
   type LifetimeInput,
-  type PolicyEntry,
   type SetEntryPlan,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
@@ -25,8 +22,9 @@ import { sendSignedPolicy } from './policySend.js';
 import { adminEditBase, policyPendingFile } from './adminAllow.js';
 import { prepareEditBase, type PreparedBase } from './editBase.js';
 import { guardAdminTarget } from './adminTargetGuard.js';
-import { platformOfShell, buildAllowEntry } from './allowText.js';
-import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
+import { platformOfShell } from './allowText.js';
+import { buildSetEntries } from './allowSetBuild.js';
+import { unsafeTypedWarnings } from './allowSafety.js';
 import { setReviewScreen } from './allowSetReview.js';
 import { resolveSetRemote } from './allowSetResolveSend.js';
 import { askPeerForRequests, shiftedSets, withPeerSession } from './cliRequestsRemote.js';
@@ -172,12 +170,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     }
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
-    const entries: PolicyEntry[] = [];
-    // The command aliases of the policy this edit starts from, plus the definitions the picked entries use (#388: proposed by the set, never any other): the entries are
-    // built, checked and shown AFTER expansion, and signed in alias form WITH that very table in the SAME body, so what the owner reads is what the target will expand
-    // (command-aliases.md section 7). A definition no picked entry uses is not added.
-    const defined = aliasesToSign(plan, picked.indices, view.aliases, aliasPick.names);
-    const aliases = effectiveTable(current?.aliases, defined);
+    const lifetimes: LifetimeInput[] = [];
     let fromHint = 0;
     // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
     for (const p of chosenPlan) {
@@ -197,11 +190,12 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       if (life.source === 'hint') {
         fromHint += 1;
       }
-      const source = view.entries.find((e) => e.index === p.index);
-      const built = buildAllowEntry(p.text, p.shell, life.input, now(), source?.stdin, aliases);
-      refuseUnsafePathTokens(built, aliases);
-      entries.push(built);
+      lifetimes.push(life.input);
     }
+    // The command aliases of the policy this edit starts from, plus the definitions the picked entries use (#388: proposed by the set, never any other): the entries are
+    // built, checked and shown AFTER expansion, and signed in alias form WITH that very table in the SAME body, so what the owner reads is what the target will expand
+    // (command-aliases.md section 7). A definition no picked entry uses is not added.
+    const { defined, aliases, entries } = buildSetEntries({ plan, indices: picked.indices, proposals: view.aliases, explicit: aliasPick.names, held: current?.aliases, lifetimes, stdinOf: (p) => view.entries.find((e) => e.index === p.index)?.stdin, now: now() });
     const editContext = { target: target.uuid, adminKeyId: base.pin.adminKeyId, now: now(), machineName: target.name };
     const edit = nextPolicyBodyMany(current, editContext, entries, defined);
     if (!edit.changed) {
