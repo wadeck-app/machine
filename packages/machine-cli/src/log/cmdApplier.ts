@@ -172,7 +172,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         throw refuse(`${name} could not be started: ${oneLine((e as Error).message, 300)}`, 'check the shell and the program of the alias on this machine (machine admin cmd-alias set ...), then submit the command again');
       }
       try {
-        deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs });
+        deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }) });
       } catch (e) {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
         throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');

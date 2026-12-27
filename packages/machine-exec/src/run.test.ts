@@ -316,6 +316,14 @@ describe('runCommand on any platform', () => {
 });
 
 describe('onStarted', () => {
+  it('startedAtMs is the wall time of the spawn, between the call and the end of the run', async () => {
+    const before = Date.now();
+    const r = await runCommand({ shell: onWindows ? 'cmd' : 'sh', command: 'echo hi', ...quick });
+    const after = Date.now();
+    expect(r.startedAtMs).toBeGreaterThanOrEqual(before);
+    expect(r.startedAtMs).toBeLessThanOrEqual(after);
+  });
+
   it('is called once when the shell process exists, before the command ends', async () => {
     let calls = 0;
     const shell = onWindows ? 'cmd' : 'sh';

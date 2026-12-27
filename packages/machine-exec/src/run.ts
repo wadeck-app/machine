@@ -52,6 +52,8 @@ export interface RunResult {
   outputNotUtf8: boolean;
   /** The output was not UTF-8 and was converted from this code page of the machine (for example `cp850`); absent otherwise. */
   decodedFrom?: string;
+  /** Wall time (ms since epoch) of the spawn event of the shell (absent from a launcher that does not report it): lets the caller split the wait before the spawn from the run. */
+  startedAtMs?: number;
   /** Active duration: the wall time without `suspendedMs`. */
   durationMs: number;
   /** Wall time of a suspend of the machine that was not counted in the timeout and in `durationMs`; absent when none. */
@@ -117,6 +119,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
   }
   const spec = wrapper === undefined ? plain : withKeepAwake(plain, wrapper);
   const started = Date.now();
+  let spawnedAtMs = started;
 
   return new Promise((resolve, reject) => {
     const child = spawn(spec.file, spec.args, {
@@ -129,7 +132,10 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
       // Unix: own process group, so the whole group can be ended.
       detached: process.platform !== 'win32',
     }) as ChildProcessByStdio<Writable | null, Readable, Readable>;
-    child.once('spawn', () => options.onStarted?.());
+    child.once('spawn', () => {
+      spawnedAtMs = Date.now();
+      options.onStarted?.();
+    });
     if (options.stdin !== undefined && child.stdin !== null) {
       // A command that exits or closes its stdin without reading makes the write fail with EPIPE: that is the command's business, not an error.
       child.stdin.on('error', (e: NodeJS.ErrnoException) => {
@@ -171,6 +177,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
           truncated,
           outputNotUtf8: o.lossy || e.lossy,
           ...(decodedFrom !== undefined ? { decodedFrom } : {}),
+          startedAtMs: spawnedAtMs,
           durationMs: Date.now() - started - timer.suspendedMs(),
           ...(timer.suspendedMs() > 0 ? { suspendedMs: timer.suspendedMs() } : {}),
         });

@@ -81,6 +81,16 @@ describe('replicated alias command: allow check', () => {
     expect(audit[0]).toMatchObject({ source: PROPOSER, id: 'pid-1', command: '<@tool> push build.done', expanded: 'tool-exe push build.done' });
   });
 
+  it('the completed record carries the spawn time of the child (startedAt, ISO) when the launcher reports it, and nothing else new', async () => {
+    answer = result({ startedAtMs: Date.UTC(2025, 11, 25, 10, 50, 5, 700) });
+    await apply(cmd('<@tool> push build.done'));
+    expect(audit[1]).toMatchObject({ event: 'completed', startedAt: '2025-12-25T10:50:05.700Z', durationMs: 1 });
+    answer = result();
+    audit.length = 0;
+    await apply(cmd('<@tool> push build.done'));
+    expect(audit[1]).not.toHaveProperty('startedAt');
+  });
+
   it('uses the proposer, never the origin: an origin that is allowed does not help a proposer that is not', async () => {
     current = policy({ peers: { [ORIGIN]: [entry('tool-exe push build.done')], [PROPOSER]: [entry('something-else')] } });
     await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/not allowed here.*desktop.*Fix: .*machine admin allow laptop/s);
