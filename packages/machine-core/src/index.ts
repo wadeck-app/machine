@@ -1018,3 +1018,4 @@ export {
   type PolicyChangeFields,
   type RequestDecidedFields,
 } from './machineEvents.js';
+export * from './awaitAggregate.js';
