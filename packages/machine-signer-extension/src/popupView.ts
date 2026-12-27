@@ -139,6 +139,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   // The request the human just answered, and the pending close of the window that follows (cancelled by a different request).
   let answeredId: string | null = null;
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  // The request whose Sign was pressed and not yet answered: its body (summary, warnings, passphrase, buttons) is replaced by one status line at once, never shown after the decision.
+  let submittingId: string | null = null;
 
   const say = (result: CallResult): void => {
     message = result.ok ? (result.message === undefined ? null : { ok: true, text: result.message }) : { ok: false, text: result.message };
@@ -151,6 +153,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     } catch (e) {
       result = { ok: false, code: 'internal', message: `the extension did not answer: ${(e as Error).message}. Close and reopen this window; if it persists, ${reloadHint}` };
     }
+    submittingId = null;
     say(result);
     if (result.ok && answered !== undefined) {
       // The request is answered: say it, and close the window by itself (nothing else is to be done). Only a refusal of the core keeps it open, with its error.
@@ -272,6 +275,14 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     }
     const box = el(doc, 'section', { class: 'pending', id: 'pending' });
     signEnabledAt = p.enabledAt;
+    // Decided (Signed, Refused) or being signed: what was asked (and its warnings) is not shown any more. The message above says the outcome.
+    if (p.id === submittingId) {
+      box.append(el(doc, 'p', { class: 'status', id: 'signing' }, 'Signing...'));
+      return box;
+    }
+    if (p.id === answeredId) {
+      return null;
+    }
     box.append(el(doc, 'h2', {}, p.kind === 'sign' || p.kind === 'sign-many' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
     box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin}`));
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook, { id: p.id, text: 'Refused. Nothing was signed.' }), { id: 'refuse' });
@@ -307,6 +318,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         if (pass !== null) {
           pass.value = '';
         }
+        submittingId = p.id;
+        redraw();
         void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
       }, { id: 'sign' });
       holdAgainstKeyRepeat(signButton);
@@ -347,6 +360,8 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         if (pass !== null) {
           pass.value = '';
         }
+        submittingId = p.id;
+        redraw();
         void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
       }, { id: 'sign' });
       holdAgainstKeyRepeat(signButton);
@@ -702,7 +717,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
           closeTimer = null;
         }
       }
-      const key = structureKey(view) + JSON.stringify(message) + String(confirming);
+      const key = structureKey(view) + JSON.stringify(message) + String(confirming) + String(submittingId) + String(answeredId);
       if (key !== lastKey) {
         lastKey = key;
         build(view);

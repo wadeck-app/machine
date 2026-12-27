@@ -148,6 +148,8 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       errorNote={error === null ? null : auditNote}
       hint={phase.hint ?? null}
       extensionSigning
+      // Deleting has nothing to choose or type (the lifetime change has a picker): the extension window opens by itself, unless a warning must be read first.
+      autoStartExtension={action === 'delete' && emptied === undefined}
       extensionIdentity={{ adminKeyId: phase.context.adminKeyId, adminPublicKey: phase.context.adminPublicKey }}
       onConfirm={confirm}
       alternative={unavailable?.canSignOnCopy === true ? { label: `Sign on the last verified copy without reading ${name}`, retryLabel: 'Read again and sign', onConfirm: (take) => confirm(take, true) } : undefined}

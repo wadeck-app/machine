@@ -109,6 +109,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
     const pointsTo = nameOf(ctx, ctx.current?.body.entries.find((e) => e.alias === removal.alias)?.uuid ?? '');
     return (
       <ConfirmSignModal
+        // Its own instance per opening: the automatic start of the extension window is once per instance (Cancel back to the form, then Remove again, starts it again).
+        key="remove-confirm"
         title={`Remove alias ${removal.alias}?`}
         details={[]}
         warning=""
@@ -120,6 +122,8 @@ export function AliasesDialog({ row, api, onClose, onChanged }: AliasesDialogPro
         hint={hint ?? null}
         askEveryTime
         extensionSigning
+        // Remove was the decision, nothing to choose here: the extension window opens by itself.
+        autoStartExtension
         extensionIdentity={{ adminKeyId: ctx.adminKeyId, adminPublicKey: ctx.adminPublicKey }}
         onConfirm={(take) => sign(ctx, change, phase, take)}
         onCancel={() => {

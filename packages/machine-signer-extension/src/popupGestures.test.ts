@@ -169,6 +169,50 @@ describe('after Sign nothing else is to be done', () => {
   });
 });
 
+describe('after the decision the request is gone (MACH-305)', () => {
+  const unlocked = (pending: NonNullable<PopupView['pending']>) => base({ unlocked: true, expiresAt: NOW + 300_000, now: NOW + 1000, pending });
+  const many = (): NonNullable<PopupView['pending']> => ({
+    kind: 'sign-many', id: 'req-1', origin: 'http://localhost:5173', digest: 'd'.repeat(64), headline: 'Allow 1 command', widens: true, commands: [{ text: 'sh "uptime"', widens: true }], moreCommands: 0, documents: 1,
+    details: [], reasons: ['This action widens rights: check'], requireFullView: false, pageLabel: null, needsPassphrase: false, enabledAt: NOW,
+  } as never);
+
+  it.each([['sign', () => signPending({ decision: { click: 'per-signature', requireFullView: false, reasons: ['This signature widens rights: check what is granted before you click Sign'] } })], ['sign-many', many]] as const)('%s: once Sign is pressed and answered, only "Signed." is left (no summary, no widening line, no button)', async (_kind, make) => {
+    vi.useFakeTimers();
+    const { root } = mount(unlocked(make()), {}, { close: vi.fn() });
+    expect(q(root, '#summary-headline')).not.toBeNull();
+    q<HTMLButtonElement>(root, '#sign').click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(q(root, '#message').textContent).toBe('Signed. Nothing else to do.');
+    expect(root.querySelector('#pending')).toBeNull();
+    expect(root.querySelector('#sign')).toBeNull();
+    expect(root.querySelector('.risk')).toBeNull();
+    expect(root.textContent).not.toMatch(/widen|Widens/i);
+  });
+
+  it('while the signature runs the request is already replaced by a status line', async () => {
+    let release: (r: CallResult) => void = () => {};
+    const approve = vi.fn(() => new Promise<CallResult>((r) => { release = r; }));
+    const { root } = mount(unlocked(many()), { approve });
+    q<HTMLButtonElement>(root, '#sign').click();
+    expect(root.querySelector('#sign')).toBeNull();
+    expect(root.textContent).not.toMatch(/Widens/i);
+    expect(root.textContent).toContain('Signing...');
+    release(OK);
+    await flush();
+  });
+
+  it('a refused signature brings the request back with its error (nothing was signed, the human must see what again)', async () => {
+    const approve = vi.fn(async (): Promise<CallResult> => ({ ok: false, code: 'wrong-passphrase', message: 'wrong passphrase: type it again' }));
+    const { root } = mount(unlocked(many()), { approve });
+    q<HTMLButtonElement>(root, '#sign').click();
+    await flush();
+    await flush();
+    expect(q(root, '#message').textContent).toContain('wrong passphrase');
+    expect(root.querySelector('#sign')).not.toBeNull();
+    expect(root.textContent).toMatch(/Widens/i);
+  });
+});
+
 describe('the card carries only what the human decides on', () => {
   it('the origin line is just "From <origin>"', () => {
     const { root } = mount(base({ pending: signPending() }));

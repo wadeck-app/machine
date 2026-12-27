@@ -71,6 +71,8 @@ export function NoticeRecipientsForm({ context: ctx, selected, preview, confirmi
           errorNote={error === null ? null : auditNote}
           hint={hint}
           extensionSigning
+          // Save was the decision; nothing more to choose here: the extension window opens by itself.
+          autoStartExtension
           extensionIdentity={{ adminKeyId: ctx.adminKeyId, adminPublicKey: ctx.adminPublicKey }}
           onConfirm={onConfirm}
           onCancel={onCancelConfirm}

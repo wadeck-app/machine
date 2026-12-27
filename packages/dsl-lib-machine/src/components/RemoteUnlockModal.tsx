@@ -20,6 +20,8 @@ export function RemoteUnlockModal({ unlock, peers, self, api }: { unlock: Remote
       hint={unlock.hint}
       // With the extension: one `requests-list` per machine, one click in its window for each (no timer, no batch). The pairing reads the admin key of this machine when pressed.
       extensionSigning
+      // Nothing to choose or type: the first extension window opens by itself.
+      autoStartExtension
       extensionIdentity={self === undefined ? undefined : () => readAdminIdentity(api)}
       onConfirm={unlock.confirm}
       onCancel={unlock.cancel}

@@ -148,6 +148,8 @@ export function RevokeMachineDialog({ row, api, onClose, onRevoked }: RevokeMach
       hint={hint ?? null}
       askEveryTime
       extensionSigning
+      // Nothing to choose or type: the extension window opens by itself, it is the one place of decision.
+      autoStartExtension
       extensionIdentity={{ adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey }}
       onConfirm={confirm}
       onCancel={onClose}

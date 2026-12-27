@@ -31,7 +31,7 @@ describe('ConfirmSignModal with an extension older than the page', () => {
     draw(() => void confirmed++);
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByTestId('extension-outdated')).toHaveTextContent('Signer extension out of date');
-    const sign = within(dialog).getByRole('button', { name: 'Sign with extension' });
+    const sign = within(dialog).getByRole('button', { name: 'Review in extension' });
     expect(sign).toBeDisabled();
     await userEvent.click(sign);
     expect(confirmed).toBe(0);
@@ -46,6 +46,6 @@ describe('ConfirmSignModal with an extension older than the page', () => {
     fake.behavior.signs = undefined;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Check again' }));
     await waitFor(() => expect(within(dialog).queryByTestId('extension-outdated')).toBeNull());
-    expect(within(dialog).getByRole('button', { name: 'Sign with extension' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Review in extension' })).toBeEnabled();
   });
 });

@@ -89,16 +89,21 @@ export interface ConfirmSignModalProps {
   onCancel: () => void;
   /**
    * True: the caller signs through `withSignerOrKey`, so with `signOnlyWithExtension` ON this dialog has NO passphrase field: the extension signs (its popup shows what, a click signs),
-   * `take()` returns null and the confirm button reads "Sign with extension". False (default): ON means a blocking notice (this action cannot use the extension yet), never the passphrase.
+   * `take()` returns null and the confirm button reads "Review in extension". False (default): ON means a blocking notice (this action cannot use the extension yet), never the passphrase.
    */
   extensionSigning?: boolean;
+  /**
+   * With `extensionSigning` and the extension route on: open the extension window by itself, ONCE, as soon as it is usable (MACH-305). Only for a dialog with nothing to choose or type (the
+   * popup is then the one place of decision, and shows what is signed). If the window is dismissed or fails, the button ("Review in extension") starts it again.
+   */
+  autoStartExtension?: boolean;
   /** The folder of the unpacked extension, for the install steps of the absent-extension notice (the module backend answers it at GET /extension-install; absent: the notice says where to find it). */
   extensionFolder?: string | undefined;
   /** The admin key this machine pinned (id and public key): what "Pair the extension" proposes to the extension. */
   extensionIdentity?: IdentitySource | undefined;
 }
 
-export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, alternative, onCancel, extensionSigning = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
+export function ConfirmSignModal({ title, titleContent, summary, consequence, folded, details, warning, notes = [], confirmLabel, confirmVariant = 'primary', busy = false, busyLabel = 'Signing...', confirmDisabled = false, cancelLabel = 'Cancel', error = null, errorNote = null, hint = null, needsPassphrase = true, askEveryTime = false, checkBeforeSigning, autoFocusCancel = true, children, onConfirm, alternative, onCancel, extensionSigning = false, autoStartExtension = false, extensionFolder, extensionIdentity }: ConfirmSignModalProps) {
   const passphrase = useRef<FieldSecretHandle>(null);
   // Which of the two sign buttons was pressed: read by the one submit handler.
   const viaAlternative = useRef(false);
@@ -138,6 +143,14 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
     }, passphrase, error });
   // The note belongs to the error of the flow, not to a local one (an empty passphrase): it says nothing about a failure that was never attempted.
   const note = localError === null ? <AuditNoteLine note={errorNote} /> : null;
+  // Once per opening: a failure or a dismissed window never restarts by itself (the person decides to retry with the button).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (autoStartExtension && extensionReady && !busy && !confirmDisabled && !autoStarted.current) {
+      autoStarted.current = true;
+      submit();
+    }
+  });
   const content = (
     <ConfirmSignBody
       busy={busy}
@@ -183,7 +196,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
           {/* Cancel is the default focus (autoFocus): Enter without thinking must never sign. */}
           <ButtonAction label={needsPassphrase ? cancelLabel : 'Close'} variant="secondary" onClick={cancel} disabled={!cancellable} autoFocus={autoFocusCancel || !needsPassphrase} />
           {needsPassphrase && alternative !== undefined && <ButtonAction type="submit" form={FORM_ID} label={alternative.label} variant="secondary" disabled={busy || confirmDisabled || viaSetting && !extensionReady} onClick={() => { viaAlternative.current = true; }} />}
-          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Sign with extension' : alternative?.retryLabel ?? confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
+          {needsPassphrase && <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Review in extension' : alternative?.retryLabel ?? confirmLabel} variant={confirmVariant} disabled={busy || confirmDisabled || viaSetting && !extensionReady} />}
         </>
       }
       // Escape, the cross and the backdrop ask to close: not while the signature is made (the buttons are off too).
