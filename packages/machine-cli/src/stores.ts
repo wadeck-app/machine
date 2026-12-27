@@ -103,6 +103,12 @@ export interface AuditLogOptions {
    * `write` (no timer), and `sweepAtStart()` does it at once. Unset (the CLI, the wake log writers, tests): nothing is ever deleted by this log.
    */
   retention?: RetentionOptions;
+  /**
+   * MACH-307: take `<file>.lock` (the lock every other writer holds around `new FileAuditLog(file).write(...)`) for each write, so that the head read
+   * from the file and the line appended after it are one step. Set by the long-lived writer (the daemon). Do NOT set it when the caller already holds
+   * the lock (the lock is not re-entrant): the short-lived writers of the CLI do.
+   */
+  lockWrites?: boolean;
 }
 
 export interface RetentionOptions {
@@ -213,6 +219,11 @@ export class FileAuditLog {
   private readonly clock: () => Date;
   private readonly retention: RetentionOptions | undefined;
   private lastSweepAt: number | undefined;
+  private readonly lockWrites: boolean;
+  /** True while this instance holds `<file>.lock` (the lock is not re-entrant). */
+  private holdingLock = false;
+  /** Size of the file right after this instance read it (open) or appended to it: a different size means someone else wrote or rotated since. */
+  private knownSize = 0;
   /** Warning text to the day it was last told: once per cause per day. */
   private readonly warnedOn = new Map<string, string>();
 
@@ -225,12 +236,14 @@ export class FileAuditLog {
     this.rotationHook = options.rotationStepHook ?? (() => undefined);
     const now = options.now ?? (() => new Date());
     this.clock = now;
+    this.lockWrites = options.lockWrites === true;
     if (options.retention !== undefined) {
       this.retention = options.retention;
     }
     cleanLeftovers(this.layout);
     this.migrateIfNeeded(options, now);
     this.openChain();
+    this.knownSize = this.sizeOnDisk();
     this.finishMigration(now);
   }
 
@@ -266,6 +279,62 @@ export class FileAuditLog {
     this.notice(`audit: migrated ${basename(this.file)} (${planned.plan.entries} entries, ${(planned.plan.originalBytes / (1024 * 1024)).toFixed(1)} MiB) into ${planned.plan.segments} segments of at most ${this.segmentMaxBytes} bytes; the chain is unchanged and no line was rewritten (original sha256 ${planned.plan.originalSha256}, recorded in ${migrationFile(layout)})`);
   }
 
+  private headFromArchive(n: ArchiveInfo): void {
+    const last = parseEdge(readLastLine(n.path));
+    if (last === null || last.seq !== n.lastSeq) {
+      throw new Error(`${n.path} is broken: its last entry is not entry #${n.lastSeq + 1} as its name says, or does not match its hash. The archive was edited or replaced; keep a copy for the investigation, then restore it from a backup`);
+    }
+    this.prev = last.hash;
+    this.seq = last.seq + 1;
+  }
+
+  private sizeOnDisk(): number {
+    return existsSync(this.file) ? statSync(this.file).size : 0;
+  }
+
+  /**
+   * MACH-307: another writer (a `machine send` run by the daemon, a CLI command) appended or rotated since this instance last touched the file: the head
+   * is read again from the newest line. One stat per write; the tail is read only when the size differs. Throws when the new head cannot be trusted
+   * (never a guess: a line chained after a wrong head forks the chain).
+   */
+  private resyncHead(): number {
+    const size = this.sizeOnDisk();
+    if (size === this.knownSize) {
+      return size;
+    }
+    if (size === 0) {
+      const newest = listArchives(this.layout).archives.at(-1);
+      if (newest === undefined) {
+        throw new Error(`${this.file} was emptied or deleted while it was open (this process had written up to entry #${this.seq}): nothing is appended to it. Keep a copy of what is left for the investigation, restore the log from a backup, then restart the daemon`);
+      }
+      this.headFromArchive(newest);
+    } else {
+      const last = parseEdge(readLastLine(this.file));
+      if (last === null) {
+        throw new Error(`${this.file} changed since this process wrote to it and its last line is not a valid audit entry: it is not appended to. Run machine audit verify, keep a copy for the investigation, then restore the log from a backup or move it away to start a new one`);
+      }
+      this.prev = last.hash;
+      this.seq = last.seq + 1;
+    }
+    this.knownSize = size;
+    return size;
+  }
+
+  /** The head is resynced and the line appended while `<file>.lock` is held when `lockWrites` is set (and it is not already held by this instance). */
+  private underLock<T>(fn: () => T): T {
+    if (!this.lockWrites || this.holdingLock) {
+      return fn();
+    }
+    return withFileLock(this.file, () => {
+      this.holdingLock = true;
+      try {
+        return fn();
+      } finally {
+        this.holdingLock = false;
+      }
+    });
+  }
+
   private openChain(): void {
     const layout = this.layout;
     const file = this.file;
@@ -273,15 +342,7 @@ export class FileAuditLog {
     const newest = archives[archives.length - 1];
     let lines = existsSync(file) ? readLines(file) : [];
 
-    const headFromNewest = (): void => {
-      const n = newest as ArchiveInfo;
-      const last = parseEdge(readLastLine(n.path));
-      if (last === null || last.seq !== n.lastSeq) {
-        throw new Error(`${n.path} is broken: its last entry is not entry #${n.lastSeq + 1} as its name says, or does not match its hash. The archive was edited or replaced; keep a copy for the investigation, then restore it from a backup`);
-      }
-      this.prev = last.hash;
-      this.seq = last.seq + 1;
-    };
+    const headFromNewest = (): void => this.headFromArchive(newest as ArchiveInfo);
     const broken = (message: string): Error => new Error(`${file} is broken: ${message}. The log was edited or damaged; keep a copy for the investigation, then move it away to start a new log`);
 
     if (lines.length === 0) {
@@ -395,13 +456,19 @@ export class FileAuditLog {
   // ---------------------------------------------------------------- write
 
   write(entry: Record<string, Json>): void {
-    const incoming = Buffer.byteLength(appendAudit({ prevHash: this.prev, seq: this.seq, entry }).line) + 1;
-    const rotated = this.rotateIfNeeded(incoming);
-    // The rotation appends its own entry: the line is chained after it, so it is built after.
-    const { line, hash } = appendAudit({ prevHash: this.prev, seq: this.seq, entry });
-    appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
-    this.prev = hash;
-    this.seq += 1;
+    const rotated = this.underLock(() => {
+      const sizeBefore = this.resyncHead();
+      const incoming = Buffer.byteLength(appendAudit({ prevHash: this.prev, seq: this.seq, entry }).line) + 1;
+      const didRotate = this.rotateIfNeeded(incoming, sizeBefore);
+      // The rotation appends its own entry: the line is chained after it, so it is built after.
+      const { line, hash } = appendAudit({ prevHash: this.prev, seq: this.seq, entry });
+      appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
+      this.prev = hash;
+      this.seq += 1;
+      // The size this instance left (what it saw plus its line, no second stat): a line another writer slips in unlocked shows as a difference at the next write.
+      this.knownSize = didRotate ? this.sizeOnDisk() : sizeBefore + Buffer.byteLength(line) + 1;
+      return didRotate;
+    });
     // D-7-6: after the line is durable. A failure of the sweep never reaches the caller: "no audit, no execution" is about the line, not the cleanup.
     if (this.retention !== undefined) {
       const due = rotated || this.lastSweepAt === undefined || this.clock().getTime() - this.lastSweepAt >= (this.retention.intervalMs ?? SWEEP_INTERVAL_MS);
@@ -412,8 +479,7 @@ export class FileAuditLog {
   }
 
   /** ROT-1: cut the active segment before the line that would take it above the limit. Under its own lock (the writers outside the daemon already hold `<file>.lock`). Returns whether it rotated. */
-  private rotateIfNeeded(incomingBytes: number): boolean {
-    const size = existsSync(this.file) ? statSync(this.file).size : 0;
+  private rotateIfNeeded(incomingBytes: number, size: number): boolean {
     if (size + incomingBytes <= this.segmentMaxBytes) {
       return false;
     }
@@ -428,13 +494,17 @@ export class FileAuditLog {
 
   /** A chained seal entry (`audit-rotated`, `audit-pruned`, `audit-migrated`) after the last line written. */
   writeSeal(fields: SealFields): void {
-    if (this.seq === 0) {
-      throw new Error(`${this.file} is empty: a seal entry continues a last written line, there is none`);
-    }
-    const { line, hash } = buildSealLine(fields, { seq: this.seq - 1, hash: this.prev });
-    appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
-    this.prev = hash;
-    this.seq += 1;
+    this.underLock(() => {
+      const sizeBefore = this.resyncHead();
+      if (this.seq === 0) {
+        throw new Error(`${this.file} is empty: a seal entry continues a last written line, there is none`);
+      }
+      const { line, hash } = buildSealLine(fields, { seq: this.seq - 1, hash: this.prev });
+      appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
+      this.prev = hash;
+      this.seq += 1;
+      this.knownSize = sizeBefore + Buffer.byteLength(line) + 1;
+    });
   }
 
   // ---------------------------------------------------------------- retention (D-7-2 .. D-7-14)

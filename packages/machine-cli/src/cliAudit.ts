@@ -11,19 +11,19 @@ import { existsSync, statSync } from 'node:fs';
 import { auditLogFile } from './requestsView.js';
 
 // `machine audit verify | prune | migrate` (audit-rotation.md, ROT-6, ROT-7, ROT-13). Local files only: no relay, no passphrase.
-// `verify` is read-only and works while the daemon runs. `prune` and `migrate` write the log, and the daemon holds the chain head of the log in its
-// memory: a second writer would break its chain. They refuse to run while the daemon runs, with the fix.
+// `verify` is read-only and works while the daemon runs. `prune` and `migrate` cut or delete segments of the log, which the daemon appends to, rotates and
+// prunes itself (MACH-307: its appends re-read the head of the file, so a plain append by another writer is safe). They refuse to run while the daemon runs, with the fix.
 
 const MIB = 1024 * 1024;
 const mib = (bytes: number): string => (bytes / MIB).toFixed(1);
 
-/** The refusal while the daemon runs: it keeps the chain head of the audit log in its memory, a second writer would break the chain. Cause and fix, the why goes to the log. */
+/** The refusal while the daemon runs: it appends to, rotates and prunes the audit log itself. Cause and fix, the why goes to the log. */
 function daemonGuard(ctx: CommandContext, what: string): number | undefined {
   const state = readDaemonState(ctx.configDir, ctx.io.startup?.isAlive);
   if (!state.running) {
     return undefined;
   }
-  ctx.out.detail(`the daemon keeps the chain head of the audit log in its memory: ${what} would write the log behind its back and break its chain`);
+  ctx.out.detail(`the daemon appends to, rotates and prunes the audit log itself: ${what} would cut or delete segments under it (its appends re-read the head of the file, but a cut made mid-write is not safe)`);
   return ctx.out.fail(`the daemon of this machine is running (pid ${state.pid}): ${what} would write the log behind its back`, 'run `machine stop`, then the command again, then start the daemon', EXIT.failure);
 }
 

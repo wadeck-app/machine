@@ -268,6 +268,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     // It rotates and migrates itself (audit-rotation.md): each such event is a line of the daemon log, and what is wrong in the OLD archives is a [warn] here, never silent.
     // It also deletes the archives older than 90 days (retention, D-7-2): after a rotation, every 24 h from its write path (no timer) and once at start below.
     const audit = new FileAuditLog(join(configDir, 'audit.log'), {
+      // MACH-307: `machine send`, run by the daemon, and the CLI append to this file too: each write is chained from the real head, under their lock.
+      lockWrites: true,
       onNotice: (line) => log(line),
       ...(options.auditNow === undefined ? {} : { now: options.auditNow }),
       retention: {

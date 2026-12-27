@@ -198,7 +198,7 @@ Answers to section 6: Q1 yes (decision 62); Q2 the pinned address wins over the 
 | `--wake` / `--no-wake` on `run` and `ping` | `--wake` needs a stored MAC. Default follows the stored `type`. `ping` wakes at most once per invocation |
 | `<configDir>/connections.json` | `{ v: 1, peers: { <uuid>: { type, shell?, addresses?, wake? } } }` (`shell`: default shell of `machine run <peer>` here, decision 71; `peer connect --shell` / `--no-shell`), strict (unknown field, bad value, wrong type: the command stops with the path, the field and the fix). No secret |
 | `<configDir>/wake-state.json` | Last wake time per peer (cooldown). Uuids and times only |
-| `<configDir>/wake-audit.log` | Hash-chained, same format and verification as the daemon `audit.log`. A file of its own: the daemon keeps its chain head in memory, so a second writer would break the chain and the daemon would refuse to reopen it. Per packet an entry written BEFORE the send (who, which peer, MAC, method, n of total, destinations), and one result. "sent", never "woke". Unwritable log means no packet |
+| `<configDir>/wake-audit.log` | Hash-chained, same format and verification as the daemon `audit.log`. A file of its own (the daemon audit log is a different file; since MACH-307 the daemon re-reads the head of `audit.log` before each append, under `audit.log.lock`, so other writers no longer fork it). Per packet an entry written BEFORE the send (who, which peer, MAC, method, n of total, destinations), and one result. "sent", never "woke". Unwritable log means no packet |
 
 ### 8.2 The sequence (supersedes 4.3 steps 3 to 6 and the 0/5/15/30 s schedule)
 

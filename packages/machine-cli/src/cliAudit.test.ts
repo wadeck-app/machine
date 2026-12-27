@@ -119,7 +119,7 @@ describe('machine audit prune', () => {
     expect(() => new FileAuditLog(file(), SMALL)).not.toThrow();
   });
 
-  it('refuses while the daemon runs: it keeps the chain head in memory', async () => {
+  it('refuses while the daemon runs: it appends to, rotates and prunes the log itself', async () => {
     rotatedLog();
     writeFileSync(join(dir, 'daemon.port.json'), JSON.stringify({ pid: process.pid, port: 1, peerPort: 2 }));
     const r = await run(['audit', 'prune', '--keep', '2', '--yes']);

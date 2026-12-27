@@ -585,7 +585,7 @@ const GROUPS: GroupHelp[] = [
           '--keep <n>   the number of newest archives to keep (1 or more, no default: pruning deletes history; machine warns above 20 archives)',
           '--dry-run   list what would be deleted, change nothing',
           '--yes   skip the y/N question (scripts); without it a terminal is required',
-          'The daemon never deletes a segment. Needs the daemon stopped (it keeps the chain head in memory). After the first prune a build older than segments can never verify the log again',
+          'The daemon never deletes a segment. Needs the daemon stopped (it appends to, rotates and prunes the log itself). After the first prune a build older than segments can never verify the log again',
         ],
         examples: ['machine audit prune --keep 20 --dry-run', 'machine audit prune --keep 20'],
       },

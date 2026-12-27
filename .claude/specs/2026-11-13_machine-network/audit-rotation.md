@@ -145,6 +145,8 @@ Why no automatic deletion (options in ROT-6): a deleted segment is evidence lost
 
 `prune` goes through the daemon's own writer when it runs (it holds the chain head in memory, `adminFailureAudit.ts:6-8`), else a locked append like the other out-of-daemon writers.
 
+MACH-307 (incident: two entries with the same seq, a fork undetected for 2 h): the in-memory head is only a cache. Every `FileAuditLog.write`/`writeSeal` compares the file size with the one it left (one stat); when it differs (another writer appended or rotated) the head is re-read from the newest line, or from the newest archive when the active file is empty, and an unreadable last line refuses the write. The daemon's instance also takes `<file>.lock` (`lockWrites`) around the re-read and the append, the lock the other writers hold; instances whose caller already holds it must not set it (not re-entrant).
+
 ## 8. Migration of an existing single big log
 
 Trigger: a writer or reader that opens `audit.log` finds it larger than 4 MiB and no `audit-archive/`, or a leftover `audit-archive/migration.json` (a crash).
