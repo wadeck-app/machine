@@ -13,7 +13,9 @@ function parse(v: string): Triple {
 function compare(a: Triple, b: Triple): number {
   for (let i = 0; i < 3; i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0);
-    if (d !== 0) return d;
+    if (d !== 0) {
+      return d;
+    }
   }
   return 0;
 }

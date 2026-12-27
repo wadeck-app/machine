@@ -32,7 +32,9 @@ const machine = (d: FakeDaemon, o: Timing = {}) => ({
 /** Resolves once the daemon has received a watch request (the call is held there). Fails loudly instead of hanging. */
 async function untilWatching(d: FakeDaemon): Promise<void> {
   for (let i = 0; i < 500; i++) {
-    if (d.requests.some((q) => q.command === 'distributeWatch')) return;
+    if (d.requests.some((q) => q.command === 'distributeWatch')) {
+      return;
+    }
     await new Promise((r) => setTimeout(r, 10));
   }
   throw new Error('the SDK never sent a distributeWatch request');
@@ -249,7 +251,9 @@ describe('reconnect', () => {
       distributeSubmit: () => submitOk,
       distributeWatch: (payload) => {
         const p = payload as { revision: number };
-        if (p.revision === 0) return watchAnswer(1);
+        if (p.revision === 0) {
+          return watchAnswer(1);
+        }
         entered();
         return new Promise(() => undefined);
       },
@@ -283,7 +287,9 @@ describe('reconnect', () => {
       distributeSubmit: () => submitOk,
       distributeWatch: () => {
         calls++;
-        if (calls === 1 || calls === 3) return refusal('starting');
+        if (calls === 1 || calls === 3) {
+          return refusal('starting');
+        }
         return calls === 2 ? watchAnswer(calls) : finalAnswer(calls);
       },
     });

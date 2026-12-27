@@ -20,7 +20,9 @@ function commandsOf(c: TestCluster, precheck: (text: string) => DistributePredic
 
 type Watch = Extract<DistributeWatchAnswer, { ok: true }>;
 const okWatch = (a: DistributeWatchAnswer): Watch => {
-  if (!a.ok) throw new Error(`watch refused: ${a.code}: ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`watch refused: ${a.code}: ${a.message}`);
+  }
   return a;
 };
 const states = (w: Watch): Record<string, string> => Object.fromEntries(w.machines.map((m) => [m.uuid, `${m.state}/${m.code}`]));
@@ -32,7 +34,9 @@ async function untilFinal(cmds: ReturnType<typeof commandsOf>, id: string, max =
   while (seen.length < max) {
     const w = okWatch(await cmds.distributeWatch({ protocol, id, revision }));
     seen.push(w);
-    if (w.final) return seen;
+    if (w.final) {
+      return seen;
+    }
     revision = w.revision;
   }
   throw new Error(`not final after ${max} watches: ${JSON.stringify(seen.at(-1))}`);
@@ -105,7 +109,9 @@ describe('distributeWatch over the real log service', () => {
     const c = cluster();
     const cmds = commandsOf(c);
     const sub = await cmds.distributeSubmit({ protocol, text: '<@demo> go' });
-    if (!sub.ok) throw new Error(sub.message);
+    if (!sub.ok) {
+      throw new Error(sub.message);
+    }
     const seen = await untilFinal(cmds, sub.id);
     const last = seen.at(-1)!;
     expect(states(last)).toEqual({ m1: 'applied/ok', m2: 'applied/ok', m3: 'applied/ok' });
@@ -123,7 +129,9 @@ describe('distributeWatch over the real log service', () => {
     c.m('m2').node.start();
     const cmds = commandsOf(c);
     const sub = await cmds.distributeSubmit({ protocol, text: '<@demo> go' });
-    if (!sub.ok) throw new Error(sub.message);
+    if (!sub.ok) {
+      throw new Error(sub.message);
+    }
     const seen = await untilFinal(cmds, sub.id);
     const last = seen.at(-1)!;
     expect(states(last)).toEqual({ m1: 'applied/ok', m2: 'applied/ok', m3: 'pending-delivered-on-wake/asleep' });
@@ -164,7 +172,9 @@ describe('distributeWatch over the real log service', () => {
     c.sleep('m3');
     const cmds = commandsOf(c);
     const sub = await cmds.distributeSubmit({ protocol, text: '<@demo> go' });
-    if (!sub.ok) throw new Error(sub.message);
+    if (!sub.ok) {
+      throw new Error(sub.message);
+    }
     const seen = await untilFinal(cmds, sub.id);
     const last = seen.at(-1)!;
     expect(last).toMatchObject({ phase: 'failed', final: true, complete: false, error: { code: 'not-decided-after-attempts', message: expect.stringContaining('not decided after 2 rounds'), fix: expect.stringContaining('log.maxAttempts') } });
@@ -179,7 +189,9 @@ describe('distributeWatch over the real log service', () => {
     c.sleep('m3');
     c.settings.maxAttempts = 100;
     const sub = await cmds.distributeSubmit({ protocol, text: '<@demo> go' });
-    if (!sub.ok) throw new Error(sub.message);
+    if (!sub.ok) {
+      throw new Error(sub.message);
+    }
     const first = cmds.distributeWatch({ protocol, id: sub.id, revision: 99 });
     expect(await cmds.distributeWatch({ protocol, id: sub.id, revision: 99 })).toMatchObject({ ok: false, code: 'too-many-watchers', fix: expect.stringContaining('awaitMaxWatchers') });
     expect(await first).toMatchObject({ ok: true });

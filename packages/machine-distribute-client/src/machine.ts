@@ -67,14 +67,18 @@ type Client = { send(command: string, payload?: unknown, opts?: { timeoutMs?: nu
 
 function defaultConfigDir(): string {
   const fromEnv = process.env['MACHINE_CONFIG_DIR'];
-  if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
+  if (fromEnv !== undefined && fromEnv !== '') {
+    return fromEnv;
+  }
   const xdg = process.env['XDG_CONFIG_HOME'];
   return path.join(xdg !== undefined && xdg !== '' ? xdg : path.join(os.homedir(), '.config'), 'machine');
 }
 
 /** Rejects with `make()` as soon as the signal aborts; the underlying promise is left to finish on its own (the daemon-kit client cannot cancel a request). */
 function raceAbort<T>(p: Promise<T>, signal: AbortSignal | undefined, make: () => Error): Promise<T> {
-  if (signal === undefined) return p;
+  if (signal === undefined) {
+    return p;
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = (): void => reject(make());
     if (signal.aborted) {
@@ -141,7 +145,9 @@ async function send(ctx: Ctx, command: string, payload: unknown, timeoutMs?: num
   try {
     return await ctx.client.send(command, payload, timeoutMs === undefined ? undefined : { timeoutMs });
   } catch (e) {
-    if (e instanceof KitNotRunning) throw new DaemonNotRunningError(e.message);
+    if (e instanceof KitNotRunning) {
+      throw new DaemonNotRunningError(e.message);
+    }
     if (e instanceof DaemonCommandNotFoundError) {
       throw new DaemonTooOldError(`the daemon does not know "${command}": it is older than this SDK (${e.message})`);
     }
@@ -159,8 +165,12 @@ async function send(ctx: Ctx, command: string, payload: unknown, timeoutMs?: num
 async function submit(ctx: Ctx, command: string, stdin: string | undefined, signal: AbortSignal | undefined): Promise<WireSubmit> {
   const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}) });
   const answer = await raceAbort(sent, signal, () => new AbortedError(undefined, 'submitting'));
-  if (isRefusal(answer)) throw fromRefusal(answer);
-  if (!isSubmit(answer)) throw new BadAnswerError('distributeSubmit', JSON.stringify(answer));
+  if (isRefusal(answer)) {
+    throw fromRefusal(answer);
+  }
+  if (!isSubmit(answer)) {
+    throw new BadAnswerError('distributeSubmit', JSON.stringify(answer));
+  }
   const { daemon } = answer;
   if (majorOf(daemon.protocol) < majorOf(PROTOCOL)) {
     throw new DaemonTooOldError(`the daemon speaks distribute protocol ${daemon.protocol}, this SDK needs ${PROTOCOL} or newer`);
@@ -178,10 +188,14 @@ async function watchOnce(ctx: Ctx, id: string, revision: number, timeoutMs: numb
   const sent = send(ctx, 'distributeWatch', { protocol: PROTOCOL, id, revision }, timeoutMs);
   const answer = await raceAbort(sent, signal, () => new AbortedError(id, 'waiting'));
   if (isRefusal(answer)) {
-    if (answer.code === 'starting') return 'retry';
+    if (answer.code === 'starting') {
+      return 'retry';
+    }
     throw fromRefusal(answer, id);
   }
-  if (!isWatch(answer)) throw new BadAnswerError('distributeWatch', JSON.stringify(answer), id);
+  if (!isWatch(answer)) {
+    throw new BadAnswerError('distributeWatch', JSON.stringify(answer), id);
+  }
   return answer;
 }
 
@@ -196,13 +210,17 @@ async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeO
     try {
       w = await watchOnce(ctx, id, revision, timeoutMs, signal);
     } catch (e) {
-      if (!(e instanceof DaemonNotRunningError)) throw e;
+      if (!(e instanceof DaemonNotRunningError)) {
+        throw e;
+      }
       w = 'retry';
       lastCause = e.message;
     }
     if (w === 'retry') {
       awaySince ??= Date.now();
-      if (Date.now() - awaySince > ctx.graceMs) throw new DaemonLostError(id, ctx.graceMs, lastCause || 'the daemon is still starting');
+      if (Date.now() - awaySince > ctx.graceMs) {
+        throw new DaemonLostError(id, ctx.graceMs, lastCause || 'the daemon is still starting');
+      }
       await pause(ctx.pauseMs, signal, () => new AbortedError(id, 'waiting'));
       continue;
     }
@@ -212,7 +230,9 @@ async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeO
       onProgress({ phase: w.phase, awaiting, ...(w.reason !== undefined ? { reason: w.reason } : {}) });
     }
     if (w.final) {
-      if (isUndecided(w)) throw undecided(w);
+      if (isUndecided(w)) {
+        throw undecided(w);
+      }
       return toResult(w);
     }
     revision = w.revision;
@@ -221,7 +241,9 @@ async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeO
 
 /** Resolves when every machine awake at submission has finished (applied, refused or failed). Never resolves early, never polls. Per-machine failures are data, not rejections. */
 export async function distribute(command: string, options: DistributeOptions = {}): Promise<DistributeResult> {
-  if (options.signal?.aborted === true) throw new AbortedError(undefined, 'before');
+  if (options.signal?.aborted === true) {
+    throw new AbortedError(undefined, 'before');
+  }
   const ctx = context(options);
   const sub = await submit(ctx, command, options.stdin, options.signal);
   return follow(ctx, sub.id, sub.daemon.watchHoldMs, options);
@@ -234,6 +256,8 @@ export async function result(id: string, options: MachineOptions = {}): Promise<
   if (w === 'retry') {
     throw new MachineDistributeError('starting', 'the daemon log is still starting', 'ask again in a moment', id);
   }
-  if (isUndecided(w)) throw undecided(w);
+  if (isUndecided(w)) {
+    throw undecided(w);
+  }
   return toResult(w);
 }

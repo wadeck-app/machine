@@ -150,7 +150,9 @@ export function startAwaitTimer(awaits: Pick<AwaitTracker, 'open' | 'step'>, set
   const arm = (): void => {
     timer = setTimeout(() => {
       const next = (): void => {
-        if (!stopped) arm();
+        if (!stopped) {
+          arm();
+        }
       };
       if (awaits.open().length === 0) {
         next();

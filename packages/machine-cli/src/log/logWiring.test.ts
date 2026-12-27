@@ -103,12 +103,16 @@ describe('divergent commands through the REGISTERED daemon commands over a real 
     precheck: () => ({ refused: [], unknown: [] }),
     status: async () => {
       const a = await cmds.logStatus();
-      if (!a.ok) throw new Error(a.message);
+      if (!a.ok) {
+        throw new Error(a.message);
+      }
       return a.status;
     },
     acknowledge: async () => {
       const a = await cmds.logAcknowledge();
-      if (!a.ok) throw new Error(a.message);
+      if (!a.ok) {
+        throw new Error(a.message);
+      }
       return a.cleared;
     },
   });
@@ -121,7 +125,9 @@ describe('divergent commands through the REGISTERED daemon commands over a real 
   };
 
   it('status shows the marker, --acknowledge audits it with the actor then clears it, status is clean again', async () => {
-    const c = makeTestCluster(3, { extraAppliers: (id) => ({ boom: { apply: () => { if (id === 'm2') throw new Error('disk full'); } } }) });
+    const c = makeTestCluster(3, { extraAppliers: (id) => ({ boom: { apply: () => { if (id === 'm2') {
+      throw new Error('disk full');
+    } } } }) });
     const { id } = await c.m('m1').node.submit({ topic: 'boom', args: {} });
     await waitFor(() => c.m('m2').node.result(id).index !== undefined, 'boom ended on m2');
     const audit: Record<string, unknown>[] = [];

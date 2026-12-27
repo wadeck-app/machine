@@ -59,7 +59,9 @@ const isStr = (x: unknown): x is string => typeof x === 'string';
 export const isRefusal = (x: unknown): x is WireRefusal => isObject(x) && x['ok'] === false && isStr(x['code']) && isStr(x['message']) && isStr(x['fix']);
 
 export function isSubmit(x: unknown): x is WireSubmit {
-  if (!isObject(x) || x['ok'] !== true || !isStr(x['id']) || !isObject(x['daemon'])) return false;
+  if (!isObject(x) || x['ok'] !== true || !isStr(x['id']) || !isObject(x['daemon'])) {
+    return false;
+  }
   const d = x['daemon'];
   return isStr(d['protocol']) && isStr(d['accepts']) && typeof d['watchHoldMs'] === 'number' && Number.isFinite(d['watchHoldMs']) && d['watchHoldMs'] > 0;
 }

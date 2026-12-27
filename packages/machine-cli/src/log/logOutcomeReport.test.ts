@@ -32,7 +32,9 @@ describe('node side: report after the apply', () => {
     const apply = (id: string): LogApplier => ({
       idempotent: true,
       apply: () => {
-        if (id === 'm2') return { kind: 'refused', reason: 'no such task', code: 'refused', exit: 10 };
+        if (id === 'm2') {
+          return { kind: 'refused', reason: 'no such task', code: 'refused', exit: 10 };
+        }
         throw new ApplyFailure('exit code 3: SECRET-STDERR-LINE', { code: 'exit-nonzero', exit: 3 });
       },
     });
@@ -49,7 +51,9 @@ describe('node side: report after the apply', () => {
 
   it('the origin is off: the report waits in the outbox (marked reported), and reaches the origin when it is back', async () => {
     let cluster: TestCluster;
-    const c = (cluster = makeTestCluster(3, { reports: true, extraAppliers: (id) => ({ probe: { idempotent: true, apply: () => { if (id === 'm2') cluster.sleep('m1'); } } }) }));
+    const c = (cluster = makeTestCluster(3, { reports: true, extraAppliers: (id) => ({ probe: { idempotent: true, apply: () => { if (id === 'm2') {
+      cluster.sleep('m1');
+    } } } }) }));
     const id = await submit(c, 'm1', 'probe');
     await waitFor(() => c.outbox.length > 0, 'a report queued for the sleeping origin');
     expect(states(c, 'm1', id).m2).toBe('awaiting/awaiting');

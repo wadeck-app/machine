@@ -69,7 +69,9 @@ export async function startFakeDaemon(handlers: Record<string, Handler>, existin
   const close = async (): Promise<void> => {
     const s = server;
     server = undefined;
-    if (s === undefined) return;
+    if (s === undefined) {
+      return;
+    }
     s.closeAllConnections();
     await new Promise<void>((resolve) => s.close(() => resolve()));
   };
