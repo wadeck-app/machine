@@ -34,7 +34,7 @@ async function runStatus(ctx: CommandContext, port: DistributePort): Promise<num
     const s = await port.status(ctx.configDir);
     const behind = s.decided - s.applied;
     if (s.divergentSince !== undefined) warnDivergent(ctx, s.divergentSince);
-    ctx.out.result(s, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n`);
+    ctx.out.result(s, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}`);
     return EXIT.ok;
   } catch (e) {
     return ctx.out.fail(`the status of the ordered log cannot be read: ${(e as Error).message}`, fix, EXIT.failure);

@@ -159,7 +159,14 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       if (r.timedOut) throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
       if (r.truncated) throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
       const first = oneLine(r.stderr, STDERR_CHARS);
-      if (r.exitCode === 0) return first === '' ? undefined : { kind: 'done', note: first };
+      if (r.exitCode === 0) {
+        // a slow success is told before a slower one is killed (then this machine would become divergent); the alias form is named, never the expansion
+        const slow = r.durationMs * 100 > settings.cmdTimeoutMs * settings.cmdSlowPercent
+          ? `slow: "${body.text}" took ${r.durationMs} ms (more than ${settings.cmdSlowPercent} % of cmdTimeoutMs ${settings.cmdTimeoutMs}): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent`
+          : '';
+        if (slow === '') return first === '' ? undefined : { kind: 'done', note: first };
+        return { kind: 'done', note: first === '' ? slow : `${slow}; stderr: ${first}` };
+      }
       if (r.exitCode === EXIT_REFUSED) return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
       if (r.exitCode === EXIT_UNSUPPORTED) {
         return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed' };

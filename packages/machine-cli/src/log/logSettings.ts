@@ -33,6 +33,8 @@ export interface LogSettings {
   cmdIdempotent: boolean;
   /** Time one replicated alias command may run before it is killed and recorded as failed (1 to 24 h). */
   cmdTimeoutMs: number;
+  /** A command that succeeds but took more than this percent of cmdTimeoutMs is recorded with a "slow" note, before a longer one is killed (1 to 100). */
+  cmdSlowPercent: number;
   /** Largest body (stdin) given to a replicated alias command (1 to 1 MiB). */
   cmdMaxInputBytes: number;
   /** Largest stdout and stderr read from a replicated alias command; more fails it (1 to 1 MiB). */
@@ -58,6 +60,7 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   resultHistory: 1000,
   cmdIdempotent: true,
   cmdTimeoutMs: 30_000,
+  cmdSlowPercent: 25,
   cmdMaxInputBytes: 32_768,
   cmdMaxOutputBytes: 4096,
   leftAside: [],
@@ -107,6 +110,7 @@ export function readLogSettings(configDir: string): LogSettings {
   if (out.maxAttempts < 1) throw unusable(file, 'maxAttempts must be >= 1');
   if (out.resultHistory < 1) throw unusable(file, 'resultHistory must be >= 1');
   if (out.cmdTimeoutMs < 1 || out.cmdTimeoutMs > 24 * 3600 * 1000) throw unusable(file, 'cmdTimeoutMs must be from 1 to 86400000');
+  if (out.cmdSlowPercent < 1 || out.cmdSlowPercent > 100) throw unusable(file, 'cmdSlowPercent must be a whole number from 1 to 100');
   for (const key of ['cmdMaxInputBytes', 'cmdMaxOutputBytes'] as const) {
     if (out[key] < 1 || out[key] > 1024 * 1024) throw unusable(file, `${key} must be from 1 to 1048576`);
   }

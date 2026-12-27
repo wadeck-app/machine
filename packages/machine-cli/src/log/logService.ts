@@ -65,7 +65,8 @@ export type ApplyHint = { kind: 'done'; note: string } | { kind: 'refused'; reas
 export type OutcomeKind = 'refused' | 'unsupported';
 export type LogResult = { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
 /** How far the apply is behind the decided log here, and the divergent marker. */
-export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince };
+/** `lastNote`: the newest note a done command left on this machine (a slow tool, a stderr warning), among the kept outcomes. */
+export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string } };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. */
   submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }>;
@@ -284,7 +285,9 @@ export class LogNode implements LogService {
 
   async status(): Promise<LogStatus> {
     const divergentSince = this.applied.divergentSince;
-    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}) };
+    let lastNote: { index: number; note: string } | undefined;
+    for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) lastNote = { index: o.index, note: o.note };
+    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}) };
   }
 
   /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */

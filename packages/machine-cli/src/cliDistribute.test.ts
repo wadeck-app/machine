@@ -220,6 +220,11 @@ describe('divergent marker (MACH-283)', () => {
     expect(JSON.parse(j.out)).toEqual({ applied: 5, decided: 8, divergentSince: marker });
   });
 
+  it('status shows the newest note of a done command', async () => {
+    const r = await run(['status'], fakePort([], { status: async () => ({ applied: 5, decided: 5, lastNote: { index: 4, note: 'slow: "x" took 9 ms' } }) }));
+    expect(r.out).toContain('note (entry 4): slow: "x" took 9 ms');
+  });
+
   it('status --acknowledge clears the marker and says what was cleared; nothing to clear is said too', async () => {
     const cleared: unknown[] = [];
     const f = fakePort([], { acknowledge: async () => (cleared.push(1), marker) });

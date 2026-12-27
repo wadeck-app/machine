@@ -180,6 +180,24 @@ describe('replicated alias command: result mapping', () => {
     await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 1234 ms.*cmdTimeoutMs/s);
     expect(runs[0]?.timeoutMs).toBe(1234);
   });
+  it('a fast command leaves no slow note', async () => {
+    answer = result({ durationMs: 7500 });
+    expect(await apply(cmd('<@tool> push build.done'))).toBeUndefined();
+  });
+  it('a command slower than cmdSlowPercent of cmdTimeoutMs is done with a note naming the alias form and the duration', async () => {
+    answer = result({ durationMs: 9200 });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({
+      kind: 'done',
+      note: 'slow: "<@tool> push build.done" took 9200 ms (more than 25 % of cmdTimeoutMs 30000): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent',
+    });
+  });
+  it('the slow note follows the settings and keeps the first stderr line', async () => {
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdTimeoutMs: 1000, cmdSlowPercent: 50 }));
+    answer = result({ durationMs: 500, stderr: 'warn x' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'warn x' });
+    answer = result({ durationMs: 501, stderr: 'warn x' });
+    expect(await apply(cmd('<@tool> push build.done'))).toMatchObject({ kind: 'done', note: expect.stringMatching(/^slow: .*took 501 ms \(more than 50 % of cmdTimeoutMs 1000\).*; stderr: warn x$/s) as string });
+  });
   it('too much output fails (the output is capped by cmdMaxOutputBytes of log-settings.json)', async () => {
     answer = result({ exitCode: null, truncated: true });
     await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/more than 4096 bytes.*cmdMaxOutputBytes/s);
@@ -191,7 +209,15 @@ describe('replicated alias command: result mapping', () => {
 
 describe('log-settings.json limits of the alias command', () => {
   it('defaults: 30 s, 32768 bytes in, 4096 bytes out', () => {
-    expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 32_768, cmdMaxOutputBytes: 4096 });
+    expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 32_768, cmdMaxOutputBytes: 4096, cmdSlowPercent: 25 });
+  });
+  it('refuses cmdSlowPercent 0 or above 100 with the fix', () => {
+    for (const bad of [0, 101]) {
+      writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdSlowPercent: bad }));
+      expect(() => readLogSettings(dir)).toThrow(/cmdSlowPercent must be a whole number from 1 to 100.*delete the file/s);
+    }
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdSlowPercent: 40 }));
+    expect(readLogSettings(dir).cmdSlowPercent).toBe(40);
   });
   it('refuses a zero or too large limit, naming the file', () => {
     for (const bad of [{ cmdTimeoutMs: 0 }, { cmdMaxInputBytes: 0 }, { cmdMaxOutputBytes: 2 * 1024 * 1024 }, { cmdMaxInputBytes: 'x' }]) {

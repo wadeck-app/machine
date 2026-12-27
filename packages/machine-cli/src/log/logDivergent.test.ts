@@ -51,6 +51,13 @@ describe('divergent marker of the ordered log', () => {
     expect(c.logs.some((l) => l.includes('DIVERGENT'))).toBe(false);
   });
 
+  it('status carries the newest note of a done command (a slow tool)', async () => {
+    const c = makeTestCluster(3, { extraAppliers: () => ({ slow: { apply: () => ({ kind: 'done', note: 'slow: x' }) } }) });
+    await submit(c, 'demo');
+    await submit(c, 'slow');
+    await submit(c, 'demo');
+    expect(await c.m('m1').node.status()).toEqual({ applied: 3, decided: 3, lastNote: { index: 2, note: 'slow: x' } });
+  });
   it('status says how far the apply is behind the decided log', async () => {
     const c = makeTestCluster(3, { extraAppliers: extra });
     await submit(c, 'demo');

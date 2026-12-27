@@ -29,7 +29,7 @@ No JSON protocol: the tool's own CLI is the applier. Exit codes (`cmdApplier.ts`
 
 `LogResult` and the stored outcome carry the optional `kind` and `note`; `machine distribute result <id>` prints `refused by the tool: <reason>` with exit 0. Child text is shown bounded on one line and never executed. Logs go to stderr.
 
-Limits of this machine, `log-settings.json` (every field optional, a damaged file is an error naming it): `cmdTimeoutMs` (30000, killed and failed), `cmdMaxInputBytes` (32768, body above it is refused before the run), `cmdMaxOutputBytes` (4096, more is killed and failed), `cmdIdempotent` (section 3).
+Limits of this machine, `log-settings.json` (every field optional, a damaged file is an error naming it): `cmdTimeoutMs` (30000, killed and failed), `cmdSlowPercent` (25, 1 to 100: a command that exits 0 in more than this percent of `cmdTimeoutMs` is done with a `slow: "<alias text>" took N ms ...` note, shown by `distribute result`, the submit output and `distribute status` (newest note); the rule for owners: a tool must answer well under the timeout, one that is killed makes the node divergent), `cmdMaxInputBytes` (32768, body above it is refused before the run), `cmdMaxOutputBytes` (4096, more is killed and failed), `cmdIdempotent` (section 3).
 
 `leftAside` (list of machine names, default none): those machines are not probed, not counted in the reached set, not checked by the pre-check of `machine distribute`. They still fetch the commands they miss on contact and apply them on their own rules (a command they cannot run is recorded failed there). Meant for a machine that is not ready yet.
 

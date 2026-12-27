@@ -229,6 +229,9 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      failed.
                                      Timeout and size limits of the tool on this machine: cmdTimeoutMs (30000),
                                      cmdMaxInputBytes (32768), cmdMaxOutputBytes (4096) in log-settings.json.
+                                     cmdSlowPercent (25, 1 to 100): a command that succeeds in more than this percent
+                                     of cmdTimeoutMs is done with a "slow" note (in result and status): make the tool
+                                     faster before one exceeds the timeout, is killed and leaves the machine divergent.
                                      result <id>: the state of one command (exit 1 when failed).
                                      status: caught up or behind by n, and the divergent marker: the FIRST command that failed here (failed or
                                      unsupported, not refused) leaves this machine different from the others for good: no replay, no resync. Repair
