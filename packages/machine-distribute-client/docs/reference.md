@@ -1,0 +1,79 @@
+# Reference
+
+## `createMachine(options?)`
+
+| Option | Default | Meaning |
+|---|---|---|
+| `configDir` | `MACHINE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/machine`, else `~/.config/machine` | Where the daemon writes its port file and `health_token` |
+| `reconnectGraceMs` | `30000` | How long the daemon may be away during a call before `DaemonLostError` |
+| `reconnectPauseMs` | `1000` | Pause between two attempts to reach a daemon that is away |
+
+There is no option for the wait itself: the daemon holds each request and answers when the state changes, so the caller is woken by a push, not by a timer.
+
+## `distribute(command, options?)`
+
+`command` is the alias command text (`<@queue> push build.done`): 1 to 2048 printable ASCII characters. Put data in `stdin` (UTF-8 text), or send a reference (an id) in the text.
+
+| Option | Meaning |
+|---|---|
+| `stdin` | Body of the command |
+| `signal` | `AbortSignal`; see Abort |
+| `onProgress` | `({ phase, awaiting, reason? })`, called at each change reported by the daemon; no effect on the result. An exception thrown by it rejects the call |
+
+Resolves with:
+
+| Field | Meaning |
+|---|---|
+| `id` | The call; give it to `result(id)` |
+| `index` | Log slot, once decided |
+| `complete` | No machine is still awaited |
+| `machines[]` | One per enrolled machine, origin included, sorted by name |
+
+Per machine:
+
+| `state` | Meaning |
+|---|---|
+| `applied` | Exit 0 |
+| `refused` | The machine's tool refused (exit 10); `reason` is its first stderr line, at most 200 characters |
+| `failed` | Failed, timed out, not allowed there, unknown alias; see `code`, `exit`; `divergent` is set |
+| `pending-delivered-on-wake` | Asleep at submission; applies the command when it wakes; not awaited |
+| `unreachable` | Awake at submission, decided, no outcome (`no-answer`, `no-outcome-in-time`). Unknown whether it applied; a late outcome appears in `result(id)` |
+| `awaiting` | Only in `result(id)` of a call in progress |
+
+`code` is an opaque string (new values may appear); an unknown `state` of a newer daemon is reported as `failed`, never as `applied`. `divergent` marks a machine that failed this or an earlier command (`divergentSince` is the log index). The result is what each machine reports, not a proof.
+
+## `result(id)`
+
+One request, no wait. Rejects `NotDecidedError` for a call that was never decided, `DistributeRefusedError` (`unknown-await`) for an id this daemon does not know.
+
+## Abort
+
+Aborting rejects `AbortedError` at once. The command is not cancelled: nothing can be revoked from the log, so it may still be decided and applied; read `result(id)`. Aborted before the command is sent: nothing was submitted. Aborted while the daemon takes the command: it may have been submitted and the SDK has no id. The request in flight is left to end on its own (at most the daemon hold, 25 s by default).
+
+## Reconnect
+
+The daemon keeps each call (restart included), so the SDK re-asks `distributeWatch(id, revision)` after a lost connection, with a pause of `reconnectPauseMs`, until `reconnectGraceMs` has passed without an answer: then `DaemonLostError` with the id. `starting` answers count as away.
+
+## Versioning
+
+The SDK sends its protocol (`PROTOCOL`, SemVer, independent of the package version) in every request. At submit it checks the daemon's `protocol` and `accepts`: a daemon below the SDK major gives `DaemonTooOldError`, a daemon that does not accept the SDK gives `SdkTooOldError`. MINOR/PATCH changes add optional fields and codes, which are ignored or kept opaque. Details: `docs/distribute-protocol.md`.
+
+## Errors
+
+All extend `MachineDistributeError { code, message, fix, id? }`.
+
+| Class | `code` | Submitted? |
+|---|---|---|
+| `DaemonNotRunningError` | `daemon-not-running` | no |
+| `DaemonTooOldError` | `daemon-too-old` | no |
+| `SdkTooOldError` | `sdk-too-old` | no |
+| `NotAllowedError` | `not-allowed` | no |
+| `CommandTooLargeError`, `InvalidCommandError` | `command-too-large`, `invalid-command` | no |
+| `StartingError` | `starting` | no (on submit) |
+| `NotDecidedError` | `not-decided` | yes: outcome unknown |
+| `AbortedError` | `aborted` | maybe, see Abort |
+| `DaemonLostError` | `daemon-lost` | yes |
+| `DistributeRefusedError` | the daemon's code (`precheck-failed`, `submit-failed`, `unknown-await`, `too-many-watchers`, `invalid-request`, `daemon-auth`, `daemon-error`, ...) | see `id` |
+| `BadAnswerError` | `bad-answer` | see `id` |
+
+Fixes per error: [troubleshooting](troubleshooting.md).

@@ -1,0 +1,287 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { AbortedError, CommandTooLargeError, createMachine, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, type Progress } from './index.js';
+import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
+
+// The SDK against a fake daemon that speaks the protocol of docs/distribute-protocol.md over the real daemon-kit HTTP shape.
+
+const daemonInfo = { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0', watchHoldMs: 1000 };
+const m = (name: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: name, uuid: `u-${name}`, state, code: state === 'applied' ? 'ok' : state, divergent: false, ...extra });
+const watchAnswer = (revision: number, over: Record<string, unknown> = {}) => ({ ok: true, protocol: '1.0.0', id: 'p1', revision, phase: 'applying', final: false, complete: false, index: 4, machines: [m('alpha', 'applied'), m('beta', 'awaiting')], ...over });
+const finalAnswer = (revision: number, over: Record<string, unknown> = {}) => watchAnswer(revision, { phase: 'final', final: true, complete: true, machines: [m('alpha', 'applied'), m('beta', 'refused', { exit: 10, reason: 'not here' })], ...over });
+const submitOk = { ok: true, id: 'p1', daemon: daemonInfo };
+const refusal = (code: string, fix = `fix for ${code}`) => ({ ok: false, code, message: `message of ${code}`, fix });
+
+/** A daemon whose watch answers come from a script, one per request. */
+const scripted = (answers: unknown[], submit: Handler = () => submitOk): Record<string, Handler> => {
+  let i = 0;
+  return { distributeSubmit: submit, distributeWatch: () => answers[Math.min(i++, answers.length - 1)] };
+};
+
+let daemon: FakeDaemon | undefined;
+afterEach(async () => {
+  await daemon?.dispose();
+  daemon = undefined;
+});
+const start = async (handlers: Record<string, Handler>) => (daemon = await startFakeDaemon(handlers));
+const machine = (d: FakeDaemon, o: { reconnectGraceMs?: number; reconnectPauseMs?: number } = {}) => createMachine({ configDir: d.configDir, reconnectPauseMs: 10, ...o });
+/** Resolves once the daemon has received a watch request (the call is held there). Fails loudly instead of hanging. */
+async function untilWatching(d: FakeDaemon): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    if (d.requests.some((q) => q.command === 'distributeWatch')) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('the SDK never sent a distributeWatch request');
+}
+const failure = async (p: Promise<unknown>): Promise<MachineDistributeError> => {
+  try {
+    await p;
+  } catch (e) {
+    expect(e).toBeInstanceOf(MachineDistributeError);
+    return e as MachineDistributeError;
+  }
+  throw new Error('expected the call to reject');
+};
+
+describe('distribute', () => {
+  it('submits, then asks again with the last revision until final, and resolves with the result', async () => {
+    const d = await start(scripted([watchAnswer(1, { phase: 'deciding', index: undefined, machines: [], reason: 'waiting for a quorum' }), watchAnswer(2), finalAnswer(3)]));
+    const progress: Progress[] = [];
+    const r = await machine(d).distribute('<@queue> push build.done', { stdin: 'body', onProgress: (p) => progress.push(p) });
+
+    expect(d.requests.map((q) => q.command)).toEqual(['distributeSubmit', 'distributeWatch', 'distributeWatch', 'distributeWatch']);
+    expect(d.requests[0]?.payload).toEqual({ protocol: '1.0.0', text: '<@queue> push build.done', stdin: 'body' });
+    expect(d.requests.slice(1).map((q) => q.payload)).toEqual([
+      { protocol: '1.0.0', id: 'p1', revision: 0 },
+      { protocol: '1.0.0', id: 'p1', revision: 1 },
+      { protocol: '1.0.0', id: 'p1', revision: 2 },
+    ]);
+    expect(r).toMatchObject({ id: 'p1', index: 4, complete: true });
+    expect(r.machines.map((x) => [x.machine, x.state])).toEqual([['alpha', 'applied'], ['beta', 'refused']]);
+    expect(r.machines[1]).toMatchObject({ exit: 10, reason: 'not here', code: 'refused', divergent: false });
+    expect(progress).toEqual([
+      { phase: 'deciding', awaiting: [], reason: 'waiting for a quorum' },
+      { phase: 'applying', awaiting: ['beta'] },
+      { phase: 'final', awaiting: [] },
+    ]);
+  });
+
+  it('does not repeat onProgress for an answer whose revision did not move (the daemon hold elapsed)', async () => {
+    const d = await start(scripted([watchAnswer(1), watchAnswer(1), finalAnswer(2)]));
+    const progress: Progress[] = [];
+    await machine(d).distribute('<@queue> push x', { onProgress: (p) => progress.push(p) });
+    expect(progress.map((p) => p.phase)).toEqual(['applying', 'final']);
+  });
+
+  it('omits stdin from the request when none is given', async () => {
+    const d = await start(scripted([finalAnswer(1)]));
+    await machine(d).distribute('<@queue> push x');
+    expect(d.requests[0]?.payload).toEqual({ protocol: '1.0.0', text: '<@queue> push x' });
+  });
+
+  it('keeps an unknown machine state failed-like, never applied, and an unknown code opaque', async () => {
+    const d = await start(scripted([finalAnswer(1, { machines: [m('alpha', 'teleported', { code: 'brand-new' })] })]));
+    const r = await machine(d).distribute('<@queue> push x');
+    expect(r.machines[0]).toMatchObject({ state: 'failed', code: 'brand-new' });
+  });
+
+  it('accepts a held answer longer than the default 5 s request timeout of the daemon-kit client', async () => {
+    const d = await start({
+      distributeSubmit: () => submitOk,
+      distributeWatch: () => new Promise((resolve) => setTimeout(() => resolve(finalAnswer(1)), 5500)),
+    });
+    await expect(machine(d).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  }, 20_000);
+
+  it('ignores unknown fields of the answers (protocol MINOR)', async () => {
+    const d = await start(scripted([finalAnswer(1, { shiny: 1, machines: [m('alpha', 'applied', { extra: true })] })], () => ({ ...submitOk, daemon: { ...daemonInfo, more: 1 } })));
+    await expect(machine(d).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  });
+});
+
+describe('result(id)', () => {
+  it('reads the current state with one watch from revision 0, final or not', async () => {
+    const d = await start(scripted([watchAnswer(5)]));
+    const r = await machine(d).result('p1');
+    expect(d.requests.map((q) => q.command)).toEqual(['distributeWatch']);
+    expect(r).toMatchObject({ id: 'p1', complete: false });
+    expect(r.machines.map((x) => x.state)).toEqual(['applied', 'awaiting']);
+  });
+
+  it('rejects NotDecidedError for an undecided call', async () => {
+    const d = await start(scripted([{ ok: true, protocol: '1.0.0', id: 'p1', revision: 2, phase: 'not-decided', final: true, complete: false, machines: [], error: { code: 'not-decided', message: 'no quorum', fix: 'wait' } }]));
+    expect(await failure(machine(d).result('p1'))).toBeInstanceOf(NotDecidedError);
+  });
+});
+
+describe('typed errors', () => {
+  it('no daemon: DaemonNotRunningError names how to start it', async () => {
+    const e = await failure(createMachine({ configDir: 'C:/definitely/not/a/config/dir' }).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(DaemonNotRunningError);
+    expect(e.fix).toMatch(/machine startup enable/);
+    expect(e.fix).toMatch(/orch restart-job machine/);
+  });
+
+  it('a daemon that does not know distributeSubmit: DaemonTooOldError says machine cli update', async () => {
+    const d = await start({});
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(DaemonTooOldError);
+    expect(e.fix).toMatch(/machine cli update/);
+    expect(d.requests.map((q) => q.command)).toEqual(['distributeSubmit']);
+  });
+
+  it('a daemon whose protocol major is below the SDK: DaemonTooOldError, nothing is watched', async () => {
+    const d = await start(scripted([finalAnswer(1)], () => ({ ...submitOk, daemon: { ...daemonInfo, protocol: '0.9.0' } })));
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(DaemonTooOldError);
+    expect(e.fix).toMatch(/machine cli update/);
+  });
+
+  it('a daemon whose accepts excludes the SDK: SdkTooOldError names the package', async () => {
+    const d = await start(scripted([finalAnswer(1)], () => ({ ...submitOk, daemon: { ...daemonInfo, protocol: '2.0.0', accepts: '>=2.0.0 <3.0.0' } })));
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(SdkTooOldError);
+    expect(e.fix).toMatch(/@wadeck-app\/machine-distribute-client/);
+  });
+
+  it.each([
+    ['not-allowed', NotAllowedError],
+    ['command-too-large', CommandTooLargeError],
+    ['invalid-command', InvalidCommandError],
+    ['sdk-too-old', SdkTooOldError],
+    ['daemon-too-old', DaemonTooOldError],
+    ['starting', StartingError],
+    ['precheck-failed', DistributeRefusedError],
+    ['submit-failed', DistributeRefusedError],
+    ['invalid-request', DistributeRefusedError],
+    ['too-many-watchers', DistributeRefusedError],
+    ['brand-new-code', DistributeRefusedError],
+  ])('submit refused with %s rejects with its class and the daemon cause and fix', async (code, cls) => {
+    const d = await start({ distributeSubmit: () => refusal(code) });
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(cls);
+    expect(e.code).toBe(code);
+    expect(e.message).toContain(`message of ${code}`);
+    expect(e.fix).toContain(`fix for ${code}`);
+  });
+
+  it('a refused watch names the id (unknown-await)', async () => {
+    const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => refusal('unknown-await') });
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(DistributeRefusedError);
+    expect(e.id).toBe('p1');
+  });
+
+  it.each(['not-decided', 'failed'])('phase %s rejects NotDecidedError with the id: the outcome is unknown, do not resubmit blindly', async (phase) => {
+    const d = await start(scripted([{ ok: true, protocol: '1.0.0', id: 'p1', revision: 2, phase, final: true, complete: false, machines: [], error: { code: phase === 'failed' ? 'not-decided-after-attempts' : 'not-decided', message: 'no quorum reached', fix: 'check the other machines' } }]));
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e).toBeInstanceOf(NotDecidedError);
+    expect(e.id).toBe('p1');
+    expect(e.message).toContain('no quorum reached');
+    expect(e.fix).toMatch(/result\(.p1.\)/);
+    expect(e.fix).toMatch(/not resubmit|do not resubmit/i);
+  });
+
+  it('a malformed answer is a loud BadAnswer error', async () => {
+    const d = await start({ distributeSubmit: () => ({ nope: true }) });
+    const e = await failure(machine(d).distribute('<@queue> push x'));
+    expect(e.code).toBe('bad-answer');
+    expect(e.message).toMatch(/distributeSubmit/);
+  });
+});
+
+describe('abort', () => {
+  it('an already aborted signal sends nothing', async () => {
+    const d = await start(scripted([finalAnswer(1)]));
+    const ac = new AbortController();
+    ac.abort();
+    const e = await failure(machine(d).distribute('<@queue> push x', { signal: ac.signal }));
+    expect(e).toBeInstanceOf(AbortedError);
+    expect(e.message).toMatch(/nothing was submitted/);
+    expect(d.requests).toHaveLength(0);
+  });
+
+  it('aborting during the wait rejects at once with the id and says the command is NOT cancelled', async () => {
+    const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => new Promise(() => undefined) });
+    const ac = new AbortController();
+    const p = machine(d).distribute('<@queue> push x', { signal: ac.signal });
+    await untilWatching(d);
+    ac.abort();
+    const e = await failure(p);
+    expect(e).toBeInstanceOf(AbortedError);
+    expect(e.id).toBe('p1');
+    expect(e.message).toMatch(/NOT cancelled/);
+    expect(e.fix).toMatch(/result\(.p1.\)/);
+  });
+
+  it('aborting while the daemon takes the command says it may have been submitted', async () => {
+    const d = await start({ distributeSubmit: () => new Promise(() => undefined) });
+    const ac = new AbortController();
+    const p = machine(d).distribute('<@queue> push x', { signal: ac.signal });
+    setTimeout(() => ac.abort(), 100);
+    const e = await failure(p);
+    expect(e).toBeInstanceOf(AbortedError);
+    expect(e.id).toBeUndefined();
+    expect(e.message).toMatch(/may have been submitted/);
+  });
+
+  it('aborting during the pause of a reconnect rejects at once', async () => {
+    const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => new Promise(() => undefined) });
+    const ac = new AbortController();
+    const p = createMachine({ configDir: d.configDir, reconnectPauseMs: 60_000, reconnectGraceMs: 120_000 }).distribute('<@queue> push x', { signal: ac.signal });
+    // the first watch is the held request; the daemon dies, the SDK pauses before re-asking
+    await untilWatching(d);
+    await d.stop();
+    setTimeout(() => ac.abort(), 200);
+    expect(await failure(p)).toBeInstanceOf(AbortedError);
+  });
+});
+
+describe('reconnect', () => {
+  it('a daemon restart during the wait: the SDK re-asks with the same id and revision and resolves', async () => {
+    let entered: () => void = () => undefined;
+    const held = new Promise<void>((r) => (entered = r));
+    const d = await start({
+      distributeSubmit: () => submitOk,
+      distributeWatch: (payload) => {
+        const p = payload as { revision: number };
+        if (p.revision === 0) return watchAnswer(1);
+        entered();
+        return new Promise(() => undefined);
+      },
+    });
+    const p = machine(d, { reconnectGraceMs: 10_000 }).distribute('<@queue> push x');
+    await held;
+    await d.restart({ distributeWatch: (payload) => finalAnswer((payload as { revision: number }).revision + 1) });
+    await expect(p).resolves.toMatchObject({ id: 'p1', complete: true });
+    expect(d.requests.at(-1)?.payload).toEqual({ protocol: '1.0.0', id: 'p1', revision: 1 });
+  });
+
+  it('a daemon that stays away longer than the grace: DaemonLostError with the id and the way to read the result', async () => {
+    const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => new Promise(() => undefined) });
+    const p = machine(d, { reconnectGraceMs: 300 }).distribute('<@queue> push x');
+    await untilWatching(d);
+    await d.stop();
+    const e = await failure(p);
+    expect(e).toBeInstanceOf(DaemonLostError);
+    expect(e.id).toBe('p1');
+    expect(e.fix).toMatch(/result\(.p1.\)/);
+  });
+
+  it('"starting" during the wait is retried like a lost connection', async () => {
+    const d = await start(scripted([refusal('starting'), refusal('starting'), finalAnswer(1)]));
+    await expect(machine(d, { reconnectGraceMs: 10_000 }).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  });
+
+  it('the grace restarts after an answer: two short outages do not add up', async () => {
+    let calls = 0;
+    const d = await start({
+      distributeSubmit: () => submitOk,
+      distributeWatch: () => {
+        calls++;
+        if (calls === 1 || calls === 3) return refusal('starting');
+        return calls === 2 ? watchAnswer(calls) : finalAnswer(calls);
+      },
+    });
+    await expect(machine(d, { reconnectGraceMs: 1000 }).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  });
+});

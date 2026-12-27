@@ -1,0 +1,32 @@
+# @wadeck-app/machine-distribute-client
+
+Run a command on every machine of your machine network from Node and `await` it. The call resolves when every machine that was awake at submission has finished; it never polls and has no delay to set. Node >= 24, ESM and CommonJS.
+
+```ts
+import { createMachine } from '@wadeck-app/machine-distribute-client';
+
+const machine = createMachine();
+
+const result = await machine.distribute('<@queue> push build.done', { stdin: '{"ok":true}' });
+// { id, index, complete, machines: [{ machine: 'alpha', state: 'applied', code: 'ok', ... }, ...] }
+```
+
+It talks to the daemon of this machine (loopback HTTP, token of `<configDir>/health_token`), so the `machine` daemon must be running here. It adds no network listener and sends nothing to the relay.
+
+## What you get
+
+| Call | Result |
+|---|---|
+| `distribute(command, { stdin, signal, onProgress })` | `DistributeResult`, once every awake machine is `applied`, `refused`, `failed` or `unreachable`; sleeping machines are `pending-delivered-on-wake` and never block |
+| `result(id)` | the same result for an id, final or in progress; does not wait |
+
+A machine that refused, failed or did not answer is data in `machines[]`, not a rejection. The call rejects only when the command was not submitted or the wait itself broke; every rejection is a `MachineDistributeError` with `code`, `message`, `fix` and, once submitted, `id`.
+
+`unreachable` means "unknown", not "not applied": read `result(id)` later.
+
+## Documentation
+
+- [Reference](docs/reference.md): options, result, errors, reconnect, abort, versioning.
+- [Troubleshooting](docs/troubleshooting.md): every error, its cause and the fix.
+- [Protocol](../../docs/distribute-protocol.md) and [contract file](contract/distribute-protocol-1.json): the wire, for clients in other languages.
+- Design: `.claude/specs/2026-12-25_ordered-log/awaited-call.md`.
