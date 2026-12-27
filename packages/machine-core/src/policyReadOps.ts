@@ -25,7 +25,9 @@ export interface PolicyReadPageInput {
 export function buildPolicyReadPage(input: PolicyReadPageInput): PolicyReadAnswer {
   const retained = [...input.ops.retained].sort((a, b) => (a.body.id < b.body.id ? -1 : a.body.id > b.body.id ? 1 : 0));
   const total = retained.length;
-  if (input.cursor > total) throw new Error(`cursor ${input.cursor} is beyond the ${total} retained restrictions of this machine: ask for the first page again (cursor 0)`);
+  if (input.cursor > total) {
+    throw new Error(`cursor ${input.cursor} is beyond the ${total} retained restrictions of this machine: ask for the first page again (cursor 0)`);
+  }
   const { document, ...line } = input.line;
   const header = (page: SignedPolicyOp[], next?: number): PolicyReadData => ({
     id: input.id,
@@ -67,7 +69,9 @@ export interface PolicyReadUnusableInput {
 
 /** The answer of a target whose store cannot be used: version 0, no document, the floor, the cause and the fix, and (damaged) the reset token. */
 export function buildPolicyReadUnusable(input: PolicyReadUnusableInput, maxBytes: number): PolicyReadAnswer {
-  if (input.reset !== undefined && input.state !== 'damaged') throw new Error(`a reset token only comes with a damaged store (this one is ${input.state})`);
+  if (input.reset !== undefined && input.state !== 'damaged') {
+    throw new Error(`a reset token only comes with a damaged store (this one is ${input.state})`);
+  }
   return buildPolicyReadAnswer(
     {
       id: input.id,
@@ -102,7 +106,9 @@ export function verifyFetchedOps(pages: readonly PolicyReadAnswer[], ctx: Fetche
   const fail = (reason: FetchedOpsFailure, cause: string, fix: string): FetchedOps => ({ ok: false, reason, cause, fix, message: `${cause}: ${fix}` });
   const again = `read it again (machine admin policy refresh ${name}). Nothing was signed`;
   const first = pages[0];
-  if (first === undefined) return fail('ops-inconsistent', `no answer of ${name} to check`, 'retry. Nothing was signed');
+  if (first === undefined) {
+    return fail('ops-inconsistent', `no answer of ${name} to check`, 'retry. Nothing was signed');
+  }
   if (first.ops === undefined) {
     return fail('ops-inconsistent', `${name} did not send its restrictions (the answer is the one of a plain policy read)`, `update ${name} with \`machine cli update\` and ${again}`);
   }
@@ -119,24 +125,34 @@ export function verifyFetchedOps(pages: readonly PolicyReadAnswer[], ctx: Fetche
     if (ops === undefined || ops.state !== state || ops.gen !== first.ops.gen || ops.total !== first.ops.total || ops.opsLevel !== first.ops.opsLevel || page.version !== first.version || page.highestSeen !== first.highestSeen) {
       return fail('ops-inconsistent', `the policy of ${name} changed while it was read (page ${i + 1} does not match page 1)`, again);
     }
-    if (ops.cursor !== expected) return fail('ops-inconsistent', `the pages of ${name} are out of order (page ${i + 1} starts at ${ops.cursor}, expected ${expected})`, again);
+    if (ops.cursor !== expected) {
+      return fail('ops-inconsistent', `the pages of ${name} are out of order (page ${i + 1} starts at ${ops.cursor}, expected ${expected})`, again);
+    }
     const last = i === pages.length - 1;
-    if (last && ops.next !== undefined) return fail('ops-inconsistent', `the read of ${name} is incomplete (page ${i + 1} announces another page)`, again);
-    if (!last && ops.next !== ops.cursor + ops.retained.length) return fail('ops-inconsistent', `the pages of ${name} do not continue each other (page ${i + 1})`, again);
+    if (last && ops.next !== undefined) {
+      return fail('ops-inconsistent', `the read of ${name} is incomplete (page ${i + 1} announces another page)`, again);
+    }
+    if (!last && ops.next !== ops.cursor + ops.retained.length) {
+      return fail('ops-inconsistent', `the pages of ${name} do not continue each other (page ${i + 1})`, again);
+    }
     for (const op of ops.retained) {
       const verified = verifyPolicyOp(op, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid });
       const id = String((op as { body?: { id?: unknown } } | null)?.body?.id ?? '?');
       if (!verified.ok) {
         return fail('ops-invalid', `the restriction ${id} sent by ${name} does not verify (${verified.reason}: ${verified.message})`, `${name} holds a restriction that this admin key did not sign for it, or an altered one: compare \`machine admin key status\` on both machines. Nothing was signed`);
       }
-      if (seen.has(id) || id <= previous) return fail('ops-inconsistent', `${name} sent the restriction ${id} twice or out of order`, again);
+      if (seen.has(id) || id <= previous) {
+        return fail('ops-inconsistent', `${name} sent the restriction ${id} twice or out of order`, again);
+      }
       seen.add(id);
       previous = id;
       retained.push(op);
     }
     expected += ops.retained.length;
   }
-  if (expected !== first.ops.total) return fail('ops-inconsistent', `${name} announced ${first.ops.total} restrictions but ${expected} arrived`, again);
+  if (expected !== first.ops.total) {
+    return fail('ops-inconsistent', `${name} announced ${first.ops.total} restrictions but ${expected} arrived`, again);
+  }
   return { ok: true, state, opsLevel: first.ops.opsLevel, gen: first.ops.gen, retained };
 }
 

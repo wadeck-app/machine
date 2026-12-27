@@ -12,7 +12,9 @@ const FAILURE = { reason: 'unreachable', message: 'cannot reach thinkcentre: can
 
 const manifest = (text = 'flow status') => {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text }] }), 'sh');
-  if (!parsed.ok) throw new Error('invalid');
+  if (!parsed.ok) {
+    throw new Error('invalid');
+  }
   return parsed.manifest;
 };
 
@@ -40,7 +42,9 @@ function cachedAnswer(at: number, over: { withSet?: boolean } = {}): { at: numbe
     1_048_576,
   );
   const parsed = parseRequestsListAnswer(JSON.parse(JSON.stringify(wire)), 'a1b2c3d4-0000-4000-8000-000000000000');
-  if (!parsed.ok) throw new Error(parsed.message);
+  if (!parsed.ok) {
+    throw new Error(parsed.message);
+  }
   return { at, answer: parsed.answer };
 }
 

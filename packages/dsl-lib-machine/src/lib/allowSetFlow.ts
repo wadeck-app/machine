@@ -87,10 +87,18 @@ const named = (e: Pick<AllowSetEntry, 'index' | 'id' | 'text'>): string => `entr
  */
 export function entryLimits(entry: Pick<AllowSetEntry, 'index' | 'id' | 'text' | 'times' | 'for'>, lifetime: SetLifetime, now: number): EntryLimits {
   try {
-    if (lifetime.mode === 'chosen') return { ok: true, limits: parseLifetime(lifetime.flags, now), source: 'chosen' };
-    if (entry.times !== undefined) return { ok: true, limits: parseLifetime({ times: String(entry.times) }, now), source: 'hint' };
-    if (entry.for === 'permanent') return { ok: true, limits: undefined, source: 'hint' };
-    if (entry.for !== undefined) return { ok: true, limits: parseLifetime({ for: entry.for }, now), source: 'hint' };
+    if (lifetime.mode === 'chosen') {
+      return { ok: true, limits: parseLifetime(lifetime.flags, now), source: 'chosen' };
+    }
+    if (entry.times !== undefined) {
+      return { ok: true, limits: parseLifetime({ times: String(entry.times) }, now), source: 'hint' };
+    }
+    if (entry.for === 'permanent') {
+      return { ok: true, limits: undefined, source: 'hint' };
+    }
+    if (entry.for !== undefined) {
+      return { ok: true, limits: parseLifetime({ for: entry.for }, now), source: 'hint' };
+    }
   } catch (e) {
     return { ok: false, message: `${named(entry)}: the lifetime is not valid (${(e as Error).message}). Choose "Same for all" and a lifetime, or untick it. Nothing was signed` };
   }
@@ -139,10 +147,16 @@ export function aliasTicks(set: Pick<AllowSet, 'proposedAliases' | 'entries'>, t
   const signed = new Set<string>();
   const lockedBy = new Map<string, number[]>();
   for (const a of set.proposedAliases ?? []) {
-    if (!a.pickable) continue;
+    if (!a.pickable) {
+      continue;
+    }
     const by = a.usedBy.filter((i) => pickedIndexes.has(i));
-    if (by.length > 0) lockedBy.set(a.name, by);
-    if (by.length > 0 || explicit.has(a.name)) signed.add(a.name);
+    if (by.length > 0) {
+      lockedBy.set(a.name, by);
+    }
+    if (by.length > 0 || explicit.has(a.name)) {
+      signed.add(a.name);
+    }
   }
   return { signed, lockedBy };
 }
@@ -211,9 +225,14 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
       throw new Error(`${named(e)}: ${(err as Error).message}. Untick it, or ask the caller to fix its manifest. Nothing was signed`);
     }
     const limits = entryLimits(e, lifetime, now);
-    if (!limits.ok) throw new Error(limits.message);
-    if (limits.source === 'hint') fromHint += 1;
-    else chosen += 1;
+    if (!limits.ok) {
+      throw new Error(limits.message);
+    }
+    if (limits.source === 'hint') {
+      fromHint += 1;
+    } else {
+      chosen += 1;
+    }
     try {
       entries.push(entryOf(e.shell, e.text, undefined, limits.limits === undefined ? undefined : { ...limits.limits }, e.stdin, e.kind === 'typed', table));
     } catch (err) {
@@ -291,7 +310,9 @@ export interface ResolveAnswer {
 
 /** Restricting: no signature, no passphrase, but sensitive (the app-core PIN) like the Deny of a held request. `pinAsked`: the caller (the Deny form) asked it already. */
 export async function resolveSet(api: AllowApi, input: ResolveInput, options: { pinAsked?: boolean } = {}): Promise<ResolveAnswer> {
-  if (options.pinAsked !== true) await api.elevate();
+  if (options.pinAsked !== true) {
+    await api.elevate();
+  }
   const answer = await api.post('/allow-sets/resolve', {
     id: input.id,
     ...(input.machineRef === 'self' ? {} : { machine: input.machineRef }),
@@ -309,7 +330,9 @@ export type MarkOutcome = { status: 'none' } | { status: 'marked'; declined: num
 
 /** After the policy was delivered: marks the entries that were not ticked as declined. A failure here is an outcome, never a throw: the policy IS signed and stays signed. */
 export async function markDeclined(api: AllowApi, input: { id: string; machineRef: string; declined: number[] }): Promise<MarkOutcome> {
-  if (input.declined.length === 0) return { status: 'none' };
+  if (input.declined.length === 0) {
+    return { status: 'none' };
+  }
   try {
     await resolveSet(api, { id: input.id, machineRef: input.machineRef, declined: input.declined });
     return { status: 'marked', declined: input.declined };

@@ -31,7 +31,9 @@ const storeAt = (base: SignedPolicy | null, over: Partial<OpStore> = {}): OpStor
 const admit = (store: OpStore, op: unknown, over: Record<string, unknown> = {}) => admitOp(store, op, { ...ENV, ...over });
 const admitted = (store: OpStore, op: SignedPolicyOp): OpStore => {
   const r = admit(store, op);
-  if (r.status !== 'admitted') throw new Error(`not admitted: ${r.status} ${r.reason ?? ''} ${r.message}`);
+  if (r.status !== 'admitted') {
+    throw new Error(`not admitted: ${r.status} ${r.reason ?? ''} ${r.message}`);
+  }
   return r.store;
 };
 const install = (store: OpStore, p: SignedPolicy, over: Record<string, unknown> = {}) => applyPolicyToStore(store, p, { ...ENV, ...over });
@@ -190,7 +192,9 @@ describe('a whole policy against retained ops', () => {
     const store = admitted(storeAt(policy(5, [ex('uptime')])), removeUptime());
     const r = install(store, policy(6, [ex('uptime'), ex('ls')]));
     expect(r).toMatchObject({ ok: true, kind: 'installed' });
-    if (!r.ok) return;
+    if (!r.ok) {
+      return;
+    }
     expect(r.store).toMatchObject({ version: 6, highestSeen: 6 });
     expect(r.store.ops).toHaveLength(1);
     expect(r.effective.body.defaults.map((e) => e.command)).toEqual(['ls']);
@@ -204,7 +208,9 @@ describe('a whole policy against retained ops', () => {
     const reads = buildReads({ retained: [o] })!.reads;
     const r = install(store, policy(6, [ex('uptime')], { reads }));
     expect(r).toMatchObject({ ok: true });
-    if (!r.ok) return;
+    if (!r.ok) {
+      return;
+    }
     expect(r.store.ops).toEqual([]);
     expect(r.store.covered).toEqual([{ id: o.body.id, digest: policyOpDigest(o), until: o.body.notAfter + 30 }]);
     expect(r.dropped).toEqual([o.body.id]);
@@ -218,7 +224,9 @@ describe('a whole policy against retained ops', () => {
     const o2 = removeDf();
     const store = admitted(admitted(storeAt(policy(5, [ex('uptime'), ex('df')])), o1), o2);
     const r = install(store, policy(6, [ex('uptime'), ex('df')], { reads: buildReads({ retained: [o1] })!.reads }));
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.store.ops.map((o) => o.body.id)).toEqual([o2.body.id]);
     expect(r.effective.body.defaults.map((e) => e.command)).toEqual(['uptime']);
   });
@@ -285,7 +293,9 @@ describe('a whole policy against retained ops', () => {
     const o = signedOp([block('reboot')]);
     const store = admitted(storeAt(policy(5, [ex('reboot')])), o);
     const r = install(store, policy(6, [ex('reboot'), ex('ls')]));
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(asks(r.effective.body, 'reboot')).toMatchObject({ allowed: false, reason: 'deny-listed' });
     expect(asks(r.effective.body, 'ls')).toMatchObject({ allowed: true });
   });
@@ -303,7 +313,9 @@ describe('signed reset (2.3)', () => {
     const covered = [{ id: '8'.repeat(22), digest: 'd'.repeat(64), until: NOW + 99 }];
     const store = storeAt(null, { covered, highestSeen: 60, ops: [signedOp([rm('x')])] });
     const r = install(store, resetPolicy(), { reset: { pending, health: damaged } });
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.store).toMatchObject({ version: 58, highestSeen: 60, ops: [], covered, resetsConsumed: [TOKEN] });
     expect(r.store.base?.body.version).toBe(58);
   });
@@ -338,7 +350,9 @@ describe('signed reset (2.3)', () => {
   it('a re-sent reset after the commit is already installed (the store holds it as its base)', () => {
     const p = resetPolicy();
     const r1 = install(damagedStore, p, { reset: { pending, health: damaged } });
-    if (!r1.ok) throw new Error(r1.message);
+    if (!r1.ok) {
+      throw new Error(r1.message);
+    }
     expect(install(r1.store, p, { reset: { pending, health: { state: 'ok' } } })).toMatchObject({ ok: true, kind: 'already-installed' });
   });
 });

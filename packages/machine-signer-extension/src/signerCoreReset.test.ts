@@ -14,7 +14,9 @@ async function boot(initial?: unknown, kitIn?: Awaited<ReturnType<typeof fakeKey
   const kit = kitIn ?? (await fakeKeyKit());
   const clock = manualClock();
   const storage = memoryStorage();
-  if (initial !== undefined) storage.raw = structuredClone(initial);
+  if (initial !== undefined) {
+    storage.raw = structuredClone(initial);
+  }
   let n = 0;
   const make = () => createSignerCore({ clock, storage, unlockKey: kit.unlockKey, requestAttention: () => {}, extVersion: '0.1.0', newId: () => `req-${++n}` });
   return { kit, clock, storage, make, core: make() };

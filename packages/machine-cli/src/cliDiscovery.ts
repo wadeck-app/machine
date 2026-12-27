@@ -45,10 +45,14 @@ const listSkipped = (plan: InterfacePlan): string[] => plan.skipped.map((s) => `
 /** The status line of the running daemon, or undefined when no daemon answers. */
 async function daemonLine(ctx: CommandContext): Promise<{ line: string; document: unknown } | undefined> {
   const client = createDaemonClient({ configDir: ctx.configDir, commands: makeCommands(ctx.configDir, appVersion) }) as unknown as { isRunning(): Promise<boolean>; send(command: string): Promise<unknown> };
-  if (!(await client.isRunning())) return undefined;
+  if (!(await client.isRunning())) {
+    return undefined;
+  }
   try {
     const answer = (await client.send('discoveryStatus')) as { ok?: boolean; line?: string; message?: string };
-    if (answer.ok === true && answer.line !== undefined) return { line: answer.line, document: answer };
+    if (answer.ok === true && answer.line !== undefined) {
+      return { line: answer.line, document: answer };
+    }
     return { line: `[warn] the daemon could not tell its discovery state (${answer.message ?? 'no answer'})`, document: answer };
   } catch (e) {
     return { line: `[warn] the daemon could not tell its discovery state (${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': it is older than this CLI, run `machine cli update` and restart it' : ''})`, document: undefined };
@@ -58,10 +62,16 @@ async function daemonLine(ctx: CommandContext): Promise<{ line: string; document
 export async function runDiscovery(ctx: CommandContext): Promise<number> {
   const { rest, fail, emit, configDir, out } = ctx;
   const sub = rest[0] ?? 'view';
-  if (!['view', 'enable', 'disable', 'scan'].includes(sub)) return usageFail(ctx, problem(`unknown discovery command "${sub}".`, 'machine discovery --help', `use one of ${SUBS}`));
-  if (rest.length > 1) return usageFail(ctx, arityProblem(`discovery ${sub}`, '', undefined, rest[1], 'see `machine discovery --help`'));
+  if (!['view', 'enable', 'disable', 'scan'].includes(sub)) {
+    return usageFail(ctx, problem(`unknown discovery command "${sub}".`, 'machine discovery --help', `use one of ${SUBS}`));
+  }
+  if (rest.length > 1) {
+    return usageFail(ctx, arityProblem(`discovery ${sub}`, '', undefined, rest[1], 'see `machine discovery --help`'));
+  }
 
-  if (sub === 'scan') return runScan(ctx);
+  if (sub === 'scan') {
+    return runScan(ctx);
+  }
 
   if (sub === 'disable') {
     writeDiscoveryMode(configDir, 'off');
@@ -78,8 +88,12 @@ export async function runDiscovery(ctx: CommandContext): Promise<number> {
   const { plan, platform } = await planFor(ctx, mode);
   if (sub === 'enable') {
     writeDiscoveryMode(configDir, 'on');
-    if (plan.active.length === 0) out.warn('no interface is usable now: discovery stays on and starts when one is up');
-    if (platform !== 'win32') out.detail('discovery: network category not detectable on this OS: the interfaces above are information only, a hotel or office network is not recognised');
+    if (plan.active.length === 0) {
+      out.warn('no interface is usable now: discovery stays on and starts when one is up');
+    }
+    if (platform !== 'win32') {
+      out.detail('discovery: network category not detectable on this OS: the interfaces above are information only, a hotel or office network is not recognised');
+    }
     emit(
       { mode: 'on', active: plan.active.map((a) => ({ name: a.name, address: a.address })), skipped: plan.skipped, platform },
       `[ok] discovery is on: UDP ${DISCOVERY_PORT}, the daemon applies it within 2 s\n` +
@@ -136,7 +150,9 @@ async function runScan(ctx: CommandContext): Promise<number> {
       (notAnswered.length > 0 ? `did not answer: ${notAnswered.join(', ')}\n` : '') +
       'keys are announced by the machines themselves, not verified\n',
   );
-  if (notAnswered.length > 0) out.detail('discovery scan: a peer that did not answer has discovery off or blocked, is asleep, or is on another network');
+  if (notAnswered.length > 0) {
+    out.detail('discovery scan: a peer that did not answer has discovery off or blocked, is asleep, or is on another network');
+  }
   return EXIT.ok;
 }
 

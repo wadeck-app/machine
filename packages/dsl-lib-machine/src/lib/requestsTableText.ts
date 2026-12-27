@@ -41,16 +41,24 @@ export function setsDoneResult(outcomes: BatchSetOutcome[]): { tone: 'success' |
 /** What the empty table says: everything hidden, nothing waiting (the refused are behind a filter), or no match. */
 export function emptyTableText(input: { rows: number; hiddenCount: number; stateFilter: string; query: string; shown: number; emptyMessage: string }): string {
   const { rows, hiddenCount, stateFilter, query, shown, emptyMessage } = input;
-  if (rows === 0 && hiddenCount > 0) return `Every refused request is hidden (${hiddenCount}): Show hidden brings them back`;
-  if (rows === 0) return emptyMessage;
-  if (stateFilter === 'waiting' && query === '' && shown === 0) return `Nothing is waiting. ${rows} refused ${rows === 1 ? 'is' : 'are'} behind the Refused filter.`;
+  if (rows === 0 && hiddenCount > 0) {
+    return `Every refused request is hidden (${hiddenCount}): Show hidden brings them back`;
+  }
+  if (rows === 0) {
+    return emptyMessage;
+  }
+  if (stateFilter === 'waiting' && query === '' && shown === 0) {
+    return `Nothing is waiting. ${rows} refused ${rows === 1 ? 'is' : 'are'} behind the Refused filter.`;
+  }
   return 'No request matches the filters';
 }
 
 /** The rows of a batch Allow: the held requests and the refused ones (those under a synthetic id); a set is a separate list. */
 export function batchItemsOf(list: TableRow[], allow: Capability | undefined): BatchAllowItem[] {
   return list.flatMap((r): BatchAllowItem[] => {
-    if (r.src.kind === 'held') return [{ row: r.src.row, machine: machineOfRow(r.src.row, allow), machineRef: refOfRow(r.src.row) }];
+    if (r.src.kind === 'held') {
+      return [{ row: r.src.row, machine: machineOfRow(r.src.row, allow), machineRef: refOfRow(r.src.row) }];
+    }
     if (r.src.kind === 'refused') {
       const p = r.src.row;
       return [{ row: { id: `${REFUSED_ID}${r.key}`, shell: p.shell, command: p.command, countText: p.countText, peer: p.peer, ...(p.renewal !== undefined ? { renewal: p.renewal } : {}), ...(p.inputDecl !== undefined ? { inputDecl: p.inputDecl } : {}) }, machine: r.src.group.allow.machine, machineRef: r.src.group.machine.uuid }];

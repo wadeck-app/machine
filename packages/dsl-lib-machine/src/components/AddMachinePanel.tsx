@@ -100,7 +100,9 @@ export function AddMachinePanel({ api, pollMs = DEFAULT_POLL_MS }: AddMachinePan
             api={backend}
             onClose={() => setReview(undefined)}
             onProgress={(progress) => {
-              if (progress?.approved === true) setDecision({ kind: 'approved', text: `${review.name} was approved. It finishes on the new machine once its security code is confirmed there.` });
+              if (progress?.approved === true) {
+                setDecision({ kind: 'approved', text: `${review.name} was approved. It finishes on the new machine once its security code is confirmed there.` });
+              }
             }}
             onRunning={setRunning}
           />

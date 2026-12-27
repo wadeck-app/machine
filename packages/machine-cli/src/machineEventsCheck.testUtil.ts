@@ -4,7 +4,9 @@ import { machineEventDeclarations, type MachineEvent } from '@wadeck-app/machine
 /** Ties a payload really produced by the code to the declaration sent to the queue: same names, no field missing or added, same JSON types. */
 export function expectDeclaredPayload(event: MachineEvent): void {
   const declaration = machineEventDeclarations.find((d) => d.name === event.name);
-  if (declaration === undefined) throw new Error(`${event.name} is not in machineEventDeclarations: declare it (packages/machine-core/src/machineEvents.ts)`);
+  if (declaration === undefined) {
+    throw new Error(`${event.name} is not in machineEventDeclarations: declare it (packages/machine-core/src/machineEvents.ts)`);
+  }
   const properties = (declaration.schema as { properties: Record<string, { type: string | string[] }> }).properties;
   const payload = event.payload as unknown as Record<string, unknown>;
   expect(Object.keys(payload).sort(), `${event.name}: payload fields vs declared schema`).toEqual(Object.keys(properties).sort());

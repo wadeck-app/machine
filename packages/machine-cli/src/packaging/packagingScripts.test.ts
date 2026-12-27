@@ -57,7 +57,9 @@ describe('generate-dist-package.mjs', () => {
     // shell: true because npm is npm.cmd on Windows; the arguments are fixed.
     const dir = join(root, 'out', 'machine-cli-dist');
     const r = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: dir, encoding: 'utf8', shell: true });
-    if (r.status !== 0) throw new Error(`npm pack --dry-run failed in ${dir}: ${r.stderr}${r.stdout}`);
+    if (r.status !== 0) {
+      throw new Error(`npm pack --dry-run failed in ${dir}: ${r.stderr}${r.stdout}`);
+    }
     const parsed = JSON.parse(r.stdout) as Array<{ files: Array<{ path: string }> }>;
     const files = (parsed[0] as { files: Array<{ path: string }> }).files.map((f) => f.path.replaceAll('\\', '/')).sort();
     // README.md is packed by npm whatever `files` says: it is the package page.

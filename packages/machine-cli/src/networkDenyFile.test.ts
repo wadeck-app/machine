@@ -146,7 +146,9 @@ describe('the other readers of the installed policy see the deny file too (a bas
     await ok(a, ['policy', 'install', signed]);
     expect(existsSync(join(a, 'policy-deny.json'))).toBe(true);
     const context = allowContext(a, { machine: 'desktop' }, now());
-    if (!context.ok) throw new Error(context.message);
+    if (!context.ok) {
+      throw new Error(context.message);
+    }
     expect(context.current?.body.version).toBe(1);
     expect(context.current?.body.deny).toEqual(DENY);
   });

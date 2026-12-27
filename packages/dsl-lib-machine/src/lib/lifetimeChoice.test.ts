@@ -58,11 +58,15 @@ describe('lifetimeInput: the choice as the CLI flags', () => {
   it('the resulting limits are exactly what the core parser gives for the same flags', () => {
     for (const c of [choice({ kind: 'once' }), choice({ kind: '15m' }), choice({ kind: '1d' }), choice({ kind: 'custom', customKind: 'calls', customText: '7' }), choice({ kind: 'custom', customKind: 'duration', customText: '3h' })]) {
       const r = lifetimeInput(c);
-      if (!r.ok) throw new Error(r.message);
+      if (!r.ok) {
+        throw new Error(r.message);
+      }
       expect(r.limits(NOW)).toEqual(coreParseLifetime(r.flags, NOW));
     }
     const permanent = lifetimeInput(choice({ kind: 'permanent' }));
-    if (!permanent.ok) throw new Error(permanent.message);
+    if (!permanent.ok) {
+      throw new Error(permanent.message);
+    }
     expect(permanent.limits(NOW)).toBeUndefined();
   });
 });

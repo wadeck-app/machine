@@ -66,19 +66,30 @@ export function generateDistPackage(options: GenerateOptions): { warnings: strin
   if (existsSync(options.outDir)) {
     throw new Error(`${options.outDir} already exists: delete it first, generated folders are never merged`);
   }
-  if (!existsSync(options.shimPath)) throw new Error(`shim ${options.shimPath} not found: it ships at packages/machine-cli/ci/templates/bin-machine.cjs`);
-  if (!existsSync(options.readmePath)) throw new Error(`readme ${options.readmePath} not found: the package page is the README.md at the repository root`);
+  if (!existsSync(options.shimPath)) {
+    throw new Error(`shim ${options.shimPath} not found: it ships at packages/machine-cli/ci/templates/bin-machine.cjs`);
+  }
+  if (!existsSync(options.readmePath)) {
+    throw new Error(`readme ${options.readmePath} not found: the package page is the README.md at the repository root`);
+  }
   const bundle = join(options.bundleDir, 'machine.cjs');
-  if (!existsSync(bundle)) throw new Error(`${bundle} not found: run npm run bundle (BUNDLE_VERSION=<version> node packages/machine-cli/scripts/bundle.mjs --out ${bundle})`);
+  if (!existsSync(bundle)) {
+    throw new Error(`${bundle} not found: run npm run bundle (BUNDLE_VERSION=<version> node packages/machine-cli/scripts/bundle.mjs --out ${bundle})`);
+  }
 
   // Validate everything before the first write: a failure leaves no half generated output.
   const files = ['machine.cjs'];
   const updater = join(options.bundleDir, 'machine-updater.cjs');
-  if (existsSync(updater)) files.push('machine-updater.cjs');
-  else missing(options.strict, warnings, `${updater} not found: the updater entry is not built; without it \`machine cli update\` cannot work`);
+  if (existsSync(updater)) {
+    files.push('machine-updater.cjs');
+  } else {
+    missing(options.strict, warnings, `${updater} not found: the updater entry is not built; without it \`machine cli update\` cannot work`);
+  }
   const appModule = join(options.bundleDir, 'app-module');
   if (existsSync(appModule)) {
-    if (!existsSync(join(appModule, 'manifest.json'))) throw new Error(`${join(appModule, 'manifest.json')} not found: the app-module build is incomplete (rebuild app-module-machine)`);
+    if (!existsSync(join(appModule, 'manifest.json'))) {
+      throw new Error(`${join(appModule, 'manifest.json')} not found: the app-module build is incomplete (rebuild app-module-machine)`);
+    }
     files.push('app-module');
   } else {
     missing(options.strict, warnings, `${appModule} not found: the app-module is not copied into the bundle folder yet (npm run bundle:all)`);
@@ -96,6 +107,8 @@ export function generateDistPackage(options: GenerateOptions): { warnings: strin
 }
 
 function missing(strict: boolean, warnings: string[], message: string): void {
-  if (strict) throw new Error(`${message} (strict mode; pass --no-strict only for a local build)`);
+  if (strict) {
+    throw new Error(`${message} (strict mode; pass --no-strict only for a local build)`);
+  }
   warnings.push(message);
 }

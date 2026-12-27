@@ -18,7 +18,9 @@ beforeEach(async () => {
   c = join(root, 'c');
   mkdirSync(c);
   const init = await cliRaw(c, ['init', '--name', 'newbox']);
-  if (init.code !== 0) throw new Error(init.err);
+  if (init.code !== 0) {
+    throw new Error(init.err);
+  }
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

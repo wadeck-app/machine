@@ -295,7 +295,9 @@ function* guarded<T>(reason: ActivityReadError['reason'], inner: Generator<T>): 
 
 /** Every line of the audit log newest first: the active file, then the archives newest first (lazy: a file is opened when the reader reaches it). */
 export function* auditLinesNewestFirst(auditFile: string, onBytes: (n: number) => void, options: ReadOptions = {}): Generator<string> {
-  if (existsSync(auditFile)) yield* reverseLines(auditFile, onBytes, options);
+  if (existsSync(auditFile)) {
+    yield* reverseLines(auditFile, onBytes, options);
+  }
   const { archives } = listArchives(auditLayout(auditFile));
   for (let i = archives.length - 1; i >= 0; i--) yield* reverseLines((archives[i] as ArchiveInfo).path, onBytes, options);
 }
@@ -345,18 +347,24 @@ export function openActivityLogs(configDir: string, cache: CountCache, auditFile
     }
     let received: Tally = { rows: 0, damaged: 0 };
     try {
-      if (auditPresent) received = countLogFile(cache, auditFile, 'audit', (n) => { bytes.cache += n; }, notes, options);
+      if (auditPresent) {
+        received = countLogFile(cache, auditFile, 'audit', (n) => { bytes.cache += n; }, notes, options);
+      }
       // ROT-10: an archive never changes, its rows are in its sidecar; a missing or unreadable sidecar is recounted from the archive and said.
       for (const archive of archives) {
         // Deleted after the listing (the daemon prunes archives past the retention): the end of the history, it counts for nothing.
-        if (!existsSync(archive.path)) continue;
+        if (!existsSync(archive.path)) {
+          continue;
+        }
         const sidecar = readSidecar(archive);
         let t: Tally;
         if (sidecar !== undefined) {
           t = { rows: sidecar.rows, damaged: sidecar.damaged };
         } else {
           const note = `the sidecar ${archive.path}.meta.json of the audit archive ${archive.name} is missing or unreadable: its entries were recounted from the archive`;
-          if (!notes.includes(note)) notes.push(note);
+          if (!notes.includes(note)) {
+            notes.push(note);
+          }
           t = countLogFile(cache, archive.path, 'audit', (n) => { bytes.cache += n; }, notes, options);
         }
         received = { rows: received.rows + t.rows, damaged: received.damaged + t.damaged };

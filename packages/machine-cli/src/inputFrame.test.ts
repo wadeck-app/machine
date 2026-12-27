@@ -35,7 +35,9 @@ async function target(run: (o: RunOptions) => Promise<RunResult>) {
     peers: {},
   };
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(body, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now, targetUuid: B });
-  if (!applied.ok) throw new Error(applied.message);
+  if (!applied.ok) {
+    throw new Error(applied.message);
+  }
   const listener = await startPeerListener(
     {
       self: { uuid: B, name: 'b', createdAt: '', identity: b },

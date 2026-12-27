@@ -70,23 +70,35 @@ export class Proposer {
     const refusals: Refusal[] = [];
     let highest: Ballot | undefined;
     for (const [to, r] of replies) {
-      if (r === undefined) continue;
-      if (r.kind === 'decided') {
-        const learned = this.checkDecided(slot, r.certificate, r.value, set);
-        if (learned !== undefined) return learned;
+      if (r === undefined) {
         continue;
       }
-      if (r.kind === 'refuse') refusals.push(r);
-      else if (r.kind === 'nack') highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
-      else if (r.slot === slot && r.by === to && compareBallots(r.ballot, ballot) === 0 && (r.accepted === undefined || r.accepted.value.index === slot)) promised.set(to, r.accepted === undefined ? {} : { accepted: r.accepted });
+      if (r.kind === 'decided') {
+        const learned = this.checkDecided(slot, r.certificate, r.value, set);
+        if (learned !== undefined) {
+          return learned;
+        }
+        continue;
+      }
+      if (r.kind === 'refuse') {
+        refusals.push(r);
+      } else if (r.kind === 'nack') {
+        highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
+      } else if (r.slot === slot && r.by === to && compareBallots(r.ballot, ballot) === 0 && (r.accepted === undefined || r.accepted.value.index === slot)) {
+        promised.set(to, r.accepted === undefined ? {} : { accepted: r.accepted });
+      }
     }
     const needed = majority(set.length);
     if (promised.size >= needed) {
       let best: { ballot: Ballot; value: SlotValue } | undefined;
-      for (const p of promised.values()) if (p.accepted !== undefined && (best === undefined || compareBallots(p.accepted.ballot, best.ballot) > 0)) best = p.accepted;
+      for (const p of promised.values()) if (p.accepted !== undefined && (best === undefined || compareBallots(p.accepted.ballot, best.ballot) > 0)) {
+        best = p.accepted;
+      }
       return { kind: 'ready', ballot, value: best === undefined ? own : best.value, adopted: best !== undefined };
     }
-    if (highest !== undefined) return { kind: 'nacked', ballot, highest };
+    if (highest !== undefined) {
+      return { kind: 'nacked', ballot, highest };
+    }
     return this.noQuorum(slot, 'prepare', needed, set, [...promised.keys()], refusals);
   }
 
@@ -100,17 +112,29 @@ export class Proposer {
     const refusals: Refusal[] = [];
     let highest: Ballot | undefined;
     for (const [to, r] of replies) {
-      if (r === undefined) continue;
+      if (r === undefined) {
+        continue;
+      }
       if (r.kind === 'decided') {
         const learned = this.checkDecided(slot, r.certificate, r.value, set);
-        if (learned !== undefined) return learned;
-      } else if (r.kind === 'refuse') refusals.push(r);
-      else if (r.kind === 'nack') highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
-      else if (r.accepted.body.by === to && verifyAccepted(r.accepted, this.deps.resolveKey)) accepteds.push(r.accepted);
+        if (learned !== undefined) {
+          return learned;
+        }
+      } else if (r.kind === 'refuse') {
+        refusals.push(r);
+      } else if (r.kind === 'nack') {
+        highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
+      } else if (r.accepted.body.by === to && verifyAccepted(r.accepted, this.deps.resolveKey)) {
+        accepteds.push(r.accepted);
+      }
     }
     const built = buildCertificate({ slot, ballot, valueHash: hash, accepteds, votingSet: set, resolveKey: this.deps.resolveKey });
-    if (built.ok) return { kind: 'decided', certificate: built.certificate, value };
-    if (highest !== undefined) return { kind: 'nacked', ballot, highest };
+    if (built.ok) {
+      return { kind: 'decided', certificate: built.certificate, value };
+    }
+    if (highest !== undefined) {
+      return { kind: 'nacked', ballot, highest };
+    }
     const good = accepteds.filter((a) => a.body.slot === slot && a.body.valueHash === hash && compareBallots(a.body.ballot, ballot) === 0).map((a) => a.body.by);
     return this.noQuorum(slot, 'accept', majority(set.length), set, good, refusals);
   }

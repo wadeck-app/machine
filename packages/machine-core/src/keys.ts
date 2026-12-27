@@ -15,16 +15,24 @@ const SPKI_ED25519_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 export function generateSigningKeyPair(): SigningKeyPair {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const jwk = publicKey.export({ format: 'jwk' });
-  if (typeof jwk.x !== 'string') throw new Error('generateSigningKeyPair: the runtime returned no raw public key');
+  if (typeof jwk.x !== 'string') {
+    throw new Error('generateSigningKeyPair: the runtime returned no raw public key');
+  }
   return { publicKey: jwk.x, privateKeyPkcs8: new Uint8Array(privateKey.export({ format: 'der', type: 'pkcs8' })) };
 }
 
 /** Decodes unpadded base64url and refuses any other spelling of the same bytes (padding, stray characters, non-zero trailing bits). */
 export function decodeBase64urlStrict(text: unknown, expectedBytes: number, label: string): Buffer {
-  if (typeof text !== 'string') throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got a ${typeof text})`);
+  if (typeof text !== 'string') {
+    throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got a ${typeof text})`);
+  }
   const bytes = Buffer.from(text, 'base64url');
-  if (bytes.length !== expectedBytes) throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got ${bytes.length} bytes)`);
-  if (bytes.toString('base64url') !== text) throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url; this string is not the canonical encoding`);
+  if (bytes.length !== expectedBytes) {
+    throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got ${bytes.length} bytes)`);
+  }
+  if (bytes.toString('base64url') !== text) {
+    throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url; this string is not the canonical encoding`);
+  }
   return bytes;
 }
 
@@ -59,7 +67,9 @@ export function verifyBytes(publicKey: string, data: Uint8Array, signature: stri
     const raw = rawPublicKeyBytes(publicKey);
     const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, raw]), format: 'der', type: 'spki' });
     const sig = Buffer.from(signature, 'base64url');
-    if (sig.length !== 64) return false;
+    if (sig.length !== 64) {
+      return false;
+    }
     return verify(null, data, key, sig);
   } catch {
     return false;

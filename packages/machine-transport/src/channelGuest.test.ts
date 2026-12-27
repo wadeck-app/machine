@@ -75,8 +75,12 @@ async function start(
       : {
           onUnknownPeer: (info: { peerPublicKey: string; remoteAddress: string }): GuestAdmission | { refused: string } | undefined => {
             h.asked.push(info);
-            if (mode === 'closed') return undefined;
-            if (mode === 'refused') return { refused: 'introduction window: slot taken' };
+            if (mode === 'closed') {
+              return undefined;
+            }
+            if (mode === 'refused') {
+              return { refused: 'introduction window: slot taken' };
+            }
             return {
               pairSecret: secret,
               maxFrameBytes: options.guestMaxFrameBytes ?? 4096,
@@ -107,7 +111,9 @@ async function start(
 async function until(condition: () => boolean, label: string): Promise<void> {
   const deadline = Date.now() + 5000;
   while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
     await new Promise((r) => setTimeout(r, 10));
   }
 }

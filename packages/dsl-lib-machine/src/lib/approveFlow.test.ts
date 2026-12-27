@@ -88,16 +88,24 @@ function stubApi(answers: { post?: Record<string, unknown | Error>; get?: Record
     async get(path: string) {
       sent.push({ method: 'GET', path });
       const answer = answers.get?.[path] ?? (path === '/admin-key' ? { ok: true, file: keyFile } : undefined);
-      if (answer instanceof Error) throw answer;
-      if (answer === undefined) throw new Error(`no stub for GET ${path}`);
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      if (answer === undefined) {
+        throw new Error(`no stub for GET ${path}`);
+      }
       return answer;
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       const answer = answers.post?.[path] ?? (path.endsWith('/approve') ? { ok: true, id: 'cand-1', message: 'approved' } : { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [DELIVERED_SERVER, INBOX_LAPTOP], retry: `machine admin resend ${CANDIDATE.uuid}` });
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       return answer;
     },
   };
@@ -257,7 +265,9 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
       expect(aliasDocs.map((d) => d.body.to)).toEqual([CANDIDATE.uuid]);
       const opened = verifyInboxDocument(aliasDocs[0], { adminPublicKey: admin.publicKey, selfUuid: CANDIDATE.uuid, now: NOW, identityPrivateKeyPkcs8: CANDIDATE.identity.privateKeyPkcs8 });
       expect(opened).toMatchObject({ ok: true, kind: 'aliases' });
-      if (!opened.ok || opened.kind !== 'aliases') throw new Error('not an aliases document');
+      if (!opened.ok || opened.kind !== 'aliases') {
+        throw new Error('not an aliases document');
+      }
       expect(opened.aliases).toEqual(list);
       expect(JSON.stringify(api.sent)).not.toContain(PASSPHRASE);
     });

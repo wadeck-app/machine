@@ -28,21 +28,33 @@ const unusable = (file: string, why: string): DistributeSettingsError =>
 export function readDistributeSettings(configDir: string): DistributeSettings {
   const file = distributeSettingsFile(configDir);
   const settings: DistributeSettings = { waitSeconds: DEFAULT_DISTRIBUTE_WAIT_SECONDS, pollMillis: DEFAULT_DISTRIBUTE_POLL_MILLIS };
-  if (!existsSync(file)) return settings;
+  if (!existsSync(file)) {
+    return settings;
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unusable(file, 'not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw unusable(file, 'not an object');
+  }
   const o = raw as Record<string, unknown>;
-  for (const key of Object.keys(o)) if (!['v', 'waitSeconds', 'pollMillis'].includes(key)) throw unusable(file, `unknown field "${key}"`);
-  if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
+  for (const key of Object.keys(o)) if (!['v', 'waitSeconds', 'pollMillis'].includes(key)) {
+    throw unusable(file, `unknown field "${key}"`);
+  }
+  if (o['v'] !== 1) {
+    throw unusable(file, 'field "v" must be 1');
+  }
   const whole = (key: string, min: number, max: number): number | undefined => {
     const v = o[key];
-    if (v === undefined) return undefined;
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw unusable(file, `field "${key}" must be a whole number from ${min} to ${max}`);
+    if (v === undefined) {
+      return undefined;
+    }
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
+      throw unusable(file, `field "${key}" must be a whole number from ${min} to ${max}`);
+    }
     return v;
   };
   settings.waitSeconds = whole('waitSeconds', 0, MAX_DISTRIBUTE_WAIT_SECONDS) ?? settings.waitSeconds;

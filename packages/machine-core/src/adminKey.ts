@@ -44,8 +44,12 @@ export function checkPassphrase(passphrase: string, fix = 'type a longer one, or
   if (chars.length < PASSPHRASE_MIN_LENGTH) {
     return { ok: false, message: `the passphrase must be at least ${PASSPHRASE_MIN_LENGTH} characters (${PASSPHRASE_RECOMMENDED_LENGTH} or more is recommended): ${fix}` };
   }
-  if (new Set(chars).size < MIN_DISTINCT) return { ok: false, message: `the passphrase uses too few different characters (at least ${MIN_DISTINCT} are required)` };
-  if (/^[0-9\s-]+$/.test(chars.join(''))) return { ok: false, message: 'the passphrase must not be digits only' };
+  if (new Set(chars).size < MIN_DISTINCT) {
+    return { ok: false, message: `the passphrase uses too few different characters (at least ${MIN_DISTINCT} are required)` };
+  }
+  if (/^[0-9\s-]+$/.test(chars.join(''))) {
+    return { ok: false, message: 'the passphrase must not be digits only' };
+  }
   return { ok: true };
 }
 
@@ -55,9 +59,15 @@ export function checkPassphrase(passphrase: string, fix = 'type a longer one, or
  */
 export function checkHint(hint: string, passphrase?: string): PassphraseCheck {
   // A hint of only spaces would be dropped by the trim at encryption: refused, never silently ignored.
-  if (hint.trim().length === 0) return { ok: false, message: 'the hint is empty (only spaces): give a text that helps you remember the passphrase, or leave the hint out' };
-  if (Array.from(hint).length > HINT_MAX_LENGTH) return { ok: false, message: `the hint must be at most ${HINT_MAX_LENGTH} characters` };
-  if (!/^[ -~]*$/.test(hint)) return { ok: false, message: 'the hint must be printable ASCII (letters, digits, punctuation, spaces)' };
+  if (hint.trim().length === 0) {
+    return { ok: false, message: 'the hint is empty (only spaces): give a text that helps you remember the passphrase, or leave the hint out' };
+  }
+  if (Array.from(hint).length > HINT_MAX_LENGTH) {
+    return { ok: false, message: `the hint must be at most ${HINT_MAX_LENGTH} characters` };
+  }
+  if (!/^[ -~]*$/.test(hint)) {
+    return { ok: false, message: 'the hint must be printable ASCII (letters, digits, punctuation, spaces)' };
+  }
   // Without the passphrase (an early check of --hint) only the rules that do not depend on it are applied.
   if (passphrase !== undefined && hint.normalize('NFKC').toLowerCase().includes(passphrase.normalize('NFKC').toLowerCase())) {
     return { ok: false, message: 'the hint contains the passphrase itself: it is stored in clear and shown at every unlock, so it must only help you remember the passphrase, never reveal it' };
@@ -72,7 +82,9 @@ export function checkHint(hint: string, passphrase?: string): PassphraseCheck {
  */
 export function adminKeyHint(envelope: AdminKeyEnvelope): string | undefined {
   const hint = (envelope as { hint?: unknown }).hint;
-  if (hint === undefined) return undefined;
+  if (hint === undefined) {
+    return undefined;
+  }
   if (typeof hint !== 'string' || hint.length === 0 || Array.from(hint).length > HINT_MAX_LENGTH || !/^[ -~]+$/.test(hint) || hint.trim().length === 0) {
     throw new Error('admin key file: the hint is malformed (it must be 1 to 80 printable ASCII characters); restore the file from another machine');
   }
@@ -82,7 +94,9 @@ export function adminKeyHint(envelope: AdminKeyEnvelope): string | undefined {
 /** A warning (never a refusal) for a valid passphrase shorter than the recommended length; undefined when it is long enough. */
 export function passphraseAdvice(passphrase: string): string | undefined {
   const length = charsOf(passphrase).length;
-  if (length >= PASSPHRASE_RECOMMENDED_LENGTH) return undefined;
+  if (length >= PASSPHRASE_RECOMMENDED_LENGTH) {
+    return undefined;
+  }
   return `this passphrase has ${length} characters, the minimum is ${PASSPHRASE_MIN_LENGTH} and ${PASSPHRASE_RECOMMENDED_LENGTH} or more is recommended: an encrypted copy of the admin key is on every machine, so anyone who steals one of them can try to guess it offline; a longer phrase is stronger`;
 }
 
@@ -92,7 +106,9 @@ export function generatePassphrase(): string {
     let out = '';
     for (let i = 0; i < 20; i++) out += ALPHABET[randomInt(32)];
     const candidate = `${out.slice(0, 4)}-${out.slice(4, 8)}-${out.slice(8, 12)}-${out.slice(12, 16)}-${out.slice(16, 20)}`;
-    if (checkPassphrase(candidate).ok) return candidate;
+    if (checkPassphrase(candidate).ok) {
+      return candidate;
+    }
   }
   throw new Error('admin key: could not generate a passphrase that passes the strength check; the rules in checkPassphrase are inconsistent with the generator');
 }
@@ -109,15 +125,21 @@ function deriveKey(passphrase: string, salt: Buffer, iterations: number): Buffer
 
 export function encryptAdminKey(keyPair: SigningKeyPair, passphrase: string, options: { iterations?: number; hint?: string } = {}): AdminKeyEnvelope {
   const check = checkPassphrase(passphrase);
-  if (!check.ok) throw new Error(`admin key: ${check.message}`);
+  if (!check.ok) {
+    throw new Error(`admin key: ${check.message}`);
+  }
   // A hint of only spaces is refused by checkHint below, never silently dropped.
   const hint = options.hint === undefined ? undefined : options.hint.trim();
   if (hint !== undefined) {
     const hintCheck = checkHint(hint, passphrase);
-    if (!hintCheck.ok) throw new Error(`admin key: ${hintCheck.message}`);
+    if (!hintCheck.ok) {
+      throw new Error(`admin key: ${hintCheck.message}`);
+    }
   }
   const iterations = options.iterations ?? DEFAULT_ITERATIONS;
-  if (iterations < MIN_ITERATIONS) throw new Error(`admin key: iterations must be at least ${MIN_ITERATIONS}`);
+  if (iterations < MIN_ITERATIONS) {
+    throw new Error(`admin key: iterations must be at least ${MIN_ITERATIONS}`);
+  }
   const salt = randomBytes(16);
   const iv = randomBytes(12);
   const head: Omit<AdminKeyEnvelope, 'ciphertext'> = {
@@ -149,7 +171,9 @@ export function decryptAdminKey(envelope: AdminKeyEnvelope, passphrase: string, 
     return decryptEnvelope(envelope, passphrase);
   } catch (e) {
     const message = (e as Error).message;
-    if (label === 'admin key file' || !message.startsWith('admin key file')) throw e;
+    if (label === 'admin key file' || !message.startsWith('admin key file')) {
+      throw e;
+    }
     throw new Error(`${label}${message.slice('admin key file'.length)}`);
   }
 }
@@ -168,7 +192,9 @@ export function assertEnvelopeHeader(envelope: AdminKeyEnvelope): { salt: Buffer
   if ((version === 2) !== (hint !== undefined)) {
     throw new Error(version === 2 ? 'admin key file: version 2 without a hint, the file is damaged; restore it from another machine' : 'admin key file: a version 1 file cannot carry a hint, the file is damaged; restore it from another machine');
   }
-  if (envelope.kdf?.name !== 'pbkdf2-sha256' || envelope.cipher?.name !== 'aes-256-gcm') throw new Error('admin key file: unknown kdf or cipher; update machine');
+  if (envelope.kdf?.name !== 'pbkdf2-sha256' || envelope.cipher?.name !== 'aes-256-gcm') {
+    throw new Error('admin key file: unknown kdf or cipher; update machine');
+  }
   const { iterations } = envelope.kdf;
   if (!Number.isSafeInteger(iterations) || iterations < MIN_ITERATIONS) {
     throw new Error(`admin key file: kdf iterations ${String(iterations)} are below the minimum ${MIN_ITERATIONS}; the file was weakened or damaged`);
@@ -184,9 +210,13 @@ export function assertEnvelopeHeader(envelope: AdminKeyEnvelope): { salt: Buffer
 
 function decryptEnvelope(envelope: AdminKeyEnvelope, passphrase: string): SigningKeyPair {
   const { salt, iv, iterations } = assertEnvelopeHeader(envelope);
-  if (typeof envelope.ciphertext !== 'string') throw new Error('admin key file: ciphertext is missing or malformed; restore the file from another machine');
+  if (typeof envelope.ciphertext !== 'string') {
+    throw new Error('admin key file: ciphertext is missing or malformed; restore the file from another machine');
+  }
   const raw = Buffer.from(envelope.ciphertext, 'base64url');
-  if (raw.length < 17) throw new Error(WRONG_OR_DAMAGED);
+  if (raw.length < 17) {
+    throw new Error(WRONG_OR_DAMAGED);
+  }
   const decipher = createDecipheriv('aes-256-gcm', deriveKey(passphrase, salt, iterations), iv);
   decipher.setAAD(aad(envelope));
   decipher.setAuthTag(raw.subarray(raw.length - 16));
@@ -194,7 +224,9 @@ function decryptEnvelope(envelope: AdminKeyEnvelope, passphrase: string): Signin
   try {
     plain = Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]);
     const publicKey = createPublicKey(createPrivateKey({ key: plain, format: 'der', type: 'pkcs8' })).export({ format: 'jwk' }).x;
-    if (publicKey !== envelope.publicKey) throw new Error('public key mismatch');
+    if (publicKey !== envelope.publicKey) {
+      throw new Error('public key mismatch');
+    }
     return { publicKey: envelope.publicKey, privateKeyPkcs8: new Uint8Array(plain) };
   } catch {
     throw new Error(WRONG_OR_DAMAGED);

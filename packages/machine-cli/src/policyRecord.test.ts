@@ -198,8 +198,11 @@ describe('a record written by the old code (signed, never confirmed)', () => {
     writeFileSync(policyRecordFile(a, uuid), `${JSON.stringify(signed, null, 2)}\n`);
     // A REAL chained line ({ seq, prev, entry, hash }), as the audit log writes it.
     rmSync(join(a, 'audit.log'), { force: true });
-    if (delivery !== undefined) new FileAuditLog(join(a, 'audit.log'), { onNotice: () => undefined }).write({ ts: '2026-12-23T10:00:00.000Z', event: 'admin-policy-signed', via: 'cli', target: uuid, targetName: 'laptop', version, baseVersion: version - 1, added: 1, removed: 0, delivery });
-    else rmSync(join(a, 'audit.log'), { force: true });
+    if (delivery !== undefined) {
+      new FileAuditLog(join(a, 'audit.log'), { onNotice: () => undefined }).write({ ts: '2026-12-23T10:00:00.000Z', event: 'admin-policy-signed', via: 'cli', target: uuid, targetName: 'laptop', version, baseVersion: version - 1, added: 1, removed: 0, delivery });
+    } else {
+      rmSync(join(a, 'audit.log'), { force: true });
+    }
   }
   const pk = (): string => readAdminPin(a).adminPublicKey;
 

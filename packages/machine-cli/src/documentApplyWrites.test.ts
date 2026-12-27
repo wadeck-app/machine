@@ -22,7 +22,9 @@ const put = (text: string, over: Partial<OpItem> = {}): OpItem => ({ list: 'defa
 function machine(base: PolicyEntry[] | null = [entry('a')], policyOver: Parameters<StoreFixture['policy']>[2] = {}) {
   const fx = makeStoreFixture();
   dirs.push(fx);
-  if (base !== null) installPolicy(fx.dir, fx.policy(1, base, policyOver), { now: NOW });
+  if (base !== null) {
+    installPolicy(fx.dir, fx.policy(1, base, policyOver), { now: NOW });
+  }
   let installed = 0;
   const applier = (now = NOW): DocumentApplier => createDocumentApplier({ configDir: fx.dir, self: readMachine(fx.dir), now: () => now, onInstalled: () => void installed++ });
   const send = (items: OpItem[], at = NOW, now = at, id?: string) => applier(now)(fx.document('policy-op', fx.op(items, { now: at, ...(id === undefined ? {} : { id }) }), { now }));

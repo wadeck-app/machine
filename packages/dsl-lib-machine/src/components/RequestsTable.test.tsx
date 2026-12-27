@@ -95,7 +95,9 @@ beforeEach(() => {
       return { ok: true };
     }
     if (url === 'POST /api/modules/machine/dismiss-notice') {
-      if (dismissFails !== undefined) throw new Error(dismissFails);
+      if (dismissFails !== undefined) {
+        throw new Error(dismissFails);
+      }
       return { ok: true, removed: 1 };
     }
     if (url.startsWith('GET /api/modules/machine/allow/')) {

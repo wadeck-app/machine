@@ -80,12 +80,16 @@ export class FakeStoreFs implements StoreFs {
   }
   read(path: string): string {
     const id = this.entries.get(path);
-    if (id === undefined) throw errno('ENOENT', path);
+    if (id === undefined) {
+      throw errno('ENOENT', path);
+    }
     return (this.inodes.get(id) as Inode).content;
   }
   nlink(path: string): number {
     const id = this.entries.get(path);
-    if (id === undefined) throw errno('ENOENT', path);
+    if (id === undefined) {
+      throw errno('ENOENT', path);
+    }
     return (this.inodes.get(id) as Inode).nlink;
   }
   names(dir: string): string[] {
@@ -93,7 +97,9 @@ export class FakeStoreFs implements StoreFs {
   }
   setMtime(path: string, ms: number): void {
     const id = this.entries.get(path);
-    if (id === undefined) throw errno('ENOENT', path);
+    if (id === undefined) {
+      throw errno('ENOENT', path);
+    }
     (this.inodes.get(id) as Inode).mtimeMs = ms;
   }
   /** Power cut: only what was durable remains (entries of directories never synced are lost; file data was flushed by `createFileSynced`). */
@@ -127,7 +133,9 @@ export class FakeStoreFs implements StoreFs {
   }
   createFileSynced(path: string, content: string): void {
     this.enter('createFileSynced', path);
-    if (this.entries.has(path)) throw errno('EEXIST', path);
+    if (this.entries.has(path)) {
+      throw errno('EEXIST', path);
+    }
     this.entries.set(path, this.newInode(content));
   }
   writeFileAtomic(path: string, content: string): void {
@@ -138,31 +146,47 @@ export class FakeStoreFs implements StoreFs {
   }
   link(existing: string, target: string): void {
     this.enter('link', target);
-    if (!this.hardLinks) throw errno(this.unsupportedCode, `link ${target}`);
+    if (!this.hardLinks) {
+      throw errno(this.unsupportedCode, `link ${target}`);
+    }
     const id = this.entries.get(existing);
-    if (id === undefined) throw errno('ENOENT', existing);
-    if (this.entries.has(target)) throw errno('EEXIST', target);
+    if (id === undefined) {
+      throw errno('ENOENT', existing);
+    }
+    if (this.entries.has(target)) {
+      throw errno('EEXIST', target);
+    }
     this.entries.set(target, id);
     (this.inodes.get(id) as Inode).nlink++;
   }
   unlink(path: string): void {
     this.enter('unlink', path);
     const id = this.entries.get(path);
-    if (id === undefined) throw errno('ENOENT', path);
+    if (id === undefined) {
+      throw errno('ENOENT', path);
+    }
     this.entries.delete(path);
     (this.inodes.get(id) as Inode).nlink--;
   }
   mtimeMs(path: string): number {
     this.enter('mtimeMs', path);
     const id = this.entries.get(path);
-    if (id === undefined) throw errno('ENOENT', path);
+    if (id === undefined) {
+      throw errno('ENOENT', path);
+    }
     return (this.inodes.get(id) as Inode).mtimeMs;
   }
   syncDir(dir: string): 'synced' | 'skipped' {
     this.enter('syncDir', dir);
-    if (this.platform === 'win32') return 'skipped';
-    for (const p of [...this.durable.keys()]) if (dirOf(p) === dir) this.durable.delete(p);
-    for (const [p, id] of this.entries) if (dirOf(p) === dir) this.durable.set(p, id);
+    if (this.platform === 'win32') {
+      return 'skipped';
+    }
+    for (const p of [...this.durable.keys()]) if (dirOf(p) === dir) {
+      this.durable.delete(p);
+    }
+    for (const [p, id] of this.entries) if (dirOf(p) === dir) {
+      this.durable.set(p, id);
+    }
     return 'synced';
   }
 

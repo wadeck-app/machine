@@ -33,17 +33,23 @@ function fakeFs(initial: Record<string, string> = {}): Fake {
     exists: (p) => files.has(p),
     read: (p) => {
       const v = files.get(p);
-      if (v === undefined) throw new Error(`ENOENT ${p}`);
+      if (v === undefined) {
+        throw new Error(`ENOENT ${p}`);
+      }
       return v;
     },
     writeAtomic: (p, content, mode) => {
-      if (fake.failWrites) throw new Error(fake.failWrites);
+      if (fake.failWrites) {
+        throw new Error(fake.failWrites);
+      }
       files.set(p, content);
       fake.writes.push({ path: p, mode });
     },
     rename: (from, to) => {
       const v = files.get(from);
-      if (v === undefined) throw new Error(`ENOENT ${from}`);
+      if (v === undefined) {
+        throw new Error(`ENOENT ${from}`);
+      }
       files.delete(from);
       files.set(to, v);
       fake.renames.push([from, to]);
@@ -98,7 +104,9 @@ describe('openCarryStore: first start and persistence', () => {
     const { options, logs } = opts(fs);
     const r = openCarryStore(options);
     expect(r.status).toBe('ready');
-    if (r.status !== 'ready') return;
+    if (r.status !== 'ready') {
+      return;
+    }
     expect(r.store.count()).toBe(0);
     r.flush();
     expect(fs.writes).toEqual([]);
@@ -109,7 +117,9 @@ describe('openCarryStore: first start and persistence', () => {
     const fs = fakeFs();
     const { options, timer } = opts(fs);
     const r = openCarryStore(options);
-    if (r.status !== 'ready') throw new Error('not ready');
+    if (r.status !== 'ready') {
+      throw new Error('not ready');
+    }
     for (let i = 1; i <= 5; i++) {
       r.store.put(doc(i), ctx);
       r.save();
@@ -129,7 +139,9 @@ describe('openCarryStore: first start and persistence', () => {
     const fs = fakeFs();
     const { options, timer } = opts(fs);
     const r = openCarryStore(options);
-    if (r.status !== 'ready') throw new Error('not ready');
+    if (r.status !== 'ready') {
+      throw new Error('not ready');
+    }
     r.store.put(doc(1), ctx);
     r.save();
     r.flush();
@@ -140,12 +152,16 @@ describe('openCarryStore: first start and persistence', () => {
   it('what was saved is held again after a restart', () => {
     const fs = fakeFs();
     const first = openCarryStore(opts(fs).options);
-    if (first.status !== 'ready') throw new Error('not ready');
+    if (first.status !== 'ready') {
+      throw new Error('not ready');
+    }
     first.store.put(doc(1), ctx);
     first.save();
     first.flush();
     const second = openCarryStore(opts(fs).options);
-    if (second.status !== 'ready') throw new Error('not ready');
+    if (second.status !== 'ready') {
+      throw new Error('not ready');
+    }
     expect(second.store.has(documentId('file:1'))).toBe(true);
   });
 
@@ -153,7 +169,9 @@ describe('openCarryStore: first start and persistence', () => {
     const fs = fakeFs();
     const { options, logs } = opts(fs);
     const r = openCarryStore(options);
-    if (r.status !== 'ready') throw new Error('not ready');
+    if (r.status !== 'ready') {
+      throw new Error('not ready');
+    }
     r.store.put(doc(1), ctx);
     r.save();
     fs.failWrites = 'EACCES: permission denied';
@@ -203,7 +221,9 @@ describe('openCarryStore: a file that cannot be trusted', () => {
     const warn = logs.find((l) => l.startsWith('[warn]')) as string;
     expect(warn).toMatch(/carry\.json\.bad/);
     expect(warn).toMatch(/machine admin resend/);
-    if (r.status === 'ready') expect(r.store.count()).toBe(0);
+    if (r.status === 'ready') {
+      expect(r.store.count()).toBe(0);
+    }
   });
 
   it('a file that cannot even be moved aside is a loud failure naming both paths, never an empty store that would overwrite it', () => {
@@ -220,7 +240,9 @@ describe('openCarryStore: a file that cannot be trusted', () => {
     const fs = fakeFs({ [FILE]: snapshotOf([doc(1), tampered]) });
     const { options, logs } = opts(fs);
     const r = openCarryStore(options);
-    if (r.status !== 'ready') throw new Error('not ready');
+    if (r.status !== 'ready') {
+      throw new Error('not ready');
+    }
     expect(r.store.count()).toBe(1);
     expect(r.report).toMatchObject({ documents: 1, dropped: 1 });
     const warn = logs.find((l) => l.startsWith('[warn]')) as string;
@@ -235,7 +257,9 @@ describe('openCarryStore: a file that cannot be trusted', () => {
     const fs = fakeFs({ [FILE]: snapshotOf([doc(1), doc(2, { expiresAt: NOW - 1000 })]) });
     const { options, logs } = opts(fs);
     const r = openCarryStore(options);
-    if (r.status !== 'ready') throw new Error('not ready');
+    if (r.status !== 'ready') {
+      throw new Error('not ready');
+    }
     expect(r.store.count()).toBe(1);
     expect(logs.filter((l) => l.startsWith('[warn]'))).toEqual([]);
     expect(logs.join('\n')).toMatch(/expired \(1\)/);

@@ -37,16 +37,24 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
   const { args, rest, io, configDir, fail, emit, out } = ctx;
   const epochSeconds = () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const detail = 'usage: machine requests <machine> [--limit <n>] | machine requests --all [--limit <n>] (asks the peers, admin machine only; `machine requests` alone reads this machine)';
-  if (rest.length > 1) return usageFail(ctx, arityProblem('requests', rest[0] as string, undefined, rest[1], detail));
-  if (rest.length === 1 && args.all === true) return usageFail(ctx, problem('a machine and --all cannot be combined.', 'machine requests --all', detail));
+  if (rest.length > 1) {
+    return usageFail(ctx, arityProblem('requests', rest[0] as string, undefined, rest[1], detail));
+  }
+  if (rest.length === 1 && args.all === true) {
+    return usageFail(ctx, problem('a machine and --all cannot be combined.', 'machine requests --all', detail));
+  }
   if (args.history === true || args.since !== undefined || args.event !== undefined || args.peer !== undefined) {
     return usageFail(ctx, problem('--history, --since, --event and --peer are local only.', 'machine requests --history', 'the history of a machine is its own audit log: run `machine requests --history` on that machine (the remote view lists the pending requests only)'));
   }
-  if (args.all === true && args.address !== undefined) return usageFail(ctx, problem('--address names the address of ONE machine: it cannot be used with --all.', `machine requests <machine> --address ${args.address}`));
+  if (args.all === true && args.address !== undefined) {
+    return usageFail(ctx, problem('--address names the address of ONE machine: it cannot be used with --all.', `machine requests <machine> --address ${args.address}`));
+  }
   let limit = REQUESTS_LIST_MAX_GROUPS;
   if (args.limit !== undefined) {
     const n = Number(args.limit);
-    if (!/^\d+$/.test(args.limit) || n < 1 || n > REQUESTS_LIST_MAX_GROUPS) return usageFail(ctx, problem(`--limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_GROUPS} for a remote list, got "${args.limit}".`, `machine requests ${rest[0] ?? '--all'} --limit 20`));
+    if (!/^\d+$/.test(args.limit) || n < 1 || n > REQUESTS_LIST_MAX_GROUPS) {
+      return usageFail(ctx, problem(`--limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_GROUPS} for a remote list, got "${args.limit}".`, `machine requests ${rest[0] ?? '--all'} --limit 20`));
+    }
     limit = n;
   }
 
@@ -64,10 +72,14 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
       const peer = network.directory.find(m.uuid);
       return peer === undefined ? [] : [{ self, peer }];
     });
-    if (peers.length === 0) return fail('this machine has no trusted peer to ask: see `machine list`');
+    if (peers.length === 0) {
+      return fail('this machine has no trusted peer to ask: see `machine list`');
+    }
   } else {
     const trusted = resolveTrustedPeer(ctx, rest[0] as string, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.requests);
-    if ('exit' in trusted) return trusted.exit;
+    if ('exit' in trusted) {
+      return trusted.exit;
+    }
     peers = [trusted];
   }
 
@@ -86,7 +98,9 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
       outcome.answer = asked.answer;
     } else {
       outcome.error = asked.error;
-      if (asked.reason !== undefined) outcome.reason = asked.reason;
+      if (asked.reason !== undefined) {
+        outcome.reason = asked.reason;
+      }
     }
   }
   const signable = outcomes.filter((o) => !o.ok && haveAdminKey && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'));
@@ -103,7 +117,9 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
         outcome.ok = true;
         outcome.answer = asked.answer;
         delete outcome.error;
-      } else outcome.error = asked.error;
+      } else {
+        outcome.error = asked.error;
+      }
     }
   } else if (!haveAdminKey && outcomes.some((o) => !o.ok && (o.reason === 'not-a-recipient' || o.reason === 'peer-too-old'))) {
     // Said once, with the way out: this machine cannot sign the list itself.
@@ -121,8 +137,12 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     }
     const a = o.answer;
     // The times of a held request are the clock of the target: shifted onto this machine's clock like the ages below, so the time left is right on both.
-    if (!a.chain.ok) io.stderr(`[warn] the audit log of ${o.name} is broken at line ${a.chain.line}: what follows is not listed. Keep a copy of it on that machine for the investigation, then move it away (\`machine requests\` there says more)\n`);
-    if (text.length > 0) text.push('');
+    if (!a.chain.ok) {
+      io.stderr(`[warn] the audit log of ${o.name} is broken at line ${a.chain.line}: what follows is not listed. Keep a copy of it on that machine for the investigation, then move it away (\`machine requests\` there says more)\n`);
+    }
+    if (text.length > 0) {
+      text.push('');
+    }
     text.push(...pendingText({ machine: { name: o.name, policyMode: a.policyMode }, adminKeyHere: true, full: args.full === true, summary: { waiting: a.waiting.map((w) => ({ ...w, since: w.since + (now - a.now), deadline: w.deadline + (now - a.now) })), pending: a.pending, pendingTotal: a.pendingTotal, allowedNow: a.allowedNow }, logPresent: true, now, where: o.name }));
     text.push(...allowSetsSection(ctx, o.name, o.uuid, a, now));
     // The clock of the peer is not the one used for the ages: a large gap is worth a line.
@@ -149,10 +169,14 @@ async function askPeer(ctx: CommandContext, trusted: TrustedPeer, ask: (session:
   const { peer } = trusted;
   const asked = await withPeerSession(ctx, trusted, async (session) => {
     const result = await ask(session);
-    if (!result.ok) return { ok: false as const, error: `${result.reason}: ${result.message}`, reason: result.reason };
+    if (!result.ok) {
+      return { ok: false as const, error: `${result.reason}: ${result.message}`, reason: result.reason };
+    }
     // Which notice-recipients list this peer holds, kept for `machine admin notify-to --list`; a record that cannot be written is a warning, never a failure.
     const recordProblem = confirmFromAnswer(configDir, peer.peerId, result.answer, epochSeconds());
-    if (recordProblem !== undefined) io.stderr(`[warn] ${recordProblem}\n`);
+    if (recordProblem !== undefined) {
+      io.stderr(`[warn] ${recordProblem}\n`);
+    }
     // The allow list mode the peer reports: remembered so that the commands that sign a policy for it can refuse a peer in mode local BEFORE the passphrase (MACH-168 (b)).
     try {
       recordPeerMode(configDir, peer.peerId, result.answer.policyMode, epochSeconds());
@@ -172,9 +196,13 @@ export async function withPeerSession<T>(ctx: CommandContext, trusted: TrustedPe
   const { peer } = trusted;
   try {
     const read = connectionOf(ctx, peer);
-    if (!read.ok) return { ok: false, error: 'its connection settings are unreadable (reported above)' };
+    if (!read.ok) {
+      return { ok: false, error: 'its connection settings are unreadable (reported above)' };
+    }
     const wake = wakeSettingsFor(ctx, peer, read.connection);
-    if (!wake.ok) return { ok: false, error: `${wake.message} Fix: ${wake.fix}` };
+    if (!wake.ok) {
+      return { ok: false, error: `${wake.message} Fix: ${wake.fix}` };
+    }
     const sinks = stderrSinks(ctx);
     const target = await targetFor(ctx, peer, read.connection, sinks.warn);
     const { connected } = await connectWithWake(makeWakeEnv(ctx, trusted, { requestedBy: 'run', sinks, pinned: pinnedOf(read.connection) }), target, wake.settings);
@@ -201,7 +229,9 @@ function allowSetsSection(ctx: CommandContext, name: string, uuid: string, answe
     io.stderr(`[warn] ${name} could not read its allow sets: ${answer.setsError}\n`);
   }
   const sets = shiftedSets(answer, now);
-  if (sets.length === 0) return [];
+  if (sets.length === 0) {
+    return [];
+  }
   let current: PolicyBody | undefined;
   try {
     current = readPolicyRecord(configDir, uuid, readAdminPin(configDir).adminPublicKey)?.body;
@@ -214,7 +244,9 @@ function allowSetsSection(ctx: CommandContext, name: string, uuid: string, answe
 /** The block itself, for the sets of a peer (read over the channel) or of this machine (read from its store). `current`: the policy the statuses are computed against. */
 export function allowSetsLines(ctx: CommandContext, name: string, current: PolicyBody | undefined, sets: AdminSetView[], total: number, now: number, policyMode?: 'admin' | 'local'): string[] {
   const { io } = ctx;
-  if (sets.length === 0) return [];
+  if (sets.length === 0) {
+    return [];
+  }
   if (total > sets.length) {
     io.stderr(`[warn] ${name} holds ${total} sets that wait but only ${sets.length} are shown: decide these, then list again\n`);
   }
@@ -224,6 +256,8 @@ export function allowSetsLines(ctx: CommandContext, name: string, current: Polic
     const aliasRows = planSetAliases(view.entries, view.aliases, current);
     return nothingLeft(plan, aliasRows) ? [] : [setBlockLines({ machine: name, view, plan, now, aliasRows, ...(policyMode === undefined ? {} : { policyMode }) })];
   });
-  if (blocks.length === 0) return [];
+  if (blocks.length === 0) {
+    return [];
+  }
   return ['', `ALLOW SETS on ${name} (${blocks.length} waiting): a caller asked for a whole set of commands in one request`, ...blocks.flatMap((b) => ['', ...b])];
 }

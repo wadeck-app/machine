@@ -15,8 +15,12 @@ const DEFERRED_REASONS = /^(store-[a-z-]+|not-yet-valid|rate-limited)$/;
 
 /** The class of a refusal reason sent by a peer (`deliver-ack` refusal reason or `carry-stored` refused reason). Anything not known as temporary is a content refusal. */
 export function classifyCarryRefusal(reason: string): CarryRefusalClass {
-  if (reason === 'waiting-predecessor') return 'waiting';
-  if (DEFERRED_REASONS.test(reason)) return 'deferred';
+  if (reason === 'waiting-predecessor') {
+    return 'waiting';
+  }
+  if (DEFERRED_REASONS.test(reason)) {
+    return 'deferred';
+  }
   return 'content';
 }
 
@@ -46,7 +50,9 @@ export class CarryBackoff {
     this.entries.set(key, { until, failures, cls });
     while (this.entries.size > MAX_ENTRIES) {
       const oldest = this.entries.keys().next();
-      if (oldest.done) break;
+      if (oldest.done) {
+        break;
+      }
       this.entries.delete(oldest.value);
     }
     return { delayMs, retryAt: until };
@@ -65,7 +71,9 @@ export class CarryBackoff {
   /** Another document reached `peer`: the ones that waited for a predecessor may be offered again now. Content and deferred entries stay. */
   releaseWaiting(peer: string): void {
     const prefix = `${peer}\u0000`;
-    for (const [key, e] of this.entries) if (e.cls === 'waiting' && key.startsWith(prefix)) this.entries.delete(key);
+    for (const [key, e] of this.entries) if (e.cls === 'waiting' && key.startsWith(prefix)) {
+      this.entries.delete(key);
+    }
   }
 
   size(): number {

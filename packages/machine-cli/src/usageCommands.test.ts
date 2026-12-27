@@ -29,7 +29,9 @@ function expectUsage(lines: string[], cause: string, fix: string): void {
   expect(lines[0]).toBe(`[fail] ${cause}`);
   expect(lines[1]).toBe(`Fix: ${fix}`);
   expect(lines.length, lines.join('\n')).toBeLessThanOrEqual(3);
-  if (lines.length === 3) expect(lines[2]).toMatch(/^Details: .+/);
+  if (lines.length === 3) {
+    expect(lines[2]).toMatch(/^Details: .+/);
+  }
   expect(lines.join('\n')).not.toMatch(/usage:/);
 }
 

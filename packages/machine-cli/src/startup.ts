@@ -104,7 +104,9 @@ export function quoteArg(value: string, platform: NodeJS.Platform): string {
   }
   if (platform === 'win32') {
     for (const bad of ['"', '%']) {
-      if (value.includes(bad)) throw new StartupError(`the path ${value} contains ${bad}, which cannot be quoted safely for cmd.exe: move machine to a path without it`);
+      if (value.includes(bad)) {
+        throw new StartupError(`the path ${value} contains ${bad}, which cannot be quoted safely for cmd.exe: move machine to a path without it`);
+      }
     }
     return `"${value.replace(/\\+$/, (run) => run + run)}"`;
   }
@@ -148,9 +150,13 @@ function withoutEnvPrefixes(command: string): string {
 /** The quoted word (double or single quotes) that starts `text`, unquoted, and what follows it. */
 function leadingQuoted(text: string): { value: string; rest: string } | undefined {
   const double = /^"([^"]*)"\s*/.exec(text);
-  if (double) return { value: double[1]!, rest: text.slice(double[0].length) };
+  if (double) {
+    return { value: double[1]!, rest: text.slice(double[0].length) };
+  }
   const single = /^'((?:[^']|'\\'')*)'\s*/.exec(text);
-  if (single) return { value: single[1]!.replace(/'\\''/g, "'"), rest: text.slice(single[0].length) };
+  if (single) {
+    return { value: single[1]!.replace(/'\\''/g, "'"), rest: text.slice(single[0].length) };
+  }
   return undefined;
 }
 
@@ -165,15 +171,21 @@ const NODE_NAME = /^node(?:js)?(?:[-_.]?\d+(?:\.\d+)*)?(?:\.exe)?$/i;
  */
 export function registeredForm(command: string, thisNode?: string): RegisteredForm {
   const rest = withoutEnvPrefixes(command);
-  if (/^"[^"]*[\\/]wscript\.exe"\s+\/\/B\s+\/\/Nologo\s+"[^"]*[\\/]machine-daemon\.vbs"(?:\s+[0-9a-f]{12})?$/i.test(rest)) return 'legacy-launcher-wrapper';
+  if (/^"[^"]*[\\/]wscript\.exe"\s+\/\/B\s+\/\/Nologo\s+"[^"]*[\\/]machine-daemon\.vbs"(?:\s+[0-9a-f]{12})?$/i.test(rest)) {
+    return 'legacy-launcher-wrapper';
+  }
   const program = leadingQuoted(rest);
-  if (program === undefined) return 'unknown';
+  if (program === undefined) {
+    return 'unknown';
+  }
   const name = program.value.split(/[\\/]/).pop() ?? '';
   const script = leadingQuoted(program.rest);
   if (script !== undefined && /\.(cjs|mjs|js)$/i.test(script.value) && DAEMON_TAIL.test(script.rest)) {
     return NODE_NAME.test(name) || (thisNode !== undefined && sameProgram(program.value, thisNode)) ? 'node' : 'unknown';
   }
-  if (/^machine(\.exe)?$/i.test(name)) return 'legacy-launcher';
+  if (/^machine(\.exe)?$/i.test(name)) {
+    return 'legacy-launcher';
+  }
   return 'unknown';
 }
 
@@ -222,7 +234,9 @@ export function findOnPath(name: string, env: Record<string, string | undefined>
   for (const folder of folders) {
     for (const ext of extensions) {
       const candidate = join(folder, `${name}${ext}`);
-      if (!existsSync(candidate)) continue;
+      if (!existsSync(candidate)) {
+        continue;
+      }
       if (platform !== 'win32') {
         try {
           accessSync(candidate, constants.X_OK);
@@ -240,7 +254,9 @@ export function findOnPath(name: string, env: Record<string, string | undefined>
 export function buildShellLine(file: string, args: string[]): string {
   for (const part of [file, ...args]) {
     const meta = /[&|<>^%]/.exec(part);
-    if (meta) throw new StartupError(`cannot pass "${meta[0]}" to orch through cmd.exe (in: ${part}): move machine to a path without it`);
+    if (meta) {
+      throw new StartupError(`cannot pass "${meta[0]}" to orch through cmd.exe (in: ${part}): move machine to a path without it`);
+    }
   }
   return [file, ...args].map((p) => `"${p.replace(/"/g, '\\"')}"`).join(' ');
 }
@@ -261,7 +277,9 @@ function runOrch(ctx: StartupContext, args: string[]): Promise<OrchResult> {
     argv = [...(ctx.orch.args ?? []), ...args];
   } else if (platform === 'win32') {
     const found = findOnPath('orch', ctx.env ?? process.env, platform);
-    if (found === undefined) return Promise.reject(new OrchNotInstalledError());
+    if (found === undefined) {
+      return Promise.reject(new OrchNotInstalledError());
+    }
     if (/\.exe$/i.test(found)) {
       file = found;
       argv = args;
@@ -321,20 +339,28 @@ function parseOutcome<T extends string>(stdout: string, allowed: readonly T[], w
   try {
     const json: unknown = JSON.parse(text);
     const direct = pick(json);
-    if (direct) return direct;
+    if (direct) {
+      return direct;
+    }
     if (typeof json === 'object' && json !== null) {
       for (const value of Object.values(json)) {
         const found = pick(value);
-        if (found) return found;
+        if (found) {
+          return found;
+        }
       }
     }
     throw fail();
   } catch (e) {
-    if (e instanceof StartupError) throw e;
+    if (e instanceof StartupError) {
+      throw e;
+    }
   }
   const first = /^(\S+)/.exec(text)?.[1];
   const word = pick(first);
-  if (word) return word;
+  if (word) {
+    return word;
+  }
   throw fail();
 }
 
@@ -367,7 +393,9 @@ function removeStagedLaunchers(ctx: StartupContext): PruneResult | undefined {
   const fs = ctx.binary?.fs;
   // No stamp is kept: an empty name matches no folder.
   const result = pruneStaged(configDir, '', fs);
-  if (result.removed.length === 0 && result.skipped.length === 0 && result.foreign === undefined && result.problem === undefined) return undefined;
+  if (result.removed.length === 0 && result.skipped.length === 0 && result.foreign === undefined && result.problem === undefined) {
+    return undefined;
+  }
   if (result.problem === undefined) {
     const binDir = join(configDir, 'bin');
     try {
@@ -375,7 +403,9 @@ function removeStagedLaunchers(ctx: StartupContext): PruneResult | undefined {
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       // Not empty (a skipped or foreign entry, reported) or already gone: expected. Anything else is said.
-      if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') result.problem = `cannot remove the empty folder ${binDir} (${(e as Error).message}): delete it yourself`;
+      if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'ENOENT') {
+        result.problem = `cannot remove the empty folder ${binDir} (${(e as Error).message}): delete it yourself`;
+      }
     }
   }
   return result;
@@ -385,8 +415,12 @@ function removeStagedLaunchers(ctx: StartupContext): PruneResult | undefined {
 async function storedFormBeforeEnable(ctx: StartupContext, id: string): Promise<RegisteredForm | undefined> {
   const args = ['show', id, '--json'];
   const shown = await runOrch(ctx, args);
-  if (shown.code === 3) return undefined;
-  if (shown.code !== 0) throw orchFailure(shown, args, 'machine startup enable');
+  if (shown.code === 3) {
+    return undefined;
+  }
+  if (shown.code !== 0) {
+    throw orchFailure(shown, args, 'machine startup enable');
+  }
   const command = findCommand(shown.stdout);
   if (command === undefined) {
     throw new StartupError(`orch show answered with no command field, so the job "${id}" cannot be checked before it is changed. Its output was: ${shown.stdout.trim() || '(empty)'}`);
@@ -408,11 +442,15 @@ export async function enableStartup(ctx: StartupContext): Promise<EnableResult> 
   // BEFORE it happens. No daemon up, nothing to cut and no extra orch call.
   if (ctx.beforeLegacyRestart !== undefined && ctx.restartIfChanged !== false && before.running) {
     const stored = await storedFormBeforeEnable(ctx, id);
-    if (stored === 'legacy-launcher' || stored === 'legacy-launcher-wrapper') await ctx.beforeLegacyRestart(stored);
+    if (stored === 'legacy-launcher' || stored === 'legacy-launcher-wrapper') {
+      await ctx.beforeLegacyRestart(stored);
+    }
   }
   const args = ['ensure', 'startup', id, '--command', command, ...restart, '--timeout', '0', ...restartIfChanged, '--liveness-strategy', 'portFile', '--liveness-port-file', portFile, '--json'];
   const result = await runOrch(ctx, args);
-  if (result.code !== 0) throw orchFailure(result, args, 'machine startup enable');
+  if (result.code !== 0) {
+    throw orchFailure(result, args, 'machine startup enable');
+  }
   const action = parseOutcome(result.stdout, ['added', 'updated', 'unchanged'] as const, 'added, updated or unchanged');
   // After orch returned 0 only: until then the stored job may still name a staged launcher (orch-owner rule, packaging.md).
   const pruned = removeStagedLaunchers(ctx);
@@ -435,10 +473,14 @@ function notStartedReason(cause: string, id: string): string {
  * (an outdated command was already restarted by `ensure --restart-if-changed`). Never throws: the job is registered either way.
  */
 async function ensureDaemonRunning(ctx: StartupContext, id: string, before: DaemonState): Promise<DaemonOutcome> {
-  if (before.running) return runningOutcome(before, false);
+  if (before.running) {
+    return runningOutcome(before, false);
+  }
   const configDir = resolve(ctx.configDir);
   const down: DaemonOutcome = { running: false, started: false, ...(before.problem === undefined ? {} : { reason: before.problem }) };
-  if (ctx.start === false) return down;
+  if (ctx.start === false) {
+    return down;
+  }
   const waitMs = ctx.startWaitMs ?? START_WAIT_MS;
   const seconds = Math.max(1, Math.round(waitMs / 1000));
   const args = ['restart-job', id, '--json'];
@@ -451,13 +493,17 @@ async function ensureDaemonRunning(ctx: StartupContext, id: string, before: Daem
   if (result.code !== 0) {
     // Skipped by the liveness check: orch saw a live daemon (the file may have been written in between).
     const now = readDaemonState(configDir, ctx.isAlive);
-    if (now.running) return runningOutcome(now, false);
+    if (now.running) {
+      return runningOutcome(now, false);
+    }
     return { running: false, started: false, reason: notStartedReason(`the job is registered but orch did not start it: ${restartJobReason(result)}`, id) };
   }
   const deadline = Date.now() + waitMs;
   for (;;) {
     const state = readDaemonState(configDir, ctx.isAlive);
-    if (state.running) return runningOutcome(state, true);
+    if (state.running) {
+      return runningOutcome(state, true);
+    }
     if (Date.now() >= deadline) {
       const note = state.problem === undefined ? 'no daemon.port.json from a live daemon appeared' : state.problem;
       return { running: false, started: false, reason: notStartedReason(`the job is registered but the daemon did not start within ${seconds} s: ${note}`, id) };
@@ -470,7 +516,9 @@ async function ensureDaemonRunning(ctx: StartupContext, id: string, before: Daem
 function restartJobReason(result: OrchResult): string {
   const json = parseJson(result.stdout);
   const reason = typeof json === 'object' && json !== null ? (json as { reason?: unknown }).reason : undefined;
-  if (typeof reason === 'string' && reason.length > 0) return reason;
+  if (typeof reason === 'string' && reason.length > 0) {
+    return reason;
+  }
   return result.stderr.trim() || result.stdout.trim() || `exit ${result.code} with no message`;
 }
 
@@ -481,8 +529,12 @@ function restartJobReason(result: OrchResult): string {
  */
 export function isMachineJob(job: { command: string; portFile?: string }, ctx: StartupContext): boolean {
   const form = registeredForm(job.command, thisNodeOf(ctx));
-  if (form === 'unknown') return false;
-  if (form !== 'legacy-launcher-wrapper' && !/\sdaemon(?:\s+--config-dir\s+(?:"[^"]*"|'(?:[^']|'\\'')*'))?$/.test(job.command)) return false;
+  if (form === 'unknown') {
+    return false;
+  }
+  if (form !== 'legacy-launcher-wrapper' && !/\sdaemon(?:\s+--config-dir\s+(?:"[^"]*"|'(?:[^']|'\\'')*'))?$/.test(job.command)) {
+    return false;
+  }
   return job.portFile !== undefined && samePath(job.portFile, daemonPortFile(resolve(ctx.configDir)), ctx);
 }
 
@@ -493,7 +545,9 @@ function samePath(a: string, b: string, ctx: StartupContext): boolean {
 
 /** The liveness port file of a job as orch answers it (`liveness.portFile`), at the top of the answer or under `job`. */
 function findPortFile(json: unknown): string | undefined {
-  if (typeof json !== 'object' || json === null) return undefined;
+  if (typeof json !== 'object' || json === null) {
+    return undefined;
+  }
   const nested = (json as { job?: unknown }).job;
   const holder = typeof nested === 'object' && nested !== null ? nested : json;
   const portFile = (holder as { liveness?: { portFile?: unknown } | null }).liveness?.portFile;
@@ -517,11 +571,17 @@ async function stopInstance(ctx: StartupContext, id: string): Promise<boolean> {
   const args = ['kill', id];
   const kept = `the startup job "${id}" was NOT removed and its daemon may still be running: fix the cause, then run \`machine startup disable\` again`;
   const result = await runOrch(ctx, args);
-  if (result.code !== 0) throw new StartupError(`${orchFailure(result, args, 'machine startup disable').message}\n${kept}`);
+  if (result.code !== 0) {
+    throw new StartupError(`${orchFailure(result, args, 'machine startup disable').message}\n${kept}`);
+  }
   const text = result.stdout.trim();
   // "not running" first: its text can add "pending restart was cancelled", which is not the end of an instance.
-  if (/\bis not running\b/.test(text)) return false;
-  if (/\bkilled\b/.test(text)) return true;
+  if (/\bis not running\b/.test(text)) {
+    return false;
+  }
+  if (/\bkilled\b/.test(text)) {
+    return true;
+  }
   throw new StartupError(`orch did not say whether the job "${id}" was killed or not running. Its output was: ${text || '(empty)'}\n${kept}`);
 }
 
@@ -535,7 +595,9 @@ export async function disableStartup(ctx: StartupContext): Promise<DisableResult
     const pruned = removeStagedLaunchers(ctx);
     return { outcome: 'absent', id, stopped: false, ...(pruned === undefined ? {} : { pruned }) };
   }
-  if (shown.code !== 0) throw orchFailure(shown, showArgs, 'machine startup disable');
+  if (shown.code !== 0) {
+    throw orchFailure(shown, showArgs, 'machine startup disable');
+  }
   const command = findCommand(shown.stdout);
   if (command === undefined) {
     throw new StartupError(`orch show answered with no command field, so the job "${id}" cannot be checked before removal. Its output was: ${shown.stdout.trim() || '(empty)'}`);
@@ -549,7 +611,9 @@ export async function disableStartup(ctx: StartupContext): Promise<DisableResult
   const stopped = await stopInstance(ctx, id);
   const args = ['remove', id, '--if-exists'];
   const result = await runOrch(ctx, args);
-  if (result.code !== 0) throw orchFailure(result, args, 'machine startup disable');
+  if (result.code !== 0) {
+    throw orchFailure(result, args, 'machine startup disable');
+  }
   const outcome = parseOutcome(result.stdout, ['removed', 'absent'] as const, 'removed or absent');
   // After orch removed the job only: until then the stored command may still name a staged launcher.
   const pruned = removeStagedLaunchers(ctx);
@@ -580,7 +644,9 @@ export interface StatusResult {
 async function portFileConflicts(ctx: StartupContext, id: string): Promise<{ id: string; command: string }[]> {
   const args = ['list', '--json'];
   const result = await runOrch(ctx, args);
-  if (result.code !== 0) throw orchFailure(result, args, 'machine startup status');
+  if (result.code !== 0) {
+    throw orchFailure(result, args, 'machine startup status');
+  }
   const json = parseJson(result.stdout);
   const jobs = Array.isArray(json) ? json : (json as { jobs?: unknown } | undefined)?.jobs;
   if (!Array.isArray(jobs)) {
@@ -589,9 +655,13 @@ async function portFileConflicts(ctx: StartupContext, id: string): Promise<{ id:
   const portFile = daemonPortFile(resolve(ctx.configDir));
   const found: { id: string; command: string }[] = [];
   for (const job of jobs as { id?: unknown; command?: unknown }[]) {
-    if (typeof job !== 'object' || job === null || typeof job.id !== 'string' || job.id === id) continue;
+    if (typeof job !== 'object' || job === null || typeof job.id !== 'string' || job.id === id) {
+      continue;
+    }
     const other = findPortFile(job);
-    if (other !== undefined && samePath(other, portFile, ctx)) found.push({ id: job.id, command: typeof job.command === 'string' ? job.command : '(no command)' });
+    if (other !== undefined && samePath(other, portFile, ctx)) {
+      found.push({ id: job.id, command: typeof job.command === 'string' ? job.command : '(no command)' });
+    }
   }
   return found;
 }
@@ -604,10 +674,16 @@ export async function startupStatus(ctx: StartupContext): Promise<StatusResult> 
   const args = ['show', id, '--json'];
   const result = await runOrch(ctx, args);
   // Exit 3 of orch show: no such job.
-  if (result.code === 3) return { exists: false, ...base, conflicts: await portFileConflicts(ctx, id) };
-  if (result.code !== 0) throw orchFailure(result, args, 'machine startup status');
+  if (result.code === 3) {
+    return { exists: false, ...base, conflicts: await portFileConflicts(ctx, id) };
+  }
+  if (result.code !== 0) {
+    throw orchFailure(result, args, 'machine startup status');
+  }
   const command = findCommand(result.stdout);
-  if (command === undefined) throw new StartupError(`orch show answered with no command field, so the job cannot be compared. Its output was: ${result.stdout.trim() || '(empty)'}`);
+  if (command === undefined) {
+    throw new StartupError(`orch show answered with no command field, so the job cannot be compared. Its output was: ${result.stdout.trim() || '(empty)'}`);
+  }
   const form = registeredForm(command, plan.source.execPath);
   const nodePath = form === 'node' ? storedProgram(command) : undefined;
   const storedNode = nodePath === undefined ? undefined : { path: nodePath, exists: (ctx.pathExists ?? existsSync)(nodePath) };
@@ -632,9 +708,13 @@ function parseJson(stdout: string): unknown {
 
 function findCommand(stdout: string): string | undefined {
   const json = parseJson(stdout);
-  if (typeof json !== 'object' || json === null) return undefined;
+  if (typeof json !== 'object' || json === null) {
+    return undefined;
+  }
   const top = (json as { command?: unknown }).command;
-  if (typeof top === 'string') return top;
+  if (typeof top === 'string') {
+    return top;
+  }
   const nested = (json as { job?: { command?: unknown } }).job?.command;
   return typeof nested === 'string' ? nested : undefined;
 }

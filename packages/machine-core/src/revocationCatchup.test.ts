@@ -28,7 +28,9 @@ describe('parseRevocationHello', () => {
   ])('refuses %s with a message that names the cause', (_name, value) => {
     const r = parseRevocationHello(value);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/hello/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/hello/);
+    }
   });
 });
 

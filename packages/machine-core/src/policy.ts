@@ -117,11 +117,21 @@ export const OP_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
  */
 export function policyBodyVersion(lists: PolicyEntry[][], deny?: readonly DenyEntry[], aliases?: readonly CommandAlias[], extras: { reads?: unknown; resets?: unknown; maxEntriesPerList?: unknown } = {}): 1 | 2 | 3 | 4 | 5 | 6 | 7 {
   // Version 7 exists only for the cap and is the highest: a body that holds it is a superset of every lower feature (each check below tests `version >= n`).
-  if (extras.maxEntriesPerList !== undefined) return 7;
-  if (extras.reads !== undefined || extras.resets !== undefined) return 6;
-  if (aliases !== undefined && aliases.length > 0) return 5;
-  if (deny !== undefined && deny.length > 0) return 4;
-  if (hasInputEntry(lists)) return 3;
+  if (extras.maxEntriesPerList !== undefined) {
+    return 7;
+  }
+  if (extras.reads !== undefined || extras.resets !== undefined) {
+    return 6;
+  }
+  if (aliases !== undefined && aliases.length > 0) {
+    return 5;
+  }
+  if (deny !== undefined && deny.length > 0) {
+    return 4;
+  }
+  if (hasInputEntry(lists)) {
+    return 3;
+  }
   return hasTypedEntry(lists) || hasRenewedEntry(lists) ? 2 : 1;
 }
 
@@ -192,11 +202,19 @@ const SHORTEST_ENTRY_SEALED_BYTES = 40;
  * largest value that does. `documentBytes` is the document limit (default 64 KiB; a parameter so the rule is testable).
  */
 export function maxEntriesCapProblem(value: unknown, documentBytes: number = MAX_DOCUMENT_BYTES): string | undefined {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value)) return `the cap must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${String(value)})`;
-  if (value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST) return `${value} is not above the default: ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST} is the default and needs no setting; the cap is a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}`;
-  if (value > POLICY_HARD_MAX_ENTRIES_PER_LIST) return `a list holds at most ${POLICY_HARD_MAX_ENTRIES_PER_LIST} entries whatever the setting (got ${value}): one sealed policy document is limited to 64 KiB, so a larger list could not be sent`;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value)) {
+    return `the cap must be a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST} (got ${String(value)})`;
+  }
+  if (value <= POLICY_DEFAULT_MAX_ENTRIES_PER_LIST) {
+    return `${value} is not above the default: ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST} is the default and needs no setting; the cap is a whole number from ${POLICY_DEFAULT_MAX_ENTRIES_PER_LIST + 1} to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}`;
+  }
+  if (value > POLICY_HARD_MAX_ENTRIES_PER_LIST) {
+    return `a list holds at most ${POLICY_HARD_MAX_ENTRIES_PER_LIST} entries whatever the setting (got ${value}): one sealed policy document is limited to 64 KiB, so a larger list could not be sent`;
+  }
   const fits = Math.floor(documentBytes / SHORTEST_ENTRY_SEALED_BYTES);
-  if (value > fits) return `a list of ${value} entries could not fit one sealed policy document (${documentBytes / 1024} KiB): at most ${fits} entries of the shortest form fit, so use a cap of ${fits} or less`;
+  if (value > fits) {
+    return `a list of ${value} entries could not fit one sealed policy document (${documentBytes / 1024} KiB): at most ${fits} entries of the shortest form fit, so use a cap of ${fits} or less`;
+  }
   return undefined;
 }
 
@@ -222,16 +240,26 @@ function posInt(x: unknown): x is number {
 
 /** Why a command text cannot be allowed or launched, or undefined when it is acceptable. One rule for policy and launcher. */
 export function commandTextProblem(command: string): string | undefined {
-  if (command.length === 0) return 'command must not be empty';
-  if (command.length > MAX_COMMAND) return `command is longer than ${MAX_COMMAND} characters`;
-  if (!PRINTABLE_ASCII.test(command)) return 'command must use printable ASCII only (no control or non-ASCII characters)';
+  if (command.length === 0) {
+    return 'command must not be empty';
+  }
+  if (command.length > MAX_COMMAND) {
+    return `command is longer than ${MAX_COMMAND} characters`;
+  }
+  if (!PRINTABLE_ASCII.test(command)) {
+    return 'command must use printable ASCII only (no control or non-ASCII characters)';
+  }
   return undefined;
 }
 
 function assertCommand(command: unknown, where: string): asserts command is string {
-  if (typeof command !== 'string') throw new Error(`policy: ${where} command must be a string`);
+  if (typeof command !== 'string') {
+    throw new Error(`policy: ${where} command must be a string`);
+  }
   const problem = commandTextProblem(command);
-  if (problem) throw new Error(`policy: ${where} ${problem}`);
+  if (problem) {
+    throw new Error(`policy: ${where} ${problem}`);
+  }
 }
 
 /**
@@ -274,7 +302,9 @@ function readEntryText(entry: Record<string, unknown>, where: string, version: n
 
 /** The line an entry text stands for after expansion of its command aliases (the text itself when it holds none). Throws, naming the entry and the fix. */
 function expandedLine(text: string, where: string, version: number, aliases: readonly CommandAlias[]): { text: string; uses: string[] } {
-  if (!hasAliasMarker(text)) return { text, uses: [] };
+  if (!hasAliasMarker(text)) {
+    return { text, uses: [] };
+  }
   if (version < 5) {
     throw new Error(`policy: ${where} entry "${text}" holds <@ but the body is version ${version}: command aliases need body version 5 (an older reader would take the text literally): define the alias and write the policy at version 5, or remove the <@`);
   }
@@ -288,17 +318,31 @@ function expandedLine(text: string, where: string, version: number, aliases: rea
 
 /** Why a deny reason is refused, or undefined: printable ASCII, 1 to MAX_DENY_REASON characters. */
 export function denyReasonProblem(reason: unknown): string | undefined {
-  if (typeof reason !== 'string') return 'reason must be a string (omit it when there is none)';
-  if (reason.length === 0) return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
-  if (reason.length > MAX_DENY_REASON) return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
-  if (!PRINTABLE_ASCII.test(reason)) return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  if (typeof reason !== 'string') {
+    return 'reason must be a string (omit it when there is none)';
+  }
+  if (reason.length === 0) {
+    return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
+  }
+  if (reason.length > MAX_DENY_REASON) {
+    return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
+  }
+  if (!PRINTABLE_ASCII.test(reason)) {
+    return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  }
   return undefined;
 }
 
 function assertDeny(list: unknown, version: number, aliases: readonly CommandAlias[]): asserts list is DenyEntry[] {
-  if (list === undefined) throw new Error('policy: deny must be omitted, not undefined');
-  if (!Array.isArray(list)) throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
-  if (list.length === 0) throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  if (list === undefined) {
+    throw new Error('policy: deny must be omitted, not undefined');
+  }
+  if (!Array.isArray(list)) {
+    throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
+  }
+  if (list.length === 0) {
+    throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  }
   if (list.length > MAX_DENY_ENTRIES) {
     throw new Error(`policy: deny has ${list.length} entries, the limit is ${MAX_DENY_ENTRIES}: remove blocks, or cover several commands with one typed entry`);
   }
@@ -306,17 +350,29 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   const seen = new Set<string>();
   for (const raw of list as unknown[]) {
     const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) throw new Error(`policy: every entry of ${where} must be an object`);
-    if ('limits' in entry) throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
-    if ('input' in entry) throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
-    for (const key of Object.keys(entry)) {
-      if (!['shell', 'command', 'template', 'reason'].includes(key)) throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new Error(`policy: every entry of ${where} must be an object`);
     }
-    if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    if ('limits' in entry) {
+      throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
+    }
+    if ('input' in entry) {
+      throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!['shell', 'command', 'template', 'reason'].includes(key)) {
+        throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+      }
+    }
+    if (!SHELLS.includes(entry.shell as Shell)) {
+      throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
     const { canonical, shown } = readEntryText(entry, where, Math.max(version, 4), aliases);
     if ('reason' in entry) {
       const problem = denyReasonProblem(entry.reason);
-      if (problem !== undefined) throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+      if (problem !== undefined) {
+        throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+      }
     }
     if (seen.has(canonical)) {
       throw new Error(`policy: duplicate entry in ${where}: ${entry.shell as string} "${shown}" (labels and the order of enum members do not make an entry different, the reason does not either)`);
@@ -326,7 +382,9 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
 }
 
 export function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[], cap: number = POLICY_DEFAULT_MAX_ENTRIES_PER_LIST): asserts list is PolicyEntry[] {
-  if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
+  if (!Array.isArray(list)) {
+    throw new Error(`policy: ${where} must be a list`);
+  }
   if (list.length > cap) {
     const raise = cap < POLICY_HARD_MAX_ENTRIES_PER_LIST ? ` (raise it with machine admin allow <machine> --max-entries <n>, up to ${POLICY_HARD_MAX_ENTRIES_PER_LIST})` : '';
     throw new Error(`policy: ${where} has ${list.length} entries, the cap of this policy is ${cap}${raise}: remove entries (machine admin allow <machine> --remove --index <n>,<n>)`);
@@ -334,38 +392,56 @@ export function assertEntries(list: unknown, where: string, version: number, ali
   const seen = new Set<string>();
   for (const raw of list as unknown[]) {
     const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null) throw new Error(`policy: every entry of ${where} must be an object`);
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error(`policy: every entry of ${where} must be an object`);
+    }
     for (const key of Object.keys(entry)) {
       if (!['shell', 'command', 'template', 'limits', 'input'].includes(key)) {
         throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
       }
     }
-    if (!SHELLS.includes(entry.shell as Shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    if (!SHELLS.includes(entry.shell as Shell)) {
+      throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
     const { canonical, shown } = readEntryText(entry, where, version, aliases);
     if ('input' in entry) {
-      if (entry.input === undefined) throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
+      if (entry.input === undefined) {
+        throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
+      }
       if (version < 3) {
         throw new Error(`policy: ${where} holds an input declaration but the body is version ${version}: input needs version 3 (${UPDATE_HINT} on the target)`);
       }
       try {
         assertInputDeclaration(entry.input, where);
       } catch (e) {
-        if (e instanceof InputDeclarationError) throw new Error(e.message);
+        if (e instanceof InputDeclarationError) {
+          throw new Error(e.message);
+        }
         throw e;
       }
     }
-    if ('limits' in entry && entry.limits === undefined) throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
+    if ('limits' in entry && entry.limits === undefined) {
+      throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
+    }
     if (entry.limits !== undefined) {
       const limits = entry.limits as Record<string, unknown>;
-      if (typeof limits !== 'object' || limits === null) throw new Error(`policy: limits of an entry of ${where} must be an object`);
+      if (typeof limits !== 'object' || limits === null) {
+        throw new Error(`policy: limits of an entry of ${where} must be an object`);
+      }
       for (const key of Object.keys(limits)) {
         if (key !== 'maxCalls' && key !== 'expiresAt' && key !== 'renewals') {
           throw new Error(`policy: unknown limit "${key}"`);
         }
-        if (limits[key] === undefined) throw new Error(`policy: limits.${key} must be omitted, not undefined`);
+        if (limits[key] === undefined) {
+          throw new Error(`policy: limits.${key} must be omitted, not undefined`);
+        }
       }
-      if (limits.maxCalls !== undefined && !posInt(limits.maxCalls)) throw new Error('policy: limits.maxCalls must be a positive integer');
-      if (limits.expiresAt !== undefined && !posInt(limits.expiresAt)) throw new Error('policy: limits.expiresAt must be epoch seconds (a positive integer)');
+      if (limits.maxCalls !== undefined && !posInt(limits.maxCalls)) {
+        throw new Error('policy: limits.maxCalls must be a positive integer');
+      }
+      if (limits.expiresAt !== undefined && !posInt(limits.expiresAt)) {
+        throw new Error('policy: limits.expiresAt must be epoch seconds (a positive integer)');
+      }
       if (limits.renewals !== undefined) {
         if (!posInt(limits.renewals)) {
           throw new Error('policy: limits.renewals must be a positive integer');
@@ -386,34 +462,64 @@ export function assertEntries(list: unknown, where: string, version: number, ali
 function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): void {
   const hasReads = 'reads' in r;
   const hasResets = 'resets' in r;
-  if (hasReads && bodyVersion < 6) throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
-  if (hasResets && bodyVersion < 6) throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
-  if (bodyVersion === 6 && !hasReads && !hasResets) throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
-  if (hasReads && hasResets) throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  if (hasReads && bodyVersion < 6) {
+    throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  }
+  if (hasResets && bodyVersion < 6) {
+    throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  }
+  if (bodyVersion === 6 && !hasReads && !hasResets) {
+    throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
+  }
+  if (hasReads && hasResets) {
+    throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  }
   if (hasReads) {
     const reads = r.reads;
-    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
-    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') throw new Error(`policy: unknown field "${key}" in reads`);
+    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) {
+      throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
+    }
+    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') {
+      throw new Error(`policy: unknown field "${key}" in reads`);
+    }
     const { ids, digest } = reads as { ids?: unknown; digest?: unknown };
-    if (!Array.isArray(ids)) throw new Error('policy: reads.ids must be a list of op ids');
-    if (ids.length === 0) throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
-    if (ids.length > MAX_READ_IDS) throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    if (!Array.isArray(ids)) {
+      throw new Error('policy: reads.ids must be a list of op ids');
+    }
+    if (ids.length === 0) {
+      throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
+    }
+    if (ids.length > MAX_READ_IDS) {
+      throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    }
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
-      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
-      if (i > 0 && (ids[i - 1] as string) >= id) throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) {
+        throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
+      }
+      if (i > 0 && (ids[i - 1] as string) >= id) {
+        throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+      }
     }
-    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+      throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+    }
   }
-  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) {
+    throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+  }
 }
 
 /** `maxEntriesPerList` (body version 7): strict, and version 7 exists only for it. Returns the cap of the body. */
 function assertMaxEntries(r: Record<string, unknown>, bodyVersion: number): number {
   const has = 'maxEntriesPerList' in r;
-  if (has && bodyVersion < 7) throw new Error(`policy: maxEntriesPerList needs body version 7 but the body is version ${bodyVersion}: write the policy at version 7 (an older build refuses it by name, never ignores it)`);
+  if (has && bodyVersion < 7) {
+    throw new Error(`policy: maxEntriesPerList needs body version 7 but the body is version ${bodyVersion}: write the policy at version 7 (an older build refuses it by name, never ignores it)`);
+  }
   if (!has) {
-    if (bodyVersion === 7) throw new Error('policy: a version 7 body must hold maxEntriesPerList (version 7 exists only for it): write the lowest version that holds the lists, or add the cap');
+    if (bodyVersion === 7) {
+      throw new Error('policy: a version 7 body must hold maxEntriesPerList (version 7 exists only for it): write the lowest version that holds the lists, or add the cap');
+    }
     return POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
   }
   const value = r.maxEntriesPerList;
@@ -430,7 +536,9 @@ export interface PolicyReadOptions {
 
 export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}): asserts value is PolicyBody {
   const readsUpTo = options.readsUpTo ?? POLICY_MAX_VERSION;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('policy: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('policy: the body must be an object');
+  }
   const size = JSON.stringify(value).length;
   if (size > MAX_BODY_CHARS) {
     throw new Error(`policy: the body is ${size} characters, above the limit of ${MAX_BODY_CHARS} characters (512 KiB): remove entries or peer lists`);
@@ -440,10 +548,14 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
   const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
   for (const key of Object.keys(r)) {
-    if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
+    if (!known.includes(key)) {
+      throw new Error(`policy: unknown field "${key}"`);
+    }
   }
   for (const key of fields) {
-    if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
+    if (!(key in r)) {
+      throw new Error(`policy: missing field "${key}"`);
+    }
   }
   if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6 && r.v !== 7) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
@@ -455,7 +567,9 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);
-    if (problem !== undefined) throw new Error(`policy: ${problem}`);
+    if (problem !== undefined) {
+      throw new Error(`policy: ${problem}`);
+    }
     if (bodyVersion < 5) {
       throw new Error(`policy: aliases need body version 5 but the body is version ${bodyVersion}: write the policy at version 5 (a command alias is never read by an older build: it would take <@name> literally)`);
     }
@@ -473,23 +587,41 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   } else if (bodyVersion === 4) {
     throw new Error('policy: a version 4 body must hold a deny list (version 4 exists only for it): write the lowest version that holds the lists, or add the blocks');
   }
-  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) throw new Error('policy: target must be a lowercase version 4 UUID');
-  if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) throw new Error('policy: version must be a positive integer');
-  if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) throw new Error('policy: baseVersion must be a non-negative integer');
-  if (r.version !== r.baseVersion + 1) throw new Error('policy: version must be baseVersion + 1');
-  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) throw new Error('policy: adminKeyId must be 32 lowercase hex characters');
-  for (const key of ['issuedAt', 'notBefore', 'notAfter']) {
-    if (!posInt(r[key])) throw new Error(`policy: ${key} must be epoch seconds`);
+  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) {
+    throw new Error('policy: target must be a lowercase version 4 UUID');
   }
-  if ((r.notAfter as number) <= (r.notBefore as number)) throw new Error('policy: notAfter must be after notBefore');
+  if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) {
+    throw new Error('policy: version must be a positive integer');
+  }
+  if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) {
+    throw new Error('policy: baseVersion must be a non-negative integer');
+  }
+  if (r.version !== r.baseVersion + 1) {
+    throw new Error('policy: version must be baseVersion + 1');
+  }
+  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) {
+    throw new Error('policy: adminKeyId must be 32 lowercase hex characters');
+  }
+  for (const key of ['issuedAt', 'notBefore', 'notAfter']) {
+    if (!posInt(r[key])) {
+      throw new Error(`policy: ${key} must be epoch seconds`);
+    }
+  }
+  if ((r.notAfter as number) <= (r.notBefore as number)) {
+    throw new Error('policy: notAfter must be after notBefore');
+  }
   assertEntries(r.defaults, 'defaults', bodyVersion, aliases, cap);
-  if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) throw new Error('policy: peers must be an object keyed by peer UUID');
+  if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) {
+    throw new Error('policy: peers must be an object keyed by peer UUID');
+  }
   const peerLists = Object.entries(r.peers);
   if (peerLists.length > MAX_PEERS) {
     throw new Error(`policy: more than ${MAX_PEERS} peers`);
   }
   for (const [id, list] of peerLists) {
-    if (!UUID_V4.test(id)) throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
+    if (!UUID_V4.test(id)) {
+      throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
+    }
     assertEntries(list, `peers.${id}`, bodyVersion, aliases, cap);
   }
 }
@@ -541,7 +673,9 @@ export function assertPolicyWindow(body: { issuedAt: number; notBefore: number; 
 /** Compare-and-set (decision 27): every refusal says what to do. */
 export function applyPolicy(state: PolicyState, signed: SignedPolicy, ctx: ApplyPolicyContext): PolicyResult {
   try {
-    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') throw new Error('policy: missing signature');
+    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') {
+      throw new Error('policy: missing signature');
+    }
     assertPolicyBody(signed.body);
     assertPolicyWindow(signed.body);
   } catch (e) {
@@ -559,7 +693,9 @@ export function applyPolicy(state: PolicyState, signed: SignedPolicy, ctx: Apply
     };
   }
   if (body.adminKeyId !== pinned) {
-    if (mode === 'local') return { ok: false, reason: 'wrong-mode', message: MANAGED_LOCALLY_MESSAGE };
+    if (mode === 'local') {
+      return { ok: false, reason: 'wrong-mode', message: MANAGED_LOCALLY_MESSAGE };
+    }
     return {
       ok: false,
       reason: 'wrong-admin-key',
@@ -772,7 +908,9 @@ function matchDenyLine(body: Pick<PolicyBody, 'deny' | 'aliases'>, shell: Shell,
   const list = body.deny ?? [];
   for (let i = 0; i < list.length; i++) {
     const entry = list[i] as DenyEntry;
-    if (matchesLine(entry, shell, line, platform, body.aliases ?? NO_ALIASES)) return { index: i + 1, entry };
+    if (matchesLine(entry, shell, line, platform, body.aliases ?? NO_ALIASES)) {
+      return { index: i + 1, entry };
+    }
   }
   return undefined;
 }

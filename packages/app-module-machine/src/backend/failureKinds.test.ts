@@ -26,8 +26,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(async () => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
   removeTempDir(configDir);
 });
@@ -41,13 +44,17 @@ function routes(): Map<string, Handler> {
 /** What the page receives from `GET <path>`: the status and the message of the error answer. */
 async function failureOf(path: string): Promise<{ status: number; message: string }> {
   const handler = routes().get(`GET ${path}`);
-  if (handler === undefined) throw new Error(`route not registered: GET ${path}`);
+  if (handler === undefined) {
+    throw new Error(`route not registered: GET ${path}`);
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };
   await handler({ headers: {}, params: {}, query: {}, body: undefined }, reply);
   const message = (sent as { message?: unknown } | undefined)?.message;
-  if (status < 400 || typeof message !== 'string') throw new Error(`GET ${path} did not fail as expected: ${status} ${JSON.stringify(sent)}`);
+  if (status < 400 || typeof message !== 'string') {
+    throw new Error(`GET ${path} did not fail as expected: ${status} ${JSON.stringify(sent)}`);
+  }
   return { status, message };
 }
 
@@ -65,7 +72,9 @@ async function listen(handler: (req: { url: string; auth: string | undefined; bo
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return address.port;
 }
 
@@ -152,7 +161,9 @@ describe('the machine daemon (GET /machines, /requests, /allowed, /activity)', (
   });
 
   it('a daemon that refuses the token (401): restart it, both commands to copy', async () => {
-    await withDaemon((req, res) => { if (req.auth !== `Bearer ${DAEMON_TOKEN}`) { res.status = 401; res.json = { error: 'unauthorized' }; } else res.json = { result: {} }; }, 'another-run-token');
+    await withDaemon((req, res) => { if (req.auth !== `Bearer ${DAEMON_TOKEN}`) { res.status = 401; res.json = { error: 'unauthorized' }; } else {
+      res.json = { result: {} };
+    } }, 'another-run-token');
     const out = await kindOf('/machines', 'the machines');
     expect(out.kind).toBe('daemon-down');
     expect(out.command).toBe('machine stop\nmachine daemon');

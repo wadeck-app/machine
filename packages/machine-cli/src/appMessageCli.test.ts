@@ -174,10 +174,16 @@ describe('machine send / outbox / inbox against a real daemon', () => {
     const deadline = Date.now() + 15_000;
     for (;;) {
       const listed = await cli(a, ["outbox", "--json"]);
-      if (listed.out === "") throw new Error(`outbox failed: ${listed.err}`);
+      if (listed.out === "") {
+        throw new Error(`outbox failed: ${listed.err}`);
+      }
       // The log (log-* topics) keeps its own messages in the same outbox: only the task message counts here.
-      if (json(listed.out).messages.filter((m: { topic: string }) => m.topic === 'task').length === 0) break;
-      if (Date.now() > deadline) throw new Error(`the daemon did not deliver the queued message within 15 s; its log: ${lines.join(' | ')}`);
+      if (json(listed.out).messages.filter((m: { topic: string }) => m.topic === 'task').length === 0) {
+        break;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`the daemon did not deliver the queued message within 15 s; its log: ${lines.join(' | ')}`);
+      }
       await new Promise((r) => setTimeout(r, 200));
     }
     expect(json((await cli(b, ['inbox', '--json'])).out).messages).toHaveLength(1);

@@ -48,11 +48,18 @@ export function decide(summary: Pick<Summary, 'widens' | 'omittedWidening' | 'bl
   const reasons: string[] = [];
   const rule = DOMAIN_RULES[summary.domain];
   const widens = rule.widening === 'always' || (rule.widening === 'by-content' && summary.widens);
-  if (widens) reasons.push('This signature widens rights: check what is granted before you click Sign');
-  else reasons.push('This signature grants no right');
-  if (summary.blind) reasons.push('Part of the document is sealed and cannot be shown here: check the kind, the addressee and the id');
+  if (widens) {
+    reasons.push('This signature widens rights: check what is granted before you click Sign');
+  } else {
+    reasons.push('This signature grants no right');
+  }
+  if (summary.blind) {
+    reasons.push('Part of the document is sealed and cannot be shown here: check the kind, the addressee and the id');
+  }
   const requireFullView = summary.omittedWidening > 0;
-  if (requireFullView) reasons.push(`${summary.omittedWidening} granted ${summary.omittedWidening === 1 ? 'item is' : 'items are'} not shown: show the full list before signing`);
+  if (requireFullView) {
+    reasons.push(`${summary.omittedWidening} granted ${summary.omittedWidening === 1 ? 'item is' : 'items are'} not shown: show the full list before signing`);
+  }
   return { click: 'per-signature', requireFullView, reasons };
 }
 
@@ -68,7 +75,11 @@ export interface KeepChangeDecision {
  * window needs a click in the extension window, because an agent could otherwise ask for one hour.
  */
 export function decideKeepChange(current: KeepChoice, requested: KeepChoice): KeepChangeDecision {
-  if (!KEEP_CHOICES.includes(current) || !KEEP_CHOICES.includes(requested)) throw new Error(`decideKeepChange: unknown choice (${String(current)} -> ${String(requested)})`);
-  if (keepRank(requested) <= keepRank(current)) return { decision: 'free', reason: 'the window is kept or shortened' };
+  if (!KEEP_CHOICES.includes(current) || !KEEP_CHOICES.includes(requested)) {
+    throw new Error(`decideKeepChange: unknown choice (${String(current)} -> ${String(requested)})`);
+  }
+  if (keepRank(requested) <= keepRank(current)) {
+    return { decision: 'free', reason: 'the window is kept or shortened' };
+  }
   return { decision: 'needs-click', reason: 'a longer window needs a click in the extension window: the page cannot lengthen it by message' };
 }

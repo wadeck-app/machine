@@ -43,11 +43,19 @@ const ALIASES_STATUS: Record<string, number> = {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function parseApply(body: unknown): { signed: Record<string, unknown>; documents: unknown[] } | string {
-  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) return APPLY_RULE;
+  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) {
+    return APPLY_RULE;
+  }
   const { signed, documents } = body;
-  if (!isObject(signed)) return `"signed" must be the signed aliases list: ${APPLY_RULE}`;
-  if (!Array.isArray(documents) || !documents.every(isObject)) return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
-  if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) return 'the documents are too large (more than 1 MiB for one change): nothing was installed or delivered. Change the aliases from the terminal instead (`machine admin alias set|rm`)';
+  if (!isObject(signed)) {
+    return `"signed" must be the signed aliases list: ${APPLY_RULE}`;
+  }
+  if (!Array.isArray(documents) || !documents.every(isObject)) {
+    return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
+  }
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) {
+    return 'the documents are too large (more than 1 MiB for one change): nothing was installed or delivered. Change the aliases from the terminal instead (`machine admin alias set|rm`)';
+  }
   return { signed, documents };
 }
 
@@ -66,7 +74,9 @@ export function registerAliasesRoutes(ctx: RouteContext, deps: AliasesDeps): voi
 
   ctx.registerRoute('GET', '/aliases-context', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     try {
       const out = await daemon('aliasesContext', {});
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);
@@ -80,9 +90,13 @@ export function registerAliasesRoutes(ctx: RouteContext, deps: AliasesDeps): voi
   // it hands them to the daemon of the admin machine, which verifies them against the pinned key and the change it plans itself, installs, then delivers.
   ctx.registerRoute('POST', '/aliases', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const parsed = parseApply(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     try {
       const out = await daemon('aliasesApply', parsed, APPLY_TIMEOUT_MS);
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);

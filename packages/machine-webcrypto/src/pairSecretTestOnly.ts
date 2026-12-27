@@ -7,8 +7,12 @@ import { UUID_V4 } from './pairSecret.js';
 // on derivePairSecretV2 is pending. Never call it with a real admin seed in the page.
 
 export async function derivePairSecretFromSeedForTests(seed: Uint8Array, a: { uuid: string; serial: number }, b: { uuid: string; serial: number }): Promise<string> {
-  if (seed.length !== 32) throw new Error('the admin seed must be 32 bytes');
-  for (const m of [a, b]) if (!UUID_V4.test(m.uuid)) throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
+  if (seed.length !== 32) {
+    throw new Error('the admin seed must be 32 bytes');
+  }
+  for (const m of [a, b]) if (!UUID_V4.test(m.uuid)) {
+    throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
+  }
   const [first, second] = a.uuid <= b.uuid ? [a, b] : [b, a];
   const data = new TextEncoder().encode(`machine/pair-secret/v1\u0000${first.uuid}:${first.serial}\u0000${second.uuid}:${second.serial}`);
   const ikm = await subtle().importKey('raw', buf(seed), 'HKDF', false, ['deriveBits']);

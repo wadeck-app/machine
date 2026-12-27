@@ -25,12 +25,16 @@ export function hashSlotValue(v: SlotValue): string {
 
 /** Strict majority of the voting set: floor(N/2)+1 (D-P1b). */
 export function majority(votingSetSize: number): number {
-  if (!Number.isSafeInteger(votingSetSize) || votingSetSize < 1) throw new Error(`majority: the voting set must have at least one machine, got ${votingSetSize}: the caller passed an empty voting set`);
+  if (!Number.isSafeInteger(votingSetSize) || votingSetSize < 1) {
+    throw new Error(`majority: the voting set must have at least one machine, got ${votingSetSize}: the caller passed an empty voting set`);
+  }
   return Math.floor(votingSetSize / 2) + 1;
 }
 
 /** Voting set as an input: sorted, unique, non-empty (the markers of block 9 will produce it). */
 export function checkVotingSet(set: readonly string[], slot: number): readonly string[] {
-  if (set.length === 0 || new Set(set).size !== set.length) throw new Error(`voting set of slot ${slot} must be non-empty and without duplicates, got [${set.join(', ')}]`);
+  if (set.length === 0 || new Set(set).size !== set.length) {
+    throw new Error(`voting set of slot ${slot} must be non-empty and without duplicates, got [${set.join(', ')}]`);
+  }
   return set;
 }

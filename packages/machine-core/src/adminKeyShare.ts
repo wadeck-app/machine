@@ -24,7 +24,9 @@ export function checkSharedPassphrase(passphrase: string): PassphraseCheck {
 
 /** The one loud warning for a passphrase under `SHARED_PASSPHRASE_ADVISED_LENGTH` on a file that is copied; undefined when it is long enough. Never a refusal. */
 export function sharedPassphraseWarning(passphrase: string): string | undefined {
-  if (passphraseAdvice(passphrase) === undefined) return undefined;
+  if (passphraseAdvice(passphrase) === undefined) {
+    return undefined;
+  }
   const length = Array.from(passphrase.normalize('NFKC')).length;
   return `this passphrase has ${length} characters: anyone who steals one copy of the file can guess it offline, and the iteration count only slows that down. ${SHARED_PASSPHRASE_ADVISED_LENGTH} or more characters, or a generated passphrase (\`machine admin init --generate\` makes one), is much safer`;
 }
@@ -32,7 +34,9 @@ export function sharedPassphraseWarning(passphrase: string): string | undefined 
 /** Why this file may not be copied yet (its iterations are under the target), with the fix; undefined when it may. Reads the header only. */
 export function sharedCopyProblem(envelope: AdminKeyEnvelope, minimum: number = SHARED_COPY_ITERATIONS): string | undefined {
   const iterations = envelope.kdf?.iterations;
-  if (typeof iterations === 'number' && iterations >= minimum) return undefined;
+  if (typeof iterations === 'number' && iterations >= minimum) {
+    return undefined;
+  }
   return `the admin key file uses ${String(iterations)} KDF iterations and a copy needs at least ${minimum}: a copy keeps the cost it has when it leaves. Run \`${REENCRYPT_COMMAND}\` on this machine first (it asks the current passphrase, then the new one: the same one may be kept)`;
 }
 
@@ -54,18 +58,24 @@ export function reencryptAdminKey(envelope: AdminKeyEnvelope, oldPassphrase: str
     throw new Error(`admin key: iterations must be between ${MIN_ITERATIONS} and ${MAX_ITERATIONS} (got ${String(iterations)})`);
   }
   const strong = checkSharedPassphrase(newPassphrase);
-  if (!strong.ok) throw new Error(`admin key: ${strong.message}`);
+  if (!strong.ok) {
+    throw new Error(`admin key: ${strong.message}`);
+  }
   const hint = options.hint === undefined ? envelope.hint : options.hint === null ? undefined : options.hint.trim();
   if (hint !== undefined) {
     const check = checkHint(hint, newPassphrase);
-    if (!check.ok) throw new Error(`admin key: ${check.message}`);
+    if (!check.ok) {
+      throw new Error(`admin key: ${check.message}`);
+    }
   }
   // The old file opens first: a wrong passphrase stops here, before any new key is derived.
   const pair = decryptAdminKey(envelope, oldPassphrase);
   try {
     const next = encryptAdminKey(pair, newPassphrase, { iterations, ...(hint !== undefined ? { hint } : {}) });
     const check = decryptAdminKey(next, newPassphrase);
-    if (check.publicKey !== envelope.publicKey) throw new Error('admin key: the re-encrypted file does not hold the same key: nothing was written');
+    if (check.publicKey !== envelope.publicKey) {
+      throw new Error('admin key: the re-encrypted file does not hold the same key: nothing was written');
+    }
     return next;
   } finally {
     pair.privateKeyPkcs8.fill(0);

@@ -41,7 +41,9 @@ describe('carry-ack', () => {
       const ack = { ...buildCarryAck(input, addressee.privateKeyPkcs8), ...change };
       const r = verifyCarryAck(ack, (u) => addressee.publicKey && (u === TO || u === OTHER) ? addressee.publicKey : undefined);
       expect(r.status).toBe('invalid');
-      if (r.status !== 'verified') expect(r.message.length).toBeGreaterThan(20);
+      if (r.status !== 'verified') {
+        expect(r.message.length).toBeGreaterThan(20);
+      }
     });
   }
 
@@ -53,7 +55,9 @@ describe('carry-ack', () => {
   it('an ack for an unknown addressee is unverifiable, never verified', () => {
     const r = verifyCarryAck(buildCarryAck({ ...input, to: OTHER }, addressee.privateKeyPkcs8), known);
     expect(r.status).toBe('unverifiable');
-    if (r.status === 'unverifiable') expect(r.message).toContain(OTHER);
+    if (r.status === 'unverifiable') {
+      expect(r.message).toContain(OTHER);
+    }
   });
 
   it('the outcome refused cannot be built, nor any unknown outcome, nor a malformed id or addressee', () => {

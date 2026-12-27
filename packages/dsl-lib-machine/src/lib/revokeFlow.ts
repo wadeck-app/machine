@@ -49,7 +49,9 @@ function asContext(raw: unknown): RevokeContext {
     throw unexpected('the revocation context');
   }
   const held = raw['held'];
-  if (!isObject(held) || !Array.isArray(held['entries']) || typeof held['version'] !== 'number') throw unexpected('the revocation context');
+  if (!isObject(held) || !Array.isArray(held['entries']) || typeof held['version'] !== 'number') {
+    throw unexpected('the revocation context');
+  }
   if (!Array.isArray(raw['recipients']) || !raw['recipients'].every((r) => isObject(r) && isObject(r['body']) && typeof r['signature'] === 'string') || !('noticeRecipients' in raw)) {
     throw unexpected('the revocation context (the peers to inform are missing)');
   }

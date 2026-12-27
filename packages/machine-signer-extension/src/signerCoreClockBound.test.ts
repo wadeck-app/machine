@@ -33,7 +33,9 @@ async function setup() {
         return 'opened';
       }
       const raced = await Promise.race([reply, settle().then(() => undefined)]);
-      if (raced !== undefined) return raced;
+      if (raced !== undefined) {
+        return raced;
+      }
     }
     throw new Error('neither a refusal nor a request after 200 turns');
   }
@@ -47,7 +49,9 @@ async function setup() {
         return 'opened';
       }
       const raced = await Promise.race([reply, settle().then(() => undefined)]);
-      if (raced !== undefined) return raced;
+      if (raced !== undefined) {
+        return raced;
+      }
     }
     throw new Error('neither a refusal nor a request after 200 turns');
   }

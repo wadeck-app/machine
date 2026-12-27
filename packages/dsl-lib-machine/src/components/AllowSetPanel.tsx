@@ -19,7 +19,9 @@ export interface AllowSetPanelProps {
 
 /** The ONE sentence about what is left unticked: "Entry 3 is not ticked: it will be declined." / "Entries 3 and 4 are ...". */
 export function declineSentence(numbers: readonly number[]): string {
-  if (numbers.length === 1) return `Entry ${numbers[0]} is not ticked: it will be declined.`;
+  if (numbers.length === 1) {
+    return `Entry ${numbers[0]} is not ticked: it will be declined.`;
+  }
   const list = `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
   return `Entries ${list} are not ticked: they will be declined.`;
 }

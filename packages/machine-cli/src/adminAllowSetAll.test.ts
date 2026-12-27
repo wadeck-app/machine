@@ -179,7 +179,9 @@ describe('machine admin allow-set-all: one unlock, one review, N signed policies
         machines: ['laptop', 'server'],
         distribute: async (signed) => {
           run.signed.push(signed);
-          if (signed.body.target === uuid(c)) throw new Error('relay refused the document');
+          if (signed.body.target === uuid(c)) {
+            throw new Error('relay refused the document');
+          }
           return direct(signed.body.target, 'laptop');
         },
       },

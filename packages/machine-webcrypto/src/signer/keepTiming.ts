@@ -44,7 +44,9 @@ export function formatCountdown(ms: number): string {
 }
 
 function labelOfMinutes(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest === 0 ? `${hours} h` : `${hours} h ${rest}`;
@@ -57,11 +59,17 @@ export type CustomMinutesResult = { ok: true; minutes: number } | { ok: false; m
 /** Validates what the user typed as a duration: whole minutes, digits only, within the bounds, not already a preset. Every refusal names the rule. */
 export function parseCustomMinutes(text: string): CustomMinutesResult {
   const rule = `type a whole number of minutes from ${MIN_CUSTOM_MINUTES} to ${MAX_CUSTOM_MINUTES} (digits only)`;
-  if (typeof text !== 'string' || !DIGITS.test(text) || text.length > 6) return { ok: false, message: `"${String(text).slice(0, 20)}" is not a duration in minutes: ${rule}` };
+  if (typeof text !== 'string' || !DIGITS.test(text) || text.length > 6) {
+    return { ok: false, message: `"${String(text).slice(0, 20)}" is not a duration in minutes: ${rule}` };
+  }
   const minutes = Number(text);
-  if (minutes < MIN_CUSTOM_MINUTES || minutes > MAX_CUSTOM_MINUTES) return { ok: false, message: `${minutes} minutes is outside the allowed range: ${rule}. The maximum keeps the key from staying unlocked for hours` };
+  if (minutes < MIN_CUSTOM_MINUTES || minutes > MAX_CUSTOM_MINUTES) {
+    return { ok: false, message: `${minutes} minutes is outside the allowed range: ${rule}. The maximum keeps the key from staying unlocked for hours` };
+  }
   const preset = KEEP_PRESETS.find(p => p.value === text);
-  if (preset !== undefined) return { ok: false, message: `${minutes} minutes is already a choice (${preset.label}): pick another duration` };
+  if (preset !== undefined) {
+    return { ok: false, message: `${minutes} minutes is already a choice (${preset.label}): pick another duration` };
+  }
   return { ok: true, minutes };
 }
 
@@ -69,7 +77,9 @@ export function parseCustomMinutes(text: string): CustomMinutesResult {
 export function keepChoices(custom: readonly number[]): KeepOption[] {
   const timed: KeepOption[] = KEEP_PRESETS.filter(p => p.ms !== null).map(p => ({ value: p.value, label: p.label, ms: p.ms, custom: false }));
   for (const minutes of custom) {
-    if (!timed.some(o => o.value === String(minutes))) timed.push({ value: String(minutes), label: labelOfMinutes(minutes), ms: minutes * 60_000, custom: true });
+    if (!timed.some(o => o.value === String(minutes))) {
+      timed.push({ value: String(minutes), label: labelOfMinutes(minutes), ms: minutes * 60_000, custom: true });
+    }
   }
   timed.sort((a, b) => (a.ms ?? 0) - (b.ms ?? 0));
   return [...timed, { value: 'ask', label: 'Ask every time', ms: null, custom: false }];
@@ -81,7 +91,9 @@ const notAChoice = (value: unknown): Error =>
 /** Milliseconds of a choice, null for "ask". Throws (loud) for a value that is not a choice. */
 export function keepMs(value: KeepSetting, custom: readonly number[]): number | null {
   const option = keepChoices(custom).find(o => o.value === value);
-  if (option === undefined) throw notAChoice(value);
+  if (option === undefined) {
+    throw notAChoice(value);
+  }
   return option.ms;
 }
 
@@ -91,6 +103,8 @@ export function longestKeepMs(custom: readonly number[]): number {
 }
 
 export function parseKeep(value: unknown, custom: readonly number[]): { ok: true; keep: KeepSetting } | { ok: false; message: string } {
-  if (typeof value !== 'string' || !keepChoices(custom).some(o => o.value === value)) return { ok: false, message: notAChoice(value).message };
+  if (typeof value !== 'string' || !keepChoices(custom).some(o => o.value === value)) {
+    return { ok: false, message: notAChoice(value).message };
+  }
   return { ok: true, keep: value };
 }

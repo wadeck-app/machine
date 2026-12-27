@@ -18,8 +18,12 @@ const typeName = (value: unknown): string => (value === null ? 'null' : Array.is
 
 /** Epoch seconds of an ISO 8601 string (strict start `YYYY-MM-DDT`) or of a positive finite number; undefined for anything else. */
 function epochSecondsOf(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : undefined;
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) return undefined;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  }
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    return undefined;
+  }
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
@@ -93,7 +97,9 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
       return undefined;
     }
     const seconds = epochSecondsOf(v);
-    if (seconds === undefined) problems.push({ kind: 'bad-date', field, type: typeName(v) });
+    if (seconds === undefined) {
+      problems.push({ kind: 'bad-date', field, type: typeName(v) });
+    }
     return seconds;
   };
   const id = text('id');
@@ -107,9 +113,13 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
 
   if (name !== '') {
     const detail = machineNameProblem(name);
-    if (detail) problems.push({ kind: 'bad-name', detail });
+    if (detail) {
+      problems.push({ kind: 'bad-name', detail });
+    }
   }
-  if (identityPublicKey !== '' && tryKeyId(identityPublicKey) === undefined) problems.push({ kind: 'bad-key' });
+  if (identityPublicKey !== '' && tryKeyId(identityPublicKey) === undefined) {
+    problems.push({ kind: 'bad-key' });
+  }
 
   let code: string | undefined;
   if (identityPublicKey !== '' && random !== '') {
@@ -136,8 +146,12 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
   }
   const flag = (field: 'uuidBound' | 'boundToCandidateToken'): boolean | undefined => {
     const v = o[field];
-    if (v === undefined) return undefined;
-    if (typeof v === 'boolean') return v;
+    if (v === undefined) {
+      return undefined;
+    }
+    if (typeof v === 'boolean') {
+      return v;
+    }
     problems.push({ kind: 'bad-boolean', field });
     return undefined;
   };
@@ -147,7 +161,9 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyRevi
   const boundTokenLabel = typeof label === 'string' && label.length > 0 ? label : undefined;
   const declared = o['policyMode'];
   const policyMode = typeof declared === 'string' && (POLICY_MODES as readonly string[]).includes(declared) ? (declared as PolicyMode) : undefined;
-  if (expiresAt !== undefined && nowSeconds >= expiresAt) problems.push({ kind: 'expired', expiresAt });
+  if (expiresAt !== undefined && nowSeconds >= expiresAt) {
+    problems.push({ kind: 'expired', expiresAt });
+  }
 
   return {
     id,
@@ -196,11 +212,19 @@ export function checkRelayUrl(input: string, options: { allowCredentialsAndQuery
   }
   // Only the IP literals: the resolver decides where a name (even "localhost") points.
   const loopback = url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  if (url.protocol === 'http:' && /^(.+\.)?localhost$/i.test(url.hostname)) return { problem: { kind: 'localhost-http', hostname: url.hostname } };
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) return { problem: { kind: 'not-https' } };
+  if (url.protocol === 'http:' && /^(.+\.)?localhost$/i.test(url.hostname)) {
+    return { problem: { kind: 'localhost-http', hostname: url.hostname } };
+  }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    return { problem: { kind: 'not-https' } };
+  }
   if (options.allowCredentialsAndQuery !== true) {
-    if (url.username !== '' || url.password !== '') return { problem: { kind: 'credentials' } };
-    if (url.search !== '' || url.hash !== '') return { problem: { kind: 'query-or-fragment' } };
+    if (url.username !== '' || url.password !== '') {
+      return { problem: { kind: 'credentials' } };
+    }
+    if (url.search !== '' || url.hash !== '') {
+      return { problem: { kind: 'query-or-fragment' } };
+    }
   }
   return { url };
 }

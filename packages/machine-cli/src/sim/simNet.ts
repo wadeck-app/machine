@@ -30,7 +30,9 @@ export class SimFailure extends Error {
 }
 
 export function check(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new SimFailure(message);
+  if (!condition) {
+    throw new SimFailure(message);
+  }
 }
 
 /** mulberry32: small, seeded, the same on every machine. */
@@ -128,7 +130,9 @@ export class SimNode {
   }
 
   get port(): number {
-    if (this.listener === undefined) throw new SimFailure(`${this.name} is not listening (asleep or killed): call wake() first`);
+    if (this.listener === undefined) {
+      throw new SimFailure(`${this.name} is not listening (asleep or killed): call wake() first`);
+    }
     return this.listener.port;
   }
 
@@ -139,13 +143,19 @@ export class SimNode {
 
   /** Listens (a fresh port each time). Throws when already listening. */
   async wake(): Promise<void> {
-    if (this.listener !== undefined) throw new SimFailure(`${this.name} already listens: wake() is for a node that sleeps or was killed`);
+    if (this.listener !== undefined) {
+      throw new SimFailure(`${this.name} already listens: wake() is for a node that sleeps or was killed`);
+    }
     if (this.handlers === undefined || this.appDeps === undefined) {
       const handlers = new AppMessageHandlers();
       handlers.register('task', async (m) => {
         this.seen.push(m);
-        if (this.handlerMode === 'hang') await new Promise<void>(() => undefined);
-        if (this.handlerMode === 'throw') throw new Error('sim: handler failure');
+        if (this.handlerMode === 'hang') {
+          await new Promise<void>(() => undefined);
+        }
+        if (this.handlerMode === 'throw') {
+          throw new Error('sim: handler failure');
+        }
         await taskInboxHandler(this.dir, () => this.now())(m);
       });
       this.handlers = handlers;
@@ -180,7 +190,9 @@ export class SimNode {
 
   /** Stops listening; the process, its memory (in-flight ids) and its files stay: a machine that went to sleep. */
   async sleep(): Promise<void> {
-    if (this.listener === undefined) throw new SimFailure(`${this.name} does not listen: sleep() is for a node that is awake`);
+    if (this.listener === undefined) {
+      throw new SimFailure(`${this.name} does not listen: sleep() is for a node that is awake`);
+    }
     const l = this.listener;
     this.listener = undefined;
     await l.close();
@@ -188,7 +200,9 @@ export class SimNode {
 
   /** Stops listening AND forgets the memory (handlers, in-flight ids): only the files survive. `wake()` is then a restart of the daemon. */
   async kill(): Promise<void> {
-    if (this.listener !== undefined) await this.sleep();
+    if (this.listener !== undefined) {
+      await this.sleep();
+    }
     this.handlers = undefined;
     this.appDeps = undefined;
     this.outboxStore = undefined;
@@ -256,7 +270,9 @@ export class SimNet {
   }
 
   static async create(options: SimNetOptions): Promise<SimNet> {
-    if (!Number.isInteger(options.size) || options.size < 3 || options.size > 8) throw new SimFailure(`SimNet size must be 3 to 8 (the machine is a desktop: keep it light), got ${options.size}`);
+    if (!Number.isInteger(options.size) || options.size < 3 || options.size > 8) {
+      throw new SimFailure(`SimNet size must be 3 to 8 (the machine is a desktop: keep it light), got ${options.size}`);
+    }
     const net = new SimNet(options);
     try {
       for (let i = 0; i < options.size; i++) net.nodes.push(new SimNode(net, i, net.uuid()));
@@ -359,7 +375,9 @@ export class SimNet {
   lossy(p: number): void {
     for (const a of this.nodes) {
       for (const b of this.nodes) {
-        if (a === b) continue;
+        if (a === b) {
+          continue;
+        }
         const l = this.link(a, b);
         l.onRequest = (f) => (this.rng() < p ? [] : [f]);
         l.onAnswer = (ans) => (this.rng() < p ? DROP : ans);
@@ -375,7 +393,9 @@ export class SimNet {
   }
 
   private async hop(ms: number): Promise<void> {
-    if (ms <= 0) return;
+    if (ms <= 0) {
+      return;
+    }
     this.simMs += ms;
     await new Promise((r) => setTimeout(r, ms));
   }
@@ -383,7 +403,9 @@ export class SimNet {
   /** Opens a session from `from` to the node `toUuid` through the link: refuses like the OS would (asleep) or like a dead path (partition), else a real mutual-TLS session. */
   async connect(from: SimNode, toUuid: string): Promise<SimSession> {
     const to = this.byUuid(toUuid);
-    if (to === undefined) throw new SimFailure(`no simulated node has uuid ${toUuid}`);
+    if (to === undefined) {
+      throw new SimFailure(`no simulated node has uuid ${toUuid}`);
+    }
     const link = this.link(from, to);
     this.stats.connectAttempts++;
     if (link.partitioned) {
@@ -412,7 +434,9 @@ export class SimNet {
       },
       next: async () => {
         // A dropped request can never be answered: say so at once instead of making every scenario wait for a real timeout (and flake under load).
-        if (requestDropped) throw new Error('connection reset (sim: request lost on the way, the receiver saw nothing)');
+        if (requestDropped) {
+          throw new Error('connection reset (sim: request lost on the way, the receiver saw nothing)');
+        }
         const answer = await session.next();
         await this.hop(link.delayMs);
         const out = link.onAnswer ? link.onAnswer(answer, ctx) : answer;
@@ -436,7 +460,9 @@ export class SimNet {
 
   /** Called by `SimNode.send`; scenarios that build messages themselves call it too. */
   track(from: SimNode, id: string): void {
-    if (!this.tracked.some((t) => t.id === id)) this.tracked.push({ from, id });
+    if (!this.tracked.some((t) => t.id === id)) {
+      this.tracked.push({ from, id });
+    }
   }
 
   report(): Report {
@@ -452,12 +478,16 @@ export class SimNet {
       duplicates += Math.max(0, runs - 1);
       const inOutbox = t.from.outbox.list().some((e) => e.id === t.id);
       const wasExpired = t.from.outboxAudit.some((e) => e['event'] === 'app-message-expired' && e['id'] === t.id);
-      if (inOutbox) waiting++;
-      else if (wasExpired) expired++;
-      else {
+      if (inOutbox) {
+        waiting++;
+      } else if (wasExpired) {
+        expired++;
+      } else {
         acked++;
         // Gone from the outbox without expiry = acknowledged: it must have been handled. Anything else is a silent loss.
-        if (runs === 0) lost++;
+        if (runs === 0) {
+          lost++;
+        }
       }
     }
     const messages = this.tracked.length;
@@ -467,7 +497,9 @@ export class SimNet {
 
   async close(): Promise<void> {
     for (const s of [...this.open]) s.close();
-    for (const n of this.nodes) if (n.listening) await n.sleep();
+    for (const n of this.nodes) if (n.listening) {
+      await n.sleep();
+    }
     rmSync(this.root, { recursive: true, force: true });
   }
 }

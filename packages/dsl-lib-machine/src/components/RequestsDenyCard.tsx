@@ -7,7 +7,9 @@ import type { RequestsTableController } from './useRequestsTable.js';
 /** The card under the table that asks the reason of a Deny of requests somebody waits for (once for the batch). */
 export function RequestsDenyCard({ c }: { c: RequestsTableController }) {
   const denying = c.s.denying;
-  if (denying === null) return null;
+  if (denying === null) {
+    return null;
+  }
   const answering = denying.filter((r) => r.src.kind !== 'refused').length;
   return (
     <Card padding="sm">

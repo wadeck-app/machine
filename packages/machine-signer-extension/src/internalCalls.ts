@@ -53,28 +53,46 @@ export type ParsedCall = { ok: true; call: InternalCall } | { ok: false; message
 const no = (message: string): ParsedCall => ({ ok: false, message });
 
 export function parseInternalCall(raw: unknown): ParsedCall {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return no('internal call: not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return no('internal call: not an object');
+  }
   const m = raw as Record<string, unknown>;
-  if (m.target !== CORE_TARGET) return no(`internal call: "target" must be "${CORE_TARGET}"`);
+  if (m.target !== CORE_TARGET) {
+    return no(`internal call: "target" must be "${CORE_TARGET}"`);
+  }
   const op = m.op;
-  if (typeof op !== 'string' || !Object.hasOwn(SPEC, op)) return no('internal call: unknown operation: update the extension (popup and worker are from different versions)');
+  if (typeof op !== 'string' || !Object.hasOwn(SPEC, op)) {
+    return no('internal call: unknown operation: update the extension (popup and worker are from different versions)');
+  }
   const spec = SPEC[op as InternalCall['op']];
   if (op === 'external') {
     const sender = m.sender;
-    if (typeof sender !== 'object' || sender === null || Array.isArray(sender)) return no('internal call external: "sender" must be an object');
-    for (const key of Object.keys(m)) if (!['target', 'op', 'sender', 'message'].includes(key)) return no(`internal call external: unexpected field "${key.slice(0, 30)}"`);
+    if (typeof sender !== 'object' || sender === null || Array.isArray(sender)) {
+      return no('internal call external: "sender" must be an object');
+    }
+    for (const key of Object.keys(m)) if (!['target', 'op', 'sender', 'message'].includes(key)) {
+      return no(`internal call external: unexpected field "${key.slice(0, 30)}"`);
+    }
     return { ok: true, call: { op: 'external', sender: sender as SenderLike, message: m.message } };
   }
   const allowed = new Set(['target', 'op', ...Object.keys(spec.required), ...Object.keys(spec.optional)]);
-  for (const key of Object.keys(m)) if (!allowed.has(key)) return no(`internal call ${op}: unexpected field "${key.slice(0, 30)}"`);
+  for (const key of Object.keys(m)) if (!allowed.has(key)) {
+    return no(`internal call ${op}: unexpected field "${key.slice(0, 30)}"`);
+  }
   const out: Record<string, unknown> = { op };
   for (const [field, kind] of Object.entries(spec.required)) {
-    if (typeof m[field] !== kind) return no(`internal call ${op}: "${field}" must be a ${kind}`);
+    if (typeof m[field] !== kind) {
+      return no(`internal call ${op}: "${field}" must be a ${kind}`);
+    }
     out[field] = m[field];
   }
   for (const [field, kind] of Object.entries(spec.optional)) {
-    if (m[field] === undefined) continue;
-    if (typeof m[field] !== kind) return no(`internal call ${op}: "${field}" must be a ${kind}`);
+    if (m[field] === undefined) {
+      continue;
+    }
+    if (typeof m[field] !== kind) {
+      return no(`internal call ${op}: "${field}" must be a ${kind}`);
+    }
     out[field] = m[field];
   }
   return { ok: true, call: out as InternalCall };

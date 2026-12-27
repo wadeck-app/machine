@@ -69,14 +69,18 @@ describe('segment names', () => {
     for (const bad of ['audit.log', 'audit.1-2.log', 'audit.0000000000-0000000001.log.part', 'x.0000000000-0000000001.log']) {
       const r = parseArchiveName(bad);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.message).toContain('audit.<firstSeq>-<lastSeq>.log');
+      if (!r.ok) {
+        expect(r.message).toContain('audit.<firstSeq>-<lastSeq>.log');
+      }
     }
   });
 
   it('refuses a range that is not ordered, naming the file', () => {
     const r = parseArchiveName('audit.0000000005-0000000002.log');
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toContain('audit.0000000005-0000000002.log');
+    if (!r.ok) {
+      expect(r.message).toContain('audit.0000000005-0000000002.log');
+    }
   });
 
   it('supports another prefix (wake log)', () => {
@@ -110,7 +114,9 @@ describe('planRotation (ROT-2 cut rule)', () => {
     const { lines } = chain(2500);
     const p = planRotation(lines);
     expect(p.ok).toBe(true);
-    if (!p.ok) return;
+    if (!p.ok) {
+      return;
+    }
     expect(p.kept).toHaveLength(2000);
     expect(p.archive).toHaveLength(500);
     expect([...p.archive, ...p.kept]).toEqual(lines);
@@ -128,7 +134,9 @@ describe('planRotation (ROT-2 cut rule)', () => {
     const tail = first.lines.slice(500);
     const p = planRotation(tail);
     expect(p.ok).toBe(true);
-    if (!p.ok) return;
+    if (!p.ok) {
+      return;
+    }
     expect(p.archiveFirstSeq).toBe(500);
     expect(p.archiveLastSeq).toBe(999);
     expect(p.keptFirstSeq).toBe(1000);
@@ -139,7 +147,9 @@ describe('planRotation (ROT-2 cut rule)', () => {
     const { lines } = chain(2600, 0, GENESIS_HASH, 'x'.repeat(900));
     const p = planRotation(lines);
     expect(p.ok).toBe(true);
-    if (!p.ok) return;
+    if (!p.ok) {
+      return;
+    }
     const keptBytes = p.kept.reduce((s, l) => s + Buffer.byteLength(l) + 1, 0);
     expect(keptBytes).toBeLessThanOrEqual(AUDIT_KEEP_TAIL_MAX_BYTES);
     expect(p.kept.length).toBeLessThan(2000);
@@ -161,7 +171,9 @@ describe('planRotation (ROT-2 cut rule)', () => {
     lines[0] = '{not json';
     const r = planRotation(lines);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/line 1/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/line 1/);
+    }
   });
 
   it('honours an explicit tail size', () => {
@@ -206,7 +218,9 @@ describe('verifySegment (startSeq/startPrev)', () => {
     const prev5 = JSON.parse(all.lines[4] as string).hash as string;
     const r = verifySegment(all.lines.slice(5, 9), { startSeq: 5, startPrev: prev5 });
     expect(r).toMatchObject({ ok: true, entries: 4, firstSeq: 5, lastSeq: 8, firstPrev: prev5 });
-    if (r.ok) expect(r.lastHash).toBe(JSON.parse(all.lines[8] as string).hash);
+    if (r.ok) {
+      expect(r.lastHash).toBe(JSON.parse(all.lines[8] as string).hash);
+    }
   });
 
   it('defaults to (0, GENESIS) like the existing verifier', () => {
@@ -232,7 +246,9 @@ describe('verifySegment (startSeq/startPrev)', () => {
       expect(c.message).toMatch(/modified/);
       expect(c.message).toMatch(/copy|keep/i);
     }
-    for (const r of [a, b]) if (!r.ok) expect(r.message).not.toMatch(/line \d/);
+    for (const r of [a, b]) if (!r.ok) {
+      expect(r.message).not.toMatch(/line \d/);
+    }
   });
 
   it('flags invalid JSON, wrong shape, and deleted entries with a fix', () => {
@@ -248,7 +264,9 @@ describe('verifySegment (startSeq/startPrev)', () => {
     del.splice(2, 1);
     const d = verifySegment(del);
     expect(d).toMatchObject({ ok: false, entry: 3 });
-    if (!d.ok) expect(d.message).toMatch(/deleted|reordered|inserted/);
+    if (!d.ok) {
+      expect(d.message).toMatch(/deleted|reordered|inserted/);
+    }
   });
 
   it('refuses invalid options loudly', () => {
@@ -568,7 +586,9 @@ describe('planPrune (--keep n, entry before delete)', () => {
   it('deletes the oldest, keeps the newest n, and describes ONE entry covering the deleted range', () => {
     const p = planPrune(archives, 2, 'cli');
     expect(p.ok).toBe(true);
-    if (!p.ok) return;
+    if (!p.ok) {
+      return;
+    }
     expect(p.delete.map((s) => s.name)).toEqual([archiveName(0, 99), archiveName(100, 199)]);
     expect(p.keep.map((s) => s.name)).toEqual([archiveName(200, 299), archiveName(300, 399)]);
     expect(p.seal).toEqual({ event: 'audit-pruned', firstSeq: 0, lastSeq: 199, lastHash: 'b'.repeat(64), entries: 200, oldestTs: 't0', newestTs: 't199', via: 'cli' });
@@ -585,14 +605,18 @@ describe('planPrune (--keep n, entry before delete)', () => {
   it('nothing to do when keep >= count, said without error', () => {
     const p = planPrune(archives, 4, 'cli');
     expect(p).toMatchObject({ ok: true, delete: [] });
-    if (p.ok) expect(p.seal).toBeNull();
+    if (p.ok) {
+      expect(p.seal).toBeNull();
+    }
   });
 
   it('refuses keep < 1, non integer, with the fix', () => {
     for (const k of [0, -1, 1.5, Number.NaN]) {
       const p = planPrune(archives, k, 'cli');
       expect(p.ok).toBe(false);
-      if (!p.ok) expect(p.message).toMatch(/--keep/);
+      if (!p.ok) {
+        expect(p.message).toMatch(/--keep/);
+      }
     }
   });
 
@@ -613,7 +637,9 @@ describe('planMigration (ROT-13 cut)', () => {
     const lineBytes = Buffer.byteLength(lines[0] as string) + 1;
     const p = planMigration(lines, { maxBytes: lineBytes * 1000 + 50 });
     expect(p.ok).toBe(true);
-    if (!p.ok) return;
+    if (!p.ok) {
+      return;
+    }
     expect(p.kept).toHaveLength(2000);
     expect(p.pieces.length).toBeGreaterThanOrEqual(3);
     for (const piece of p.pieces) expect(piece.bytes).toBeLessThanOrEqual(lineBytes * 1000 + 50);
@@ -627,7 +653,9 @@ describe('planMigration (ROT-13 cut)', () => {
   it('refuses a single line larger than the piece size, naming the entry', () => {
     const r = planMigration(chain(2100).lines, { maxBytes: 10 });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/entry #1/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/entry #1/);
+    }
   });
 
   it('refuses a broken chain without producing a plan', () => {
@@ -635,13 +663,17 @@ describe('planMigration (ROT-13 cut)', () => {
     lines[50] = lines[50]?.replace('echo 50', 'echo EVIL') as string;
     const r = planMigration(lines);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toContain('entry #51');
+    if (!r.ok) {
+      expect(r.message).toContain('entry #51');
+    }
   });
 
   it('nothing to migrate when the log is not larger than the kept tail', () => {
     const r = planMigration(chain(1500).lines);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/2000/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/2000/);
+    }
   });
 });
 

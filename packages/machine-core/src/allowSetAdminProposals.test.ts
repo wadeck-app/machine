@@ -15,7 +15,9 @@ const SBX = '/usr/bin/sbx';
 const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: 'flow-status', shell: 'sh', text: '<@flow> status', ...over });
 function manifestOf(entries: unknown[], aliases: unknown): Manifest {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'flow remote', aliases, entries }), 'sh');
-  if (!r.ok) throw new Error(r.errors.map((e) => e.message).join(' | '));
+  if (!r.ok) {
+    throw new Error(r.errors.map((e) => e.message).join(' | '));
+  }
   return r.manifest;
 }
 const policyOf = (defaults: PolicyEntry[], over: Partial<PolicyBody> = {}): PolicyBody => ({ v: 1, target: SELF, version: 3, baseVersion: 2, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW - 10, notAfter: NOW + 100_000, defaults, peers: {}, ...over });
@@ -147,7 +149,9 @@ describe('nextPolicyBodyMany with definitions to add', () => {
     const current = policyOf([], { v: 5, aliases: [{ name: 'ps', text: '/bin/ps' }] });
     const table = [...(current.aliases ?? []), ...both].sort((a, b) => (a.name < b.name ? -1 : 1));
     const edit = nextPolicyBodyMany(current, ctx, build(table, ['<@flow> status', '<@sbx> list']), both);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body.aliases?.map((a) => a.name)).toEqual(['flow', 'ps', 'sbx']);
     expect(edit.body.aliases?.find((a) => a.name === 'flow')?.text).toBe(FLOW);
     expect(edit.body.v).toBe(5);
@@ -159,14 +163,18 @@ describe('nextPolicyBodyMany with definitions to add', () => {
 
   it('with no policy yet: version 1 edited from 0, the table holds the definitions', () => {
     const edit = nextPolicyBodyMany(undefined, ctx, build(both, ['<@flow> status']), [both[0] as CommandAlias]);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body).toMatchObject({ version: 1, baseVersion: 0, v: 5, aliases: [{ name: 'flow', text: FLOW }] });
   });
 
   it('a definition with the SAME text is a no-op: not added twice, not reported', () => {
     const current = policyOf([], { v: 5, aliases: [{ name: 'flow', text: FLOW }] });
     const edit = nextPolicyBodyMany(current, ctx, build(current.aliases ?? [], ['<@flow> status']), both.slice(0, 1));
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body.aliases).toEqual([{ name: 'flow', text: FLOW }]);
     expect(edit.addedAliases).toEqual([]);
   });
@@ -185,7 +193,9 @@ describe('nextPolicyBodyMany with definitions to add', () => {
   it('a ticked definition is signed even when every ticked entry is already allowed (the definitions are explicit input)', () => {
     const current = policyOf([{ shell: 'sh', command: `${FLOW} status` }]);
     const edit = nextPolicyBodyMany(current, ctx, [entryFromText(`${FLOW} status`, 'sh')], both);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.addedAliases).toEqual(both);
     expect(edit.added).toEqual([]);
     expect(edit.body).toMatchObject({ v: 5, version: 4, baseVersion: 3, aliases: both });
@@ -194,7 +204,9 @@ describe('nextPolicyBodyMany with definitions to add', () => {
   it('a definition alone, with no entry at all, is signed (the alias is allowable like a command)', () => {
     const current = policyOf([{ shell: 'sh', command: 'uptime' }]);
     const edit = nextPolicyBodyMany(current, ctx, [], [both[0] as CommandAlias]);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body.aliases).toEqual([{ name: 'flow', text: FLOW }]);
     expect(edit.body.defaults).toEqual(current.defaults);
     expect(edit.body).toMatchObject({ v: 5, version: 4, baseVersion: 3 });
@@ -203,7 +215,9 @@ describe('nextPolicyBodyMany with definitions to add', () => {
 
   it('a definition alone with no policy yet is version 1', () => {
     const edit = nextPolicyBodyMany(undefined, ctx, [], [both[1] as CommandAlias]);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body).toMatchObject({ version: 1, baseVersion: 0, v: 5, aliases: [{ name: 'sbx', text: SBX }], defaults: [] });
   });
 
@@ -227,7 +241,9 @@ describe('nextPolicyBodyMany with definitions to add', () => {
 
   it('without definitions the behaviour is unchanged (no addedAliases noise)', () => {
     const edit = nextPolicyBodyMany(policyOf([]), ctx, [entryFromText('uptime', 'sh')]);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.addedAliases).toEqual([]);
     expect(edit.body.v).toBe(1);
     expect('aliases' in edit.body).toBe(false);

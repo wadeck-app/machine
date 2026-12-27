@@ -17,14 +17,22 @@ const code = (yaml: string): string => yaml.split('\n').filter((l) => !l.trim().
 function sourcesOf(yaml: string): Array<{ key: string; url: string }> {
   const lines = code(yaml).split('\n');
   const start = lines.findIndex((l) => l.startsWith('$sources:'));
-  if (start < 0) return [];
+  if (start < 0) {
+    return [];
+  }
   const found: Array<{ key: string; url: string }> = [];
   for (const line of lines.slice(start + 1)) {
-    if (line !== '' && !line.startsWith(' ')) break;
+    if (line !== '' && !line.startsWith(' ')) {
+      break;
+    }
     const key = /^ {2}([A-Za-z][\w-]*):/.exec(line)?.[1];
-    if (key !== undefined) found.push({ key, url: '' });
+    if (key !== undefined) {
+      found.push({ key, url: '' });
+    }
     const url = /^ {4}url:\s*(.+?)\s*$/.exec(line)?.[1];
-    if (url !== undefined && found.length > 0) found[found.length - 1]!.url = url;
+    if (url !== undefined && found.length > 0) {
+      found[found.length - 1]!.url = url;
+    }
   }
   return found;
 }

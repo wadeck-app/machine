@@ -8,12 +8,16 @@ function memoryFs(initial = ''): JoinLogFs & { text: () => string; failAppend?: 
   let exists = initial !== '';
   const fs: JoinLogFs & { text: () => string; failAppend?: string } = {
     append: (_path, text) => {
-      if (fs.failAppend !== undefined) throw new Error(fs.failAppend);
+      if (fs.failAppend !== undefined) {
+        throw new Error(fs.failAppend);
+      }
       content += text;
       exists = true;
     },
     read: () => {
-      if (!exists) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      if (!exists) {
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      }
       return content;
     },
     write: (_path, text) => {
@@ -76,6 +80,8 @@ describe('readJoinLogTail (machine join --log)', () => {
   it('no log yet: says where it will be and what writes it', () => {
     const r = readJoinLogTail('/cfg', 20, memoryFs());
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/^no join log yet: .*join\.log is written by `machine join` and `machine join --via`, one line per step\. Run one of them first$/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/^no join log yet: .*join\.log is written by `machine join` and `machine join --via`, one line per step\. Run one of them first$/);
+    }
   });
 });

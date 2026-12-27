@@ -28,7 +28,9 @@ const SEEDS: number[] = envSeed !== undefined && envSeed !== '' ? [parseSeed(env
 
 function parseSeed(s: string): number {
   const n = Number(s);
-  if (!Number.isSafeInteger(n)) throw new Error(`PAXOS_PROPERTY_SEED must be a whole number, got "${s}": fix the variable or unset it`);
+  if (!Number.isSafeInteger(n)) {
+    throw new Error(`PAXOS_PROPERTY_SEED must be a whole number, got "${s}": fix the variable or unset it`);
+  }
   return n;
 }
 
@@ -154,9 +156,13 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
   const delay = (): number => 1 + Math.floor(rng() * cfg.maxDelay);
   // a message: dropped, delayed (so reordered), maybe duplicated
   const net = (deliver: () => Promise<boolean | void> | boolean | void): void => {
-    if (rng() < cfg.drop) return;
+    if (rng() < cfg.drop) {
+      return;
+    }
     schedule(delay(), deliver);
-    if (rng() < cfg.dup) schedule(delay(), deliver);
+    if (rng() < cfg.dup) {
+      schedule(delay(), deliver);
+    }
   };
   const sleep = (ms: number): Promise<void> => new Promise((resolve) => schedule(ms, resolve));
   const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
@@ -174,15 +180,27 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       const prev = prevVoterState.get(id)!;
       for (const [slot, cur] of node(id).voterStore.slots) {
         const old = prev.get(slot);
-        if (old === cur) continue;
-        if (cur.promised !== undefined && cur.accepted !== undefined && compareBallots(cur.promised, cur.accepted.ballot) < 0) fail(`voter ${id} slot ${slot}: promised ballot is below its accepted ballot`);
+        if (old === cur) {
+          continue;
+        }
+        if (cur.promised !== undefined && cur.accepted !== undefined && compareBallots(cur.promised, cur.accepted.ballot) < 0) {
+          fail(`voter ${id} slot ${slot}: promised ballot is below its accepted ballot`);
+        }
         if (old !== undefined) {
-          if (old.promised !== undefined && (cur.promised === undefined || compareBallots(cur.promised, old.promised) < 0)) fail(`voter ${id} slot ${slot}: promised ballot went down or was forgotten`);
+          if (old.promised !== undefined && (cur.promised === undefined || compareBallots(cur.promised, old.promised) < 0)) {
+            fail(`voter ${id} slot ${slot}: promised ballot went down or was forgotten`);
+          }
           if (old.accepted !== undefined) {
-            if (cur.accepted === undefined) fail(`voter ${id} slot ${slot}: an accepted value was forgotten`);
+            if (cur.accepted === undefined) {
+              fail(`voter ${id} slot ${slot}: an accepted value was forgotten`);
+            }
             const c = compareBallots(cur.accepted!.ballot, old.accepted.ballot);
-            if (c < 0) fail(`voter ${id} slot ${slot}: accepted ballot went down`);
-            if (c === 0 && hashSlotValue(cur.accepted!.value) !== hashSlotValue(old.accepted.value)) fail(`voter ${id} slot ${slot}: two values accepted at the same ballot`);
+            if (c < 0) {
+              fail(`voter ${id} slot ${slot}: accepted ballot went down`);
+            }
+            if (c === 0 && hashSlotValue(cur.accepted!.value) !== hashSlotValue(old.accepted.value)) {
+              fail(`voter ${id} slot ${slot}: two values accepted at the same ballot`);
+            }
           }
         }
         prev.set(slot, cur);
@@ -196,20 +214,32 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       const last = await nd.decidedStore.last();
       for (let i = (checkedCursor.get(id) ?? 0) + 1; i <= last; i++) {
         const e = await nd.decidedStore.get(i);
-        if (e === undefined) return fail(`node ${id}: hole at decided slot ${i} (cursor ${last})`);
+        if (e === undefined) {
+          return fail(`node ${id}: hole at decided slot ${i} (cursor ${last})`);
+        }
         const hash = hashSlotValue(e.value);
         // (4) certificate valid against the holder's voting set and a strict majority of it
         const v = verifyCertificate(e.certificate, { votingSet: setOf(id, i), resolveKey, value: e.value });
-        if (!v.ok) fail(`node ${id} slot ${i}: stored certificate does not verify (${v.reason}): ${v.message}`);
-        else if (v.signers.length < majority(setOf(id, i).length)) fail(`node ${id} slot ${i}: certificate below a strict majority`);
-        if (e.certificate.slot !== i || e.value.index !== i) fail(`node ${id} slot ${i}: value or certificate carries another slot`);
+        if (!v.ok) {
+          fail(`node ${id} slot ${i}: stored certificate does not verify (${v.reason}): ${v.message}`);
+        } else if (v.signers.length < majority(setOf(id, i).length)) {
+          fail(`node ${id} slot ${i}: certificate below a strict majority`);
+        }
+        if (e.certificate.slot !== i || e.value.index !== i) {
+          fail(`node ${id} slot ${i}: value or certificate carries another slot`);
+        }
         // (5) validity: a command somebody submitted, unaltered
         const want = submitted.get(e.value.command.proposalId);
-        if (want === undefined) fail(`node ${id} slot ${i}: decided a command that nobody submitted (${e.value.command.proposalId})`);
-        else if (want !== JSON.stringify(e.value.command)) fail(`node ${id} slot ${i}: decided command differs from the submitted one`);
+        if (want === undefined) {
+          fail(`node ${id} slot ${i}: decided a command that nobody submitted (${e.value.command.proposalId})`);
+        } else if (want !== JSON.stringify(e.value.command)) {
+          fail(`node ${id} slot ${i}: decided command differs from the submitted one`);
+        }
         const known = slotValues.get(i);
         // (1) agreement (strict runs: same voting set everywhere, or sets whose majorities always intersect)
-        if (strict && known !== undefined && known.hash !== hash) fail(`slot ${i} decided with two values: node ${known.by} and node ${id}`);
+        if (strict && known !== undefined && known.hash !== hash) {
+          fail(`slot ${i} decided with two values: node ${known.by} and node ${id}`);
+        }
         if (known === undefined) {
           slotValues.set(i, { hash, by: id });
           stats.decidedSlots++;
@@ -228,15 +258,21 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       const expected: string[] = [];
       for (let i = 1; i <= cursor; i++) {
         const e = await nd.decidedStore.get(i);
-        if (e === undefined) return fail(`node ${id}: applied cursor ${cursor} beyond the decided log`);
+        if (e === undefined) {
+          return fail(`node ${id}: applied cursor ${cursor} beyond the decided log`);
+        }
         const p = e.value.command.proposalId;
         if (!seen.has(p)) {
           seen.add(p);
           expected.push(p);
         }
       }
-      if (new Set(nd.executed).size !== nd.executed.length) fail(`node ${id}: a proposalId was executed twice: ${nd.executed.join(',')}`);
-      if (JSON.stringify(nd.executed) !== JSON.stringify(expected)) fail(`node ${id}: executed [${nd.executed.join(',')}] is not the in-order dedupe of its decided prefix [${expected.join(',')}]`);
+      if (new Set(nd.executed).size !== nd.executed.length) {
+        fail(`node ${id}: a proposalId was executed twice: ${nd.executed.join(',')}`);
+      }
+      if (JSON.stringify(nd.executed) !== JSON.stringify(expected)) {
+        fail(`node ${id}: executed [${nd.executed.join(',')}] is not the in-order dedupe of its decided prefix [${expected.join(',')}]`);
+      }
     }
   }
 
@@ -248,12 +284,18 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg.startsWith('SAFETY VIOLATION')) {
         stats.safetyViolations++;
-        if (strict) fail(`node ${id}: ${msg}`);
+        if (strict) {
+          fail(`node ${id}: ${msg}`);
+        }
         return;
       }
       // a hole (slot not next) is normal; a refused certificate is normal with differing voting sets only
-      if (msg.includes('is not decided here yet')) return;
-      if (mode === 'varying' && (msg.includes('refused (') || msg.includes('prev does not match'))) return;
+      if (msg.includes('is not decided here yet')) {
+        return;
+      }
+      if (mode === 'varying' && (msg.includes('refused (') || msg.includes('prev does not match'))) {
+        return;
+      }
       fail(`node ${id}: decide(${value.index}) threw: ${msg}`);
     }
   };
@@ -265,10 +307,16 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
     nodes.set(id, build(id, node(id)));
     // (3) a restarted voter answers from its store: a prepare below any promise it made must be a nack naming at least that promise, never a promise
     for (const [slot, st] of before) {
-      if (st.promised === undefined) continue;
+      if (st.promised === undefined) {
+        continue;
+      }
       const r = await node(id).voter.handlePrepare({ slot, ballot: { counter: 0, proposer: '~probe' } });
-      if (r.kind === 'promise') fail(`voter ${id} slot ${slot}: after a restart it promised ballot 0 although it had promised ${JSON.stringify(st.promised)}`);
-      if (r.kind === 'nack' && compareBallots(r.promised, st.promised) < 0) fail(`voter ${id} slot ${slot}: after a restart it reports promised ${JSON.stringify(r.promised)}, below ${JSON.stringify(st.promised)}`);
+      if (r.kind === 'promise') {
+        fail(`voter ${id} slot ${slot}: after a restart it promised ballot 0 although it had promised ${JSON.stringify(st.promised)}`);
+      }
+      if (r.kind === 'nack' && compareBallots(r.promised, st.promised) < 0) {
+        fail(`voter ${id} slot ${slot}: after a restart it reports promised ${JSON.stringify(r.promised)}, below ${JSON.stringify(st.promised)}`);
+      }
     }
   };
 
@@ -282,12 +330,16 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
         crashed = true;
         throw new Error('crash between persist and reply (simulated)');
       };
-    } else if (r < cfg.crashAfterSave + cfg.failSave) st.failSave = true;
+    } else if (r < cfg.crashAfterSave + cfg.failSave) {
+      st.failSave = true;
+    }
     try {
       return await fn(node(to).voter);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (!msg.includes('could not persist')) fail(`voter ${to} threw unexpectedly: ${msg}`);
+      if (!msg.includes('could not persist')) {
+        fail(`voter ${to} threw unexpectedly: ${msg}`);
+      }
       if (crashed) {
         stats.crashes++;
         await restart(to);
@@ -304,7 +356,9 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       let done = false;
       // returns false when nothing happened (late timeout or duplicate reply): the scheduler then skips the settle and the checks of that step
       const finish = (r: R | undefined): boolean => {
-        if (done) return false;
+        if (done) {
+          return false;
+        }
         done = true;
         resolve(r);
         return true;
@@ -312,7 +366,9 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
       schedule(cfg.timeout, () => finish(undefined));
       net(async () => {
         const reply = await callVoter(to, call);
-        if (reply !== undefined) net(() => finish(reply));
+        if (reply !== undefined) {
+          net(() => finish(reply));
+        }
       });
     });
   }
@@ -323,7 +379,9 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
   });
 
   const broadcastDecision = (from: string, value: SlotValue, certificate: DecisionCertificate): void => {
-    for (const to of ids) if (to !== from) net(() => learnAt(to, value, certificate));
+    for (const to of ids) if (to !== from) {
+      net(() => learnAt(to, value, certificate));
+    }
   };
 
   // ---- proposers
@@ -337,7 +395,9 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
     for (let attempt = 0; attempt < 25; attempt++) {
       stats.attempts++;
       const nd = node(pid);
-      if ((await nd.log.slotOfProposal(proposalId)) !== undefined) return true;
+      if ((await nd.log.slotOfProposal(proposalId)) !== undefined) {
+        return true;
+      }
       const last = await nd.log.decidedCursor();
       const value: SlotValue = { index: last + 1, prev: await nd.log.hashBefore(last + 1), at: clock.now, command: cmd(proposalId) };
       const t = transportFor();
@@ -350,15 +410,20 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
         await learned(prep);
         continue;
       }
-      if (prep.kind === 'nacked') seen = prep.highest.counter;
+      if (prep.kind === 'nacked') {
+        seen = prep.highest.counter;
+      }
       if (prep.kind !== 'ready') {
         await sleep(backoff());
         continue;
       }
       const acc = await node(pid).proposer.accept(value.index, prep.ballot, prep.value, t);
-      if (acc.kind === 'decided') await learned(acc);
-      else {
-        if (acc.kind === 'nacked') seen = acc.highest.counter;
+      if (acc.kind === 'decided') {
+        await learned(acc);
+      } else {
+        if (acc.kind === 'nacked') {
+          seen = acc.highest.counter;
+        }
         await sleep(backoff());
       }
     }
@@ -374,7 +439,9 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
     schedule(pick(0, 20), () => {
       void (async () => {
         try {
-          for (const p of own) if (!(await proposeCommand(pid, p))) gaveUp.push(p);
+          for (const p of own) if (!(await proposeCommand(pid, p))) {
+            gaveUp.push(p);
+          }
         } catch (e) {
           taskErrors.push(`proposer ${pid}: ${e instanceof Error ? e.message : String(e)}`);
         } finally {
@@ -386,14 +453,18 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
 
   // anti-entropy: a node fetches the next decided slot of a peer (over the same faulty network) and applies what it holds
   const syncEvent = (): void => {
-    if (tasksOpen === 0) return;
+    if (tasksOpen === 0) {
+      return;
+    }
     const a = ids[pick(0, n - 1)]!;
     const b = ids[pick(0, n - 1)]!;
     if (a !== b) {
       net(async () => {
         const next = (await node(a).log.decidedCursor()) + 1;
         const e = await node(b).log.get(next);
-        if (e !== undefined) net(() => learnAt(a, e.value, e.certificate));
+        if (e !== undefined) {
+          net(() => learnAt(a, e.value, e.certificate));
+        }
       });
     }
     net(async () => {
@@ -410,15 +481,23 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
   // ---- run until quiescent
   let decidedTotal = 0;
   while (events.length > 0) {
-    if (step >= MAX_STEPS) fail(`not quiescent after ${MAX_STEPS} steps (${events.length} events left, ${tasksOpen} proposers open)`);
+    if (step >= MAX_STEPS) {
+      fail(`not quiescent after ${MAX_STEPS} steps (${events.length} events left, ${tasksOpen} proposers open)`);
+    }
     let best = 0;
-    for (let i = 1; i < events.length; i++) if (events[i]!.t < events[best]!.t || (events[i]!.t === events[best]!.t && events[i]!.seq < events[best]!.seq)) best = i;
+    for (let i = 1; i < events.length; i++) if (events[i]!.t < events[best]!.t || (events[i]!.t === events[best]!.t && events[i]!.seq < events[best]!.seq)) {
+      best = i;
+    }
     const ev = events.splice(best, 1)[0]!;
     now = ev.t;
     step++;
-    if ((await ev.fn()) === false) continue;
+    if ((await ev.fn()) === false) {
+      continue;
+    }
     await tick();
-    if (taskErrors.length > 0) fail(taskErrors[0]!);
+    if (taskErrors.length > 0) {
+      fail(taskErrors[0]!);
+    }
     checkVoterMonotone();
     // decided entries never change once put, so the scan is needed only when some log grew
     const total = ids.reduce((a, id) => a + node(id).decidedStore.entries.size, 0);
@@ -442,8 +521,12 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
 
   if (mode === 'fair') {
     // smoke only: a fair network without drops, crashes or restarts decides every command
-    if (gaveUp.length > 0) fail(`fair network: proposers gave up on ${gaveUp.join(', ')}`);
-    for (const p of submitted.keys()) if (!decidedIds.has(p)) fail(`fair network: ${p} was never decided`);
+    if (gaveUp.length > 0) {
+      fail(`fair network: proposers gave up on ${gaveUp.join(', ')}`);
+    }
+    for (const p of submitted.keys()) if (!decidedIds.has(p)) {
+      fail(`fair network: ${p} was never decided`);
+    }
   }
   return stats;
 }
@@ -458,7 +541,9 @@ const record = (s: Stats): void => {
   totals.crashes += s.crashes;
   totals.violations += s.safetyViolations;
   totals.attempts += s.attempts;
-  if (s.strict) totals.strict++;
+  if (s.strict) {
+    totals.strict++;
+  }
 };
 
 describe('ordered log: seeded property tests (same voting set everywhere)', () => {

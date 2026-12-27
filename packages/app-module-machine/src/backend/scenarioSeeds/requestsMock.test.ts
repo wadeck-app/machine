@@ -13,7 +13,9 @@ const START = 1_800_000_000_000;
 
 function call(routes: ReturnType<typeof requestsRoutes>, route: string, input: { params?: Record<string, string>; body?: unknown } = {}) {
   const handler = routes[route.replace(' ', ` ${P}`)];
-  if (handler === undefined) throw new Error(`no route ${route}`);
+  if (handler === undefined) {
+    throw new Error(`no route ${route}`);
+  }
   return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
 }
 const make = (name: (typeof REQUESTS_SEED_NAMES)[number], now = { ms: START }) => ({ now, routes: requestsRoutes(requestsSeed(name, START), () => now.ms) });
@@ -21,7 +23,9 @@ const make = (name: (typeof REQUESTS_SEED_NAMES)[number], now = { ms: START }) =
 describe('allowed scenarios (MACH-174 D3)', () => {
   const allowedCall = (name: Parameters<typeof allowedSeed>[0], route: string, input: { params?: Record<string, string>; body?: unknown } = {}) => {
     const handler = allowedRoutes(allowedSeed(name, START), () => START)[route.replace(' ', ` ${P}`)];
-    if (handler === undefined) throw new Error(`no route ${route}`);
+    if (handler === undefined) {
+      throw new Error(`no route ${route}`);
+    }
     return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
   };
 

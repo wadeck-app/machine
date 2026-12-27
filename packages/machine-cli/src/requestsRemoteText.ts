@@ -3,8 +3,12 @@
 /** Why one peer was not read, and what to do about it. `reason` is the code the peer answered with, when it did. */
 export function askFailureText(name: string, error: string, reason: string | undefined): { cause: string; fix: string } {
   const cause = `${name}: ${error}`;
-  if (reason === 'peer-too-old') return { cause, fix: `run \`machine cli update\` on ${name}, then ask again` };
-  if (reason === 'not-a-recipient') return { cause, fix: 'on the admin machine run `machine admin notify-to` to add this machine, or ask from the admin machine' };
+  if (reason === 'peer-too-old') {
+    return { cause, fix: `run \`machine cli update\` on ${name}, then ask again` };
+  }
+  if (reason === 'not-a-recipient') {
+    return { cause, fix: 'on the admin machine run `machine admin notify-to` to add this machine, or ask from the admin machine' };
+  }
   return { cause, fix: `check that ${name} is on, then run \`machine ping ${name}\`` };
 }
 

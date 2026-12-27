@@ -31,7 +31,9 @@ const lan: LocalInterface = { name: 'eth0', address: '192.168.1.10', netmask: '2
 const target = (): PeerTarget => ({ source: 'pinned', addresses: [{ host: '192.168.1.40', port: 47921 }], refused: [] });
 const settings = (wake: Partial<WakeConfig> = {}) => {
   const s = settingsFromConfig('linux-box', { mac: MAC, ...wake });
-  if (!s.ok) throw new Error(s.message);
+  if (!s.ok) {
+    throw new Error(s.message);
+  }
   return s.settings;
 };
 
@@ -57,16 +59,22 @@ function world(options: Options) {
   const timers: Array<{ at: number; resolve: () => void }> = [];
   let draining = false;
   const drain = (): void => {
-    if (draining) return;
+    if (draining) {
+      return;
+    }
     draining = true;
     setImmediate(() => {
       draining = false;
       timers.sort((a, b) => a.at - b.at);
       const next = timers.shift();
-      if (next === undefined) return;
+      if (next === undefined) {
+        return;
+      }
       t = Math.max(t, next.at);
       next.resolve();
-      if (timers.length > 0) drain();
+      if (timers.length > 0) {
+        drain();
+      }
     });
   };
   const sleepVirtual = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -75,7 +83,9 @@ function world(options: Options) {
       timers.push(timer);
       signal?.addEventListener('abort', () => {
         const i = timers.indexOf(timer);
-        if (i >= 0) timers.splice(i, 1);
+        if (i >= 0) {
+          timers.splice(i, 1);
+        }
         resolve();
       });
       drain();
@@ -115,10 +125,14 @@ function world(options: Options) {
       log.connects.push({ at: t, timeoutMs: opts.timeoutMs });
       if (log.connects.length === 1) {
         await sleepVirtual(options.first.ms);
-        if (options.first.then === 'up') return { session, address, failures: [] };
+        if (options.first.then === 'up') {
+          return { session, address, failures: [] };
+        }
         throw failure(address, options.first.then);
       }
-      if (options.upAtMs !== undefined && t >= options.upAtMs) return { session, address, failures: [] };
+      if (options.upAtMs !== undefined && t >= options.upAtMs) {
+        return { session, address, failures: [] };
+      }
       t += options.costMs ?? 0;
       throw failure(address, options.later ?? ['unreachable']);
     },

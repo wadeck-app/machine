@@ -55,12 +55,16 @@ describe('resolveMachineRef', () => {
   it('lists the known machines when the reference is unknown', () => {
     const r = resolveMachineRef('nas', machines);
     expect(r).toMatchObject({ ok: false, reason: 'unknown' });
-    if (!r.ok) expect(r.message).toMatch(/"nas".*desktop.*work-laptop.*box/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/"nas".*desktop.*work-laptop.*box/);
+    }
   });
 
   it('says so when no machine is registered at all', () => {
     const r = resolveMachineRef('nas', []);
-    if (!r.ok) expect(r.message).toMatch(/no machine is registered/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/no machine is registered/);
+    }
   });
 
   it.each(['', ' ', 'a'.repeat(65), 'two words', '../etc', 'C:\\x', 'caf\u00e9'])('refuses the invalid reference %j', (ref) => {
@@ -90,7 +94,9 @@ describe('resolveMachineRef with network aliases (decision 116)', () => {
   it('names a dangling network alias instead of calling it unknown', () => {
     const r = resolveMachineRef('old', machines, { old: '00000000-0000-4000-8000-000000000000' });
     expect(r).toMatchObject({ ok: false, reason: 'unknown' });
-    if (!r.ok) expect(r.message).toMatch(/network alias "old".*not trusted here/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/network alias "old".*not trusted here/);
+    }
   });
 
   it('still resolves names, prefixes and uuids when network aliases exist', () => {
@@ -148,13 +154,17 @@ describe('normalizeMachineName (decision 52: a typed or derived name is made val
     expect(normalizeMachineName('1b4e28ba')).toEqual({ ok: true, name: 'host-1b4e28ba', changed: true });
     const long = normalizeMachineName('f'.repeat(40));
     expect(long).toMatchObject({ ok: true });
-    if (long.ok) expect(machineNameProblem(long.name)).toBeUndefined();
+    if (long.ok) {
+      expect(machineNameProblem(long.name)).toBeUndefined();
+    }
   });
 
   it.each(['', '   ', '---', String.fromCharCode(0x65e5, 0x672c), '...'])('fails on %j with the way out', (input) => {
     const r = normalizeMachineName(input);
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.message).toMatch(/letters or digits.*--name/s);
+    if (!r.ok) {
+      expect(r.message).toMatch(/letters or digits.*--name/s);
+    }
   });
 
   it('whatever it returns passes machineNameProblem', () => {

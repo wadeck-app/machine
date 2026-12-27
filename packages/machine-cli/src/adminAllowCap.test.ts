@@ -57,7 +57,9 @@ async function twoMachines(): Promise<void> {
 
 /** The target cannot be dialled here: the only question allowed is the explicit choice to build on the last verified copy; the question to SIGN must not come. */
 const onlyTheBase = async (label: string): Promise<string> => {
-  if (/Sign on the last verified copy/.test(label)) return 'y';
+  if (/Sign on the last verified copy/.test(label)) {
+    return 'y';
+  }
   throw new Error(`a question that must not be asked: ${label}`);
 };
 const now = (): number => Math.floor(Date.now() / 1000);

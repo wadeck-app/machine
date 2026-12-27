@@ -146,7 +146,9 @@ class SimNode {
 
   /** After anything reached the applier: policies waiting for their base may now apply. */
   resolvePending(): void {
-    if (!this.applier.hasPending()) return;
+    if (!this.applier.hasPending()) {
+      return;
+    }
     for (const r of this.applier.retryPending(this.now())) this.strat.ack(r.doc, r.outcome);
   }
 }
@@ -162,7 +164,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
   for (const m of cfg.machines) nodes.set(m, new SimNode(m, cfg.clockOffsets?.[m] ?? 0, clock, cfg, trustedBy(m)));
   const node = (id: string): SimNode => {
     const n = nodes.get(id);
-    if (n === undefined) throw new Error(`timeline names machine ${id}, which is not in the configuration (${cfg.machines.length} machines)`);
+    if (n === undefined) {
+      throw new Error(`timeline names machine ${id}, which is not in the configuration (${cfg.machines.length} machines)`);
+    }
     return n;
   };
   const links = new Set<string>();
@@ -190,8 +194,12 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
 
   // ---- trust ----
   const accepts = (x: SimNode, y: SimNode): boolean => {
-    if (cfg.trust === 'none') return true;
-    if (cfg.trust === 'pinned') return x.applier.trusts(y.id);
+    if (cfg.trust === 'none') {
+      return true;
+    }
+    if (cfg.trust === 'pinned') {
+      return x.applier.trusts(y.id);
+    }
     const since = cfg.registeredAt?.[y.id] ?? 0;
     return since <= clock.t && (x.applier.state().revoked[y.id] ?? 0) < 1;
   };
@@ -200,15 +208,21 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
   const receive = (to: SimNode, item: SimDoc | Ack): void => {
     const wasHandled = !('sig' in item) && to.applier.handled.has(item.id);
     const res = to.strat.accept(item);
-    if (!('sig' in item) && (res.status === 'dup' || res.status === 'known' || (res.status === 'delivered' && wasHandled))) metrics.duplicates++;
+    if (!('sig' in item) && (res.status === 'dup' || res.status === 'known' || (res.status === 'delivered' && wasHandled))) {
+      metrics.duplicates++;
+    }
     to.resolvePending();
   };
 
   const outgoing = (from: SimNode, theirs: Summary): Outgoing => {
     const h = cfg.hostile?.[from.id];
-    if (h?.drop) return { docs: [], acks: [] };
+    if (h?.drop) {
+      return { docs: [], acks: [] };
+    }
     const base = from.strat.diff(theirs);
-    if (!h || (!h.forgeAcks && !h.replay)) return base;
+    if (!h || (!h.forgeAcks && !h.replay)) {
+      return base;
+    }
     const seen = from.strat.everSeen();
     const forged: Ack[] = h.forgeAcks ? seen.map((d) => ({ id: d.id, to: d.to, outcome: 'installed' as Outcome, exp: d.expiresAt, sig: 'forged' })) : [];
     return { docs: h.replay ? seen : base.docs, acks: [...base.acks, ...forged], ...(base.truncated ? { truncated: true } : {}) };
@@ -233,7 +247,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
     if (sa.digest !== undefined && sb.digest !== undefined) {
       const lying = [a.id, b.id].some((id) => cfg.hostile?.[id]?.forgeAcks === true || cfg.hostile?.[id]?.replay === true);
       // A hostile peer announces whatever digest it likes: it can always force the full exchange.
-      if (sa.digest === sb.digest && !lying) return finish(rec, idle);
+      if (sa.digest === sb.digest && !lying) {
+        return finish(rec, idle);
+      }
       if (a.strat.refine && b.strat.refine) {
         const ra = a.strat.refine(sa, sb);
         const rb = b.strat.refine(sb, sa);
@@ -245,8 +261,11 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
     }
     const outA = outgoing(a, ta);
     const outB = outgoing(b, tb);
-    if (outA.truncated || outB.truncated) truncated.add(pairKey(a.id, b.id));
-    else truncated.delete(pairKey(a.id, b.id));
+    if (outA.truncated || outB.truncated) {
+      truncated.add(pairKey(a.id, b.id));
+    } else {
+      truncated.delete(pairKey(a.id, b.id));
+    }
     const push = (from: SimNode, to: SimNode, out: Outgoing): void => {
       let docs = out.docs;
       let acks = out.acks;
@@ -286,7 +305,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
     // The session is still open: a machine that just signed acks tells the peer at once.
     const back = (x: SimNode, from: number, y: SimNode): void => {
       const fresh = x.strat.ownAcks().slice(from);
-      if (fresh.length === 0) return;
+      if (fresh.length === 0) {
+        return;
+      }
       rec.frames += 1;
       rec.acks += fresh.length;
       for (const ack of fresh) {
@@ -326,20 +347,28 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
       const [x, y] = key.split('|') as [string, string];
       const a = node(x);
       const b = node(y);
-      if (a.awake && b.awake) out.push([a, b]);
+      if (a.awake && b.awake) {
+        out.push([a, b]);
+      }
     }
     return out;
   };
   const settle = (): void => {
     for (let guard = 0; ; guard++) {
-      if (guard > 20_000) throw new Error('simulator: synchronisation does not settle after 20000 rounds; a strategy keeps changing state without converging');
+      if (guard > 20_000) {
+        throw new Error('simulator: synchronisation does not settle after 20000 rounds; a strategy keeps changing state without converging');
+      }
       let did = false;
       for (const [a, b] of eligiblePairs()) {
         const key = pairKey(a.id, b.id);
         const mark = `${a.rev()}/${b.rev()}`;
-        if (marks.get(key) === mark && !truncated.has(key)) continue;
+        if (marks.get(key) === mark && !truncated.has(key)) {
+          continue;
+        }
         if (!accepts(a, b) || !accepts(b, a)) {
-          if (marks.get(key) !== mark) metrics.refusedLinks++;
+          if (marks.get(key) !== mark) {
+            metrics.refusedLinks++;
+          }
           marks.set(key, mark);
           continue;
         }
@@ -347,7 +376,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
         marks.set(key, `${a.rev()}/${b.rev()}`);
         did = true;
       }
-      if (!did) return;
+      if (!did) {
+        return;
+      }
     }
   };
 
@@ -389,10 +420,14 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
       const before = new Set(guardHeld.get(n.id) ?? []);
       const nowHeld = new Set(n.strat.held().map((d) => d.id));
       for (const id of before) {
-        if (nowHeld.has(id)) continue;
+        if (nowHeld.has(id)) {
+          continue;
+        }
         const doc = guardDocs.get(id);
         const mayDrop = n.strat.acked(id) || (doc !== undefined && n.now() - skew > doc.expiresAt) || n.strat.counters.evicted > 0 || n.strat.counters.replacedNewer > 0 || n.applier.handled.has(id);
-        if (!mayDrop) n.strat.counters.droppedUnacked++;
+        if (!mayDrop) {
+          n.strat.counters.droppedUnacked++;
+        }
       }
       guardHeld.set(n.id, [...nowHeld]);
       for (const d of n.strat.held()) guardDocs.set(d.id, d);
@@ -419,17 +454,25 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
           n.awake = true;
           n.strat.gc(n.now());
           while (n.inbox.length > 0) deliverDirect(n, n.inbox.shift()!);
-        } else if (e.type === 'sleep') node(e.node).awake = false;
-        else if (e.type === 'link') links.add(pairKey(e.a, e.b));
-        else if (e.type === 'unlink') links.delete(pairKey(e.a, e.b));
+        } else if (e.type === 'sleep') {
+          node(e.node).awake = false;
+        } else if (e.type === 'link') {
+          links.add(pairKey(e.a, e.b));
+        } else if (e.type === 'unlink') {
+          links.delete(pairKey(e.a, e.b));
+        }
       },
     });
   }
   const deliverDirect = (n: SimNode, doc: SimDoc): void => {
     const wasHandled = n.applier.handled.has(doc.id);
     const out = n.applier.apply(doc, n.now());
-    if (wasHandled) metrics.duplicates++;
-    if (out !== 'pending' && out !== 'expired') n.strat.ack(doc, out);
+    if (wasHandled) {
+      metrics.duplicates++;
+    }
+    if (out !== 'pending' && out !== 'expired') {
+      n.strat.ack(doc, out);
+    }
     n.resolvePending();
   };
   for (const m of msgs) {
@@ -439,7 +482,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
       seq: seq++,
       run: () => {
         const by = node(m.by);
-        if (!by.awake) throw new Error(`timeline error: ${m.by} signs a ${m.kind} document at t=${m.t} while it is asleep; wake it first`);
+        if (!by.awake) {
+          throw new Error(`timeline error: ${m.by} signs a ${m.kind} document at t=${m.t} while it is asleep; wake it first`);
+        }
         const doc = makeDoc({ kind: m.kind, to: m.to, issuedAt: m.t + by.offset, inner: m.inner, salt: `${m.by}${m.salt ?? ''}`, ...(m.ttl !== undefined ? { ttl: m.ttl } : {}), ...(m.size !== undefined ? { size: m.size } : {}) });
         const stamped = by.strat.stamp(doc);
         by.resolvePending();
@@ -454,9 +499,14 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
         seq: seq++,
         run: () => {
           const n = node(arr.at);
-          if (holder.doc === undefined) throw new Error(`timeline error: an arrival at t=${arr.t} precedes the issue of its document (t=${m.t})`);
-          if (n.awake) deliverDirect(n, holder.doc);
-          else n.inbox.push(holder.doc);
+          if (holder.doc === undefined) {
+            throw new Error(`timeline error: an arrival at t=${arr.t} precedes the issue of its document (t=${m.t})`);
+          }
+          if (n.awake) {
+            deliverDirect(n, holder.doc);
+          } else {
+            n.inbox.push(holder.doc);
+          }
         },
       });
     }
@@ -466,7 +516,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
   const step = (t: number, run?: () => void): void => {
     clock.t = t;
     run?.();
-    for (const n of nodes.values()) if (n.awake) n.strat.gc(n.now());
+    for (const n of nodes.values()) if (n.awake) {
+      n.strat.gc(n.now());
+    }
     guardDrops();
     settle();
     guardDrops();
@@ -489,7 +541,9 @@ export function simulate(cfg: SimConfig, conn: ConnEvent[], msgs: MsgEvent[]): S
     step(nextTick);
     nextTick += period;
   }
-  if (horizon > clock.t) step(horizon);
+  if (horizon > clock.t) {
+    step(horizon);
+  }
 
   // One more synchronisation on an already synchronised pair: what an idle periodic re-sync costs.
   for (const [a, b] of eligiblePairs()) {

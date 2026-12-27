@@ -76,7 +76,9 @@ describe('machine admin approve distributes the new machine to the existing peer
 
     const aboutServer = verified('laptop', toLaptop[0]?.document);
     const aboutLaptop = verified('server', toServer[0]?.document);
-    if (!aboutServer.ok || aboutServer.kind !== 'peer' || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') throw new Error('expected two verified peer documents');
+    if (!aboutServer.ok || aboutServer.kind !== 'peer' || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') {
+      throw new Error('expected two verified peer documents');
+    }
     expect(aboutServer.registration.uuid).toBe(uuidOf('server'));
     expect(aboutServer.registration.identityPublicKey).toBe(exportMachineInfo(dirOf('server')).identityPublicKey);
     expect(aboutLaptop.registration.uuid).toBe(uuidOf('laptop'));
@@ -106,7 +108,9 @@ describe('machine admin approve distributes the new machine to the existing peer
     await enroll('server');
     const aboutServer = verified('laptop', inboxOf('laptop')[0]?.document);
     const aboutLaptop = verified('server', inboxOf('server')[0]?.document);
-    if (!aboutServer.ok || aboutServer.kind !== 'peer' || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') throw new Error('expected two verified peer documents');
+    if (!aboutServer.ok || aboutServer.kind !== 'peer' || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') {
+      throw new Error('expected two verified peer documents');
+    }
     const key = await unlockAdminKey(adminDir, pass);
     const expected = derivePairSecretV2(
       key.privateKeyPkcs8,
@@ -260,7 +264,9 @@ describe('re-approving a machine that is already known', () => {
         .filter((v) => v.ok && v.kind === 'peer' && v.registration.uuid === uuidOf('desktop'));
       expect(about).toHaveLength(1);
       const doc = about[0];
-      if (!doc || !doc.ok || doc.kind !== 'peer') throw new Error('expected a verified peer document about the admin machine');
+      if (!doc || !doc.ok || doc.kind !== 'peer') {
+        throw new Error('expected a verified peer document about the admin machine');
+      }
       expect(doc.registration.identityPublicKey).toBe(exportMachineInfo(adminDir).identityPublicKey);
       // The pair secret of the admin with this machine does not change: both sides keep agreeing.
       expect(openPairSecret(doc, readMachine(dirOf(name)).identity.privateKeyPkcs8)).toBe(adminNetwork.directory.find(uuidOf(name))?.pairSecret.toString('base64url'));
@@ -338,7 +344,9 @@ describe('machine admin revoke distributes the revocation', () => {
     const revocations = documents.map((d) => verified('laptop', d)).filter((v) => v.ok && v.kind === 'revocation');
     expect(revocations).toHaveLength(1);
     const first = revocations[0];
-    if (!first || !first.ok || first.kind !== 'revocation') throw new Error('expected a revocation document');
+    if (!first || !first.ok || first.kind !== 'revocation') {
+      throw new Error('expected a revocation document');
+    }
     expect(first.revocation.body.entries.map((e) => e.uuid)).toEqual([serverUuid]);
     // Not to the revoked machine, nor to the admin machine itself.
     expect(inboxOf('server').filter((d) => (d.document as { body: { kind: string } }).body.kind === 'revocation')).toHaveLength(0);
@@ -407,7 +415,9 @@ describe('policies signed by the admin', () => {
     const docs = inboxOf('laptop');
     expect(docs).toHaveLength(1);
     const v = verified('laptop', docs[0]?.document);
-    if (!v.ok || v.kind !== 'policy') throw new Error('expected a policy document');
+    if (!v.ok || v.kind !== 'policy') {
+      throw new Error('expected a policy document');
+    }
     expect(v.policy.body.version).toBe(1);
     expect(v.body.issuedAt).toBe(v.policy.body.issuedAt);
     // One passphrase for the signature and the document.

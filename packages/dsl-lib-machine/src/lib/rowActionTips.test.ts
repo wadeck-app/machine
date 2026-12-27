@@ -30,7 +30,9 @@ describe('rowActionTips', () => {
   it('every tip is one sentence of 25 words at most', () => {
     for (const kind of ['held', 'set', 'refused', 'notice'] as const) {
       for (const tip of Object.values(rowActionTips(kind))) {
-        if (tip !== undefined) expect(tip.split(/\s+/).length, tip).toBeLessThanOrEqual(25);
+        if (tip !== undefined) {
+          expect(tip.split(/\s+/).length, tip).toBeLessThanOrEqual(25);
+        }
       }
     }
   });

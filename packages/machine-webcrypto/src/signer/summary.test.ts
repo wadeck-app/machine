@@ -15,7 +15,9 @@ const opts = { now: NOW };
 /** What the shared placeholder helpers say about a typed text: the renderer must show exactly this. */
 function placeholderLines(text: string): string[] {
   return splitTypedText(text).flatMap(s => {
-    if (s.kind !== 'placeholder') return [];
+    if (s.kind !== 'placeholder') {
+      return [];
+    }
     const d = describePlaceholder(s.spec, 'windows');
     return [`    placeholder ${s.text}: ${d.accepts} (example: ${d.example})`];
   });

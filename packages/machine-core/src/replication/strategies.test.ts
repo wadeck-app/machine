@@ -13,7 +13,9 @@ const OTHER = uuidOf('Y');
 
 const make = (name: string, self: string, clock: { t: number }, deliver: StrategyDeps['deliver'] = () => 'installed'): ReplicaStrategy => {
   const factory = STRATEGIES[name];
-  if (factory === undefined) throw new Error(`strategy ${name} is not registered in strategies.ts`);
+  if (factory === undefined) {
+    throw new Error(`strategy ${name} is not registered in strategies.ts`);
+  }
   return factory({ self, deliver, isKnown: () => true, now: () => clock.t, skew: 30, quotas: { perAddressee: 32, total: 256, bytes: 4 * 1024 * 1024 }, replaceNewer: false, maxDocsPerSync: 32 });
 };
 

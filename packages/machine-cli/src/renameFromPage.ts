@@ -78,7 +78,9 @@ function selfOf(configDir: string): MachineIdentity | Failure {
   try {
     return readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was signed`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was signed`);
+    }
     throw e;
   }
 }
@@ -104,17 +106,27 @@ const revokedUpToOf = (configDir: string, uuid: string): number | null =>
 export function renameContext(configDir: string, payload: unknown, now: number): RenameContextOk | Failure {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const uuid = p['uuid'];
-  if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) return fail('bad-payload', BAD_CONTEXT);
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
+    return fail('bad-payload', BAD_CONTEXT);
+  }
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
-  if (uuid === self.uuid) return selfContext(configDir, self, now);
+  if ('ok' in self) {
+    return self;
+  }
+  if (uuid === self.uuid) {
+    return selfContext(configDir, self, now);
+  }
   const pin = readAdminPin(configDir);
   const directory = loadNetwork(configDir, now).directory;
   const peer = directory.find(uuid);
   const registrations = trustedRegistrations(configDir, now);
   const current = registrations.find((r) => r.body.uuid === uuid);
-  if (peer === undefined || current === undefined) return untrusted(configDir, uuid, 'Nothing was signed');
+  if (peer === undefined || current === undefined) {
+    return untrusted(configDir, uuid, 'Nothing was signed');
+  }
   let noticeRecipients: SignedNoticeRecipients | null;
   try {
     noticeRecipients = readNoticeRecipients(configDir, pin.adminPublicKey) ?? null;
@@ -173,7 +185,9 @@ function selfContext(configDir: string, self: MachineIdentity, now: number): Ren
   const sealedPairSecrets: Record<string, string> = {};
   for (const r of registrations) {
     const peer = directory.find(r.body.uuid);
-    if (peer === undefined) continue;
+    if (peer === undefined) {
+      continue;
+    }
     sealedPairSecrets[r.body.uuid] = sealTo(r.body.identityPublicKey, peer.pairSecret, pairSecretDocumentContext(self.uuid, r.body.uuid, self.uuid));
   }
   return {
@@ -220,25 +234,41 @@ export async function renameApply(
   } = {},
 ): Promise<RenameApplyAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) return fail('bad-payload', BAD_PAYLOAD);
+  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
   const uuid = p['uuid'];
   const documents = p['documents'];
-  if (typeof uuid !== 'string' || !isUuid(uuid)) return fail('bad-payload', `"uuid" is not a uuid: ${BAD_PAYLOAD}`);
-  if (typeof p['signed'] !== 'object' || p['signed'] === null || Array.isArray(p['signed'])) return fail('bad-payload', `"signed" is not a signed registration: ${BAD_PAYLOAD}`);
-  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  if (typeof uuid !== 'string' || !isUuid(uuid)) {
+    return fail('bad-payload', `"uuid" is not a uuid: ${BAD_PAYLOAD}`);
+  }
+  if (typeof p['signed'] !== 'object' || p['signed'] === null || Array.isArray(p['signed'])) {
+    return fail('bad-payload', `"signed" is not a signed registration: ${BAD_PAYLOAD}`);
+  }
+  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) {
+    return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  }
 
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   const pin = readAdminPin(configDir);
   const nothing = 'Nothing was installed or delivered';
-  if (uuid === self.uuid) return applyToThisMachine(configDir, p, documents, now, options, self, pin, nothing);
+  if (uuid === self.uuid) {
+    return applyToThisMachine(configDir, p, documents, now, options, self, pin, nothing);
+  }
 
   const network = loadNetwork(configDir, now);
   const peer = network.directory.find(uuid);
   const registrations = trustedRegistrations(configDir, now);
   const current = registrations.find((r) => r.body.uuid === uuid);
-  if (peer === undefined || current === undefined) return untrusted(configDir, uuid, `${nothing}`);
+  if (peer === undefined || current === undefined) {
+    return untrusted(configDir, uuid, `${nothing}`);
+  }
 
   // The registration: signed by the pinned key, for this machine and this identity key, and EXACTLY the rename this machine plans from what it holds.
   const signed = p['signed'] as unknown as SignedRegistration;
@@ -250,9 +280,13 @@ export async function renameApply(
     );
   }
   const body = verified.body;
-  if (body.uuid !== uuid) return fail('bad-registration', `the registration is for machine ${body.uuid}, not for ${uuid}: reload the page and rename again. ${nothing}`);
+  if (body.uuid !== uuid) {
+    return fail('bad-registration', `the registration is for machine ${body.uuid}, not for ${uuid}: reload the page and rename again. ${nothing}`);
+  }
   const replaces = registrationReplaces(current.body, body);
-  if (!replaces.ok) return fail('bad-registration', `the registration is refused (${replaces.reason}): ${replaces.message}. ${nothing}`);
+  if (!replaces.ok) {
+    return fail('bad-registration', `the registration is refused (${replaces.reason}): ${replaces.message}. ${nothing}`);
+  }
   if (body.validFrom < now - MAX_BACKDATE_SECONDS) {
     return fail('bad-registration', `the registration is dated ${new Date(body.validFrom * 1000).toISOString()}, more than ${MAX_BACKDATE_SECONDS / 60} minutes ago: it is not the one the page just signed. Reload the page and rename again. ${nothing}`);
   }
@@ -272,7 +306,9 @@ export async function renameApply(
     revokedUpTo: revokedUpToOf(configDir, uuid) ?? undefined,
     now: body.validFrom,
   });
-  if (!planned.ok) return fail('refused', `${planned.message}. ${nothing}`);
+  if (!planned.ok) {
+    return fail('refused', `${planned.message}. ${nothing}`);
+  }
   if (JSON.stringify(sortedBody(planned.body)) !== JSON.stringify(sortedBody(body))) {
     return fail(
       'bad-registration',
@@ -292,7 +328,9 @@ export async function renameApply(
       return fail('bad-notice-recipients', `the list of notice recipients is refused (${(e as Error).message}). ${nothing}`);
     }
     const checked = verifyNoticeRecipients(notices, { adminPublicKey: pin.adminPublicKey });
-    if (!checked.ok) return fail('bad-notice-recipients', `the list of notice recipients is refused (${checked.reason}): ${checked.message}. ${nothing}`);
+    if (!checked.ok) {
+      return fail('bad-notice-recipients', `the list of notice recipients is refused (${checked.reason}): ${checked.message}. ${nothing}`);
+    }
     installNotices = true;
   }
   let stored: SignedNoticeRecipients | undefined;
@@ -302,7 +340,9 @@ export async function renameApply(
     return fail('notice-recipients-invalid', `${(e as Error).message}. ${nothing}`);
   }
   if (notices === undefined) {
-    if (stored === undefined) return fail('bad-notice-recipients', `no list of notice recipients was sent and this machine holds none: reload the page and rename again. ${nothing}`);
+    if (stored === undefined) {
+      return fail('bad-notice-recipients', `no list of notice recipients was sent and this machine holds none: reload the page and rename again. ${nothing}`);
+    }
     notices = stored;
   } else {
     const order = compareNoticeRecipients(stored, notices);
@@ -323,13 +363,17 @@ export async function renameApply(
     expected.set(keyOf(subject.body.uuid, peerId(subject, other)), { to: named(subject), kind: 'peer' });
   }
   for (const target of after) {
-    if (target.body.uuid === self.uuid) continue;
+    if (target.body.uuid === self.uuid) {
+      continue;
+    }
     expected.set(keyOf(target.body.uuid, documentId(`v2:notice-recipients:${target.body.uuid}:${noticeList.body.serial}:${noticeList.signature}`)), { to: named(target), kind: 'notice-recipients' });
   }
   expected.set(keyOf(subject.body.uuid, documentId(`v2:self-registration:${subject.body.uuid}:${subject.body.serial}`)), { to: named(subject), kind: 'self-registration' });
 
   const received = receiveDocuments(documents, expected, pin.adminPublicKey, now, retryText, nothing);
-  if ('ok' in received) return received;
+  if ('ok' in received) {
+    return received;
+  }
 
   // Everything checks out: the rename is installed HERE first, whatever happens to the delivery. The pair secret this machine shares with the machine is kept.
   try {
@@ -349,7 +393,9 @@ function receiveDocuments(documents: unknown[], expected: Map<string, Expected>,
   for (const raw of documents) {
     const addressee = (raw as { body?: { to?: unknown } } | null)?.body?.to;
     const envelope = verifyDocumentEnvelope(raw, { adminPublicKey, selfUuid: typeof addressee === 'string' ? addressee : '', now });
-    if (!envelope.ok) return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. ${retryText}`);
+    if (!envelope.ok) {
+      return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. ${retryText}`);
+    }
     const key = keyOf(envelope.body.to, envelope.body.id);
     const wanted = expected.get(key);
     if (wanted === undefined || wanted.kind !== envelope.kind) {
@@ -358,8 +404,12 @@ function receiveDocuments(documents: unknown[], expected: Map<string, Expected>,
         `document ${envelope.body.id} (${envelope.kind}, for machine ${envelope.body.to}) is not one this rename needs: the page and this machine disagree about who is trusted here, or the document was altered. ${retryText}`,
       );
     }
-    if (received.has(key)) return fail('bad-document', `document ${envelope.body.id} was sent twice. ${retryText}`);
-    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. ${nothing}`);
+    if (received.has(key)) {
+      return fail('bad-document', `document ${envelope.body.id} was sent twice. ${retryText}`);
+    }
+    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+      return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. ${nothing}`);
+    }
     received.set(key, raw as SignedDocument);
   }
   return received;
@@ -440,7 +490,9 @@ async function deliverRename(configDir: string, now: number, options: { client?:
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored || sent.refused) remaining.push(item);
+    if (!sent.stored || sent.refused) {
+      remaining.push(item);
+    }
   }
   report.failures.push(...notSent);
   return finish();
@@ -462,7 +514,9 @@ async function applyToThisMachine(
   pin: ReturnType<typeof readAdminPin>,
   nothing: string,
 ): Promise<RenameApplyAnswer> {
-  if (p['noticeRecipients'] !== null) return fail('bad-payload', `"noticeRecipients" must be null for the admin machine itself (its rename sends no list; the uuids do not change): reload the page and rename again. ${nothing}`);
+  if (p['noticeRecipients'] !== null) {
+    return fail('bad-payload', `"noticeRecipients" must be null for the admin machine itself (its rename sends no list; the uuids do not change): reload the page and rename again. ${nothing}`);
+  }
   const signed = p['signed'] as unknown as SignedRegistration;
   const verified = verifyRegistration(signed, { adminPublicKey: pin.adminPublicKey, now, skewSeconds: DOCUMENT_SKEW_SECONDS, notBeforeLeewaySeconds: NOT_YET_VALID_LEEWAY_SECONDS });
   if (!verified.ok) {
@@ -472,10 +526,14 @@ async function applyToThisMachine(
     );
   }
   const body = verified.body;
-  if (body.uuid !== self.uuid) return fail('bad-registration', `the registration is for machine ${body.uuid}, not for this machine ${self.uuid}: reload the page and rename again. ${nothing}`);
+  if (body.uuid !== self.uuid) {
+    return fail('bad-registration', `the registration is for machine ${body.uuid}, not for this machine ${self.uuid}: reload the page and rename again. ${nothing}`);
+  }
   const heldSerial = Math.max(readNameSerial(configDir), registeredSerial(configDir, self.uuid) ?? 0);
   const replaces = registrationReplaces({ uuid: self.uuid, identityPublicKey: self.identity.publicKey, serial: heldSerial }, body);
-  if (!replaces.ok) return fail('bad-registration', `the registration is refused (${replaces.reason}): ${replaces.message}. ${nothing}`);
+  if (!replaces.ok) {
+    return fail('bad-registration', `the registration is refused (${replaces.reason}): ${replaces.message}. ${nothing}`);
+  }
   if (body.validFrom < now - MAX_BACKDATE_SECONDS) {
     return fail('bad-registration', `the registration is dated ${new Date(body.validFrom * 1000).toISOString()}, more than ${MAX_BACKDATE_SECONDS / 60} minutes ago: it is not the one the page just signed. Reload the page and rename again. ${nothing}`);
   }
@@ -497,7 +555,9 @@ async function applyToThisMachine(
     revokedUpTo: revokedUpToOf(configDir, self.uuid) ?? undefined,
     now: body.validFrom,
   });
-  if (!planned.ok) return fail('refused', `${planned.message}. ${nothing}`);
+  if (!planned.ok) {
+    return fail('refused', `${planned.message}. ${nothing}`);
+  }
   if (JSON.stringify(sortedBody(planned.body)) !== JSON.stringify(sortedBody(body))) {
     return fail(
       'bad-registration',
@@ -515,7 +575,9 @@ async function applyToThisMachine(
     expected.set(keyOf(peer.body.uuid, id), { to: named(peer), kind: 'peer' });
   }
   const received = receiveDocuments(documents, expected, pin.adminPublicKey, now, retryText, nothing);
-  if ('ok' in received) return received;
+  if ('ok' in received) {
+    return received;
+  }
 
   // Everything checks out: applied HERE first, whatever happens to the delivery.
   try {

@@ -219,7 +219,9 @@ describe('admin approve and join: the relay flow', () => {
   const resume = (args: string[] = [], io: Parameters<typeof cli>[3] = {}) => cli(cand, ['join', '--resume', ...args], undefined, io);
   const approveOnFirstSleep = (approval: unknown, options?: { bind?: boolean }) =>
     fakeTiming((_ms, n) => {
-      if (n === 1) relay.approve(relay.pendingIds()[0] as string, approval, options);
+      if (n === 1) {
+        relay.approve(relay.pendingIds()[0] as string, approval, options);
+      }
     });
   const decisions = () => relay.requests.filter((q) => q.method === 'PUT' && q.path.endsWith('/decision'));
 

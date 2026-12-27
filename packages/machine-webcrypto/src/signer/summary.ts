@@ -100,10 +100,13 @@ function summarizePolicyOp(body: PolicyOpBody): Summary {
   out.add('field', 0, `Restriction id ${body.id}, op level ${body.level}`);
   for (const item of body.items) {
     const command = `${item.shell} ${esc(item.text)}${item.text === item.expanded ? '' : ` (the alias stands for ${esc(item.expanded)})`}`;
-    if (item.action === 'put') out.add('entry', 1, `Block (refused before any allow): ${command}`);
-    else if (item.list === 'defaults') {
+    if (item.action === 'put') {
+      out.add('entry', 1, `Block (refused before any allow): ${command}`);
+    } else if (item.list === 'defaults') {
       out.add('entry', 1, `Remove from the list for every peer${item.scope === 'list' ? ' only' : ', and from the own lists that allow the same command'}: ${command}`);
-    } else out.add('entry', 1, `Remove from the own list of peer ${item.list.slice('peers.'.length)}: ${command}`);
+    } else {
+      out.add('entry', 1, `Remove from the own list of peer ${item.list.slice('peers.'.length)}: ${command}`);
+    }
   }
   out.add('note', 0, 'A restriction only removes or blocks. Lifting it needs a whole policy signed after a read of the machine');
   return out.build(POLICY_OP_DOMAIN, false);
@@ -120,14 +123,18 @@ interface SealedDocumentBody {
 function summarizeDocument(body: SealedDocumentBody): Summary {
   const out = new SummaryBuilder();
   const info = DOCUMENT_KINDS_INFO[body.kind];
-  if (info === undefined) throw new BodyProblem(`document: no summary for the kind ${esc(body.kind)}: update the extension`);
+  if (info === undefined) {
+    throw new BodyProblem(`document: no summary for the kind ${esc(body.kind)}: update the extension`);
+  }
   out.add('title', 0, `Send a sealed ${esc(body.kind)} document to machine ${body.to}`, info.widens);
   out.add('note', 0, info.note);
   out.add('field', 0, `Document id ${body.id}, issued ${iso(body.issuedAt)}, expires ${iso(body.expiresAt)}`);
   out.add('not-shown', 0, 'NOT SHOWN: the content is sealed to the addressee; only the kind, the addressee, the id and the dates are signed in the clear. Check them against what you asked for');
   out.blind = true;
   out.notShown.push('the sealed content of the document');
-  if (info.widens) out.widenCount = 1;
+  if (info.widens) {
+    out.widenCount = 1;
+  }
   return out.build(DOCUMENT_DOMAIN_V2, info.widens);
 }
 
@@ -136,7 +143,9 @@ function summarizeDocument(body: SealedDocumentBody): Summary {
  * a renderer used alone can never show a document the signer would not sign.
  */
 export function summarize(domain: SignerDomain, body: unknown, options: SummaryOptions): Summary {
-  if (!isSignerDomain(domain)) throw new Error(`summarize: the domain ${esc(String(domain))} is not one the signer signs`);
+  if (!isSignerDomain(domain)) {
+    throw new Error(`summarize: the domain ${esc(String(domain))} is not one the signer signs`);
+  }
   try {
     assertBodyForDomain(domain, body);
   } catch (e) {

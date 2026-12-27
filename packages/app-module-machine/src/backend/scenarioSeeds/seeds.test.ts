@@ -241,7 +241,9 @@ describe('the delivery answers, checked by the REAL code of the page', () => {
       expect(answer.text.out).toMatch(/\[warn\] .* stands; not told yet: thinkcentre/);
       expect(answer.text.out).toContain(answer.retry);
     }
-    if (plan === 'refused') expect(answer.machines[0]).toMatchObject({ code: 'peer-too-old', cause: expect.stringMatching(/does not know the document kind.*machine cli update/) });
+    if (plan === 'refused') {
+      expect(answer.machines[0]).toMatchObject({ code: 'peer-too-old', cause: expect.stringMatching(/does not know the document kind.*machine cli update/) });
+    }
     expect(answer.text.err).toBe(plan === 'failed' ? answer.text.err : '');
     expect(answer.text.err === '' ? answer.text.out : answer.text.err).toContain(plan === 'failed' ? answer.retry : 'delivered');
   });

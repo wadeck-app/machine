@@ -65,10 +65,18 @@ beforeEach(() => {
       const body: RegistrationBody = { v: 1, uuid: uuid(3), name: 'server', identityPublicKey: generateSigningKeyPair().publicKey, serial: NOW - 100, validFrom: NOW - 100, validTo: NOW + 90 * 86_400, adminKeyId: keyId(admin.publicKey) };
       return { ok: true, adminMachine: { uuid: ADMIN_MACHINE.uuid, name: ADMIN_MACHINE.name, identityPublicKey: ADMIN_MACHINE.identity.publicKey }, adminPublicKey: admin.publicKey, adminKeyId: keyId(admin.publicKey), candidate: { trusted: false }, others: [coreSignRegistration(body, admin.privateKeyPkcs8)], noticeRecipients: null, aliases: null };
     }
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
-    if (url === 'POST /api/modules/machine/candidacies/c1/approve') return { ok: true, id: 'c1', message: 'Candidacy c1 approved' };
-    if (url === 'POST /api/modules/machine/approve-distribute') return { ok: true, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [{ uuid: uuid(3), name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' }, { uuid: A.uuid, name: 'laptop', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself when it is back, nothing to do' }], retry: 'x' };
-    if (url === 'POST /api/modules/machine/approval-codes') return { ok: true };
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
+    if (url === 'POST /api/modules/machine/candidacies/c1/approve') {
+      return { ok: true, id: 'c1', message: 'Candidacy c1 approved' };
+    }
+    if (url === 'POST /api/modules/machine/approve-distribute') {
+      return { ok: true, failed: false, report: {}, text: { out: '[ok] 2 document(s) stored by the relay for 1 machine(s)\n', err: '' }, machines: [{ uuid: uuid(3), name: 'server', state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' }, { uuid: A.uuid, name: 'laptop', state: 'inbox', code: 'unreachable', reason: 'offline', next: 'installs by itself when it is back, nothing to do' }], retry: 'x' };
+    }
+    if (url === 'POST /api/modules/machine/approval-codes') {
+      return { ok: true };
+    }
     throw new Error(`unexpected call ${url}`);
   };
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });

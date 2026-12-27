@@ -254,9 +254,15 @@ function parseLine(line: string): Record<string, unknown> | undefined {
 }
 
 function kindOf(event: string): HistoryKind {
-  if (event === 'accepted' || event === 'completed' || event === 'failed') return 'run';
-  if (event === 'refused') return 'refused';
-  if (event.startsWith('document')) return 'document';
+  if (event === 'accepted' || event === 'completed' || event === 'failed') {
+    return 'run';
+  }
+  if (event === 'refused') {
+    return 'refused';
+  }
+  if (event.startsWith('document')) {
+    return 'document';
+  }
   return 'session';
 }
 
@@ -327,7 +333,9 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
     const event = str(entry['event']);
     const ts = typeof entry['ts'] === 'string' ? Date.parse(entry['ts']) : Number.NaN;
     if (event === undefined || Number.isNaN(ts)) {
-      if (verified) skipped += 1;
+      if (verified) {
+        skipped += 1;
+      }
       continue;
     }
     const at = Math.floor(ts / 1000);
@@ -351,7 +359,9 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
         const input = parseHeldInput(entry['input']);
         const inputDecl = input === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
         heldById.set(id, { id, peer, ...nameOf(peer), shell, command, since: at, deadline, ...(renewal !== undefined ? { renewal } : {}), ...(asked?.ok === true ? { ask: asked.ask } : {}), ...(input !== undefined ? { input } : {}), ...(inputDecl !== undefined ? { inputDecl } : {}) });
-      } else skipped += 1;
+      } else {
+        skipped += 1;
+      }
     }
     if (verified && event === 'hold-ended' && id !== undefined) {
       endedHolds.add(id);
@@ -362,13 +372,23 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
       if (row !== undefined) {
         row.outcome = event;
         if (event === 'completed') {
-          if (typeof entry['exitCode'] === 'number' || entry['exitCode'] === null) row.exitCode = entry['exitCode'];
-          if (typeof entry['durationMs'] === 'number') row.durationMs = entry['durationMs'];
-          if (typeof entry['timedOut'] === 'boolean') row.timedOut = entry['timedOut'];
-          if (typeof entry['truncated'] === 'boolean') row.truncated = entry['truncated'];
+          if (typeof entry['exitCode'] === 'number' || entry['exitCode'] === null) {
+            row.exitCode = entry['exitCode'];
+          }
+          if (typeof entry['durationMs'] === 'number') {
+            row.durationMs = entry['durationMs'];
+          }
+          if (typeof entry['timedOut'] === 'boolean') {
+            row.timedOut = entry['timedOut'];
+          }
+          if (typeof entry['truncated'] === 'boolean') {
+            row.truncated = entry['truncated'];
+          }
         } else {
           const error = str(entry['error']);
-          if (error !== undefined) row.error = error;
+          if (error !== undefined) {
+            row.error = error;
+          }
         }
         continue;
       }
@@ -409,14 +429,22 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
     }
     if (event === 'accepted') {
       row.outcome = 'accepted';
-      if (id !== undefined) runById.set(id, row);
+      if (id !== undefined) {
+        runById.set(id, row);
+      }
     } else if (kind === 'run') {
       // A completion whose acceptance is not in the log (cut at the head): shown on its own.
       row.outcome = event;
-      if (typeof entry['exitCode'] === 'number' || entry['exitCode'] === null) row.exitCode = entry['exitCode'] as number | null;
-      if (typeof entry['durationMs'] === 'number') row.durationMs = entry['durationMs'];
+      if (typeof entry['exitCode'] === 'number' || entry['exitCode'] === null) {
+        row.exitCode = entry['exitCode'] as number | null;
+      }
+      if (typeof entry['durationMs'] === 'number') {
+        row.durationMs = entry['durationMs'];
+      }
       const error = str(entry['error']);
-      if (error !== undefined) row.error = error;
+      if (error !== undefined) {
+        row.error = error;
+      }
     }
     rows.push(row);
 
@@ -425,11 +453,15 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
       const group = groups.get(key);
       // The rule the caller declared (read like a held one: only with a payload, an invalid one is dropped); the latest refusal decides what the Allow of the row signs.
       const inputDecl = parseHeldInput(entry['input']) === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
-      if (group === undefined) groups.set(key, { peer, ...nameOf(peer), shell, command, count: 1, firstSeen: at, lastSeen: at, reason, ...(inputDecl !== undefined ? { inputDecl } : {}) });
-      else {
+      if (group === undefined) {
+        groups.set(key, { peer, ...nameOf(peer), shell, command, count: 1, firstSeen: at, lastSeen: at, reason, ...(inputDecl !== undefined ? { inputDecl } : {}) });
+      } else {
         if (at >= group.lastSeen) {
-          if (inputDecl !== undefined) group.inputDecl = inputDecl;
-          else delete group.inputDecl;
+          if (inputDecl !== undefined) {
+            group.inputDecl = inputDecl;
+          } else {
+            delete group.inputDecl;
+          }
         }
         group.count += 1;
         group.firstSeen = Math.min(group.firstSeen, at);
@@ -441,7 +473,9 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
 
   let allowedNow = 0;
   const open = [...groups.values()].filter((g) => {
-    if (!options.isAllowed(g.peer, g.shell, g.command)) return true;
+    if (!options.isAllowed(g.peer, g.shell, g.command)) {
+      return true;
+    }
     allowedNow += 1;
     return false;
   });
@@ -470,9 +504,15 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
 
 /** The command as the admin would type it after `--` (one argument). Best effort for a POSIX shell, shown as a suggestion only. */
 export function shellQuote(command: string): string {
-  if (/^[A-Za-z0-9_\-./:=@%+,]+$/.test(command)) return command;
-  if (!/["$`\\]/.test(command)) return `"${command}"`;
-  if (!command.includes("'")) return `'${command}'`;
+  if (/^[A-Za-z0-9_\-./:=@%+,]+$/.test(command)) {
+    return command;
+  }
+  if (!/["$`\\]/.test(command)) {
+    return `"${command}"`;
+  }
+  if (!command.includes("'")) {
+    return `'${command}'`;
+  }
   return `"${command.replace(/(["$`\\])/g, '\\$1')}"`;
 }
 

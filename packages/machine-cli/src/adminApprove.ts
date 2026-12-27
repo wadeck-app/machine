@@ -163,7 +163,9 @@ export function reviewCandidacy(raw: unknown, nowSeconds: number): CandidacyView
  * Only when `uuidBound && !boundToCandidateToken`: a relay that does not say whom the binding is for is read the safe way (a rebind).
  */
 function bindingWarning(v: CandidacyView): string | undefined {
-  if (v.uuidBound !== true || v.boundToCandidateToken === true) return undefined;
+  if (v.uuidBound !== true || v.boundToCandidateToken === true) {
+    return undefined;
+  }
   const which = v.boundTokenLabel !== undefined ? `the token labelled "${printable(v.boundTokenLabel)}"` : 'another token (the relay did not say which)';
   return `the uuid is already bound to ${which}`;
 }
@@ -178,10 +180,14 @@ export function formatList(views: CandidacyView[], nowSeconds: number, verbose: 
   for (const v of views) {
     lines.push(`  ${printable(v.id)}  ${printable(v.name)}  host ${printable(v.hostname)}  from ${printable(v.observedIp)}${v.source === 'introduction' ? ` (introduction window of this machine)  key fingerprint ${v.fingerprint ?? '(unusable key)'}` : ''}  age ${age(nowSeconds, v.createdAt)}${v.policyMode !== undefined ? `  allow list ${v.policyMode}` : ''}${verbose ? `  candidacy code ${v.code}` : ''}`);
     const binding = bindingWarning(v);
-    if (binding !== undefined) lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
+    if (binding !== undefined) {
+      lines.push(`    [warn] ${binding}: approving replaces that binding (the old token then no longer works for this machine)`);
+    }
     for (const b of v.blockers) lines.push(`    [warn] cannot be approved: ${b}`);
   }
-  if (readOnly) lines.push('Approve: machine admin approve [<id>] (a unique prefix of the id is enough)');
+  if (readOnly) {
+    lines.push('Approve: machine admin approve [<id>] (a unique prefix of the id is enough)');
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -286,9 +292,13 @@ export type ApproveResult =
  */
 export function directFor(configDir: string, now: () => number, via: { intro: Pick<IntroductionSource, 'deliver'>; id: string; uuid: string } | undefined): DirectDelivery {
   const base = directDeliveryFor(configDir, { now, wake: currentDeliveryWake() });
-  if (via === undefined) return base;
+  if (via === undefined) {
+    return base;
+  }
   return async (to, document) => {
-    if (to.uuid !== via.uuid) return base(to, document);
+    if (to.uuid !== via.uuid) {
+      return base(to, document);
+    }
     const started = performance.now();
     try {
       await via.intro.deliver(via.id, document);
@@ -342,7 +352,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       views.push(...listed.map((c) => reviewCandidacy(c, o.now())));
     } catch (e) {
       // A relay that cannot be asked must not hide the candidate that knocked on this machine.
-      if (introListed === undefined || introListed.candidacies.length === 0) throw e;
+      if (introListed === undefined || introListed.candidacies.length === 0) {
+        throw e;
+      }
       o.say(`[warn] the relay could not be asked (${(e as Error).message}): only the candidacy of the introduction window is listed\n`);
     }
   }
@@ -394,7 +406,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   try {
     adminInfo = exportMachineInfo(configDir);
   } catch (e) {
-    if (!(e instanceof NotInitializedError)) throw e;
+    if (!(e instanceof NotInitializedError)) {
+      throw e;
+    }
   }
   const selfApproval = adminInfo !== undefined && adminInfo.uuid === view.uuid;
   // The steps of this path (decision 67), known before the first one: the other peers are told only when there is somebody to tell. A rejection and
@@ -412,12 +426,15 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       : undefined;
   stepsOf?.begin('candidacy');
   // The details of a candidacy this very command just posted are the machine's own: not repeated.
-  if (joining === undefined) o.say(formatDetail(view, o.verbose === true, blankBefore(o.say)));
-  else {
+  if (joining === undefined) {
+    o.say(formatDetail(view, o.verbose === true, blankBefore(o.say)));
+  } else {
     const binding = bindingWarning(view);
     // The caller says the enrollment in one line: the self-approval is a fact for the log.
     o.detail?.(`approve: this machine holds the admin key and approves its own candidacy "${printable(view.name)}" (nothing to compare, nobody else to ask)`);
-    if (binding !== undefined) o.say(`[info] ${binding}: it is this machine's own uuid, its new token replaces the old binding\n`);
+    if (binding !== undefined) {
+      o.say(`[info] ${binding}: it is this machine's own uuid, its new token replaces the old binding\n`);
+    }
   }
 
   if (o.reject) {
@@ -435,7 +452,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const adminKeyCopy = adminKeyFileForApproval(configDir, pin);
 
   // A candidacy that takes the uuid of this machine with another key or name is not this machine (a squatter): refused before anything is asked or signed.
-  if (joining !== undefined && !selfApproval) throw new Error('internal: a self-join approval was requested for a uuid that is not this machine: nothing was signed or sent');
+  if (joining !== undefined && !selfApproval) {
+    throw new Error('internal: a self-join approval was requested for a uuid that is not this machine: nothing was signed or sent');
+  }
   if (adminInfo !== undefined && selfApproval && (adminInfo.identityPublicKey !== view.identityPublicKey || adminInfo.name !== view.name)) {
     throw new Error(
       `refusing to approve ${printable(view.id)}: it claims the uuid of this machine (${uuid}) with another key or name than this machine has. Nothing was signed or sent (\`machine admin approve ${printable(view.id)} --reject\` rejects it)`,
@@ -463,20 +482,28 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   // One passphrase typed, used for both registrations of this command, then dropped with the process.
   let typed: string | undefined;
   const prompt: Prompt = async (label) => {
-    if (typed !== undefined) return typed;
+    if (typed !== undefined) {
+      return typed;
+    }
     let answer: string;
     try {
       answer = await o.prompt(approvalPromptLabel(label));
     } catch (e) {
-      if (e instanceof PromptTimeoutError || !/^cancelled/i.test((e as Error).message)) throw e;
+      if (e instanceof PromptTimeoutError || !/^cancelled/i.test((e as Error).message)) {
+        throw e;
+      }
       throw new Error('not approved: cancelled. Nothing was signed or sent');
     }
-    if (answer === '') throw new Error('not approved: no passphrase typed. Nothing was signed or sent');
+    if (answer === '') {
+      throw new Error('not approved: no passphrase typed. Nothing was signed or sent');
+    }
     return (typed = answer);
   };
   stepsOf?.begin('sign');
   // The details above end with a blank line: the passphrase prompt follows them directly. A caller that already holds the passphrase says so itself.
-  if (o.signingNote !== undefined) o.say(o.signingNote);
+  if (o.signingNote !== undefined) {
+    o.say(o.signingNote);
+  }
   // A wrong passphrase is asked again (PASSPHRASE_ATTEMPTS in all, the same hint), it never ends the command at the first typo; a damaged key file is not retried.
   const self: PeerBundle = await withPassphraseRetry(
     () => registerMachine(configDir, { v: 1, uuid, name: view.name, identityPublicKey: view.identityPublicKey }, { now: o.now, prompt, validForDays: o.days }),
@@ -523,7 +550,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
 
   // Trust the candidate here BEFORE telling the relay: when the decision fails, the extra entry is harmless (a key a human
   // verified), while the opposite order could leave an enrolled machine that this one does not know.
-  if (adminSelfImported) importPeer(configDir, self, { now: o.now() });
+  if (adminSelfImported) {
+    importPeer(configDir, self, { now: o.now() });
+  }
   try {
     await decide(view, { decision: 'approve', approval });
   } catch (e) {
@@ -541,10 +570,14 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
     }
   }
   if (!selfApproval) {
-    if (adminKeyCopy === undefined) o.say(`\n  [warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
+    if (adminKeyCopy === undefined) {
+      o.say(`\n  [warn] this machine holds no admin key file to send: "${printable(view.name)}" will NOT hold an encrypted copy of the admin key and cannot sign or introduce\n`);
+    }
   }
   const code = finalCode(view.identityPublicKey, pin.adminPublicKey, view.random);
-  if (stepsOf?.has('code') === true) stepsOf.begin('code');
+  if (stepsOf?.has('code') === true) {
+    stepsOf.begin('code');
+  }
   // Under a step header the blank line is already there; the passphrase was typed on the line above otherwise.
   const lead = stepsOf === undefined ? '\n' : '';
   const approvedLine = `${lead}  Approved: "${printable(view.name)}"\n` + (o.days === undefined ? '' : `\n  Valid for ${o.days} day(s), until ${clockText(self.registration.body.validTo, o.now())}. After that the machines stop trusting it until you approve it again.\n`);
@@ -569,7 +602,9 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
   const direct = directFor(configDir, o.now, view.source === 'introduction' ? { intro: intro as IntroductionSource, id: view.id, uuid } : undefined);
   // A delivery can take seconds: say at once who is being tried, before the first result.
   const onPlan = (names: string[]): void => {
-    if (names.length > 0) o.say(`${blankBefore(o.say)}  Delivering to ${names.map(printable).join(', ')}...\n`);
+    if (names.length > 0) {
+      o.say(`${blankBefore(o.say)}  Delivering to ${names.map(printable).join(', ')}...\n`);
+    }
   };
   let report: DistributionReport | undefined;
   let formatted: FormattedDistribution;
@@ -614,8 +649,12 @@ export async function runApprove(configDir: string, options: ApproveOptions): Pr
       };
     }
   }
-  if (view.source === 'introduction') await (intro as IntroductionSource).finish(view.id);
-  if (formatted.out) o.say(`${blankBefore(o.say)}${formatted.out.replace(/^(?=.)/gm, '  ')}`);
+  if (view.source === 'introduction') {
+    await (intro as IntroductionSource).finish(view.id);
+  }
+  if (formatted.out) {
+    o.say(`${blankBefore(o.say)}${formatted.out.replace(/^(?=.)/gm, '  ')}`);
+  }
   if (keyChanged) {
     o.say(
       `\n  [warn] the old key of "${printable(view.name)}" is replaced on this machine by the key of this candidacy, and the other peers were told the new registration. Nothing was revoked automatically: \`machine admin revoke ${printable(view.name)}\` revokes the machine (its uuid), not only the old key\n`,

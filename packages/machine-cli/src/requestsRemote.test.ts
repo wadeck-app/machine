@@ -33,7 +33,9 @@ async function world(over: { waiting?: WaitingRequest[]; requests?: boolean; noA
     usage: { count: () => 0, record: () => undefined },
     audit: {
       write: (e) => {
-        if (over.failAudit && e['event'] === 'requests-list') throw new Error('disk full');
+        if (over.failAudit && e['event'] === 'requests-list') {
+          throw new Error('disk full');
+        }
         entries.push(e);
       },
     },
@@ -71,7 +73,9 @@ describe('requests-list on the peer service', () => {
     const w = await world();
     const r = await listRequestsOnPeer(await w.connect(), input(w, { limit: 10 }));
     expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'target' }, policyMode: 'admin', pendingTotal: 2, truncated: false } });
-    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['cmd1', 'cmd2']);
+    if (r.ok) {
+      expect(r.answer.pending.map((g) => g.command)).toEqual(['cmd1', 'cmd2']);
+    }
     expect(w.listed).toEqual([10]);
     const audit = w.entries.find((e) => e['event'] === 'requests-list');
     expect(audit).toMatchObject({ source: A, limit: 10 });
@@ -83,7 +87,9 @@ describe('requests-list on the peer service', () => {
     const w = await world({ waiting: [heldReq(1), heldReq(2)], groups, maxFrameBytes: 60_000 });
     const r = await listRequestsOnPeer(await w.connect(), input(w));
     expect(r).toMatchObject({ ok: true, answer: { truncated: true } });
-    if (r.ok) expect(r.answer.waiting).toEqual([heldReq(1), heldReq(2)]);
+    if (r.ok) {
+      expect(r.answer.waiting).toEqual([heldReq(1), heldReq(2)]);
+    }
   });
 
   it('does not answer the held requests to a request not signed by the admin key', async () => {
@@ -150,7 +156,9 @@ describe('requests-list on the peer service', () => {
     const w = await world({ requests: false });
     const r = await listRequestsOnPeer(await w.connect(), input(w));
     expect(r).toMatchObject({ ok: false, reason: 'peer-too-old' });
-    if (!r.ok) expect(r.message).toMatch(/machine cli update/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine cli update/);
+    }
   });
 
   it('sends nothing when the audit cannot be written (no audit, no disclosure)', async () => {
@@ -165,7 +173,9 @@ describe('requests-list on the peer service', () => {
     const w = await world({ groups, maxFrameBytes: 60_000 });
     const r = await listRequestsOnPeer(await w.connect(), input(w));
     expect(r).toMatchObject({ ok: true, answer: { truncated: true, pendingTotal: 100 } });
-    if (r.ok) expect(r.answer.pending.length).toBeLessThan(100);
+    if (r.ok) {
+      expect(r.answer.pending.length).toBeLessThan(100);
+    }
   });
 });
 
@@ -174,7 +184,9 @@ describe('peekRequestsOnPeer (requests-peek: no admin key)', () => {
     const w = await world({ recipients: [A] });
     const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
     expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'target' }, policyMode: 'admin', pendingTotal: 2 } });
-    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['cmd1', 'cmd2']);
+    if (r.ok) {
+      expect(r.answer.pending.map((g) => g.command)).toEqual(['cmd1', 'cmd2']);
+    }
     expect(w.listed).toEqual([10]);
     expect(w.entries.find((e) => e['event'] === 'requests-peek')).toMatchObject({ source: A, limit: 10 });
   });
@@ -183,7 +195,9 @@ describe('peekRequestsOnPeer (requests-peek: no admin key)', () => {
     const w = await world({ recipients: [B] });
     const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
     expect(r).toMatchObject({ ok: false, reason: 'not-a-recipient' });
-    if (!r.ok) expect(r.message).toMatch(/machine admin notify-to/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine admin notify-to/);
+    }
     expect(w.listed).toEqual([]);
   });
 
@@ -191,6 +205,8 @@ describe('peekRequestsOnPeer (requests-peek: no admin key)', () => {
     const w = await world();
     const r = await peekRequestsOnPeer(await w.connect(), { limit: 10 });
     expect(r).toMatchObject({ ok: false, reason: 'peer-too-old' });
-    if (!r.ok) expect(r.message).toMatch(/machine cli update/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine cli update/);
+    }
   });
 });

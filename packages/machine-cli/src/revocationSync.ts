@@ -71,8 +71,12 @@ async function within<T>(promise: Promise<T>, timeoutMs: number, what: string): 
 /** The lists of a `revocations` frame, rebuilt canonical and bounded. Throws an Error with the cause when the frame is not usable. */
 export function listsOfFrame(frame: unknown): SignedRevocation[] {
   const lists = (frame as { lists?: unknown } | null)?.lists;
-  if (!Array.isArray(lists)) throw new Error('the revocations frame carries no list array');
-  if (lists.length > MAX_LISTS_PER_FRAME) throw new Error(`the revocations frame carries ${lists.length} lists, at most ${MAX_LISTS_PER_FRAME} are accepted`);
+  if (!Array.isArray(lists)) {
+    throw new Error('the revocations frame carries no list array');
+  }
+  if (lists.length > MAX_LISTS_PER_FRAME) {
+    throw new Error(`the revocations frame carries ${lists.length} lists, at most ${MAX_LISTS_PER_FRAME} are accepted`);
+  }
   return lists.map((l) => canonicalSignedRevocation(l));
 }
 
@@ -97,9 +101,13 @@ export async function catchUpRevocations(session: PeerSession, deps: CatchUpClie
     }
     throw new Error(`${deps.peerLabel} refused the revocation hello (${String(reason)}): ${String((answer as { message?: unknown }).message ?? '')}`);
   }
-  if (typeOf(answer) !== 'hello') throw new Error(`${deps.peerLabel} answered the revocation hello with something unexpected: the peer runs an incompatible version`);
+  if (typeOf(answer) !== 'hello') {
+    throw new Error(`${deps.peerLabel} answered the revocation hello with something unexpected: the peer runs an incompatible version`);
+  }
   const parsed = parseRevocationHello(answer);
-  if (!parsed.ok) throw new Error(`${deps.peerLabel} sent a malformed hello (${parsed.message}): the peer runs an incompatible version`);
+  if (!parsed.ok) {
+    throw new Error(`${deps.peerLabel} sent a malformed hello (${parsed.message}): the peer runs an incompatible version`);
+  }
   const remote = parsed.hello;
   try {
     deps.seen(deps.peerId, { version: remote.revocationVersion, digest: remote.revocationDigest });
@@ -110,7 +118,9 @@ export async function catchUpRevocations(session: PeerSession, deps: CatchUpClie
   let installed = false;
   if (remote.revocationsFollow) {
     const frame = await within(session.next(), timeoutMs, 'revocation lists after the hello');
-    if (typeOf(frame) !== 'revocations') throw new Error(`${deps.peerLabel} announced revocation lists but sent something else: the peer runs an incompatible version`);
+    if (typeOf(frame) !== 'revocations') {
+      throw new Error(`${deps.peerLabel} announced revocation lists but sent something else: the peer runs an incompatible version`);
+    }
     const unavailable = (frame as { unavailable?: unknown }).unavailable;
     if (typeof unavailable === 'string') {
       warnings.push(`${deps.peerLabel} could not send its revocation lists: ${unavailable}`);
@@ -123,7 +133,9 @@ export async function catchUpRevocations(session: PeerSession, deps: CatchUpClie
       }
       for (const list of lists) {
         try {
-          if (deps.install(list).changed) installed = true;
+          if (deps.install(list).changed) {
+            installed = true;
+          }
         } catch (e) {
           warnings.push(`a revocation list of ${deps.peerLabel} was refused: ${(e as Error).message}`);
         }

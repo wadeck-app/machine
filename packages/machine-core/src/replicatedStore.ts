@@ -29,11 +29,19 @@ const EPOCH = /^[1-9][0-9]{0,8}$/;
 
 export function parseTaskKey(key: string): TaskKey | undefined {
   const p = key.split('/');
-  if (p[0] !== 'task' || p[1] === undefined || !ID.test(p[1])) return undefined;
+  if (p[0] !== 'task' || p[1] === undefined || !ID.test(p[1])) {
+    return undefined;
+  }
   const task = p[1];
-  if ((p[2] === 'spec' || p[2] === 'cancel') && p.length === 3) return { task, part: p[2] };
-  if (p[2] === 'result' && p.length === 5 && EPOCH.test(p[3]!) && ID.test(p[4]!)) return { task, part: 'result', epoch: Number(p[3]), worker: p[4]! };
-  if (p[2] === 'claim' && p.length === 5 && EPOCH.test(p[3]!) && ID.test(p[4]!)) return { task, part: 'claim', epoch: Number(p[3]), worker: p[4]! };
+  if ((p[2] === 'spec' || p[2] === 'cancel') && p.length === 3) {
+    return { task, part: p[2] };
+  }
+  if (p[2] === 'result' && p.length === 5 && EPOCH.test(p[3]!) && ID.test(p[4]!)) {
+    return { task, part: 'result', epoch: Number(p[3]), worker: p[4]! };
+  }
+  if (p[2] === 'claim' && p.length === 5 && EPOCH.test(p[3]!) && ID.test(p[4]!)) {
+    return { task, part: 'claim', epoch: Number(p[3]), worker: p[4]! };
+  }
   return undefined;
 }
 
@@ -61,8 +69,12 @@ export const emptyReplicatedStore = (): ReplicatedStore => ({ writes: new Map() 
 /** Total order: the fold order, then origin, then payload text (only a misbehaving signer reuses a wid with other content). Positive = `a` wins. */
 export function compareTaskWrites(a: TaskWrite, b: TaskWrite): number {
   const c = compareWrites({ key: a.key, kind: a.kind, at: a.at, wid: a.wid }, { key: b.key, kind: b.kind, at: b.at, wid: b.wid });
-  if (c !== 0) return c;
-  if (a.origin !== b.origin) return a.origin < b.origin ? -1 : 1;
+  if (c !== 0) {
+    return c;
+  }
+  if (a.origin !== b.origin) {
+    return a.origin < b.origin ? -1 : 1;
+  }
   const pa = JSON.stringify(a.payload ?? null);
   const pb = JSON.stringify(b.payload ?? null);
   return pa < pb ? -1 : pa > pb ? 1 : 0;
@@ -87,14 +99,24 @@ export function checkTaskWrite(write: TaskWrite, now: number): StoreRefusal | un
 
 export function admitTaskWrite(state: ReplicatedStore, write: TaskWrite, now: number): TaskAdmitResult {
   const refusal = checkTaskWrite(write, now);
-  if (refusal !== undefined) return { state, outcome: 'refused', refusal };
+  if (refusal !== undefined) {
+    return { state, outcome: 'refused', refusal };
+  }
   // A put older than the horizon never changes anything: its remove may be forgotten already.
-  if (write.kind === 'put' && write.at < now - RETENTION_SECONDS) return { state, outcome: 'ignored' };
+  if (write.kind === 'put' && write.at < now - RETENTION_SECONDS) {
+    return { state, outcome: 'ignored' };
+  }
   const cur = state.writes.get(write.key);
-  if (cur === undefined) return { state: { writes: new Map(state.writes).set(write.key, write) }, outcome: 'won' };
+  if (cur === undefined) {
+    return { state: { writes: new Map(state.writes).set(write.key, write) }, outcome: 'won' };
+  }
   const c = compareTaskWrites(write, cur);
-  if (c === 0) return { state, outcome: 'duplicate' };
-  if (c < 0) return { state, outcome: 'lost' };
+  if (c === 0) {
+    return { state, outcome: 'duplicate' };
+  }
+  if (c < 0) {
+    return { state, outcome: 'lost' };
+  }
   return { state: { writes: new Map(state.writes).set(write.key, write) }, outcome: 'won' };
 }
 
@@ -103,7 +125,9 @@ export function mergeReplicatedStores(a: ReplicatedStore, b: ReplicatedStore): R
   const writes = new Map(a.writes);
   for (const [k, x] of b.writes) {
     const cur = writes.get(k);
-    if (cur === undefined || compareTaskWrites(x, cur) > 0) writes.set(k, x);
+    if (cur === undefined || compareTaskWrites(x, cur) > 0) {
+      writes.set(k, x);
+    }
   }
   return { writes };
 }
@@ -112,7 +136,9 @@ export function mergeReplicatedStores(a: ReplicatedStore, b: ReplicatedStore): R
 export function forgetOldWrites(state: ReplicatedStore, now: number): ReplicatedStore {
   const floor = now - RETENTION_SECONDS;
   const writes = new Map<string, TaskWrite>();
-  for (const [k, x] of state.writes) if (!(x.kind === 'remove' && x.at < floor)) writes.set(k, x);
+  for (const [k, x] of state.writes) if (!(x.kind === 'remove' && x.at < floor)) {
+    writes.set(k, x);
+  }
   return { writes };
 }
 
@@ -143,11 +169,15 @@ export function planSync(mine: SyncSummary, theirs: SyncSummary): { readonly sen
   const ask: string[] = [];
   for (const [k, m] of mine) {
     const t = theirs.get(k);
-    if (t === undefined || compareWrites(stub(k, m), stub(k, t)) > 0) send.push(k);
+    if (t === undefined || compareWrites(stub(k, m), stub(k, t)) > 0) {
+      send.push(k);
+    }
   }
   for (const [k, t] of theirs) {
     const m = mine.get(k);
-    if (m === undefined || compareWrites(stub(k, t), stub(k, m)) > 0) ask.push(k);
+    if (m === undefined || compareWrites(stub(k, t), stub(k, m)) > 0) {
+      ask.push(k);
+    }
   }
   return { send: send.sort(), ask: ask.sort() };
 }
@@ -157,7 +187,9 @@ export function writesFor(state: ReplicatedStore, keys: readonly string[]): Task
   const out: TaskWrite[] = [];
   for (const k of keys) {
     const x = state.writes.get(k);
-    if (x !== undefined) out.push(x);
+    if (x !== undefined) {
+      out.push(x);
+    }
   }
   return out;
 }

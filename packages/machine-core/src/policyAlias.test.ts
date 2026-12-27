@@ -158,7 +158,9 @@ describe('aliases: matching works on the expansion, both sides', () => {
     const b = body([typed('sh', '<@flow> show <id:name>')]);
     const d = ask(b, '<@flow> show abc');
     expect(d.allowed).toBe(true);
-    if (!d.allowed) return;
+    if (!d.allowed) {
+      return;
+    }
     expect(d.command).toBe(`${FLOW} show abc`);
     expect(d.aliases).toEqual(['flow']);
     expect(d.template).toBe('<@flow> show <id:name>');
@@ -219,7 +221,9 @@ describe('aliases: refusals', () => {
     const b = body([exact('sh', 'uptime')]);
     const d = ask(b, '<@nope> list');
     expect(d.allowed).toBe(false);
-    if (d.allowed) return;
+    if (d.allowed) {
+      return;
+    }
     expect(d.reason).toBe('unknown-alias');
     expect(d.message).toContain('unknown command alias <@nope> on box');
     expect(d.message).toContain('machine admin cmd-alias set box nope');
@@ -239,7 +243,9 @@ describe('aliases: refusals', () => {
     for (const text of ['echo a<@sbx>', '<@sbx:int> list', `<@sbx> ${'y'.repeat(2048)}`]) {
       const d = ask(b, text.length > 2048 ? text.slice(0, 2048) : text);
       expect(d.allowed).toBe(false);
-      if (!d.allowed) expect(['invalid-alias', 'invalid-request']).toContain(d.reason);
+      if (!d.allowed) {
+        expect(['invalid-alias', 'invalid-request']).toContain(d.reason);
+      }
     }
     const glued = ask(b, 'echo a<@sbx>');
     expect(!glued.allowed && glued.reason).toBe('invalid-alias');
@@ -250,7 +256,9 @@ describe('aliases: refusals', () => {
     const b = body([exact('sh', 'uptime')]);
     const d = ask(b, '<@flow> show x');
     expect(d.allowed).toBe(false);
-    if (d.allowed) return;
+    if (d.allowed) {
+      return;
+    }
     expect(d.reason).toBe('not-listed');
     expect(d.message).toContain('<@flow> show x');
     expect(d.message).not.toContain('/home/me');

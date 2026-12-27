@@ -109,14 +109,19 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   const viaExtension = viaSetting && extensionSigning;
   const extensionReady = viaExtension && extensionUsableIn(route);
   useEffect(() => {
-    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+    if (viaExtension && route.detection === null && !route.checking) {
+      void signerRoute.check();
+    }
   }, [viaExtension, route.detection, route.checking]);
   // Waiting for the extension window: the person can give up (the ask is rejected at once, nothing is signed). While the passphrase signs, or the documents are posted, there is nothing to stop.
   const waitingForExtension = usePendingExtensionAsk();
   const cancellable = !busy || (viaExtension && waitingForExtension);
   const cancel = () => {
-    if (busy) cancelPendingExtensionAsks();
-    else onCancel();
+    if (busy) {
+      cancelPendingExtensionAsks();
+    } else {
+      onCancel();
+    }
   };
   const held = useAdminKey().unlocked && !viaSetting;
   const unlocked = held && !askEveryTime;
@@ -125,8 +130,11 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   const { submit, shown, localError } = useSignSubmit({ busy, viaSetting, extensionReady, askEveryTime, checkBeforeSigning, onConfirm: (take) => {
       const alt = viaAlternative.current;
       viaAlternative.current = false;
-      if (alt && alternative !== undefined) alternative.onConfirm(take);
-      else onConfirm(take);
+      if (alt && alternative !== undefined) {
+        alternative.onConfirm(take);
+      } else {
+        onConfirm(take);
+      }
     }, passphrase, error });
   // The note belongs to the error of the flow, not to a local one (an empty passphrase): it says nothing about a failure that was never attempted.
   const note = localError === null ? <AuditNoteLine note={errorNote} /> : null;

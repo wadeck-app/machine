@@ -63,11 +63,15 @@ const refusing = (uuids: string[], deleteFails = false): RelayClient => {
   const real = realClient();
   return {
     putInboxDocument: async (to: string, document: { body: { id: string } }) => {
-      if (uuids.includes(to)) throw new RelayError({ status: 500, message: 'boom' });
+      if (uuids.includes(to)) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.putInboxDocument(to, document);
     },
     deleteMachine: async (uuid: string) => {
-      if (deleteFails) throw new RelayError({ status: 500, message: 'boom' });
+      if (deleteFails) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.deleteMachine(uuid);
     },
   } as unknown as RelayClient;
@@ -77,16 +81,22 @@ const deletes = () => relay.requests.filter((q) => q.method === 'DELETE').map((q
 const inboxOf = (name: string) => relay.inbox(uuidOf(name)).map((d) => d.document as SignedDocument);
 
 const okAnswer = (answer: ApproveDistributeAnswer | RevokeApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 const retried = (answer: RetryDeliveryAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const stateOf = (answer: { machines: Array<{ name: string; state: string; code: string }> }, name: string) => answer.machines.find((m) => m.name === name);
@@ -99,7 +109,9 @@ interface ApprovalRun {
 /** What the page does after one passphrase: the approval of the server, its import, then the documents. The laptop is a trusted peer already. */
 async function pageApprovesServer(): Promise<ApprovalRun> {
   const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   const pair = await unlockAdminKey(adminDir, pass);
   const key = await crypto.subtle.importKey('pkcs8', pair.privateKeyPkcs8 as BufferSource, 'Ed25519', false, ['sign']);
   const candidate = readMachine(dirOf('server'));
@@ -136,7 +148,9 @@ interface RevocationRun {
 /** What the page does after one passphrase: the list and the documents for the peers that stay trusted. */
 async function pageRevokesLaptop(): Promise<RevocationRun> {
   const context = revokeContext(adminDir, { uuid: uuidOf('laptop') }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   const pair = await unlockAdminKey(adminDir, pass);
   const key = await crypto.subtle.importKey('pkcs8', pair.privateKeyPkcs8 as BufferSource, 'Ed25519', false, ['sign']);
   const built = await buildRevocation({

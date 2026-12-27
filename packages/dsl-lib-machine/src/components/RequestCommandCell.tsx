@@ -34,7 +34,9 @@ const refusedBadges = (p: PendingRequestRow): React.ReactNode[] =>
 // A succeeded Allow has no row (it leaves; what it left to say is a line above the table).
 function HeldProgressNotice({ h, c }: { h: HeldRequestRow; c: RequestsTableController }) {
   const entry = c.progress.entries[h.id];
-  if (entry === undefined) return null;
+  if (entry === undefined) {
+    return null;
+  }
   const rp = rowProgressOf(entry.record, c.progress.now);
   const rowCanAllow = h.canAllow ?? c.allow?.available === true;
   // A request that ended left the daemon's list (the rows of the page may not have caught up yet); one whose signature or delivery failed is still held: its row comes back.

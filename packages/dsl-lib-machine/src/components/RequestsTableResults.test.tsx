@@ -70,12 +70,16 @@ beforeEach(() => {
   Object.values(toast).forEach((f) => f.mockReset());
   window.localStorage.clear();
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
-    if (url.startsWith('GET /api/modules/machine/hold-progress/')) return hold;
+    if (url.startsWith('GET /api/modules/machine/hold-progress/')) {
+      return hold;
+    }
     if (url === 'POST /api/modules/machine/delivery-retry') {
       posts.push({ url, body });
       return retryAnswer;
     }
-    if (url.startsWith('GET /api/modules/machine/allow/')) throw new Error('stop here: the stub signs');
+    if (url.startsWith('GET /api/modules/machine/allow/')) {
+      throw new Error('stop here: the stub signs');
+    }
     throw new Error(`unexpected call ${url}`);
   };
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });

@@ -143,7 +143,9 @@ export function retained(state: MachinesState, subject: { uuid: string; name: st
 
 /** `GET /rename-context/:uuid`. */
 export function renameContext(state: MachinesState, uuid: string): MachinesStep<RenameContextAnswer> {
-  if (!UUID.test(uuid)) return refuse(state, 400, 'bad_request', 'expected the uuid of the machine to rename in the path: /rename-context/<uuid>');
+  if (!UUID.test(uuid)) {
+    return refuse(state, 400, 'bad_request', 'expected the uuid of the machine to rename in the path: /rename-context/<uuid>');
+  }
   if (uuid === state.admin.uuid) {
     // THIS machine (decision 120): no registration of it is held, every peer is to be told. MOCK: the sealed pair secrets are placeholders (the page puts them in the documents untouched).
     const heldSerial = state.adminSerial ?? 0;
@@ -196,19 +198,33 @@ export function renameContext(state: MachinesState, uuid: string): MachinesStep<
 const RENAME_RULE = 'expected exactly {"uuid": "<uuid>", "signed": <signed registration>, "documents": [<signed inbox document>...], "noticeRecipients": <signed list, or null>}, nothing else: reload the page and rename again';
 
 function renameProblem(body: unknown): string | undefined {
-  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) return RENAME_RULE;
-  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) return `"uuid" is not the uuid of the machine to rename: ${RENAME_RULE}`;
-  if (!isObject(body['signed']) || !isObject(body['signed']['body'])) return `"signed" must be the signed registration: ${RENAME_RULE}`;
-  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) return `"documents" must be a list of signed documents: ${RENAME_RULE}`;
-  if (body['noticeRecipients'] !== null && !isObject(body['noticeRecipients'])) return `"noticeRecipients" must be a signed list or null: ${RENAME_RULE}`;
+  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) {
+    return RENAME_RULE;
+  }
+  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) {
+    return `"uuid" is not the uuid of the machine to rename: ${RENAME_RULE}`;
+  }
+  if (!isObject(body['signed']) || !isObject(body['signed']['body'])) {
+    return `"signed" must be the signed registration: ${RENAME_RULE}`;
+  }
+  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) {
+    return `"documents" must be a list of signed documents: ${RENAME_RULE}`;
+  }
+  if (body['noticeRecipients'] !== null && !isObject(body['noticeRecipients'])) {
+    return `"noticeRecipients" must be a signed list or null: ${RENAME_RULE}`;
+  }
   return undefined;
 }
 
 /** `POST /rename`: the daemon trusts the re-issued registration (the new name), then the planned delivery to the other peers and to the renamed machine. */
 export function renameApply(state: MachinesState, body: RenameRequest): MachinesStep<RenameApplyAnswer> {
   const problem = renameProblem(body);
-  if (problem !== undefined) return refuse(state, 400, 'bad_request', problem);
-  if (body.uuid === state.admin.uuid) return renameThisMachine(state, body);
+  if (problem !== undefined) {
+    return refuse(state, 400, 'bad_request', problem);
+  }
+  if (body.uuid === state.admin.uuid) {
+    return renameThisMachine(state, body);
+  }
   const index = state.peers.findIndex((p) => p.registration.body.uuid === body.uuid);
   const peer = state.peers[index];
   if (peer === undefined) {
@@ -216,13 +232,19 @@ export function renameApply(state: MachinesState, body: RenameRequest): Machines
   }
   const { name, serial, uuid } = body.signed.body;
   const stale = ': reload the page and rename again. Nothing was installed';
-  if (uuid !== body.uuid) return refuse(state, 422, 'bad-registration', `the registration the page signed is for machine ${String(uuid)}, not for ${body.uuid}${stale}`);
-  if (typeof name !== 'string' || !NAME.test(name)) return refuse(state, 422, 'bad-registration', `the registration the page signed carries the name ${JSON.stringify(name)}, which is not a valid machine name${stale}`);
+  if (uuid !== body.uuid) {
+    return refuse(state, 422, 'bad-registration', `the registration the page signed is for machine ${String(uuid)}, not for ${body.uuid}${stale}`);
+  }
+  if (typeof name !== 'string' || !NAME.test(name)) {
+    return refuse(state, 422, 'bad-registration', `the registration the page signed carries the name ${JSON.stringify(name)}, which is not a valid machine name${stale}`);
+  }
   if (serial !== peer.registration.body.serial + 1) {
     return refuse(state, 422, 'bad-registration', `the registration the page signed has serial ${String(serial)}, but this machine holds serial ${peer.registration.body.serial} for "${peer.registration.body.name}": it must be exactly one above${stale}`);
   }
   const taken = machinesOf(state).find((m) => m.uuid !== body.uuid && m.name.toLowerCase() === name);
-  if (taken !== undefined) return refuse(state, 422, 'bad-registration', `the name "${name}" is already used by machine "${taken.name}" (${taken.uuid.slice(0, 8)})${stale}`);
+  if (taken !== undefined) {
+    return refuse(state, 422, 'bad-registration', `the name "${name}" is already used by machine "${taken.name}" (${taken.uuid.slice(0, 8)})${stale}`);
+  }
   const renamed: PeerEntry = { ...peer, registration: { ...peer.registration, body: { ...peer.registration.body, name, serial }, signature: String(body.signed.signature) } };
   const peers = state.peers.map((p, i) => (i === index ? renamed : p));
   const told = [...state.peers.filter((_p, i) => i !== index).map((p) => ({ uuid: p.registration.body.uuid, name: p.registration.body.name })), { uuid: body.uuid, name }];
@@ -236,13 +258,23 @@ export function renameApply(state: MachinesState, body: RenameRequest): Machines
 function renameThisMachine(state: MachinesState, body: RenameRequest): MachinesStep<RenameApplyAnswer> {
   const { name, serial, uuid } = body.signed.body;
   const stale = ': reload the page and rename again. Nothing was installed';
-  if (uuid !== body.uuid) return refuse(state, 422, 'bad-registration', `the registration the page signed is for machine ${String(uuid)}, not for ${body.uuid}${stale}`);
-  if (body.noticeRecipients !== null) return refuse(state, 400, 'bad_request', `"noticeRecipients" must be null for the admin machine itself (its rename sends no list)${stale}`);
-  if (typeof name !== 'string' || !NAME.test(name)) return refuse(state, 422, 'bad-registration', `the registration the page signed carries the name ${JSON.stringify(name)}, which is not a valid machine name${stale}`);
+  if (uuid !== body.uuid) {
+    return refuse(state, 422, 'bad-registration', `the registration the page signed is for machine ${String(uuid)}, not for ${body.uuid}${stale}`);
+  }
+  if (body.noticeRecipients !== null) {
+    return refuse(state, 400, 'bad_request', `"noticeRecipients" must be null for the admin machine itself (its rename sends no list)${stale}`);
+  }
+  if (typeof name !== 'string' || !NAME.test(name)) {
+    return refuse(state, 422, 'bad-registration', `the registration the page signed carries the name ${JSON.stringify(name)}, which is not a valid machine name${stale}`);
+  }
   const held = state.adminSerial ?? 0;
-  if (typeof serial !== 'number' || serial <= held) return refuse(state, 422, 'bad-registration', `the registration the page signed has serial ${String(serial)}, not above the serial ${held} held for this machine${stale}`);
+  if (typeof serial !== 'number' || serial <= held) {
+    return refuse(state, 422, 'bad-registration', `the registration the page signed has serial ${String(serial)}, not above the serial ${held} held for this machine${stale}`);
+  }
   const taken = machinesOf(state).find((m) => m.uuid !== body.uuid && m.name.toLowerCase() === name);
-  if (taken !== undefined) return refuse(state, 422, 'bad-registration', `the name "${name}" is already used by machine "${taken.name}" (${taken.uuid.slice(0, 8)})${stale}`);
+  if (taken !== undefined) {
+    return refuse(state, 422, 'bad-registration', `the name "${name}" is already used by machine "${taken.name}" (${taken.uuid.slice(0, 8)})${stale}`);
+  }
   const told = state.peers.map((p) => ({ uuid: p.registration.body.uuid, name: p.registration.body.name }));
   const retry = renameRetry(name);
   const delivery = plannedFor(state.plan, told, 'the rename', retry, 'peer');
@@ -271,16 +303,24 @@ export function aliasesContext(state: MachinesState): MachinesStep<AliasesContex
 const ALIASES_RULE = 'expected exactly {"signed": <signed aliases list>, "documents": [<signed inbox document>...]}, nothing else: reload the page and try again';
 
 function aliasesProblem(body: unknown): string | undefined {
-  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) return ALIASES_RULE;
-  if (!isObject(body['signed']) || !isObject(body['signed']['body']) || !Array.isArray(body['signed']['body']['entries'])) return `"signed" must be the signed aliases list: ${ALIASES_RULE}`;
-  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) return `"documents" must be a list of signed documents: ${ALIASES_RULE}`;
+  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) {
+    return ALIASES_RULE;
+  }
+  if (!isObject(body['signed']) || !isObject(body['signed']['body']) || !Array.isArray(body['signed']['body']['entries'])) {
+    return `"signed" must be the signed aliases list: ${ALIASES_RULE}`;
+  }
+  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) {
+    return `"documents" must be a list of signed documents: ${ALIASES_RULE}`;
+  }
   return undefined;
 }
 
 /** `POST /aliases`: the daemon keeps the list the page signed (exactly one alias added or removed, a higher serial), then the planned delivery to the peers. */
 export function aliasesApply(state: MachinesState, body: AliasesRequest): MachinesStep<AliasesApplyAnswer> {
   const problem = aliasesProblem(body);
-  if (problem !== undefined) return refuse(state, 400, 'bad_request', problem);
+  if (problem !== undefined) {
+    return refuse(state, 400, 'bad_request', problem);
+  }
   const current = state.networkAliases ?? null;
   const incoming = body.signed;
   const stale = ': reload the page and try again. Nothing was installed';

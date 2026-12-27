@@ -22,6 +22,8 @@ export function resetExtensionRouteAfterEach(): void {
 /** What the flows must never send to the extension. */
 export function assertNoPassphraseSent(fake: FakeExtension): void {
   for (const m of fake.received) {
-    if (/passphrase/i.test(JSON.stringify(m))) throw new Error(`a message to the extension carries a passphrase field: ${JSON.stringify(m).slice(0, 120)}`);
+    if (/passphrase/i.test(JSON.stringify(m))) {
+      throw new Error(`a message to the extension carries a passphrase field: ${JSON.stringify(m).slice(0, 120)}`);
+    }
   }
 }

@@ -58,9 +58,15 @@ function checkKeyFile(text: string): string | null {
 
 /** The field a refusal of `approvePair` belongs to; null for a refusal that is about the whole request. */
 function pairFieldOf(code: string): PairField | null {
-  if (code === 'key-id-mismatch') return 'id';
-  if (code === 'wrong-passphrase') return 'passphrase';
-  if (code === 'wrong-key' || code === 'key-file-needed' || code === 'key-file-too-large') return 'file';
+  if (code === 'key-id-mismatch') {
+    return 'id';
+  }
+  if (code === 'wrong-passphrase') {
+    return 'passphrase';
+  }
+  if (code === 'wrong-key' || code === 'key-file-needed' || code === 'key-file-too-large') {
+    return 'file';
+  }
   return null;
 }
 
@@ -70,13 +76,17 @@ function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, props:
   const node = doc.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (typeof value === 'boolean') {
-      if (value) node.setAttribute(key, '');
+      if (value) {
+        node.setAttribute(key, '');
+      }
     } else {
       node.setAttribute(key, value);
     }
   }
   for (const child of children) {
-    if (child === null || child === undefined || child === false) continue;
+    if (child === null || child === undefined || child === false) {
+      continue;
+    }
     node.append(typeof child === 'string' ? doc.createTextNode(child) : child);
   }
   return node;
@@ -99,10 +109,15 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   const openFolds = new Set<string>();
   const fold = (id: string, summary: string, forceOpen: boolean, ...content: Child[]): HTMLElement => {
     const d = el(doc, 'details', { class: 'fold', id }, el(doc, 'summary', {}, summary), ...content);
-    if (forceOpen || openFolds.has(id)) d.setAttribute('open', '');
+    if (forceOpen || openFolds.has(id)) {
+      d.setAttribute('open', '');
+    }
     d.addEventListener('toggle', () => {
-      if (d.hasAttribute('open')) openFolds.add(id);
-      else openFolds.delete(id);
+      if (d.hasAttribute('open')) {
+        openFolds.add(id);
+      } else {
+        openFolds.delete(id);
+      }
     });
     return d;
   };
@@ -141,7 +156,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       // The request is answered: say it, and close the window by itself (nothing else is to be done). Only a refusal of the core keeps it open, with its error.
       message = { ok: true, text: answered.text };
       answeredId = answered.id;
-      if (closeTimer !== null) clearTimeout(closeTimer);
+      if (closeTimer !== null) {
+        clearTimeout(closeTimer);
+      }
       closeTimer = setTimeout(() => {
         closeTimer = null;
         closeWindow();
@@ -165,9 +182,13 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   // Enter in the field does what the button does, but never with an empty field, while composing (IME) or while an action runs (what was typed stays).
   const enterSubmits = (pass: HTMLInputElement, submit: () => void): void => {
     pass.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.isComposing) return;
+      if (e.key !== 'Enter' || e.isComposing) {
+        return;
+      }
       e.preventDefault();
-      if (passphraseBusy || pass.value === '') return;
+      if (passphraseBusy || pass.value === '') {
+        return;
+      }
       submit();
     });
   };
@@ -185,7 +206,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   // The hint of the admin key, as in the app: small muted help text UNDER the passphrase field, linked to it by aria-describedby (it is not a secret). None: no element.
   const hintUnder = (view: PopupView, input: HTMLInputElement): HTMLElement | string => {
-    if (view.hint === null || view.hint === '') return '';
+    if (view.hint === null || view.hint === '') {
+      return '';
+    }
     input.setAttribute('aria-describedby', `${input.id}-help`);
     return el(doc, 'p', { class: 'hint small', id: `${input.id}-help` }, `Hint: ${view.hint}`);
   };
@@ -193,8 +216,12 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   // A policy compared with a baseline says what changed; without one, it says it shows everything (never a silent full list, spec section 18).
   function headline(sum: Summary, title: string, grants: string): string {
     const b = sum.baseline;
-    if (b === undefined) return `${title}: ${grants}`;
-    if (b === null) return `${title}: grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'} (no baseline: showing everything)`;
+    if (b === undefined) {
+      return `${title}: ${grants}`;
+    }
+    if (b === null) {
+      return `${title}: grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'} (no baseline: showing everything)`;
+    }
     const machine = (title.match(/machine ([0-9a-f]{8})/) ?? [])[1] ?? 'this machine';
     const other = b.otherWidened === 0 ? '' : `; ${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened (a peer list dropped, a block lifted or a command alias changed)`;
     return `Adds ${b.added} ${b.added === 1 ? 'command' : 'commands'} on machine ${machine}, removes ${b.removed}, ${b.unchanged} unchanged (compared with version ${b.version} signed here)${other}`;
@@ -203,7 +230,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   // A long summary (a policy of 100+ commands) must not be a wall: one headline from the structured summary, the full text in a fold (closed from SUMMARY_OPEN_MAX lines).
   function drawSummaryBlock(view: PopupView): HTMLElement {
     const wrap = el(doc, 'div', { class: 'summary-block' });
-    if (view.pending?.kind !== 'sign') return wrap;
+    if (view.pending?.kind !== 'sign') {
+      return wrap;
+    }
     const sum = view.pending.summary;
     const title = sum.lines.find(l => l.kind === 'title')?.text ?? sum.domain;
     const grants = sum.baseline === undefined ? (sum.widens ? `grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'}` : 'grants nothing') : '';
@@ -215,7 +244,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   function drawSummary(view: PopupView): HTMLElement {
     const section = el(doc, 'section', { class: 'summary' });
-    if (view.pending?.kind !== 'sign') return section;
+    if (view.pending?.kind !== 'sign') {
+      return section;
+    }
     const p = view.pending;
     for (const line of p.summary.lines) {
       const row = el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${line.indent * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text);
@@ -228,38 +259,54 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   /** A key still held down from the page (auto-repeat) must never press Sign: only a deliberate, new press does. */
   function holdAgainstKeyRepeat(b: HTMLButtonElement): void {
     b.addEventListener('keydown', e => {
-      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+      }
     });
   }
 
   function drawPending(view: PopupView): HTMLElement | null {
     const p = view.pending;
-    if (p === null) return null;
+    if (p === null) {
+      return null;
+    }
     const box = el(doc, 'section', { class: 'pending', id: 'pending' });
     signEnabledAt = p.enabledAt;
     box.append(el(doc, 'h2', {}, p.kind === 'sign' || p.kind === 'sign-many' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
     box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin}`));
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook, { id: p.id, text: 'Refused. Nothing was signed.' }), { id: 'refuse' });
     if (p.kind === 'sign') {
-      if (p.pageLabel !== null) box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      if (p.pageLabel !== null) {
+        box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      }
       box.append(drawSummaryBlock(view));
       // `decide` writes the widening line first: the headline and the [WIDENS] marks already say it, so only what asks for an action is drawn (sealed part, hidden items).
       for (const reason of p.decision.reasons.slice(1)) box.append(el(doc, 'p', { class: 'reason' }, reason));
-      if (p.decision.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
+      if (p.decision.requireFullView) {
+        box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
+      }
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
       if (pass !== null) {
         box.append(el(doc, 'label', {}, 'Passphrase ', pass), hintUnder(view, pass));
         focusField = pass;
         // Enter signs, exactly as the click does (and is ignored while the read delay of Sign runs: what was typed stays).
         pass.addEventListener('keydown', e => {
-          if (e.key !== 'Enter' || e.isComposing) return;
+          if (e.key !== 'Enter' || e.isComposing) {
+            return;
+          }
           e.preventDefault();
-          if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+          if (signButton !== null && !signButton.hasAttribute('disabled')) {
+            signButton.click();
+          }
         });
-      } else focusSignWhenEnabled = true;
+      } else {
+        focusSignWhenEnabled = true;
+      }
       signButton = button('Sign', () => {
         const passphrase = pass?.value;
-        if (pass !== null) pass.value = '';
+        if (pass !== null) {
+          pass.value = '';
+        }
         void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
       }, { id: 'sign' });
       holdAgainstKeyRepeat(signButton);
@@ -268,30 +315,46 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       // ONE short request for the whole action: the origin (above), one sentence of what changes, the one risk (widening), the commands one per line (wrapped whole), each distinct reason
       // once; the technical documents (policy, sealed copies, lists) and the page label (untrusted text) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen.
       box.append(el(doc, 'p', { class: 'many-line summary-headline', id: 'summary-headline' }, p.headline));
-      if (p.widens) box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights: check before you sign.'));
+      if (p.widens) {
+        box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights: check before you sign.'));
+      }
       for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
-      if (p.moreCommands > 0) box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}, see Details`));
+      if (p.moreCommands > 0) {
+        box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}, see Details`));
+      }
       for (const reason of p.reasons.slice(1)) box.append(el(doc, 'p', { class: 'many-line reason' }, reason));
-      if (p.requireFullView) box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
+      if (p.requireFullView) {
+        box.append(button('Show the full list', () => void run(() => actions.showFull(p.id), refreshHook), { id: 'show-full' }));
+      }
       const pass = p.needsPassphrase ? passphraseField(view, 'sign-passphrase') : null;
       if (pass !== null) {
         box.append(el(doc, 'label', {}, 'Passphrase ', pass), hintUnder(view, pass));
         focusField = pass;
         pass.addEventListener('keydown', e => {
-          if (e.key !== 'Enter' || e.isComposing) return;
+          if (e.key !== 'Enter' || e.isComposing) {
+            return;
+          }
           e.preventDefault();
-          if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+          if (signButton !== null && !signButton.hasAttribute('disabled')) {
+            signButton.click();
+          }
         });
-      } else focusSignWhenEnabled = true;
+      } else {
+        focusSignWhenEnabled = true;
+      }
       signButton = button('Sign', () => {
         const passphrase = pass?.value;
-        if (pass !== null) pass.value = '';
+        if (pass !== null) {
+          pass.value = '';
+        }
         void run(() => actions.approve({ id: p.id, digest: p.digest, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }), refreshHook, { id: p.id, text: 'Signed. Nothing else to do.' });
       }, { id: 'sign' });
       holdAgainstKeyRepeat(signButton);
       box.append(signButton, refuse);
       const documents = el(doc, 'section', { class: 'summary' });
-      if (p.pageLabel !== null) documents.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      if (p.pageLabel !== null) {
+        documents.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      }
       for (const d of p.details) {
         documents.append(el(doc, 'div', { class: 'line title' }, d.title));
         for (const line of d.lines.slice(1)) documents.append(el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text));
@@ -299,14 +362,20 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
       box.append(fold('fold-documents', `Details (${p.documents} ${p.documents === 1 ? 'document' : 'documents'})`, false, documents));
     } else if (p.kind === 'pair') {
-      if (draft === null || draft.id !== p.id) draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
+      if (draft === null || draft.id !== p.id) {
+        draft = { id: p.id, typed: '', fileText: '', fileName: '', paste: '', signOnly: false, errors: {} };
+      }
       const d = draft;
       // The page offered the encrypted key file and the extension checked it (its id is computed from it), or the extension already holds it: ONE human step, the
       // passphrase. The guide, the key id field and the file chooser below are the fallback for a page that sent no key file.
       if (!p.needsKeyFile) {
         box.append(el(doc, 'p', { class: 'pair-line' }, 'Pair with admin key ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId), ' (see `machine status`).'));
-      } else box.append(el(doc, 'p', { class: 'pair-guide' }, 'Compare the key id below with `machine status` (Refuse if it differs), choose `admin.key.json` from the `_secrets_` folder of the config folder (`config:` in `machine status`), type its passphrase.'));
-      if (p.needsKeyFile) box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
+      } else {
+        box.append(el(doc, 'p', { class: 'pair-guide' }, 'Compare the key id below with `machine status` (Refuse if it differs), choose `admin.key.json` from the `_secrets_` folder of the config folder (`config:` in `machine status`), type its passphrase.'));
+      }
+      if (p.needsKeyFile) {
+        box.append(el(doc, 'p', { class: 'proposed' }, 'Proposed key id: ', el(doc, 'code', { id: 'proposed-id', style: 'user-select:all;font-family:ui-monospace,monospace;' }, p.adminKeyId)));
+      }
       const errorLine = (id: string, text: string | undefined): HTMLElement | null => (text === undefined ? null : el(doc, 'p', { class: 'error field-error', role: 'alert', id }, text));
 
       const typed = el(doc, 'input', { type: 'text', id: 'typed-key-id', autocomplete: 'off', spellcheck: 'false' });
@@ -314,21 +383,28 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       typed.addEventListener('input', () => {
         d.typed = typed.value;
       });
-      if (p.needsKeyFile) box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'typed-key-id' }, 'Admin key id (from machine status)'), typed, errorLine('typed-key-id-error', d.errors.id)));
+      if (p.needsKeyFile) {
+        box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'typed-key-id' }, 'Admin key id (from machine status)'), typed, errorLine('typed-key-id-error', d.errors.id)));
+      }
 
       if (p.needsKeyFile) {
         const chooser = el(doc, 'input', { type: 'file', id: 'key-file-chooser', accept: '.json,application/json' });
         const fileName = el(doc, 'span', { id: 'key-file-name', class: 'file-name' }, d.fileName === '' ? '' : `Chosen file: ${d.fileName}`);
         const fileError = el(doc, 'p', { class: 'error field-error', role: 'alert', id: 'key-file-error' });
         const showFileError = (text: string | undefined): void => {
-          if (text === undefined) fileError.setAttribute('hidden', '');
-          else fileError.removeAttribute('hidden');
+          if (text === undefined) {
+            fileError.setAttribute('hidden', '');
+          } else {
+            fileError.removeAttribute('hidden');
+          }
           fileError.textContent = text ?? '';
         };
         showFileError(d.errors.file);
         chooser.addEventListener('change', () => {
           const chosen = chooser.files?.[0];
-          if (chosen === undefined) return;
+          if (chosen === undefined) {
+            return;
+          }
           // Read here, in the popup: the content never goes to a page, and it is never drawn or logged.
           const reader = new FileReader();
           reader.onerror = () => {
@@ -373,11 +449,17 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
 
       const pass = passphraseField(view, 'pair-passphrase');
-      if (!p.needsKeyFile) focusField = pass;
+      if (!p.needsKeyFile) {
+        focusField = pass;
+      }
       pass.addEventListener('keydown', e => {
-        if (e.key !== 'Enter' || e.isComposing) return;
+        if (e.key !== 'Enter' || e.isComposing) {
+          return;
+        }
         e.preventDefault();
-        if (signButton !== null && !signButton.hasAttribute('disabled')) signButton.click();
+        if (signButton !== null && !signButton.hasAttribute('disabled')) {
+          signButton.click();
+        }
       });
       box.append(el(doc, 'div', { class: 'field' }, el(doc, 'label', { for: 'pair-passphrase' }, 'Passphrase of the admin key'), pass, hintUnder(view, pass), errorLine('pair-passphrase-error', d.errors.passphrase)));
 
@@ -423,8 +505,11 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
           const drawn = pairFieldOf(result.code);
           const field = drawn === 'file' && !p.needsKeyFile ? null : drawn;
           d.errors = field === null ? {} : { [field]: result.message };
-          if (field !== null) message = null;
-          else say(result);
+          if (field !== null) {
+            message = null;
+          } else {
+            say(result);
+          }
           redraw();
           await refreshHook();
         })();
@@ -444,7 +529,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const box = el(doc, 'section', { class: 'key', id: 'key' });
     if (!view.paired) {
       // While a pair request is shown, the request itself is the answer: no hint to press Pair.
-      if (view.pending === null || view.pending.kind !== 'pair') box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
+      if (view.pending === null || view.pending.kind !== 'pair') {
+        box.append(el(doc, 'p', {}, 'Not paired. On the machine page, press Pair.'));
+      }
       return box;
     }
     box.append(el(doc, 'p', { class: 'key-line' }, `Key id ${view.keyId ?? ''}, paired with ${view.origins.join(', ')}`));
@@ -470,7 +557,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const select = el(doc, 'select', { id: 'keep', 'aria-label': 'Keep unlocked for' });
     for (const o of view.options) {
       const opt = el(doc, 'option', { value: o.value }, o.custom ? `${o.label} (yours)` : o.label);
-      if (o.value === view.keep) opt.setAttribute('selected', '');
+      if (o.value === view.keep) {
+        opt.setAttribute('selected', '');
+      }
       select.append(opt);
     }
     select.addEventListener('change', () => void run(() => actions.setKeep(select.value), refreshHook));
@@ -488,7 +577,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   }
 
   function drawSettings(view: PopupView): HTMLElement | null {
-    if (!view.paired) return null;
+    if (!view.paired) {
+      return null;
+    }
     const box = el(doc, 'section', { class: 'settings', id: 'settings' });
     const content: Child[] = [];
     if (view.signOnlyWithExtension) {
@@ -531,12 +622,17 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
 
   function redraw(): void {
     lastKey = '';
-    if (last !== null) build(last);
-    else if (erasing !== null) root.replaceChildren(...erasing());
+    if (last !== null) {
+      build(last);
+    } else if (erasing !== null) {
+      root.replaceChildren(...erasing());
+    }
   }
 
   function drawUnpair(view: PopupView): HTMLElement | null {
-    if (!view.paired) return null;
+    if (!view.paired) {
+      return null;
+    }
     const body = el(doc, 'div', {});
     drawReset('unpair', body, 'unpair', 'Unpair this extension', 'This erases the copy of the key file, the paired pages and the "sign only with this extension" setting, and locks the key. Durations are kept; the key file on this machine is untouched. To sign again, pair from the machine page.', 'Yes, unpair');
     return el(doc, 'section', { class: 'unpair', id: 'unpair-section' }, fold('fold-unpair', 'Unpair', confirming === 'unpair', body));
@@ -572,11 +668,14 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
   }
 
   function tick(view: PopupView): void {
-    if (countdownEl !== null && view.expiresAt !== null) countdownEl.textContent = formatCountdown(view.expiresAt - view.now);
+    if (countdownEl !== null && view.expiresAt !== null) {
+      countdownEl.textContent = formatCountdown(view.expiresAt - view.now);
+    }
     if (signButton !== null) {
       // Sign stays disabled for a short time after the request was first shown (review H3).
-      if (view.now < signEnabledAt) signButton.setAttribute('disabled', '');
-      else {
+      if (view.now < signEnabledAt) {
+        signButton.setAttribute('disabled', '');
+      } else {
         signButton.removeAttribute('disabled');
         // Unlocked: Enter or Space signs, no mouse needed (focused once, when the button can be pressed).
         if (focusSignWhenEnabled) {
@@ -594,7 +693,9 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       erasing = null;
       if (view.pending !== null && view.pending.id !== drawnRequestId) {
         // Another request: the message about the answered one ("Signed") is old news, and the window must stay open for it.
-        if (drawnRequestId !== null || answeredId !== null) message = null;
+        if (drawnRequestId !== null || answeredId !== null) {
+          message = null;
+        }
         drawnRequestId = view.pending.id;
         if (closeTimer !== null && view.pending.id !== answeredId) {
           clearTimeout(closeTimer);
@@ -618,8 +719,12 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
         // The stored data cannot be read: nothing else can be drawn, and the way out is a reset. The popup asks again every second: the same screen is not drawn again
         // (the confirmation the human is reading would vanish).
         const shown = `erase:${text}:${String(confirming)}`;
-        if (erasing !== null && lastKey === shown) return;
-        if (erasing === null) confirming = null;
+        if (erasing !== null && lastKey === shown) {
+          return;
+        }
+        if (erasing === null) {
+          confirming = null;
+        }
         last = null;
         erasing = () => [drawHeader(), el(doc, 'p', { class: 'error', role: 'alert' }, text), drawErase()];
         lastKey = `erase:${text}:${String(confirming)}`;
@@ -628,8 +733,11 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
       message = { ok: false, text };
       lastKey = '';
-      if (last !== null) this.update(last);
-      else root.replaceChildren(drawHeader(), el(doc, 'p', { class: 'error', role: 'alert' }, text));
+      if (last !== null) {
+        this.update(last);
+      } else {
+        root.replaceChildren(drawHeader(), el(doc, 'p', { class: 'error', role: 'alert' }, text));
+      }
     },
   };
 }

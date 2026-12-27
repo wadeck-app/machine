@@ -28,8 +28,11 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  if (previousConfigDir === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previousConfigDir;
+  if (previousConfigDir === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previousConfigDir;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
   removeTempDir(configDir);
 });
@@ -42,7 +45,9 @@ function routes(): Map<string, Handler> {
 
 async function call(map: Map<string, Handler>, key: string, headers: Record<string, string> = {}): Promise<Sent> {
   const handler = map.get(key);
-  if (handler === undefined) throw new Error(`route not registered: ${key}`);
+  if (handler === undefined) {
+    throw new Error(`route not registered: ${key}`);
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };
@@ -59,13 +64,17 @@ async function listen(handler: (url: string, auth: string | undefined) => { stat
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return address.port;
 }
 
 async function withDaemon(answers: Record<string, unknown>): Promise<void> {
   const port = await listen((url, auth) => {
-    if (auth !== `Bearer ${DAEMON_TOKEN}`) return { status: 401, body: { error: 'Unauthorized' } };
+    if (auth !== `Bearer ${DAEMON_TOKEN}`) {
+      return { status: 401, body: { error: 'Unauthorized' } };
+    }
     const name = url.slice(1);
     return name in answers ? { status: 200, body: { result: answers[name] } } : { status: 404, body: { error: 'Unknown command' } };
   });

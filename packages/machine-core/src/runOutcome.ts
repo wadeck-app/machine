@@ -68,7 +68,9 @@ const NOT_ALLOWED = ['not-listed', 'no-policy', 'expired', 'exhausted'];
 
 /** The code of a refusal of the target. `sentInput`: this run sent a payload. */
 function refusalCode(reason: string, sentInput: boolean): RunCode {
-  if (NOT_ALLOWED.includes(reason)) return 'refused:not-allowed';
+  if (NOT_ALLOWED.includes(reason)) {
+    return 'refused:not-allowed';
+  }
   switch (reason) {
     case 'input-not-allowed':
       return 'refused:input-not-allowed';
@@ -151,6 +153,8 @@ export function failureDocument(code: RunCode, message: string): ErrorDocument {
 
 /** A thrown error to a code. `unreachable`: the caller knows from the type of the error (no address, no connection, the wake could not help). */
 export function classifyRunFailure(error: { message: string; unreachable?: boolean }): RunCode {
-  if (error.message.startsWith('no answer from the peer within')) return 'timeout';
+  if (error.message.startsWith('no answer from the peer within')) {
+    return 'timeout';
+  }
   return error.unreachable === true ? 'unreachable' : 'failed';
 }

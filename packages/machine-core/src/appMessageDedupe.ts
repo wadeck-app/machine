@@ -29,7 +29,9 @@ export function dedupeKeepUntil(handledAt: number, notAfter: number, skewSeconds
 
 export function pruneDedupe(state: DedupeState, now: number): DedupeState {
   const entries: Record<string, DedupeEntry> = {};
-  for (const [id, e] of Object.entries(state.entries)) if (e.keepUntil >= now) entries[id] = e;
+  for (const [id, e] of Object.entries(state.entries)) if (e.keepUntil >= now) {
+    entries[id] = e;
+  }
   return { v: 1, entries };
 }
 
@@ -42,9 +44,13 @@ export type BeginResult =
 export function beginConsume(state: DedupeState, id: string, notAfter: number, now: number, options: { cap?: number; skewSeconds?: number } = {}): BeginResult {
   const pruned = pruneDedupe(state, now);
   const known = pruned.entries[id];
-  if (known !== undefined) return { decision: known.state === 'done' ? 'duplicate' : 'in-doubt', state: pruned };
+  if (known !== undefined) {
+    return { decision: known.state === 'done' ? 'duplicate' : 'in-doubt', state: pruned };
+  }
   const live = Object.keys(pruned.entries).length;
-  if (live >= (options.cap ?? DEDUPE_MAX_ENTRIES)) return { decision: 'full', state: pruned, live };
+  if (live >= (options.cap ?? DEDUPE_MAX_ENTRIES)) {
+    return { decision: 'full', state: pruned, live };
+  }
   return { decision: 'run', state: { v: 1, entries: { ...pruned.entries, [id]: { state: 'started', keepUntil: dedupeKeepUntil(now, notAfter, options.skewSeconds) } } } };
 }
 
@@ -61,10 +67,14 @@ export function abandonConsume(state: DedupeState, id: string): DedupeState {
 
 export function assertDedupeState(raw: unknown): DedupeState {
   const o = raw as { v?: unknown; entries?: unknown } | null;
-  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.entries !== 'object' || o.entries === null || Array.isArray(o.entries)) throw new Error('unexpected shape');
+  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.entries !== 'object' || o.entries === null || Array.isArray(o.entries)) {
+    throw new Error('unexpected shape');
+  }
   for (const [id, e] of Object.entries(o.entries)) {
     const x = e as { state?: unknown; keepUntil?: unknown } | null;
-    if (typeof x !== 'object' || x === null || (x.state !== 'started' && x.state !== 'done') || !Number.isSafeInteger(x.keepUntil)) throw new Error(`bad entry for ${id}`);
+    if (typeof x !== 'object' || x === null || (x.state !== 'started' && x.state !== 'done') || !Number.isSafeInteger(x.keepUntil)) {
+      throw new Error(`bad entry for ${id}`);
+    }
   }
   return o as DedupeState;
 }

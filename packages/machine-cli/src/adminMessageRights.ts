@@ -56,10 +56,14 @@ export interface MessageRightsResult {
 /** Name, alias, uuid or unique prefix of a trusted machine, or this machine by its name. */
 function resolveMachine(configDir: string, reference: string, now: number, self: { uuid: string; name: string }): { uuid: string; name: string } {
   const wanted = reference.toLowerCase();
-  if (wanted === self.uuid || wanted === self.name.toLowerCase()) return self;
+  if (wanted === self.uuid || wanted === self.name.toLowerCase()) {
+    return self;
+  }
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(reference, network.directory.machines(), networkAliasMap(configDir));
-  if (!resolved.ok) throw new UnresolvedReferenceError(`${resolved.message} (message-rights takes machines this one trusts, or this machine; \`machine status\` lists them)`);
+  if (!resolved.ok) {
+    throw new UnresolvedReferenceError(`${resolved.message} (message-rights takes machines this one trusts, or this machine; \`machine status\` lists them)`);
+  }
   return { uuid: resolved.uuid, name: network.directory.find(resolved.uuid)?.name ?? resolved.uuid };
 }
 
@@ -69,7 +73,9 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   const now = o.now();
   const names = new Map<string, string>();
   const nameOf = (uuid: string): string => names.get(uuid) ?? loadNetwork(configDir, now).directory.find(uuid)?.name ?? uuid;
-  if (self !== null) names.set(self.uuid, self.name);
+  if (self !== null) {
+    names.set(self.uuid, self.name);
+  }
   const networkSize = trustedRegistrations(configDir, now).length + 1;
   const current = readMessageRights(configDir, pin);
 
@@ -83,7 +89,9 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   }
 
   requireAdminKeyFile(configDir);
-  if (self === null) throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights');
+  if (self === null) {
+    throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights');
+  }
 
   let rights = current?.body.rights ?? [];
   let summary: string;
@@ -100,13 +108,17 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
         from = resolveMachine(configDir, r.from, now, self);
         to = resolveMachine(configDir, r.to, now, self);
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) throw new UnresolvedReferenceError(`${file}: rights[${i}]: ${e.message}`);
+        if (e instanceof UnresolvedReferenceError) {
+          throw new UnresolvedReferenceError(`${file}: rights[${i}]: ${e.message}`);
+        }
         throw e;
       }
       names.set(from.uuid, from.name);
       names.set(to.uuid, to.name);
       const id = `${from.uuid}\n${to.uuid}\n${r.topic}`;
-      if (seen.has(id)) throw new Error(`${file}: rights[${i}] is a duplicate: ${from.name} -> ${to.name}: ${r.topic} is listed twice (names and aliases of one machine count as the same). Fix: keep one line for it`);
+      if (seen.has(id)) {
+        throw new Error(`${file}: rights[${i}] is a duplicate: ${from.name} -> ${to.name}: ${r.topic} is listed twice (names and aliases of one machine count as the same). Fix: keep one line for it`);
+      }
       seen.add(id);
       next = applyMessageRight(next, { kind: 'allow', receiver: to.uuid, origin: from.uuid, topic: r.topic });
     });
@@ -124,7 +136,9 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
     const count = seen.size;
     summary = `message rights set from ${file}: ${count} ${count === 1 ? 'right' : 'rights'}`;
   } else {
-    if (!TOPIC_PATTERN.test(o.action.topic)) throw new Error(`topic ${JSON.stringify(o.action.topic)} is not valid: it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
+    if (!TOPIC_PATTERN.test(o.action.topic)) {
+      throw new Error(`topic ${JSON.stringify(o.action.topic)} is not valid: it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
+    }
     const origin = resolveMachine(configDir, o.action.origin, now, self);
     const receiver = resolveMachine(configDir, o.action.receiver, now, self);
     names.set(origin.uuid, origin.name);
@@ -144,7 +158,9 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
   const key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
   const sent = await signAndSendMessageRights(configDir, { pin, current, body, names, summary, selfUuid: self.uuid }, key.privateKeyPkcs8, o);
-  if (sent.failed !== undefined) throw new Error(sent.failed);
+  if (sent.failed !== undefined) {
+    throw new Error(sent.failed);
+  }
   return sent.result;
 }
 
@@ -184,7 +200,9 @@ export async function signAndSendMessageRights(
   }
   const formatted = formatForCli(report, 'the message rights', RETRY_MESSAGE_RIGHTS, { configDir, detail: o.detail });
   // The command must fail (exit code, stderr) when a machine could not be told, with the signed state said first.
-  if (formatted.failed) return { result: { out: head, signed, distribution: { report, formatted } }, failed: `${head}${formatted.out}${formatted.err}`.trimEnd() };
+  if (formatted.failed) {
+    return { result: { out: head, signed, distribution: { report, formatted } }, failed: `${head}${formatted.out}${formatted.err}`.trimEnd() };
+  }
   return { result: { out: `${head}${formatted.out}`, signed, distribution: { report, formatted } } };
 }
 
@@ -204,9 +222,13 @@ export interface MessageRightsAddPlan extends MessageRightsSigning {
 /** `<topic>:<origin>:<receiver>` (`allow-set-all --message-right`). */
 function parseMessageRightSpec(text: string): { topic: string; origin: string; receiver: string } {
   const parts = text.split(':').map((p) => p.trim());
-  if (parts.length !== 3 || parts.some((p) => p === '')) throw new Error(`--message-right ${JSON.stringify(text)} is not <topic>:<origin>:<receiver>. Fix: write it like flow-request:yoga6:mac-m2 (machine names as \`machine list\` prints them). Nothing was signed`);
+  if (parts.length !== 3 || parts.some((p) => p === '')) {
+    throw new Error(`--message-right ${JSON.stringify(text)} is not <topic>:<origin>:<receiver>. Fix: write it like flow-request:yoga6:mac-m2 (machine names as \`machine list\` prints them). Nothing was signed`);
+  }
   const [topic, origin, receiver] = parts as [string, string, string];
-  if (!TOPIC_PATTERN.test(topic)) throw new Error(`--message-right ${JSON.stringify(text)}: topic ${JSON.stringify(topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters). Nothing was signed`);
+  if (!TOPIC_PATTERN.test(topic)) {
+    throw new Error(`--message-right ${JSON.stringify(text)}: topic ${JSON.stringify(topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters). Nothing was signed`);
+  }
   return { topic, origin, receiver };
 }
 
@@ -216,7 +238,9 @@ function parseMessageRightSpec(text: string): { topic: string; origin: string; r
  */
 export function planMessageRightsAdd(configDir: string, specs: readonly string[], now: number): MessageRightsAddPlan {
   const self = adminMachineIdentity(configDir);
-  if (self === null) throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights. Nothing was signed');
+  if (self === null) {
+    throw new Error('this machine has no identity (run `machine init`): it cannot sign the message rights. Nothing was signed');
+  }
   requireAdminKeyFile(configDir);
   const pin = readAdminPin(configDir).adminPublicKey;
   const current = readMessageRights(configDir, pin);
@@ -232,7 +256,9 @@ export function planMessageRightsAdd(configDir: string, specs: readonly string[]
     names.set(origin.uuid, origin.name);
     names.set(receiver.uuid, receiver.name);
     const id = `${origin.uuid}\n${receiver.uuid}\n${spec.topic}`;
-    if (seen.has(id)) continue;
+    if (seen.has(id)) {
+      continue;
+    }
     seen.add(id);
     rows.push({ topic: spec.topic, origin: origin.name, receiver: receiver.name, status: before.has(id) ? 'present' : 'new' });
     rights = applyMessageRight(rights, { kind: 'allow', receiver: receiver.uuid, origin: origin.uuid, topic: spec.topic });
@@ -271,18 +297,34 @@ function parseManifestFile(file: string): ManifestFile {
   } catch (e) {
     return refuse(`it is not valid JSON (${(e as Error).message})`);
   }
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) return refuse('it must hold one JSON object');
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    return refuse('it must hold one JSON object');
+  }
   const obj = json as Record<string, unknown>;
-  if ('k' in obj) return refuse('this build has no K (the quorum is the strict majority of the awake machines)', `remove "k" from the file; the file is ${example}`);
+  if ('k' in obj) {
+    return refuse('this build has no K (the quorum is the strict majority of the awake machines)', `remove "k" from the file; the file is ${example}`);
+  }
   const unknown = Object.keys(obj).find((key) => key !== 'rights');
-  if (unknown !== undefined) return refuse(`unknown key "${unknown}" (only "rights" exists)`, `remove "${unknown}"; the file is ${example}`);
-  if (!Array.isArray(obj.rights)) return refuse('the "rights" list is missing (use [] to remove every right)');
+  if (unknown !== undefined) {
+    return refuse(`unknown key "${unknown}" (only "rights" exists)`, `remove "${unknown}"; the file is ${example}`);
+  }
+  if (!Array.isArray(obj.rights)) {
+    return refuse('the "rights" list is missing (use [] to remove every right)');
+  }
   const rights = obj.rights.map((r: unknown, i): ManifestFile['rights'][number] => {
-    if (typeof r !== 'object' || r === null || Array.isArray(r)) return refuse(`rights[${i}] must be an object`);
+    if (typeof r !== 'object' || r === null || Array.isArray(r)) {
+      return refuse(`rights[${i}] must be an object`);
+    }
     const e = r as Record<string, unknown>;
-    for (const key of Object.keys(e)) if (key !== 'from' && key !== 'to' && key !== 'topic') return refuse(`rights[${i}] has the unknown key "${key}"`, 'use only "from", "to" and "topic"');
-    for (const key of ['from', 'to', 'topic'] as const) if (typeof e[key] !== 'string' || (e[key] as string).length === 0) return refuse(`rights[${i}] has no "${key}" text`, `give "${key}" as a non-empty string`);
-    if (!TOPIC_PATTERN.test(e.topic as string)) return refuse(`rights[${i}]: topic ${JSON.stringify(e.topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`, 'rename the topic');
+    for (const key of Object.keys(e)) if (key !== 'from' && key !== 'to' && key !== 'topic') {
+      return refuse(`rights[${i}] has the unknown key "${key}"`, 'use only "from", "to" and "topic"');
+    }
+    for (const key of ['from', 'to', 'topic'] as const) if (typeof e[key] !== 'string' || (e[key] as string).length === 0) {
+      return refuse(`rights[${i}] has no "${key}" text`, `give "${key}" as a non-empty string`);
+    }
+    if (!TOPIC_PATTERN.test(e.topic as string)) {
+      return refuse(`rights[${i}]: topic ${JSON.stringify(e.topic)} is not valid, it must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`, 'rename the topic');
+    }
     return { from: e.from as string, to: e.to as string, topic: e.topic as string };
   });
   return { rights };

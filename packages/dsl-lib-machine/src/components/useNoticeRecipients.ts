@@ -39,10 +39,14 @@ export function useNoticeRecipients(client: AllowApi, onRefresh: ((source?: stri
     }
     readAdminKeyHint(client).then(
       (h) => {
-        if (mounted.current) setHint(h ?? null);
+        if (mounted.current) {
+          setHint(h ?? null);
+        }
       },
       (e: unknown) => {
-        if (mounted.current) setError((e as Error).message);
+        if (mounted.current) {
+          setError((e as Error).message);
+        }
       },
     );
   }, [confirming, unlocked, client]);
@@ -97,7 +101,9 @@ export function useNoticeRecipients(client: AllowApi, onRefresh: ((source?: stri
     setBusy(true);
     signAndSetNoticeRecipients(client, ctx, selected, passphrase, Math.floor(Date.now() / 1000), {
       onSigned: () => {
-        if (mounted.current) setSending(true);
+        if (mounted.current) {
+          setSending(true);
+        }
       },
     }).then(
       (result) => {
@@ -123,7 +129,9 @@ export function useNoticeRecipients(client: AllowApi, onRefresh: ((source?: stri
   /** Sends the documents again (no passphrase, nothing signed) and shows the new report in the same phase. */
   const retryOf = (result: NoticeRecipientsResult, retryDelivery: () => Promise<NoticeRecipientsResult['distribution']>) => async () => {
     const next = await retryDelivery();
-    if (mounted.current) setPhase({ kind: 'done', result: { ...result, distribution: next } });
+    if (mounted.current) {
+      setPhase({ kind: 'done', result: { ...result, distribution: next } });
+    }
   };
 
   return { phase, selected, hint, error, auditNote, busy, sending, preview, open, close, backToForm, toggle, sign, setPhase, retryOf };

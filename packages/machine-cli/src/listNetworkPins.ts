@@ -14,18 +14,26 @@ export function otherNetworkPins(configDir: string): OtherNetworkPins | undefine
   try {
     active = readActiveNetwork(configDir);
   } catch (e) {
-    if (e instanceof ConnectionsError) return undefined;
+    if (e instanceof ConnectionsError) {
+      return undefined;
+    }
     throw e;
   }
   const byPeer = new Map<string, string[]>();
   for (const network of listNetworks(configDir)) {
-    if (network === active) continue;
+    if (network === active) {
+      continue;
+    }
     try {
       for (const [uuid, c] of Object.entries(readConnections(configDir, network).peers)) {
-        if ((c.addresses ?? []).length > 0) byPeer.set(uuid, [...(byPeer.get(uuid) ?? []), network]);
+        if ((c.addresses ?? []).length > 0) {
+          byPeer.set(uuid, [...(byPeer.get(uuid) ?? []), network]);
+        }
       }
     } catch (e) {
-      if (!(e instanceof ConnectionsError)) throw e;
+      if (!(e instanceof ConnectionsError)) {
+        throw e;
+      }
     }
   }
   return { active, byPeer };

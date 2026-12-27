@@ -51,7 +51,9 @@ function readSignedPolicy(file: string): SignedPolicy {
   try {
     parsed = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`the signed policy ${file} does not exist: pass the file written by \`machine admin sign-policy --out\``);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`the signed policy ${file} does not exist: pass the file written by \`machine admin sign-policy --out\``);
+    }
     throw new Error(`the signed policy ${file} cannot be read as JSON (${(e as Error).message})`);
   }
   const o = parsed as { body?: { target?: unknown }; signature?: unknown } | null;
@@ -84,7 +86,9 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
     const report = await distributePolicy(signed, sender);
     const formatted = formatForCli(report, 'the policy', `machine admin resend --policy ${o.policyFile}`, { configDir, detail: o.detail });
     // Acknowledged by the target (not merely handed over or stored): now the cache, the base of the next edit.
-    if (!formatted.failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) recordInstalled(configDir, signed);
+    if (!formatted.failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) {
+      recordInstalled(configDir, signed);
+    }
     return { what: `policy version ${signed.body.version} for ${signed.body.target}`, report, formatted };
   }
 
@@ -94,7 +98,9 @@ export async function runDistribute(configDir: string, o: DistributeOptions): Pr
   const resolved = resolveMachineRef(reference, network.directory.machines(), aliases);
   // A machine revoked here is no longer in the directory: it is found by the name its registration had, or by its uuid.
   const gone = resolved.ok ? undefined : resolveRevokedMachine(configDir, reference, aliases);
-  if (gone !== undefined && !gone.ok && gone.reason === 'ambiguous') throw new UnresolvedReferenceError(gone.message);
+  if (gone !== undefined && !gone.ok && gone.reason === 'ambiguous') {
+    throw new UnresolvedReferenceError(gone.message);
+  }
   const revoked = gone?.ok ? gone.machine : !resolved.ok && isUuid(reference) ? network.revocations.find((r) => r.uuid === reference.toLowerCase()) : undefined;
   if (!resolved.ok && revoked === undefined) {
     throw new UnresolvedReferenceError(`${resolved.message} (distribute takes a machine this one trusts, or a machine revoked here: name or uuid, \`machine status\` lists them)`);

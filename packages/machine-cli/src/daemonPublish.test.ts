@@ -158,7 +158,9 @@ describe('the inbox loop calls the publisher from its own round', () => {
       baseUrl: relay.url,
       token: relay.token,
       fetch: (async (url: string, init?: RequestInit) => {
-        if (String(url).endsWith('/heartbeat')) order.push('heartbeat');
+        if (String(url).endsWith('/heartbeat')) {
+          order.push('heartbeat');
+        }
         return fetch(url, init);
       }) as typeof fetch,
     });
@@ -177,7 +179,9 @@ describe('the inbox loop calls the publisher from its own round', () => {
       publisher: {
         tick: async () => {
           order.push('tick');
-          if (++ticks === 2) throw new Error('boom');
+          if (++ticks === 2) {
+            throw new Error('boom');
+          }
         },
       },
     });

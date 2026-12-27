@@ -18,8 +18,12 @@ const USAGE = 'usage: machine network use <name> | machine network list [--json]
  * Nothing is split or renamed by itself (a file may mix several places): the user names it by copying.
  */
 export function defaultNamingHint(configDir: string): string | undefined {
-  if (readActiveNetwork(configDir) !== 'default') return undefined;
-  if (listNetworks(configDir).some((n) => n !== 'default')) return undefined;
+  if (readActiveNetwork(configDir) !== 'default') {
+    return undefined;
+  }
+  if (listNetworks(configDir).some((n) => n !== 'default')) {
+    return undefined;
+  }
   const pinned = Object.values(readConnections(configDir, 'default').peers).some((c) => (c.addresses ?? []).length > 0);
   return pinned ? '[info] your pinned addresses are the network "default"; name it: `machine network copy default <name>`, then `machine network use <name>` (connections.json is never changed)\n' : undefined;
 }
@@ -47,10 +51,14 @@ function rows(ctx: CommandContext, active: string): NetworkRow[] {
   return listNetworks(ctx.configDir).map((name): NetworkRow => {
     const file = connectionsFileOf(ctx.configDir, name);
     const row: NetworkRow = { name, file, active: name === active, exists: existsSync(file), peers: [] };
-    if (!row.exists) return row;
+    if (!row.exists) {
+      return row;
+    }
     try {
       for (const [uuid, c] of Object.entries(readConnections(ctx.configDir, name).peers)) {
-        if ((c.addresses ?? []).length > 0) row.peers.push({ name: nameOf(uuid), uuid, addresses: (c.addresses ?? []).map(describeAddress) });
+        if ((c.addresses ?? []).length > 0) {
+          row.peers.push({ name: nameOf(uuid), uuid, addresses: (c.addresses ?? []).map(describeAddress) });
+        }
       }
       row.peers.sort((x, y) => x.name.localeCompare(y.name));
     } catch (e) {
@@ -75,34 +83,50 @@ function list(ctx: CommandContext): number {
   });
   ctx.io.stdout(`${lines.join('\n')}\n* = active network (\`machine network use <name>\` switches, \`machine network copy <from> <to>\` duplicates one)\n`);
   const hint = defaultNamingHint(ctx.configDir);
-  if (hint !== undefined) ctx.io.stderr(hint);
+  if (hint !== undefined) {
+    ctx.io.stderr(hint);
+  }
   return EXIT.ok;
 }
 
 function use(ctx: CommandContext, name: string): number {
   const problem = networkNameProblem(name);
-  if (problem !== undefined) return ctx.fail(problem, EXIT.usage);
+  if (problem !== undefined) {
+    return ctx.fail(problem, EXIT.usage);
+  }
   const known = listNetworks(ctx.configDir);
-  if (!known.includes(name)) return ctx.fail(unknownNetworkMessage(name, known), EXIT.usage);
+  if (!known.includes(name)) {
+    return ctx.fail(unknownNetworkMessage(name, known), EXIT.usage);
+  }
   const before = readActiveNetwork(ctx.configDir);
   writeActiveNetwork(ctx.configDir, name);
   ctx.emit({ active: name, was: before }, `[ok] active network: ${name}${before === name ? ' (already active)' : ` (was ${before})`}; no file was changed\n`);
   const hint = defaultNamingHint(ctx.configDir);
-  if (hint !== undefined && !ctx.args.json) ctx.io.stderr(hint);
+  if (hint !== undefined && !ctx.args.json) {
+    ctx.io.stderr(hint);
+  }
   return EXIT.ok;
 }
 
 function copy(ctx: CommandContext, from: string, to: string): number {
   for (const name of [from, to]) {
     const problem = networkNameProblem(name);
-    if (problem !== undefined) return ctx.fail(problem, EXIT.usage);
+    if (problem !== undefined) {
+      return ctx.fail(problem, EXIT.usage);
+    }
   }
   const known = listNetworks(ctx.configDir);
-  if (!known.includes(from)) return ctx.fail(unknownNetworkMessage(from, known), EXIT.usage);
+  if (!known.includes(from)) {
+    return ctx.fail(unknownNetworkMessage(from, known), EXIT.usage);
+  }
   const source = connectionsFileOf(ctx.configDir, from);
-  if (!existsSync(source)) return ctx.fail(`network "${from}" has no file to copy (known: ${known.join(', ')}; ${connectionsFileName(from)} does not exist): pin something first with \`machine peer connect <machine> --network ${from} --address <host:port>\``, EXIT.usage);
+  if (!existsSync(source)) {
+    return ctx.fail(`network "${from}" has no file to copy (known: ${known.join(', ')}; ${connectionsFileName(from)} does not exist): pin something first with \`machine peer connect <machine> --network ${from} --address <host:port>\``, EXIT.usage);
+  }
   const target = connectionsFileOf(ctx.configDir, to);
-  if (existsSync(target)) return ctx.fail(`network "${to}" already exists (${basename(target)}): nothing was overwritten; pick another name, or delete that file by hand if you want to replace it`, EXIT.usage);
+  if (existsSync(target)) {
+    return ctx.fail(`network "${to}" already exists (${basename(target)}): nothing was overwritten; pick another name, or delete that file by hand if you want to replace it`, EXIT.usage);
+  }
   // A source that does not validate is refused here, with the message of the file.
   const parsed = readConnections(ctx.configDir, from);
   const sourceBytes = readFileSync(source);
@@ -120,11 +144,19 @@ function copy(ctx: CommandContext, from: string, to: string): number {
 export async function runNetworkSets(ctx: CommandContext): Promise<number> {
   const [sub, first, second, extra] = ctx.rest;
   try {
-    if (sub === 'list') return first === undefined ? list(ctx) : ctx.fail(`unexpected argument "${first}": ${USAGE}`, EXIT.usage);
-    if (sub === 'use') return first === undefined || second !== undefined ? ctx.fail('usage: machine network use <name>', EXIT.usage) : use(ctx, first);
-    if (sub === 'copy') return first === undefined || second === undefined || extra !== undefined ? ctx.fail('usage: machine network copy <from> <to>', EXIT.usage) : copy(ctx, first, second);
+    if (sub === 'list') {
+      return first === undefined ? list(ctx) : ctx.fail(`unexpected argument "${first}": ${USAGE}`, EXIT.usage);
+    }
+    if (sub === 'use') {
+      return first === undefined || second !== undefined ? ctx.fail('usage: machine network use <name>', EXIT.usage) : use(ctx, first);
+    }
+    if (sub === 'copy') {
+      return first === undefined || second === undefined || extra !== undefined ? ctx.fail('usage: machine network copy <from> <to>', EXIT.usage) : copy(ctx, first, second);
+    }
   } catch (e) {
-    if (e instanceof ConnectionsError || e instanceof NotInitializedError) return ctx.fail(e.message);
+    if (e instanceof ConnectionsError || e instanceof NotInitializedError) {
+      return ctx.fail(e.message);
+    }
     throw e;
   }
   return ctx.fail(sub === undefined ? USAGE : `unknown subcommand "${sub}": ${USAGE}`, EXIT.usage);

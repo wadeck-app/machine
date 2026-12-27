@@ -85,7 +85,9 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
       deps.stderr(`[fail] update aborted: ${armed.abort}\n`);
       return 1;
     }
-    if (armed.note) deps.log('warn', `${pkgName} ${armed.note}`);
+    if (armed.note) {
+      deps.log('warn', `${pkgName} ${armed.note}`);
+    }
     env.UPDATER_SELF_CHECK_CMD = armed.command;
   }
 
@@ -108,11 +110,15 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
         const blocked = readBlocked(deps);
         // An explicit update (`machine cli update` sets UPDATER_FORCE) is a person asking: it goes through. A background run does not install again
         // the version whose last install failed or was rolled back (npm install -g, then a restore, every 30 minutes).
-        if (forced || blocked === null || blocked.version !== newVersion) return 'apply-now' as const;
+        if (forced || blocked === null || blocked.version !== newVersion) {
+          return 'apply-now' as const;
+        }
         // A failed install (a health test that timed out, a network error) is tried again after a backoff; a rollback is not (it installed and broke).
         if (isRetryable(blocked)) {
           const remaining = blocked.timestamp + retryDelayMs(blocked.attempts ?? 1) - deps.now();
-          if (remaining <= 0) return 'apply-now' as const;
+          if (remaining <= 0) {
+            return 'apply-now' as const;
+          }
           if (blocked.skipLogged !== true) {
             deps.log('warn', `${pkgName} v${newVersion} is waiting for its retry: the last attempt ${blocked.error}. Next automatic retry in ${durationText(remaining)}; to install it now, run: machine cli update`);
             markSkipLogged(deps, blocked);
@@ -138,7 +144,9 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
 
   const state = deps.readState();
   // runUpdater returns nothing: "this run installed something" is read from the state file.
-  if (state === null || state.timestamp === undefined || state.timestamp < startedAt) return 0;
+  if (state === null || state.timestamp === undefined || state.timestamp < startedAt) {
+    return 0;
+  }
   if (state.status === 'failed' || state.status === 'rolled-back') {
     if (state.targetVersion !== undefined) {
       const error = state.error ?? 'no reason recorded';
@@ -160,7 +168,9 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
     deps.stderr(`[fail] update to v${state.targetVersion ?? '?'} ${state.status === 'failed' ? 'failed' : 'was rolled back'}: ${state.error ?? 'no reason recorded'} (state: ${configDir}/update-state.json; log: \`machine cli logs\`)\n`);
     return 1;
   }
-  if (state.status !== 'success' || state.targetVersion === undefined || state.targetVersion === currentVersion) return 0;
+  if (state.status !== 'success' || state.targetVersion === undefined || state.targetVersion === currentVersion) {
+    return 0;
+  }
 
   try {
     deps.records.clearBlocked();
@@ -183,7 +193,9 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
     return 1;
   }
   const post = await deps.spawnPostUpdate(root);
-  if (post.output.length > 0) deps.stderr(post.output.endsWith('\n') ? post.output : `${post.output}\n`);
+  if (post.output.length > 0) {
+    deps.stderr(post.output.endsWith('\n') ? post.output : `${post.output}\n`);
+  }
   if (post.code !== 0) {
     // The daemon starts this process with stdio ignored: the log and the pending record are the only places this reaches a person.
     deps.log('error', `${pkgName} post-update exited with code ${post.code}: ${tail(post.output) || '(no output)'}`);
@@ -229,7 +241,9 @@ async function retryPendingPostUpdate(deps: UpdaterMainDeps, globalRoot: () => s
     deps.log('error', `${pkgName} ${message(e)}`);
     return;
   }
-  if (pending === null) return;
+  if (pending === null) {
+    return;
+  }
   deps.log('info', `${pkgName} retrying the post-update of v${pending.targetVersion} that failed earlier (${pending.error.split('\n')[0]})`);
   let post: { code: number; output: string };
   try {

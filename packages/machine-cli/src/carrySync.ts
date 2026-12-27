@@ -110,7 +110,9 @@ const empty = (status: CarryRoundStatus, reached: boolean, message?: string): Ca
 /** One round with one peer. */
 export async function runCarryRound(deps: CarrySyncDeps, uuid: string): Promise<CarryRoundResult> {
   const peer = deps.peerOf(uuid);
-  if (peer === undefined) return empty('unknown-peer', false, `this machine does not trust ${uuid} as a peer, so no document is exchanged with it`);
+  if (peer === undefined) {
+    return empty('unknown-peer', false, `this machine does not trust ${uuid} as a peer, so no document is exchanged with it`);
+  }
   let session: PeerSession;
   try {
     session = await deps.connect(peer);
@@ -139,9 +141,13 @@ export async function runCarryRound(deps: CarrySyncDeps, uuid: string): Promise<
 
 function summarize(deps: CarrySyncDeps, peer: PeerToReach, r: CarryRoundResult): void {
   for (const p of r.problems) deps.log(`[warn] carry: ${peer.name}: ${p}`);
-  if (r.status === 'failed' || r.status === 'not-a-carrier') deps.log(`[warn] carry: ${peer.name}: ${r.message ?? r.status}`);
+  if (r.status === 'failed' || r.status === 'not-a-carrier') {
+    deps.log(`[warn] carry: ${peer.name}: ${r.message ?? r.status}`);
+  }
   const moved = r.pushed + r.pulled + r.refused.length;
-  if (r.status === 'done' && moved === 0 && r.acked.length === 0) return;
+  if (r.status === 'done' && moved === 0 && r.acked.length === 0) {
+    return;
+  }
   deps.audit?.({ event: 'carry-round', peer: peer.peerId, outcome: r.status, pushed: r.pushed, delivered: r.delivered, handedOver: r.handedOver, pulled: r.pulled, applied: r.applied, kept: r.kept, refused: r.refused.length, dropped: r.acked.length, ...(r.message !== undefined ? { cause: printable(r.message, 200) } : {}) });
 }
 
@@ -153,7 +159,9 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
   };
   const identityKeyOf = withSelfKey(deps.self, deps.identityKeyOf);
   const settings = deps.settings();
-  if (settings.problem !== undefined) r.problems.push(`${settings.problem}; nothing is handed to a third machine and none is kept until it is fixed`);
+  if (settings.problem !== undefined) {
+    r.problems.push(`${settings.problem}; nothing is handed to a third machine and none is kept until it is fixed`);
+  }
   const toExcluded = settings.excludeAll || settings.exclude.includes(peer.peerId);
 
   // Hello and revocation catch-up: the same exchange as `machine run`. A peer that is revoked by it is never given a carry frame.
@@ -180,17 +188,23 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
     throw new Error(`${peer.name} refused the carry-have (${printable(String(reason), 40)}): ${printable(String(field(theirs, 'message') ?? ''), 300)}`);
   }
   const have = parseCarryHave(theirs);
-  if (!have.ok) throw new Error(`${peer.name} answered the carry-have with something unusable (${have.message}): it runs an incompatible version, run \`machine cli update\` on both machines`);
+  if (!have.ok) {
+    throw new Error(`${peer.name} answered the carry-have with something unusable (${have.message}): it runs an incompatible version, run \`machine cli update\` on both machines`);
+  }
 
   const plan = planCarryRound({ store: deps.store, peer: peer.peerId, isRevokedPeer: false, theirHave: { held: have.held, acks: have.acks }, identityKeyOf });
-  if (plan.status !== 'planned') throw new Error(plan.message);
+  if (plan.status !== 'planned') {
+    throw new Error(plan.message);
+  }
   for (const i of plan.acks.ignored) r.problems.push(i.message);
 
   const recordRefusal = (id: string, reason: string, message: string): void => {
     const cls = classifyCarryRefusal(reason);
     const { delayMs } = deps.backoff.record(peer.peerId, id, cls);
     r.refused.push({ id, reason, message });
-    if (cls === 'deferred' || cls === 'waiting') (r.deferred ??= []).push({ id, retryAfterMs: delayMs });
+    if (cls === 'deferred' || cls === 'waiting') {
+      (r.deferred ??= []).push({ id, retryAfterMs: delayMs });
+    }
   };
   const delivered: string[] = [];
 
@@ -221,9 +235,14 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
       if (stored.ok && stored.id === p.id) {
         if (stored.status === 'refused') {
           // `acked`: the peer already holds a signed ack of the addressee for it; ours is dropped by that ack when it reaches us (carry-have).
-          if (stored.reason === 'acked') deps.backoff.record(peer.peerId, p.id, 'content');
-          else recordRefusal(p.id, stored.reason, stored.message);
-          if (stored.reason === 'rate-limited') break;
+          if (stored.reason === 'acked') {
+            deps.backoff.record(peer.peerId, p.id, 'content');
+          } else {
+            recordRefusal(p.id, stored.reason, stored.message);
+          }
+          if (stored.reason === 'rate-limited') {
+            break;
+          }
           continue;
         }
         r.handedOver += 1;
@@ -239,7 +258,9 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
         break;
       }
       recordRefusal(p.id, reason, message);
-      if (reason === 'rate-limited') break;
+      if (reason === 'rate-limited') {
+        break;
+      }
       continue;
     }
     r.problems.push(`${peer.name} answered the ${p.frame.type} of document ${p.id} with something unexpected (${printable(String(kind), 40)}): it runs an incompatible version`);
@@ -330,9 +351,13 @@ async function exchange(deps: CarrySyncDeps, peer: PeerToReach, session: PeerSes
   }
   const after = held();
   r.acked = [...before].filter((id) => !after.has(id));
-  if (r.acked.length > 0) deps.onChanged();
+  if (r.acked.length > 0) {
+    deps.onChanged();
+  }
   for (const id of delivered) {
-    if (after.has(id)) r.problems.push(`${peer.name} installed document ${id} but sent no verifiable signed ack: this copy is kept until the ack arrives or the document expires`);
+    if (after.has(id)) {
+      r.problems.push(`${peer.name} installed document ${id} but sent no verifiable signed ack: this copy is kept until the ack arrives or the document expires`);
+    }
   }
 }
 
@@ -345,7 +370,9 @@ export type PutToCarrierDeps = Pick<CarrySyncDeps, 'self' | 'peerOf' | 'connect'
  */
 export async function putToCarrier(deps: PutToCarrierDeps, uuid: string, document: SignedDocument): Promise<CarryPutResult> {
   const peer = deps.peerOf(uuid);
-  if (peer === undefined) return { status: 'failed', message: `this machine does not trust ${uuid} as a peer, so it cannot keep documents for it` };
+  if (peer === undefined) {
+    return { status: 'failed', message: `this machine does not trust ${uuid} as a peer, so it cannot keep documents for it` };
+  }
   let session: PeerSession;
   try {
     session = await deps.connect(peer);
@@ -356,17 +383,25 @@ export async function putToCarrier(deps: PutToCarrierDeps, uuid: string, documen
   const tooOld = `${peer.name} runs a build without carriers: run \`machine cli update\` on ${peer.name}`;
   try {
     const report = await catchUpRevocations(session, { ...deps.revocation, peerId: peer.peerId, peerLabel: peer.name, peerTrusted: () => deps.peerTrusted(peer.peerId) }, deps.catchUpTimeoutMs !== undefined ? { timeoutMs: deps.catchUpTimeoutMs } : {});
-    if (!report.peerSupportsCatchUp) return { status: 'failed', message: tooOld };
+    if (!report.peerSupportsCatchUp) {
+      return { status: 'failed', message: tooOld };
+    }
     session.send(buildCarryPut(document));
     const answer = await within(session.next(), step, `carry-stored answer from ${peer.name}`);
     if (typeOf(answer) === 'refused') {
       const reason = printable(String(field(answer, 'reason') ?? 'refused'), 40);
-      if (reason === 'unknown-message') return { status: 'failed', message: tooOld };
+      if (reason === 'unknown-message') {
+        return { status: 'failed', message: tooOld };
+      }
       return { status: 'refused', reason, message: printable(String(field(answer, 'message') ?? 'no detail'), 300) };
     }
     const stored = parseCarryStored(answer);
-    if (!stored.ok || stored.id !== document.body.id) return { status: 'failed', message: `${peer.name} answered the carry-put with something unusable: it runs an incompatible version, run \`machine cli update\` on both machines` };
-    if (stored.status === 'refused') return { status: 'refused', reason: stored.reason, message: stored.message };
+    if (!stored.ok || stored.id !== document.body.id) {
+      return { status: 'failed', message: `${peer.name} answered the carry-put with something unusable: it runs an incompatible version, run \`machine cli update\` on both machines` };
+    }
+    if (stored.status === 'refused') {
+      return { status: 'refused', reason: stored.reason, message: stored.message };
+    }
     return { status: stored.status };
   } catch (e) {
     return { status: 'failed', message: printable((e as Error).message, 400) };

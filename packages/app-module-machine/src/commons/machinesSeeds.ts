@@ -11,7 +11,9 @@ const admin = base.admin;
 const registrations = base.trusted as SignedRegistrationWire[];
 const registrationOf = (name: string): SignedRegistrationWire => {
   const found = registrations.find((r) => r.body.name === name);
-  if (found === undefined) throw new Error(`the seed approval-codes-recallable.json holds no registration of "${name}": the machines seeds are built from it`);
+  if (found === undefined) {
+    throw new Error(`the seed approval-codes-recallable.json holds no registration of "${name}": the machines seeds are built from it`);
+  }
   return found;
 };
 

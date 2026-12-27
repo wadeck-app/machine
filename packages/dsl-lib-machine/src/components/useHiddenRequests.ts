@@ -16,7 +16,9 @@ function browserStorage(): { storage: Storage } | { problem: string } {
 }
 
 function read(machineUuid: string | undefined): State {
-  if (machineUuid === undefined) return { uuid: undefined, hidden: {} };
+  if (machineUuid === undefined) {
+    return { uuid: undefined, hidden: {} };
+  }
   const found = browserStorage();
   return { uuid: machineUuid, ...('problem' in found ? { hidden: {}, problem: found.problem } : readHidden(found.storage, machineUuid)) };
 }
@@ -33,12 +35,16 @@ export function useHiddenRequests(machineUuid: string | undefined): HiddenReques
   const [state, setState] = useState<State>(() => read(machineUuid));
   // The machine changed (the page got its identity after the first render): read its own list.
   const current = state.uuid === machineUuid ? state : read(machineUuid);
-  if (current !== state) setState(current);
+  if (current !== state) {
+    setState(current);
+  }
   const store = useCallback(
     (next: (hidden: HiddenMap) => HiddenMap) => {
       setState((prev) => {
         const hidden = next(prev.uuid === machineUuid ? prev.hidden : {});
-        if (machineUuid === undefined) return { uuid: machineUuid, hidden, problem: 'this machine is not known yet: the hidden requests are not remembered' };
+        if (machineUuid === undefined) {
+          return { uuid: machineUuid, hidden, problem: 'this machine is not known yet: the hidden requests are not remembered' };
+        }
         const found = browserStorage();
         const problem = 'problem' in found ? found.problem : writeHidden(found.storage, machineUuid, hidden);
         return { uuid: machineUuid, hidden, problem };

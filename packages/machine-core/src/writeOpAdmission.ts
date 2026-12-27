@@ -24,12 +24,16 @@ export interface WritePlanContext {
 
 export function planWriteOp(signed: unknown, ctx: WritePlanContext): WritePlan {
   const verified = verifyPolicyOp(signed, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid, acceptWrites: true, ...(ctx.mode === undefined ? {} : { mode: ctx.mode }) });
-  if (!verified.ok) return { ok: false, status: 'refused', reason: verified.reason, message: verified.message };
+  if (!verified.ok) {
+    return { ok: false, status: 'refused', reason: verified.reason, message: verified.message };
+  }
   const body = verified.body;
   if (body.v !== POLICY_OP_ALLOW_VERSION) {
     return { ok: false, status: 'refused', reason: 'malformed', id: body.id, message: `policy-op ${body.id}: this is a format 1 op (restrictions only), not an allow write: it is admitted by the restriction store, not here` };
   }
   const refusal = checkPolicyOpAdmission(body, ctx.now);
-  if (refusal !== undefined) return { ok: false, status: 'refused', reason: refusal.reason, id: body.id, message: `policy-op: ${refusal.cause}: ${refusal.fix}` };
+  if (refusal !== undefined) {
+    return { ok: false, status: 'refused', reason: refusal.reason, id: body.id, message: `policy-op: ${refusal.cause}: ${refusal.fix}` };
+  }
   return { ok: true, body, writes: policyOpWrites(body) };
 }

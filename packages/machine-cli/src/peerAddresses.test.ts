@@ -49,7 +49,9 @@ const record = (seq: number, addresses: AddressEntry[] = A1, options: { key?: Ui
 const publish = (r: SignedAddressRecord) => publisher.putRecord(laptop().uuid, r);
 const peerOf = () => {
   const peer = loadNetwork(a, now).directory.find(laptop().uuid);
-  if (!peer) throw new Error('laptop is not a trusted peer of desktop');
+  if (!peer) {
+    throw new Error('laptop is not a trusted peer of desktop');
+  }
   return { uuid: peer.peerId, name: peer.name, identityPublicKey: peer.identityPublicKey };
 };
 const resolve = () => resolvePeerAddresses(a, peerOf(), publisher, now);
@@ -234,7 +236,9 @@ describe('connectFirst', () => {
 
   it('goes on after a refusal and reports every failure with its reason', async () => {
     const r = await connectFirst(A2, async (address) => {
-      if (address.host === '10.0.0.7') throw new Error('cannot reach 10.0.0.7:47921: connect ECONNREFUSED');
+      if (address.host === '10.0.0.7') {
+        throw new Error('cannot reach 10.0.0.7:47921: connect ECONNREFUSED');
+      }
       return fakeSession('second');
     });
     expect(r.address).toEqual(A2[1]);
@@ -252,7 +256,9 @@ describe('connectFirst', () => {
 
   it('a plain error that says no answer is shortened the same way; a refusal says refused', async () => {
     const e = await connectFirst(A2, async (address) => {
-      if (address.host === '10.0.0.7') throw new Error(`no answer from ${describeAddress(address)} within 3 s`);
+      if (address.host === '10.0.0.7') {
+        throw new Error(`no answer from ${describeAddress(address)} within 3 s`);
+      }
       throw new ConnectError('cannot reach 192.168.1.20:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED');
     }).catch((x: unknown) => x);
     expect((e as Error).message).toMatch(/^cannot connect to the peer: 10\.0\.0\.7:47921 no answer, 192\.168\.1\.20:47921 refused \(each 3 s\); /);
@@ -279,7 +285,9 @@ describe('connectFirst', () => {
 
   it('each attempt carries its failure kind as a type: the transport ConnectError says it, anything else is unknown', async () => {
     const e = await connectFirst(A2, async (address) => {
-      if (address.host === '10.0.0.7') throw new ConnectError('no answer from 10.0.0.7:47921 within 3000 ms', 'timeout');
+      if (address.host === '10.0.0.7') {
+        throw new ConnectError('no answer from 10.0.0.7:47921 within 3000 ms', 'timeout');
+      }
       throw new ConnectError('cannot reach 192.168.1.20:47921: connect ECONNREFUSED', 'unreachable', 'ECONNREFUSED');
     }).catch((x: unknown) => x);
     expect((e as AllAddressesFailedError).attempts.map((a) => a.kind)).toEqual(['timeout', 'unreachable']);
@@ -307,7 +315,9 @@ describe('connectFirst', () => {
     const e = await connectFirst(
       A2,
       async (address) => {
-        if (address.host === '10.0.0.7') throw new ConnectError('no answer from 10.0.0.7:47921 within 3 s', 'timeout');
+        if (address.host === '10.0.0.7') {
+          throw new ConnectError('no answer from 10.0.0.7:47921 within 3 s', 'timeout');
+        }
         throw new ConnectError('cannot reach 192.168.1.20:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED');
       },
       { pinnedFor: 'mac-m2' },

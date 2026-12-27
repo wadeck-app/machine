@@ -50,14 +50,18 @@ export const looksLikeAppMessage = (document: unknown): boolean => isObject(docu
  * signature, addressee named (a uuid), time window (same skew as the addressee), lifetime, payload is one sealed blob. The payload is never read.
  */
 export function checkCarriedAppMessage(document: unknown, ctx: CarryContext, input: Pick<CarryAppMessageInput, 'resolveOrigin' | 'isRevoked'>): CarryEnvelopeCheck {
-  if (!isObject(document) || typeof document['signature'] !== 'string' || !isObject(document['body'])) return fail('malformed', 'app-message refused: it is not a signed message ({ body, signature })');
+  if (!isObject(document) || typeof document['signature'] !== 'string' || !isObject(document['body'])) {
+    return fail('malformed', 'app-message refused: it is not a signed message ({ body, signature })');
+  }
   let size: number;
   try {
     size = canonicalize(document as unknown as Json).length;
   } catch {
     return fail('malformed', 'app-message refused: it cannot be serialized');
   }
-  if (size > APP_MESSAGE_MAX_BYTES) return fail('too-large', `app-message refused: ${size} bytes, the limit is ${APP_MESSAGE_MAX_BYTES} bytes. Nothing was read from it`);
+  if (size > APP_MESSAGE_MAX_BYTES) {
+    return fail('too-large', `app-message refused: ${size} bytes, the limit is ${APP_MESSAGE_MAX_BYTES} bytes. Nothing was read from it`);
+  }
   const b = document['body'];
   const keys = Object.keys(b);
   if (b['v'] !== 1 || keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => keys.includes(k))) {
@@ -69,18 +73,26 @@ export function checkCarriedAppMessage(document: unknown, ctx: CarryContext, inp
   if (!UUID_V4.test(b['origin']) || !UUID_V4.test(b['to']) || !b['id'].startsWith(`${b['origin']}:`)) {
     return fail('malformed', `app-message refused: the addressee must be a machine uuid and the id must start with the origin uuid (${b['origin']}): an origin cannot use another machine's id space`);
   }
-  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['notAfter'])) return fail('malformed', `app-message ${b['id']} refused: issuedAt and notAfter must be whole seconds`);
+  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['notAfter'])) {
+    return fail('malformed', `app-message ${b['id']} refused: issuedAt and notAfter must be whole seconds`);
+  }
   const body = b as unknown as AppMessageBody;
   const origin = input.resolveOrigin(body.origin);
-  if (origin === undefined) return fail('unknown-origin', `app-message ${body.id} refused: machine ${body.origin} is not registered on this carrier (it is not part of this network, or this machine misses its registration)`);
-  if (input.isRevoked?.(body.origin, origin.serial) === true) return fail('revoked', `app-message ${body.id} refused: machine ${body.origin} is revoked`);
+  if (origin === undefined) {
+    return fail('unknown-origin', `app-message ${body.id} refused: machine ${body.origin} is not registered on this carrier (it is not part of this network, or this machine misses its registration)`);
+  }
+  if (input.isRevoked?.(body.origin, origin.serial) === true) {
+    return fail('revoked', `app-message ${body.id} refused: machine ${body.origin} is revoked`);
+  }
   if (!verifySigned(APP_MESSAGE_DOMAIN, body as unknown as Json, origin.publicKey, document['signature'])) {
     return fail('bad-signature', `app-message ${body.id} has an invalid signature: it was altered or not signed by the key registered for machine ${body.origin}`);
   }
   if (ctx.now + Math.max(DOCUMENT_SKEW_SECONDS, NOT_YET_VALID_LEEWAY_SECONDS) < body.issuedAt) {
     return fail('not-yet-valid', `app-message ${body.id} is dated ${new Date(body.issuedAt * 1000).toISOString()}, in the future: check the clocks of this machine and of ${body.origin}`);
   }
-  if (ctx.now - DOCUMENT_SKEW_SECONDS > body.notAfter) return fail('expired', `app-message ${body.id} expired at ${new Date(body.notAfter * 1000).toISOString()}: the sender must send it again, or check the clock of this machine`);
+  if (ctx.now - DOCUMENT_SKEW_SECONDS > body.notAfter) {
+    return fail('expired', `app-message ${body.id} expired at ${new Date(body.notAfter * 1000).toISOString()}: the sender must send it again, or check the clock of this machine`);
+  }
   if (body.notAfter <= body.issuedAt || body.notAfter - body.issuedAt > APP_MESSAGE_MAX_LIFETIME_SECONDS) {
     return fail('lifetime-too-long', `app-message ${body.id} refused: its lifetime must be positive and at most 30 days (${APP_MESSAGE_MAX_LIFETIME_SECONDS} s)`);
   }
@@ -98,10 +110,14 @@ export function checkCarriedAppMessage(document: unknown, ctx: CarryContext, inp
  */
 export function carryAppMessageOptions(input: CarryAppMessageInput): Required<Pick<CarryStoreOptions, 'verifyEnvelope' | 'kindRules' | 'caps'>> {
   const maxPerOrigin = input.maxPerOrigin ?? CARRY_APP_MESSAGE_MAX_PER_ORIGIN;
-  if (!Number.isSafeInteger(maxPerOrigin) || maxPerOrigin < 1) throw new Error(`carry: maxPerOrigin must be a whole number of at least 1, got ${maxPerOrigin}`);
+  if (!Number.isSafeInteger(maxPerOrigin) || maxPerOrigin < 1) {
+    throw new Error(`carry: maxPerOrigin must be a whole number of at least 1, got ${maxPerOrigin}`);
+  }
   return {
     verifyEnvelope: (document, ctx) => {
-      if (!looksLikeAppMessage(document)) return checkCarriedDocument(document, ctx);
+      if (!looksLikeAppMessage(document)) {
+        return checkCarriedDocument(document, ctx);
+      }
       return checkCarriedAppMessage(document, ctx, input);
     },
     kindRules: { protected: CARRY_PROTECTED_KINDS, notCarried: CARRY_NOT_CARRIED_KINDS, expendable: [CARRY_APP_MESSAGE_KIND] },

@@ -12,7 +12,9 @@ const entriesText = (count: number): string => `${count} ${count === 1 ? 'entry'
 /** Where the lifetime of the prepared entries comes from: the caller's hints and/or the lifetime the owner chose (said apart, so the owner knows who decided what). */
 export function setLifetimeSentence(prepared: PreparedSet, choice: LifetimeChoice, nowSeconds: number): string {
   const parts: string[] = [];
-  if (prepared.fromHint > 0) parts.push(`the lifetime the caller asked for, for ${prepared.fromHint} ${prepared.fromHint === 1 ? 'entry' : 'entries'} (asked by the caller, not decided by you; each entry shows it)`);
+  if (prepared.fromHint > 0) {
+    parts.push(`the lifetime the caller asked for, for ${prepared.fromHint} ${prepared.fromHint === 1 ? 'entry' : 'entries'} (asked by the caller, not decided by you; each entry shows it)`);
+  }
   if (prepared.chosen > 0) {
     const r = lifetimeInput(choice);
     parts.push(`${r.ok ? lifetimeWords(r.limits(nowSeconds), nowSeconds) : 'the lifetime you entered'}, chosen by you, for ${entriesText(prepared.chosen)}`);
@@ -30,7 +32,9 @@ export function setAllowWhat(entries: number, aliases: number): string {
  * An empty list is a bug of the caller (nothing was signed, so no banner): it throws instead of producing "Signed: ." (MACH-108).
  */
 export function signedBannerText(parts: readonly { count: number; machine: string }[]): string {
-  if (parts.length === 0) throw new Error('signedBannerText: nothing was signed, so there is no banner to show; the caller must not call it with an empty list');
+  if (parts.length === 0) {
+    throw new Error('signedBannerText: nothing was signed, so there is no banner to show; the caller must not call it with an empty list');
+  }
   // Counts per machine, never the commands themselves (30 of them were a wall of text, MACH-140): the rows below carry the detail.
   const perMachine = new Map<string, number>();
   for (const p of parts) perMachine.set(p.machine, (perMachine.get(p.machine) ?? 0) + p.count);

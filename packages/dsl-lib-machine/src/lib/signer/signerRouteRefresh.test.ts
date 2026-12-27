@@ -16,7 +16,9 @@ beforeEach(() => {
     fetcher: async (url: string, _p?: Record<string, string>, body?: unknown, headers?: Record<string, string>) => {
       calls.push({ url, body, headers });
       const a = answers[url];
-      if (a instanceof Error) throw a;
+      if (a instanceof Error) {
+        throw a;
+      }
       return a;
     },
   });

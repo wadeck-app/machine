@@ -12,7 +12,9 @@ const NOW = 1_800_000_000;
 
 function manifest(text = 'flow status'): Manifest {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text }] }), 'sh');
-  if (!parsed.ok) throw new Error('invalid manifest');
+  if (!parsed.ok) {
+    throw new Error('invalid manifest');
+  }
   return parsed.manifest;
 }
 const input = (over: Partial<Parameters<typeof recordSentSet>[1]> = {}) => ({ requestId: REQ, target: TARGET, manifest: manifest(), ttl: 86_400, now: NOW, ...over });

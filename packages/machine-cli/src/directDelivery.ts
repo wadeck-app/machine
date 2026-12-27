@@ -72,7 +72,9 @@ export const PEER_TOO_OLD_DELIVER_MESSAGE = (name: string): string => `${name} r
  */
 export function staleBaseNext(name: string, text: string): string {
   const m = /stale-base\)?:.*this machine is at version (\d+), the document was edited from version (\d+)/.exec(text);
-  if (m === null) return '';
+  if (m === null) {
+    return '';
+  }
   return `. ${name} is at version ${m[1]}, this machine built on ${m[2]}: the policy of ${name} moved after it was last read here: run \`machine admin policy refresh ${name}\` and sign again. Nothing signed here is in force on ${name}: it is kept as pending, not as the base of the next change`;
 }
 
@@ -214,6 +216,8 @@ export function directDeliveryFor(configDir: string, options: DirectOptions = {}
     },
   });
   // The carriers of the same configuration directory: `put` hands them what this delivery could not (carriers.md WP-11).
-  if (options.carry !== false) registerCarry(delivery, carryFanOutFor(configDir, { now, ...(options.allowLocal === true ? { allowLocal: true } : {}) }));
+  if (options.carry !== false) {
+    registerCarry(delivery, carryFanOutFor(configDir, { now, ...(options.allowLocal === true ? { allowLocal: true } : {}) }));
+  }
   return delivery;
 }

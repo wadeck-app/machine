@@ -28,7 +28,9 @@ async function enroll(name: string) {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const result = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (result.code !== 0) throw new Error(`approve ${name} failed: ${result.err}`);
+  if (result.code !== 0) {
+    throw new Error(`approve ${name} failed: ${result.err}`);
+  }
 }
 
 /** Runs `machine admin alias ...`, recording what was asked and how many times the passphrase was typed. */
@@ -126,7 +128,9 @@ describe('machine admin alias set: what the admin sees and signs', () => {
       expect(docs).toHaveLength(1);
       const v = verified(name, docs[0]?.document);
       expect(v).toMatchObject({ ok: true, kind: 'aliases' });
-      if (v.ok && v.kind === 'aliases') expect(v.aliases.body.entries).toEqual([{ alias: 'box', uuid: uuidOf('server') }]);
+      if (v.ok && v.kind === 'aliases') {
+        expect(v.aliases.body.entries).toEqual([{ alias: 'box', uuid: uuidOf('server') }]);
+      }
       // The relay never reads an alias.
       expect(JSON.stringify(docs[0]?.document)).not.toContain('"box"');
     }

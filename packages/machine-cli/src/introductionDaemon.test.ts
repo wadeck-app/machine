@@ -37,7 +37,9 @@ describe('introduction window through the daemon', () => {
   it('without a daemon the commands say where the window lives and how to start it', async () => {
     const r = await makeCommands(a, 'test').introductionOpen({});
     expect(r).toMatchObject({ ok: false, reason: 'no-daemon' });
-    if (!r.ok) expect(r.message).toMatch(/machine daemon/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine daemon/);
+    }
   });
 
   it('closed by default: the peer port refuses the stranger as an unregistered key', async () => {

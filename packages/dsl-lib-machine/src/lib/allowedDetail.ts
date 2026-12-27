@@ -14,27 +14,43 @@ export const whoCanRun = (row: AllowedEntryData): string => (row.peerName === ''
 
 /** How to withdraw the entry where the row has no button for it: the terminal command, or the reason there is none. Undefined where the buttons of the row do it. */
 export function withdrawHint(row: AllowedEntryData, canEdit: boolean): { command: string } | { reason: string } | undefined {
-  if (canEdit) return undefined;
+  if (canEdit) {
+    return undefined;
+  }
   return row.removeCommand === '' ? { reason: 'sign the change on the admin machine' } : { command: row.removeCommand };
 }
 
 /** The facts worth a line, in reading order; a fact a column already says plainly (a permanent lifetime, an unknown last use) is left out. */
 export function detailFacts(row: AllowedEntryData, canEdit: boolean): DetailFact[] {
   const facts: DetailFact[] = [{ label: 'Who', value: whoCanRun(row) }];
-  if (row.expanded !== undefined && row.expanded !== '') facts.push({ label: 'Runs', value: row.expanded });
-  if (row.typed) facts.push({ label: 'Typed', value: 'each <placeholder> accepts only its type' });
-  if (row.limited || row.limitNote !== '') facts.push({ label: 'Limit', value: row.limitNote === '' ? row.lifetimeText : `${row.lifetimeText} (${row.limitNote})` });
-  if (row.lastUsedAt !== null) facts.push({ label: 'Last used', value: row.lastUsedText });
+  if (row.expanded !== undefined && row.expanded !== '') {
+    facts.push({ label: 'Runs', value: row.expanded });
+  }
+  if (row.typed) {
+    facts.push({ label: 'Typed', value: 'each <placeholder> accepts only its type' });
+  }
+  if (row.limited || row.limitNote !== '') {
+    facts.push({ label: 'Limit', value: row.limitNote === '' ? row.lifetimeText : `${row.lifetimeText} (${row.limitNote})` });
+  }
+  if (row.lastUsedAt !== null) {
+    facts.push({ label: 'Last used', value: row.lastUsedText });
+  }
   const hint = withdrawHint(row, canEdit);
-  if (hint !== undefined) facts.push('command' in hint ? { label: 'Withdraw', value: hint.command, mono: true } : { label: 'Withdraw', value: hint.reason });
+  if (hint !== undefined) {
+    facts.push('command' in hint ? { label: 'Withdraw', value: hint.command, mono: true } : { label: 'Withdraw', value: hint.reason });
+  }
   return facts;
 }
 
 /** The parts of the one-line summary of a row: who, the limit when there is one, the last use when known. */
 export function summaryParts(row: AllowedEntryData): string[] {
   const parts = [whoCanRun(row)];
-  if (row.limited) parts.push(row.lifetimeText);
-  if (row.lastUsedAt !== null) parts.push(`used ${row.lastUsedText}`);
+  if (row.limited) {
+    parts.push(row.lifetimeText);
+  }
+  if (row.lastUsedAt !== null) {
+    parts.push(`used ${row.lastUsedText}`);
+  }
   return parts;
 }
 

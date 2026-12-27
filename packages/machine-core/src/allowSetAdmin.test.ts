@@ -13,7 +13,9 @@ const NOW = 1_800_000_000;
 const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: 'flow-status', shell: 'sh', text: 'flow status', ...over });
 function manifestOf(entries: unknown[]): Manifest {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', entries }), 'sh');
-  if (!r.ok) throw new Error(r.errors.map((e) => e.message).join(' | '));
+  if (!r.ok) {
+    throw new Error(r.errors.map((e) => e.message).join(' | '));
+  }
   return r.manifest;
 }
 const policyOf = (defaults: PolicyEntry[]): PolicyBody => ({ v: 1, target: SELF, version: 3, baseVersion: 2, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW - 10, notAfter: NOW + 100_000, defaults, peers: {} });
@@ -126,7 +128,9 @@ describe('a subset that includes already-allowed entries never signs a duplicate
   it('the entries in force are skipped: one version, only the missing ones added, each text once', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow list' }]);
     const edit = nextPolicyBodyMany(policy, ctx, asked());
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.added).toHaveLength(2);
     expect(edit.skipped).toHaveLength(1);
     expect(edit.body.version).toBe(4);
@@ -149,7 +153,9 @@ describe('the subset is signed as ONE policy, and a set grants nothing until the
     const before = (command: string): boolean => authorize(policy, '3b4e28ba-2fa1-4d3b-a3f4-0123456789ab', { shell: 'sh', command }, NOW, () => 0, 'admin', undefined, 'posix').allowed;
     expect(before('flow status')).toBe(false);
     const edit = nextPolicyBodyMany(policy, ctx, picked);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body.version).toBe(4);
     expect(edit.body.baseVersion).toBe(3);
     expect(edit.body.defaults).toHaveLength(2);

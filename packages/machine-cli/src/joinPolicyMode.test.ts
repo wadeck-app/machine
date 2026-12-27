@@ -177,7 +177,9 @@ describe('join --no-wait and --resume', () => {
   it('--resume of a pending file without the answer asks the question and saves it', async () => {
     expect((await cliRaw(a, ['join', MACHINE_CODE, '--relay', relay.url, '--no-wait'], refuseHidden, { ask: human('') .ask })).code).toBe(0);
     const saved = readCandidacy(a);
-    if (saved === undefined) throw new Error('the pending candidacy was not saved');
+    if (saved === undefined) {
+      throw new Error('the pending candidacy was not saved');
+    }
     const { policyMode: _dropped, ...old } = saved;
     writeCandidacy(a, old);
     const h = human('2');

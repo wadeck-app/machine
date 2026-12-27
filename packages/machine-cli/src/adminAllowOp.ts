@@ -60,11 +60,17 @@ export async function tryAllowOp(configDir: string, o: AllowOpInput): Promise<Al
     o.say(`[info] ${why}: this change goes as a whole policy, built on a read of "${target.name}"\n`);
     return { kind: 'whole-policy', ...extra };
   };
-  if (o.unsupported !== undefined || o.entry === undefined) return whole(o.unsupported ?? 'the text cannot be signed without reading the machine');
-  if (o.withSession === undefined) return whole('no way to reach the machine was given to this command');
+  if (o.unsupported !== undefined || o.entry === undefined) {
+    return whole(o.unsupported ?? 'the text cannot be signed without reading the machine');
+  }
+  if (o.withSession === undefined) {
+    return whole('no way to reach the machine was given to this command');
+  }
 
   const capability = await ensureWritesCapability(configDir, { target, withSession: o.withSession, now: o.now() });
-  if (capability.kind === 'unreachable') return { kind: 'whole-policy', unreachable: capability.error };
+  if (capability.kind === 'unreachable') {
+    return { kind: 'whole-policy', unreachable: capability.error };
+  }
   if (capability.kind === 'not-capable') {
     // A build that predates ops is the normal case of a network being updated (decision 62, as for restrictions): the whole policy goes as it always did and the advice is for the command log.
     if (capability.reason === 'peer-too-old') {
@@ -82,9 +88,13 @@ export async function tryAllowOp(configDir: string, o: AllowOpInput): Promise<Al
   const expansion = expansionLines(entry, [], '    ');
   o.say(`+ ${entryLine(entry, at)}\n${expansion.length > 0 ? `${expansion.join('\n')}\n` : ''}`);
   const summary = typedSummary(entry, at, []);
-  if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
+  if (summary.length > 0) {
+    o.say(`${summary.join('\n')}\n\n`);
+  }
   for (const warning of unsafeTypedWarnings(entry, [])) o.say(warning);
-  if (entry.input !== undefined) o.say(`${inputSummary(entry.input, o.inputAdded ?? []).join('\n')}\n\n`);
+  if (entry.input !== undefined) {
+    o.say(`${inputSummary(entry.input, o.inputAdded ?? []).join('\n')}\n\n`);
+  }
   o.say(
     `[info] signed WITHOUT reading ${target.name}: it is applied as soon as ${target.name} receives it, dated now (the latest write on a command wins, whatever the order of arrival), valid for delivery until ${clockText(body.notAfter, at)} (${relativeText(body.notAfter, at)}). \`machine admin policy ops ${target.name}\` shows what ${target.name} reports\n`,
   );
@@ -94,10 +104,14 @@ export async function tryAllowOp(configDir: string, o: AllowOpInput): Promise<Al
   try {
     answer = await o.ask(`Allow this on "${target.name}": sign it WITHOUT reading ${target.name} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days for delivery) and send it? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the allow: run \`machine admin allow ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the allow was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the allow was not confirmed. Nothing was signed or sent');
+  }
 
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
@@ -133,6 +147,8 @@ export async function tryAllowOp(configDir: string, o: AllowOpInput): Promise<Al
     out += `[warn] the allow is NOT in force on "${target.name}" yet: it applies when ${target.name} receives it (until ${clockText(body.notAfter, o.now())}); \`machine admin policy ops ${target.name}\` shows where it stands\n`;
   }
   o.say(out);
-  if (err !== '') (o.warn ?? o.say)(err);
+  if (err !== '') {
+    (o.warn ?? o.say)(err);
+  }
   return { kind: 'signed-op', uuid: target.uuid, name: target.name, opId: body.id, delivery, failed: formatted.failed, out: out + err };
 }

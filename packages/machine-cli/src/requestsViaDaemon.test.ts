@@ -51,7 +51,9 @@ describe('remoteRequests (daemon command for the module backend)', () => {
   it('forwards a browser-signed request to the peer and returns its answer', async () => {
     const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
     expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'laptop' } } });
-    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+    if (r.ok) {
+      expect(r.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+    }
   });
 
   it('refuses a request that is not addressed to that peer, before any connection', async () => {
@@ -113,7 +115,9 @@ describe('remoteRequests (daemon command for the module backend)', () => {
     const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
     expect(r).toMatchObject({ ok: false, reason: 'unreachable' });
     // The cause AND the way to proceed, in plain words (the page shows this line as it is).
-    if (!r.ok) expect(r.message).toMatch(/^cannot reach laptop: cannot connect to "laptop" at its pinned address 127\.0\.0\.1:1 \(.+\); see: machine peer connect laptop --show$/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/^cannot reach laptop: cannot connect to "laptop" at its pinned address 127\.0\.0\.1:1 \(.+\); see: machine peer connect laptop --show$/);
+    }
   });
 });
 
@@ -156,13 +160,17 @@ describe('remoteRequestsPeek (daemon command for the module backend, no admin ke
     await listA();
     const r = await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' });
     expect(r).toMatchObject({ ok: true, answer: { machine: { name: 'laptop' } } });
-    if (r.ok) expect(r.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+    if (r.ok) {
+      expect(r.answer.pending.map((g) => g.command)).toEqual(['echo something']);
+    }
   });
 
   it('relays the refusal of a peer that does not list this machine, with the fix', async () => {
     const r = await makeCommands(a, 'e2e').remoteRequestsPeek({ peer: 'laptop' });
     expect(r).toMatchObject({ ok: false, reason: 'not-a-recipient' });
-    if (!r.ok) expect(r.message).toMatch(/machine admin notify-to/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine admin notify-to/);
+    }
   });
 
   it('refuses an unknown peer and a payload of the wrong shape, with the cause, before any connection', async () => {
@@ -183,7 +191,9 @@ describe('remoteRequestsPeek (daemon command for the module backend, no admin ke
 describe('last-read cache and the kept view (MACH-250)', () => {
   const manifest = () => {
     const parsed = parseManifest(JSON.stringify({ v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }] }), 'sh');
-    if (!parsed.ok) throw new Error('invalid');
+    if (!parsed.ok) {
+      throw new Error('invalid');
+    }
     return parsed.manifest;
   };
   const record = (state: 'pending-delivery' | 'delivered') =>
@@ -220,7 +230,9 @@ describe('last-read cache and the kept view (MACH-250)', () => {
     writeFileSync(join(a, 'remote-requests-cache.json'), '{not json');
     const r = await makeCommands(a, 'e2e').remoteRequests({ peer: 'laptop', request: await signed() });
     expect(r).toMatchObject({ ok: true });
-    if (r.ok) expect(r.warnings?.join(' ')).toMatch(/remote-requests-cache\.json[\s\S]*Delete/);
+    if (r.ok) {
+      expect(r.warnings?.join(' ')).toMatch(/remote-requests-cache\.json[\s\S]*Delete/);
+    }
   });
 
   it('remoteRequestsKept: the cached read and the requests sent to the peer, each with its state and time', async () => {

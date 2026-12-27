@@ -42,7 +42,9 @@ const iso = (seconds: number): string => new Date(seconds * 1000).toISOString();
 const MAX_ATTEMPTS = 3;
 
 function senderText(configDir: string, from: string | null, now: number): string {
-  if (from === null) return 'a machine without an identity (the document does not name it)';
+  if (from === null) {
+    return 'a machine without an identity (the document does not name it)';
+  }
   const name = ((): string | undefined => {
     try {
       return loadNetwork(configDir, now).directory.find(from)?.name;
@@ -95,15 +97,21 @@ export function runKeyList(configDir: string, now: number): { text: string; pend
 
 async function audited(o: KeyCommandOptions, entry: Record<string, Json>): Promise<void> {
   const warning = await o.audit(entry);
-  if (warning !== undefined) o.say(`[warn] ${warning}\n`);
+  if (warning !== undefined) {
+    o.say(`[warn] ${warning}\n`);
+  }
 }
 
 /** The sender as a person knows it: the machine name when this machine trusts it, else the uuid the document claims. */
 function senderName(configDir: string, from: string | null, now: number): string {
-  if (from === null) return 'a machine without an identity';
+  if (from === null) {
+    return 'a machine without an identity';
+  }
   try {
     const name = loadNetwork(configDir, now).directory.find(from)?.name;
-    if (name !== undefined) return `"${printable(name)}"`;
+    if (name !== undefined) {
+      return `"${printable(name)}"`;
+    }
   } catch {
     // The network cannot be read: the uuid below is the only fact there is.
   }
@@ -126,7 +134,9 @@ async function askVisible(o: KeyCommandOptions, label: string, whenNoTerminal: (
   try {
     return await o.ask(label);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw whenNoTerminal();
   }
 }
@@ -136,18 +146,24 @@ async function askVisible(o: KeyCommandOptions, label: string, whenNoTerminal: (
  * (nobody has to copy an id), or a refusal that says what to do when none waits. `confirmed` is true when a question here already took the decision of the person.
  */
 async function chooseCopy(configDir: string, reference: string | undefined, verb: 'accept' | 'reject', o: KeyCommandOptions): Promise<{ copy: PendingCopy; picked: boolean }> {
-  if (reference !== undefined) return { copy: findPendingCopy(configDir, reference, verb), picked: false };
+  if (reference !== undefined) {
+    return { copy: findPendingCopy(configDir, reference, verb), picked: false };
+  }
   const { pending } = readPendingStore(configDir);
   if (pending.length === 0) {
     throw new KeyCopyRefusal('no admin key copy is waiting on this machine', `ask the sender to run \`machine admin share-key --to ${ownName(configDir)}\` on the machine that holds the admin key`);
   }
   const now = o.now();
-  if (pending.length === 1) return { copy: pending[0] as PendingCopy, picked: false };
+  if (pending.length === 1) {
+    return { copy: pending[0] as PendingCopy, picked: false };
+  }
   o.say(`${pending.length} admin key copies are waiting on this machine:\n${pending.map((p, i) => `  ${i + 1}  ${copyLine(configDir, p, now)}`).join('\n')}\n`);
   const noTerminal = (): KeyCopyRefusal =>
     new KeyCopyRefusal(`no terminal to pick a copy. Nothing was changed; ${pending.length} copies are still waiting`, `run \`machine admin key ${verb} <code>\` with one of the codes above, or run \`machine admin key ${verb}\` in a terminal window`);
   const answer = (await askVisible(o, `Which copy do you want to ${verb}? Type its number (1-${pending.length}), Enter to cancel: `, noTerminal)).trim();
-  if (answer.length === 0) throw new KeyCopyRefusal(`no copy chosen: nothing was changed; ${pending.length} copies are still waiting`, `run \`machine admin key ${verb}\` again and type a number from 1 to ${pending.length}`);
+  if (answer.length === 0) {
+    throw new KeyCopyRefusal(`no copy chosen: nothing was changed; ${pending.length} copies are still waiting`, `run \`machine admin key ${verb}\` again and type a number from 1 to ${pending.length}`);
+  }
   const index = /^\d{1,3}$/.test(answer) ? Number(answer) : 0;
   if (index < 1 || index > pending.length) {
     throw new KeyCopyRefusal(`"${printable(answer).slice(0, 40)}" is not a number from 1 to ${pending.length}: nothing was changed`, `run \`machine admin key ${verb}\` again and type one of 1 to ${pending.length}, or name the copy with its code: machine admin key ${verb} <code>`);
@@ -236,7 +252,9 @@ export async function runKeyReject(configDir: string, reference: string | undefi
   const code = copyCode(copy);
   if (reference === undefined) {
     const lead = picked ? '' : `One admin key copy is waiting: ${copyLine(configDir, copy, o.now())}.\n`;
-    if (lead.length > 0) o.say(lead);
+    if (lead.length > 0) {
+      o.say(lead);
+    }
     const answer = await askVisible(o, `Reject the copy ${picked ? `${code} ` : ''}from ${senderName(configDir, copy.from, o.now())}? [y/N] `, () => new KeyCopyRefusal(`no terminal to confirm. Nothing was removed; the copy ${code} is still waiting`, `run \`machine admin key reject ${code}\` (naming the copy needs no question)`));
     if (!/^\s*(y|yes)\s*$/i.test(answer)) {
       throw new KeyCopyRefusal(`not rejected: nothing was removed. The copy ${code} is still waiting`, `machine admin key reject ${code} removes it, machine admin key accept ${code} stores it`);
@@ -334,10 +352,14 @@ export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptio
     }
     chosen = first;
   }
-  if (chosen === undefined) throw new Error(`${reason}. The file was not changed: run the command again`);
+  if (chosen === undefined) {
+    throw new Error(`${reason}. The file was not changed: run the command again`);
+  }
   const kept = chosen === old;
   const warning = sharedPassphraseWarning(chosen);
-  if (warning !== undefined) o.say(`[warn] ${warning}\n`);
+  if (warning !== undefined) {
+    o.say(`[warn] ${warning}\n`);
+  }
   const next = reencryptAdminKey(current, old, chosen, { iterations });
   writeFileAtomic(adminKeyFile(configDir), `${JSON.stringify(next, null, 2)}\n`, 0o600);
   o.say(
@@ -345,7 +367,9 @@ export async function runKeyReencrypt(configDir: string, o: Pick<KeyCommandOptio
       ? `[ok] ${adminKeyFile(configDir)} re-encrypted: ${next.kdf.iterations} KDF iterations, the passphrase is unchanged\n`
       : `[ok] ${adminKeyFile(configDir)} re-encrypted: ${next.kdf.iterations} KDF iterations, the new passphrase. The old passphrase no longer opens this file. Keep the new one: nothing else holds it\n`,
   );
-  if (!kept && hintOf(next) !== undefined) o.say('the hint was kept: check that it still reminds you of the NEW passphrase\n');
+  if (!kept && hintOf(next) !== undefined) {
+    o.say('the hint was kept: check that it still reminds you of the NEW passphrase\n');
+  }
   const holders = readCopyLedger(configDir);
   if (holders.length > 0) {
     o.say(

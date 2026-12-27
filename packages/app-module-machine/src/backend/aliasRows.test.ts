@@ -36,8 +36,11 @@ describe('requests page rows', () => {
     expect(page.pending[0]?.expanded).toBeUndefined();
     const withSummary = answer(lines([{ ts: iso(-5), event: 'refused', source: PEER, reason: 'not-listed', id: 'r1', shell: 'sh', command: '<@say> world' }, { ts: iso(-4), event: 'refused', source: PEER, reason: 'not-listed', id: 'r2', shell: 'sh', command: '<@gone> x' }])) as { summary: { pending: Array<Record<string, unknown>> } };
     for (const g of withSummary.summary.pending) {
-      if (g['command'] === '<@say> world') Object.assign(g, summary);
-      else g['expansionNote'] = note;
+      if (g['command'] === '<@say> world') {
+        Object.assign(g, summary);
+      } else {
+        g['expansionNote'] = note;
+      }
     }
     const rows = new Map(requestsPage(withSummary, NOW).pending.map((p) => [p.command, p]));
     expect(rows.get('<@say> world')?.expanded).toBe('echo hello world');

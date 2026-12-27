@@ -2,7 +2,9 @@ import { decodeBase64urlStrict } from './base64url.js';
 
 const subtle = (): SubtleCrypto => {
   const s = globalThis.crypto?.subtle;
-  if (s === undefined) throw new Error('WebCrypto is not available here: use a secure context (https or localhost) in a current browser');
+  if (s === undefined) {
+    throw new Error('WebCrypto is not available here: use a secure context (https or localhost) in a current browser');
+  }
   return s;
 };
 
@@ -56,7 +58,9 @@ export async function requireEd25519(): Promise<void> {
   try {
     await subtle().importKey('raw', buf(PROBE_PUBLIC_KEY), 'Ed25519', false, ['verify']);
   } catch (cause) {
-    if ((cause as Error).message.startsWith('WebCrypto is not available here')) throw cause;
+    if ((cause as Error).message.startsWith('WebCrypto is not available here')) {
+      throw cause;
+    }
     throw new Error(`this browser does not support Ed25519 in WebCrypto (${(cause as Error).message}): update the browser to a current version of Chrome, Edge, Firefox or Safari, then reload the page`);
   }
 }

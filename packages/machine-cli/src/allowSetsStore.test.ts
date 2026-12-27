@@ -16,7 +16,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function aSet(over: Partial<StoredAllowSet> = {}): StoredAllowSet {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: 'task remote', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }] }), 'sh');
-  if (!parsed.ok) throw new Error('invalid');
+  if (!parsed.ok) {
+    throw new Error('invalid');
+  }
   return { id: '0a4e28ba-2fa1-4d3b-a3f4-0123456789ab', peer: '3b4e28ba-2fa1-4d3b-a3f4-0123456789ab', peerName: 'caller', digest: allowSetDigest(parsed.manifest), name: 'task remote', createdAt: 1_800_000_000, expiresAt: 1_800_086_400, manifest: manifestToWire(parsed.manifest), ...over };
 }
 const add = (set: StoredAllowSet) => transactAllowSets(dir, (data) => ({ data: { v: 1, sets: [...data.sets, set] }, changed: true, result: undefined }));
@@ -33,7 +35,9 @@ describe('allow-sets.json', () => {
     const text = readFileSync(allowSetsFile(dir), 'utf8');
     expect(JSON.parse(text).v).toBe(1);
     expect(text).not.toMatch(/passphrase|privateKey|secret/i);
-    if (process.platform !== 'win32') expect(statSync(allowSetsFile(dir)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(allowSetsFile(dir)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('writes only when the change says so', () => {

@@ -33,11 +33,17 @@ export function opWriteCodec(who: OpWriteIdentity): WriteCodec<OpWrite> {
     encode: (w) => ({ op: w.op, index: w.index }),
     decode: (raw) => {
       const r = raw as { op?: unknown; index?: unknown } | null;
-      if (typeof r !== 'object' || r === null || !Number.isSafeInteger(r.index)) throw new Error('not a write (no op and item index)');
+      if (typeof r !== 'object' || r === null || !Number.isSafeInteger(r.index)) {
+        throw new Error('not a write (no op and item index)');
+      }
       const verified = verifyPolicyOp(r.op, { adminPublicKey: who.adminPublicKey, targetUuid: who.targetUuid, acceptWrites: true });
-      if (!verified.ok) throw new Error(`its op does not verify (${verified.reason}): ${verified.message}`);
+      if (!verified.ok) {
+        throw new Error(`its op does not verify (${verified.reason}): ${verified.message}`);
+      }
       const write = policyOpWrites(verified.body)[r.index as number];
-      if (write === undefined) throw new Error(`the op has no item ${String(r.index)}`);
+      if (write === undefined) {
+        throw new Error(`the op has no item ${String(r.index)}`);
+      }
       return { op: r.op as SignedPolicyOp, index: r.index as number, write };
     },
   };
@@ -105,12 +111,16 @@ export function readWriteOpRows(c: Pick<WriteAdmitCtx, 'fs' | 'dir'>): StatusRow
   try {
     text = c.fs.readFile(file);
   } catch (e) {
-    if ((e as { code?: string }).code === 'ENOENT') return [];
+    if ((e as { code?: string }).code === 'ENOENT') {
+      return [];
+    }
     throw new Error(`${file} cannot be read (${(e as Error).message}): check its permissions; it only holds the status shown for the allows, delete it to start again`);
   }
   try {
     const raw = JSON.parse(text) as { v?: unknown; rows?: unknown };
-    if (raw.v !== 1 || !Array.isArray(raw.rows)) throw new Error('unexpected shape');
+    if (raw.v !== 1 || !Array.isArray(raw.rows)) {
+      throw new Error('unexpected shape');
+    }
     return raw.rows as StatusRow[];
   } catch (e) {
     throw new Error(`${file} is not a valid status file (${(e as Error).message}): it only holds the status shown for the allows; delete it to start again (the allows themselves are in the write store)`);
@@ -121,7 +131,9 @@ function recordRow(c: WriteAdmitCtx, row: StatusRow, warnings: string[]): void {
   try {
     const rows = readWriteOpRows(c);
     const held = rows.find((r) => r.id === row.id);
-    if (held !== undefined && held.digest === row.digest && held.outcome === row.outcome && held.reason === row.reason) return;
+    if (held !== undefined && held.digest === row.digest && held.outcome === row.outcome && held.reason === row.reason) {
+      return;
+    }
     const next = [...rows.filter((r) => r.id !== row.id), row].slice(-WRITE_OPS_STATUS_ROWS);
     c.fs.mkdirp(c.dir);
     c.fs.writeFileAtomic(c.fs.join(c.dir, WRITE_OPS_STATUS_NAME), `${JSON.stringify({ v: 1, rows: next })}\n`);
@@ -139,12 +151,18 @@ export function writeOpState(c: WriteAdmitCtx, id: string): string | undefined {
 export function writeOpStates(c: WriteAdmitCtx): Map<string, string> {
   const states = new Map<string, string>();
   const rows = readWriteOpRows(c);
-  if (rows.length === 0) return states;
+  if (rows.length === 0) {
+    return states;
+  }
   const line = rows.some((r) => r.outcome === 'admitted') ? readWriteOps(c) : undefined;
   for (const row of rows) {
-    if (row.outcome === 'refused') states.set(row.id, `refused:${row.reason ?? 'unknown'}`);
-    else if (row.outcome === 'deferred') states.set(row.id, `deferred:${row.reason ?? 'unknown'}`);
-    else if (line !== undefined && line.kind !== 'refused') states.set(row.id, line.state.writes.some((w) => w.write.wid === row.id && row.keys.includes(keyHash(w.write.key))) ? 'admitted' : 'shadowed');
+    if (row.outcome === 'refused') {
+      states.set(row.id, `refused:${row.reason ?? 'unknown'}`);
+    } else if (row.outcome === 'deferred') {
+      states.set(row.id, `deferred:${row.reason ?? 'unknown'}`);
+    } else if (line !== undefined && line.kind !== 'refused') {
+      states.set(row.id, line.state.writes.some((w) => w.write.wid === row.id && row.keys.includes(keyHash(w.write.key))) ? 'admitted' : 'shadowed');
+    }
   }
   return states;
 }
@@ -163,7 +181,9 @@ export function admitWriteOp(c: WriteAdmitCtx, signed: unknown): WriteOpAdmissio
     if (plan.id !== undefined) {
       const rows = readWriteOpRows(c);
       const held = rows.find((r) => r.id === plan.id);
-      if (held !== undefined && held.digest === policyOpDigest(op) && held.outcome === 'admitted') return { status: 'duplicate', ack: true, message: `op ${plan.id} is already admitted`, warnings };
+      if (held !== undefined && held.digest === policyOpDigest(op) && held.outcome === 'admitted') {
+        return { status: 'duplicate', ack: true, message: `op ${plan.id} is already admitted`, warnings };
+      }
       recordRow(c, rowOf('refused', plan.reason, []), warnings);
     }
     return { status: 'refused', ack: true, reason: plan.reason, message: plan.message, warnings };
@@ -180,8 +200,12 @@ export function admitWriteOp(c: WriteAdmitCtx, signed: unknown): WriteOpAdmissio
   });
   const rows = readWriteOpRows(c);
   const known = rows.find((r) => r.id === body.id);
-  if (known !== undefined && known.digest !== digest) return idConflict();
-  if (known?.outcome === 'admitted') return { status: 'duplicate', ack: true, message: `op ${body.id} is already admitted`, warnings };
+  if (known !== undefined && known.digest !== digest) {
+    return idConflict();
+  }
+  if (known?.outcome === 'admitted') {
+    return { status: 'duplicate', ack: true, message: `op ${body.id} is already admitted`, warnings };
+  }
 
   const sc = storeCtx(c);
   const line = readWriteStore(sc);
@@ -189,7 +213,9 @@ export function admitWriteOp(c: WriteAdmitCtx, signed: unknown): WriteOpAdmissio
     recordRow(c, rowOf('deferred', line.code, []), warnings);
     return { status: 'deferred', ack: false, reason: line.code, message: line.message, warnings };
   }
-  if (line.state.writes.some((w) => w.write.wid === body.id && policyOpDigest(w.op) !== digest)) return idConflict();
+  if (line.state.writes.some((w) => w.write.wid === body.id && policyOpDigest(w.op) !== digest)) {
+    return idConflict();
+  }
   warnings.push(...line.warnings);
 
   const incoming: OpWrite[] = writes.map((write, index) => ({ op, index, write }));

@@ -85,23 +85,37 @@ function stubApi(o: Setup = {}): AllowApi & { sent: Sent[]; elevate: ReturnType<
     elevate: vi.fn(async () => undefined),
     async get(path: string) {
       sent.push({ method: 'GET', path });
-      if (path === '/introduction') return decided ? { ok: true, open: false, closedBecause: 'decided', failures: 0 } : { ok: true, open: true, expiresAt: NOW + 900, failures: 0, candidate: INFO };
+      if (path === '/introduction') {
+        return decided ? { ok: true, open: false, closedBecause: 'decided', failures: 0 } : { ok: true, open: true, expiresAt: NOW + 900, failures: 0, candidate: INFO };
+      }
       if (path === '/introduction/candidates') {
-        if (o.candidates instanceof Error) throw o.candidates;
+        if (o.candidates instanceof Error) {
+          throw o.candidates;
+        }
         return o.candidates ?? { candidates: [ROW], count: 1 };
       }
-      if (path === '/admin-key') return { ok: true, file: keyFile };
-      if (path === `/approve-context/${CANDIDATE.uuid}`) return context();
+      if (path === '/admin-key') {
+        return { ok: true, file: keyFile };
+      }
+      if (path === `/approve-context/${CANDIDATE.uuid}`) {
+        return context();
+      }
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       await o.before?.(path);
       const answer = o.post?.[path];
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       if (answer !== undefined) {
-        if (path.endsWith('/approve') || path.endsWith('/reject')) decided = true;
+        if (path.endsWith('/approve') || path.endsWith('/reject')) {
+          decided = true;
+        }
         return answer;
       }
       if (path.endsWith('/approve')) {
@@ -112,8 +126,12 @@ function stubApi(o: Setup = {}): AllowApi & { sent: Sent[]; elevate: ReturnType<
         decided = true;
         return { ok: true, id: ID, message: 'mac-m2 rejected: the candidate is told now, and the window is closed' };
       }
-      if (path === '/approval-codes') return { ok: true };
-      if (path === '/approve-distribute') return REPORT();
+      if (path === '/approval-codes') {
+        return { ok: true };
+      }
+      if (path === '/approve-distribute') {
+        return REPORT();
+      }
       throw new Error(`no stub for POST ${path}`);
     },
   };

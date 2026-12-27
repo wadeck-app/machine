@@ -28,7 +28,9 @@ export async function askOpStatus(session: PeerSession, ids: readonly string[], 
     const refused = answer as { reason?: unknown; message?: unknown };
     const reason = typeof refused.reason === 'string' ? refused.reason : 'refused';
     // An older build refuses any message other than `run` as `unknown-message`; its text is the peer's, bounded printable ASCII only.
-    if (reason === 'unknown-message') return { ok: false, reason: 'peer-too-old', message: PEER_TOO_OLD_OP_STATUS_MESSAGE };
+    if (reason === 'unknown-message') {
+      return { ok: false, reason: 'peer-too-old', message: PEER_TOO_OLD_OP_STATUS_MESSAGE };
+    }
     return { ok: false, reason: printable(reason, 40), message: typeof refused.message === 'string' ? printable(refused.message, 400) : 'the peer refused the question' };
   }
   const parsed = parseOpStatusAnswer(answer, request.id, request.ids);

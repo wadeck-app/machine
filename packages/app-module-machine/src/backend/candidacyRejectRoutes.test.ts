@@ -25,8 +25,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(async () => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
   removeTempDir(configDir);
 });
@@ -39,7 +42,9 @@ function routes(): Map<string, Registered> {
 
 async function call(id: unknown, body?: unknown): Promise<{ status: number; body: any }> {
   const route = routes().get('POST /candidacies/:id/reject');
-  if (route === undefined) throw new Error('route not registered: POST /candidacies/:id/reject');
+  if (route === undefined) {
+    throw new Error('route not registered: POST /candidacies/:id/reject');
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };
@@ -61,7 +66,9 @@ async function withRelay(answer: { status: number; body?: unknown }): Promise<Ar
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   mkdirSync(join(configDir, '_secrets_'), { recursive: true });
   writeFileSync(join(configDir, '_secrets_', 'relay-admin.json'), JSON.stringify({ relayUrl: `http://127.0.0.1:${address.port}`, token: TOKEN, label: 'console', claimedAt: 'x' }));
   return seen;

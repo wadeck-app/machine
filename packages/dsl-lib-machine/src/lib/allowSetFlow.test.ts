@@ -48,14 +48,20 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: Record<string,
     async get(path: string) {
       sent.push({ method: 'GET', path });
       const a = answers.get?.[path];
-      if (a === undefined) throw new Error(`no stub for GET ${path}`);
+      if (a === undefined) {
+        throw new Error(`no stub for GET ${path}`);
+      }
       return a;
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       const a = answers.post?.[path] ?? { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed' };
-      if (a instanceof Error) throw a;
+      if (a instanceof Error) {
+        throw a;
+      }
       return a;
     },
   };

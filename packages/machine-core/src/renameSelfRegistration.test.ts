@@ -36,7 +36,9 @@ describe('buildRenamedSelfRegistration', () => {
     const { admin, me, input } = setup();
     const r = buildRenamedSelfRegistration(input());
     expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    if (!r.ok) {
+      return;
+    }
     expect(r.body).toEqual({ v: 1, uuid: SELF, name: 'desktop', identityPublicKey: me.publicKey, serial: NOW, validFrom: NOW, validTo: NOW + NO_EXPIRY_SECONDS, adminKeyId: keyId(admin.publicKey) });
     const signed = signRegistration(r.body, admin.privateKeyPkcs8);
     expect(verifyRegistration(signed, { adminPublicKey: admin.publicKey, now: NOW }).ok).toBe(true);
@@ -45,7 +47,9 @@ describe('buildRenamedSelfRegistration', () => {
   it('a peer that holds an older registration of this machine (same uuid, same key, serial from its own approval) accepts it', () => {
     const { admin, me, input } = setup();
     const r = buildRenamedSelfRegistration(input({ heldSerial: NOW - 5_000_000 }));
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     const stored: Pick<RegistrationBody, 'uuid' | 'identityPublicKey' | 'serial'> = { uuid: SELF, identityPublicKey: me.publicKey, serial: NOW - 5_000_000 };
     expect(registrationReplaces(stored, r.body)).toEqual({ ok: true, action: 'replace' });
     expect(admin.publicKey).toBeTruthy();

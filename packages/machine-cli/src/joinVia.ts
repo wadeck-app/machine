@@ -129,7 +129,9 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
         typed = await Promise.race([o.prompt('PIN (4 digits): '), expired, interrupted]);
       } catch (e) {
         log(`PIN prompt ended: ${(e as Error).message}`);
-        if (e instanceof PromptTimeoutError) throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
+        if (e instanceof PromptTimeoutError) {
+          throw new Error(`no PIN was typed within ${e.seconds} s: the other machine does not keep an idle connection much longer. Nothing was sent: ${restart}`);
+        }
         throw e;
       } finally {
         clearTimeout(limit);
@@ -137,7 +139,9 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
       const parsed = parseIntroductionPin(typed);
       log(`PIN typed: ${typed.trim().length} characters, ${parsed.ok ? 'parse ok' : 'parse refused'}`);
       if (!parsed.ok) {
-        if (++malformed >= MAX_PIN_ATTEMPTS) throw new Error(parsed.message);
+        if (++malformed >= MAX_PIN_ATTEMPTS) {
+          throw new Error(parsed.message);
+        }
         o.say('The PIN has 4 digits. Type it again.\n');
         continue;
       }
@@ -153,7 +157,9 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
         break;
       } catch (e) {
         // The host closes the connection after a failed proof (it counts at most 3, then it closes its window): a new connection to the SAME key lets the person type the PIN again.
-        if (!(e instanceof ConnectError) || (e.kind !== 'auth-closed' && e.kind !== 'pair-proof')) throw e;
+        if (!(e instanceof ConnectError) || (e.kind !== 'auth-closed' && e.kind !== 'pair-proof')) {
+          throw e;
+        }
         wrongPins += 1;
         log(`host answered: no (${e.kind}), the connection ended: wrong PIN, window closed or slot taken (attempt ${wrongPins} of ${MAX_PIN_ATTEMPTS})`);
         channel.close();
@@ -206,8 +212,11 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
     }
     return { enrolled, address: o.address, introducerKeyId: session.peerPublicKey.slice(0, 12) };
   } finally {
-    if (!ended) session.close();
-    else setTimeout(() => session.close(), 200).unref();
+    if (!ended) {
+      session.close();
+    } else {
+      setTimeout(() => session.close(), 200).unref();
+    }
   }
 }
 
@@ -232,12 +241,18 @@ function collectDocuments(session: PeerSession): Collected {
         return;
       }
       const m = (typeof message === 'object' && message !== null ? message : {}) as { type?: unknown; document?: unknown };
-      if (m.type === 'introduction-end') return;
-      if (m.type !== 'introduction-document' || documents.length >= MAX_COLLECTED_DOCUMENTS) continue;
+      if (m.type === 'introduction-end') {
+        return;
+      }
+      if (m.type !== 'introduction-document' || documents.length >= MAX_COLLECTED_DOCUMENTS) {
+        continue;
+      }
       documents.push(m.document);
       const id = (m.document as { body?: { id?: unknown } } | null)?.body?.id;
       try {
-        if (typeof id === 'string') session.send({ type: 'introduction-document-ack', id });
+        if (typeof id === 'string') {
+          session.send({ type: 'introduction-document-ack', id });
+        }
       } catch {
         return;
       }
@@ -260,11 +275,18 @@ async function applyCollected(configDir: string, me: ReturnType<typeof readMachi
   const problems: string[] = [];
   for (const document of collected.documents) {
     const result = apply(document);
-    if (result.status === 'installed' || result.status === 'already-installed') kinds.push(result.kind);
-    else problems.push(`${'kind' in result ? result.kind : 'document'}: ${'message' in result ? result.message : result.status}`);
+    if (result.status === 'installed' || result.status === 'already-installed') {
+      kinds.push(result.kind);
+    } else {
+      problems.push(`${'kind' in result ? result.kind : 'document'}: ${'message' in result ? result.message : result.status}`);
+    }
   }
-  if (kinds.length > 0) o.say(`[ok] ${kinds.length} document(s) from ${where} installed (${[...new Set(kinds)].join(', ')})\n`);
-  if (problems.length > 0) o.say(`[warn] ${problems.length} document(s) from ${where} were not installed (${problems.join('; ')}). Ask its admin to run \`machine admin resend ${me.name}\`\n`);
+  if (kinds.length > 0) {
+    o.say(`[ok] ${kinds.length} document(s) from ${where} installed (${[...new Set(kinds)].join(', ')})\n`);
+  }
+  if (problems.length > 0) {
+    o.say(`[warn] ${problems.length} document(s) from ${where} were not installed (${problems.join('; ')}). Ask its admin to run \`machine admin resend ${me.name}\`\n`);
+  }
 }
 
 async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: string, ownFingerprint: string): Promise<unknown> {
@@ -297,7 +319,9 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
       if (m.type === 'refused' && m.reason === 'unknown-message') {
         throw new Error(`${where} does not understand a candidacy: it runs a version of machine without relay-free enrollment. Run \`machine cli update\` on it, then ${restart}`);
       }
-      if (m.type !== 'candidacy-result') throw new Error(`${where} answered something that is not a candidacy answer: it runs an incompatible version of machine. Update both machines (\`machine cli update\`), then ${restart}`);
+      if (m.type !== 'candidacy-result') {
+        throw new Error(`${where} answered something that is not a candidacy answer: it runs an incompatible version of machine. Update both machines (\`machine cli update\`), then ${restart}`);
+      }
       log(`host answered: candidacy ${typeof m.status === 'string' ? m.status.replace(/[^a-z-]/g, '?').slice(0, 20) : 'unknown'}`);
       if (m.status === 'pending') {
         if (!announced) {
@@ -308,11 +332,17 @@ async function waitForApproval(session: PeerSession, o: JoinViaOptions, where: s
         continue;
       }
       if (m.status === 'approved') {
-        if (m.approval === undefined || m.approval === null) throw new Error(`${where} said approved but sent no approval: nothing was enrolled. ${restart}`);
+        if (m.approval === undefined || m.approval === null) {
+          throw new Error(`${where} said approved but sent no approval: nothing was enrolled. ${restart}`);
+        }
         return m.approval;
       }
-      if (m.status === 'rejected') throw new Error(`the approver rejected this machine: nothing was enrolled. If it was a mistake, ${restart}`);
-      if (m.status === 'refused') throw new Error(`${where} refused the candidacy: ${typeof m.message === 'string' ? m.message.replace(/[^\x20-\x7e]/g, '?') : 'no reason given'}`);
+      if (m.status === 'rejected') {
+        throw new Error(`the approver rejected this machine: nothing was enrolled. If it was a mistake, ${restart}`);
+      }
+      if (m.status === 'refused') {
+        throw new Error(`${where} refused the candidacy: ${typeof m.message === 'string' ? m.message.replace(/[^\x20-\x7e]/g, '?') : 'no reason given'}`);
+      }
       throw new Error(`${where} sent an answer this machine does not know (${String(m.status).slice(0, 20).replace(/[^\x20-\x7e]/g, '?')}): update both machines, then ${restart}`);
     }
   } finally {

@@ -68,11 +68,17 @@ export async function approveDistribute(
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<ApproveDistributeAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) return fail('bad-payload', BAD_PAYLOAD);
+  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
   const candidateUuid = p['candidateUuid'];
   const documents = p['documents'];
-  if (typeof candidateUuid !== 'string' || !isUuid(candidateUuid)) return fail('bad-payload', `"candidateUuid" is not a uuid: ${BAD_PAYLOAD}`);
-  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  if (typeof candidateUuid !== 'string' || !isUuid(candidateUuid)) {
+    return fail('bad-payload', `"candidateUuid" is not a uuid: ${BAD_PAYLOAD}`);
+  }
+  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) {
+    return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  }
 
   if (!existsSync(adminKeyFile(configDir))) {
     return fail('no-admin-key', `this machine has no admin key (${adminKeyFile(configDir)} does not exist): the documents can only be delivered by the machine that holds the admin key (\`machine admin init\` creates the key). Nothing was delivered`);
@@ -81,7 +87,9 @@ export async function approveDistribute(
   try {
     self = readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was delivered`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was delivered`);
+    }
     throw e;
   }
   const pin = readAdminPin(configDir);
@@ -108,7 +116,9 @@ export async function approveDistribute(
       return fail('bad-notice-recipients', `the list of notice recipients is refused (${(e as Error).message}). ${retryText}`);
     }
     const verified = verifyNoticeRecipients(list, { adminPublicKey: pin.adminPublicKey });
-    if (!verified.ok) return fail('bad-notice-recipients', `the list of notice recipients is refused (${verified.reason}): ${verified.message}. ${retryText}`);
+    if (!verified.ok) {
+      return fail('bad-notice-recipients', `the list of notice recipients is refused (${verified.reason}): ${verified.message}. ${retryText}`);
+    }
     installList = true;
   }
   let stored: SignedNoticeRecipients | undefined;
@@ -118,7 +128,9 @@ export async function approveDistribute(
     return fail('notice-recipients-invalid', `${(e as Error).message}. ${retryText}`);
   }
   if (list === undefined) {
-    if (stored === undefined) return fail('bad-notice-recipients', `no list of notice recipients was sent and this machine holds none: reload the page and approve again. ${retryText}`);
+    if (stored === undefined) {
+      return fail('bad-notice-recipients', `no list of notice recipients was sent and this machine holds none: reload the page and approve again. ${retryText}`);
+    }
     list = stored;
   } else {
     const order = compareNoticeRecipients(stored, list);
@@ -144,7 +156,9 @@ export async function approveDistribute(
     expected.set(keyOf(subject.body.uuid, peerId(subject, other)), { to: { uuid: subject.body.uuid, name: subject.body.name }, kind: 'peer' });
   }
   for (const target of registrations) {
-    if (target.body.uuid === self.uuid) continue;
+    if (target.body.uuid === self.uuid) {
+      continue;
+    }
     expected.set(keyOf(target.body.uuid, documentId(`v2:notice-recipients:${target.body.uuid}:${list.body.serial}:${list.signature}`)), { to: { uuid: target.body.uuid, name: target.body.name }, kind: 'notice-recipients' });
   }
 
@@ -157,7 +171,9 @@ export async function approveDistribute(
   for (const raw of documents) {
     const addressee = (raw as { body?: { to?: unknown } } | null)?.body?.to;
     const envelope = verifyDocumentEnvelope(raw, { adminPublicKey: pin.adminPublicKey, selfUuid: typeof addressee === 'string' ? addressee : '', now });
-    if (!envelope.ok) return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. Nothing was delivered; reload the page and approve again`);
+    if (!envelope.ok) {
+      return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. Nothing was delivered; reload the page and approve again`);
+    }
     const key = keyOf(envelope.body.to, envelope.body.id);
     const wanted = expected.get(key);
     // The stored list is the only one this machine delivers: another serial or signature means it changed since the page read it.
@@ -173,8 +189,12 @@ export async function approveDistribute(
         `document ${envelope.body.id} (${envelope.kind}, for machine ${envelope.body.to}) is not one this approval needs: the page and this machine disagree about who is trusted here, or the document was altered. Nothing was delivered; reload the page and approve again`,
       );
     }
-    if (received.has(key)) return fail('bad-document', `document ${envelope.body.id} was sent twice. Nothing was delivered; reload the page and approve again`);
-    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. Nothing was delivered`);
+    if (received.has(key)) {
+      return fail('bad-document', `document ${envelope.body.id} was sent twice. Nothing was delivered; reload the page and approve again`);
+    }
+    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+      return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. Nothing was delivered`);
+    }
     received.set(key, raw as SignedDocument);
   }
 
@@ -210,7 +230,9 @@ export async function approveDistribute(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored || sent.refused) remaining.push(item);
+    if (!sent.stored || sent.refused) {
+      remaining.push(item);
+    }
   }
   // A document the page could not build (an expired registration, say) is not silence: the machine is named, with the way to send it from the terminal.
   const notSent: DistributionFailure[] = [];

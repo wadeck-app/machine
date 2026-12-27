@@ -21,7 +21,9 @@ export interface PreparedRollback {
 /** Makes sure update-state.json holds what the rollback needs. Throws with the fix when nothing does. */
 export function prepareRollback(configDir: string, installedVersion: string): PreparedRollback {
   const stateFile = join(configDir, 'update-state.json');
-  if (existsSync(stateFile)) return { restored: false };
+  if (existsSync(stateFile)) {
+    return { restored: false };
+  }
   const recordFile = join(configDir, LAST_UPDATE_FILE);
   let last;
   try {
@@ -57,16 +59,26 @@ export interface RecordOutcome {
  * Idempotent; never replaces a record that is at least as recent; writes nothing unless the state is a success with valid versions.
  */
 export function recordUpdateFromState(configDir: string, state: UpdateStateLike | null, onlyForVersion?: string): RecordOutcome {
-  if (state === null || state.status !== 'success') return { action: 'skipped' };
+  if (state === null || state.status !== 'success') {
+    return { action: 'skipped' };
+  }
   const target = state.targetVersion ?? state.newVersion;
-  if (onlyForVersion !== undefined && target !== onlyForVersion) return { action: 'skipped' };
+  if (onlyForVersion !== undefined && target !== onlyForVersion) {
+    return { action: 'skipped' };
+  }
   const invalid = (what: string): RecordOutcome => ({
     action: 'skipped',
     reason: `the success state has ${what}, so no ${LAST_UPDATE_FILE} was written: \`machine cli rollback\` will need \`npm install -g ${PACKAGE}@<previous version>\``,
   });
-  if (typeof target !== 'string' || !VersionValidation.VERSION_RE.test(target)) return invalid('no valid targetVersion');
-  if (typeof state.previousVersion !== 'string' || !VersionValidation.VERSION_RE.test(state.previousVersion)) return invalid(`no valid previousVersion (${JSON.stringify(state.previousVersion)})`);
-  if (typeof state.timestamp !== 'number') return invalid('no timestamp');
+  if (typeof target !== 'string' || !VersionValidation.VERSION_RE.test(target)) {
+    return invalid('no valid targetVersion');
+  }
+  if (typeof state.previousVersion !== 'string' || !VersionValidation.VERSION_RE.test(state.previousVersion)) {
+    return invalid(`no valid previousVersion (${JSON.stringify(state.previousVersion)})`);
+  }
+  if (typeof state.timestamp !== 'number') {
+    return invalid('no timestamp');
+  }
   const records = createUpdateRecords(configDir);
   let existing = null;
   try {
@@ -74,7 +86,9 @@ export function recordUpdateFromState(configDir: string, state: UpdateStateLike 
   } catch {
     // An unusable record cannot serve a rollback anyway: replaced by this one.
   }
-  if (existing !== null && existing.timestamp >= state.timestamp) return { action: 'kept' };
+  if (existing !== null && existing.timestamp >= state.timestamp) {
+    return { action: 'kept' };
+  }
   records.writeLastUpdate({ previousVersion: state.previousVersion, targetVersion: target, timestamp: state.timestamp });
   return { action: 'written' };
 }

@@ -27,7 +27,9 @@ export function extensionInstall(configDir: string, startFolder: string): Extens
       return answer;
     }
     const parent = dirname(dir);
-    if (parent === dir) return answer;
+    if (parent === dir) {
+      return answer;
+    }
     dir = parent;
   }
 }
@@ -38,7 +40,9 @@ export type SourceVersionLoader = (repoRoot: string) => Promise<(repoRoot: strin
 const defaultLoader: SourceVersionLoader = async (repoRoot) => {
   const script = join(repoRoot, 'packages', 'machine-signer-extension', 'scripts', 'sourceVersion.mjs');
   const loaded = (await import(pathToFileURL(script).href)) as { computeSourceVersion?: (root: string) => string };
-  if (typeof loaded.computeSourceVersion !== 'function') throw new Error(`${script} has no computeSourceVersion`);
+  if (typeof loaded.computeSourceVersion !== 'function') {
+    throw new Error(`${script} has no computeSourceVersion`);
+  }
   return loaded.computeSourceVersion;
 };
 

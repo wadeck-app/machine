@@ -33,7 +33,9 @@ function format(digest: Buffer): string {
  * base32 candidacy code and the relay login code, and easy to read aloud. 83 bits, against 80 for the earlier base32 display.
  */
 export function formatFinalCode(digest: Uint8Array): string {
-  if (digest.length < 11) throw new Error('formatFinalCode: need at least 11 bytes');
+  if (digest.length < 11) {
+    throw new Error('formatFinalCode: need at least 11 bytes');
+  }
   // 11 bytes = 88 bits, the last 5 are dropped.
   let bits = 0n;
   for (let i = 0; i < 11; i++) bits = (bits << 8n) | BigInt(digest[i] as number);

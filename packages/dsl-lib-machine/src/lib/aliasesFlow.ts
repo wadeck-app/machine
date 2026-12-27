@@ -46,11 +46,19 @@ function asContext(raw: unknown): AliasesContext {
     throw unexpected('the network aliases context');
   }
   const current = raw['current'];
-  if (current !== null && !(isObject(current) && isObject(current['body']) && Array.isArray(current['body']['entries']) && typeof current['signature'] === 'string')) throw unexpected('the network aliases context');
+  if (current !== null && !(isObject(current) && isObject(current['body']) && Array.isArray(current['body']['entries']) && typeof current['signature'] === 'string')) {
+    throw unexpected('the network aliases context');
+  }
   const machines = raw['machines'];
-  if (!Array.isArray(machines) || !machines.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string')) throw unexpected('the network aliases context');
-  if (!Array.isArray(raw['revoked']) || !raw['revoked'].every((u) => typeof u === 'string')) throw unexpected('the network aliases context');
-  if (!Array.isArray(raw['recipients']) || !raw['recipients'].every(isRegistration)) throw unexpected('the network aliases context (the machines to inform are missing)');
+  if (!Array.isArray(machines) || !machines.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string')) {
+    throw unexpected('the network aliases context');
+  }
+  if (!Array.isArray(raw['revoked']) || !raw['revoked'].every((u) => typeof u === 'string')) {
+    throw unexpected('the network aliases context');
+  }
+  if (!Array.isArray(raw['recipients']) || !raw['recipients'].every(isRegistration)) {
+    throw unexpected('the network aliases context (the machines to inform are missing)');
+  }
   return raw as unknown as AliasesContext;
 }
 

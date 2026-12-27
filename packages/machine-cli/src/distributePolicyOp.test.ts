@@ -37,7 +37,9 @@ beforeEach(async () => {
   const info = exportMachineInfo(dirOf('laptop'));
   relay.addCandidacy('cand-laptop', { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const approved = await cli(adminDir, ['admin', 'approve', 'cand-laptop', '--relay', relay.url], pass, { ask: async () => 'y' });
-  if (approved.code !== 0) throw new Error(approved.err);
+  if (approved.code !== 0) {
+    throw new Error(approved.err);
+  }
 });
 afterEach(async () => {
   await relay.close();

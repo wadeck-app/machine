@@ -35,17 +35,23 @@ function distributeRaw(w: World, over: Record<string, unknown> = {}): Record<str
 }
 function approveMsg(w: World, over: Record<string, unknown> = {}): ApproveCandidacyPageMessage {
   const p = parsePageMessage(approveRaw(w, over));
-  if (!p.ok || p.message.type !== 'approve-candidacy') throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  if (!p.ok || p.message.type !== 'approve-candidacy') {
+    throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  }
   return p.message;
 }
 function distributeMsg(w: World, over: Record<string, unknown> = {}): DistributePageMessage {
   const p = parsePageMessage(distributeRaw(w, over));
-  if (!p.ok || p.message.type !== 'distribute') throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  if (!p.ok || p.message.type !== 'distribute') {
+    throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  }
   return p.message;
 }
 async function prepare(w: World, message: ApproveCandidacyPageMessage | DistributePageMessage, now = NOW): Promise<PreparedOperation> {
   const r = await prepareOperation(message, { now, adminPublicKey: w.adminPair.publicKey, adminKeyId: w.adminKeyId });
-  if (!r.ok) throw new Error(`prepareOperation refused: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`prepareOperation refused: ${r.message}`);
+  }
   return r.prepared;
 }
 
@@ -75,7 +81,9 @@ describe('parsePageMessage: approve-candidacy', () => {
   ];
   it.each(cases)('%s', (_n, make, code, field, fix) => {
     const parsed = parsePageMessage(make(awaitedWorld));
-    if (parsed.ok) throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    if (parsed.ok) {
+      throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    }
     expect(parsed.code).toBe(code);
     expect(parsed.field).toBe(field);
     expect(parsed.message).toContain(field);
@@ -104,7 +112,9 @@ describe('parsePageMessage: distribute', () => {
   ];
   it.each(cases)('%s', (_n, make, code, field, fix) => {
     const parsed = parsePageMessage(make(awaitedWorld));
-    if (parsed.ok) throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    if (parsed.ok) {
+      throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    }
     expect(parsed.code).toBe(code);
     expect(parsed.field).toBe(field);
     expect(parsed.message).toContain(field);
@@ -232,7 +242,9 @@ describe('executeOperation', () => {
     const w = awaitedWorld;
     const p = await prepare(w, approveMsg(w));
     const reply = await executeOperation(p, { privateKey: w.privateKey }, { adminPublicKey: w.adminPair.publicKey, adminKeyId: w.adminKeyId });
-    if (!reply.ok || reply.operation !== 'approve-candidacy') throw new Error(JSON.stringify(reply));
+    if (!reply.ok || reply.operation !== 'approve-candidacy') {
+      throw new Error(JSON.stringify(reply));
+    }
     expect(reply.finalCode).toBe(p.finalCode);
     expect(reply.now).toBe(NOW);
     expect(reply.registrations.candidate.body).toMatchObject({ uuid: w.subject.uuid, name: 'laptop', serial: NOW, validFrom: NOW });
@@ -247,7 +259,9 @@ describe('executeOperation', () => {
     const w = awaitedWorld;
     const p = await prepare(w, distributeMsg(w, { selfRegistration: true }));
     const reply = await executeOperation(p, { privateKey: w.privateKey }, { adminPublicKey: w.adminPair.publicKey, adminKeyId: w.adminKeyId });
-    if (!reply.ok || reply.operation !== 'distribute') throw new Error(JSON.stringify(reply));
+    if (!reply.ok || reply.operation !== 'distribute') {
+      throw new Error(JSON.stringify(reply));
+    }
     expect(reply.failures).toEqual([]);
     expect(reply.documents.filter(d => d.body.kind === 'peer')).toHaveLength(4);
     expect(reply.documents.filter(d => d.body.kind === 'self-registration')).toHaveLength(1);

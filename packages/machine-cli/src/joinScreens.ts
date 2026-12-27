@@ -12,7 +12,9 @@ export function postedNext(): string {
 
 /** `join` on a machine that is already in a network: the cause and the fix, in the words of the screen (two short lines). */
 export function alreadyJoinedFailure(o: { relayUrl?: string; waiting: boolean }): { cause: string; fix: string } {
-  if (o.relayUrl === undefined) return { cause: 'this machine is already enrolled in a network', fix: '`machine status` shows its state; `machine join --force` joins again' };
+  if (o.relayUrl === undefined) {
+    return { cause: 'this machine is already enrolled in a network', fix: '`machine status` shows its state; `machine join --force` joins again' };
+  }
   if (o.waiting) {
     return {
       cause: `this machine already joined ${o.relayUrl} and its enrollment is waiting for the admin`,
@@ -29,7 +31,9 @@ export function deviceLoginLines(o: { userCode: string; verificationUrl: string;
 
 /** What `join` says once the token is saved and the candidacy is posted. The machine that approves itself says nothing: its enrollment line follows at once. */
 export function joinedLine(o: { relayUrl: string; name: string; label: string; resumed: boolean; selfApproves: boolean; expiry: string }): string {
-  if (o.selfApproves) return '';
+  if (o.selfApproves) {
+    return '';
+  }
   return `[ok] ${o.resumed ? 'resuming on' : 'joined'} ${o.relayUrl} as "${o.name}"; candidacy posted, it ${o.expiry}\n`;
 }
 
@@ -56,7 +60,9 @@ export interface EnrolledView {
 const MAX_PEERS_SHOWN = 4;
 
 function peersText(v: EnrolledView): string {
-  if (v.peers.length === 0) return v.isAdminMachine ? 'first machine of the network' : 'no peers yet';
+  if (v.peers.length === 0) {
+    return v.isAdminMachine ? 'first machine of the network' : 'no peers yet';
+  }
   const names = v.peers.slice(0, MAX_PEERS_SHOWN).map((p) => p.name);
   const more = v.peers.length - names.length;
   return `peers ${names.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;

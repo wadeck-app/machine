@@ -142,13 +142,21 @@ const ALLOW_TIMEOUT_MS = 20_000;
 /** Why a body is not `{ policy, document? }` (names the offending field, never its value); undefined when it is. */
 function allowBodyProblem(body: unknown): string | undefined {
   const expected = 'expected {"policy": <signed policy>, "document": <signed inbox document, for another machine>}: the page signs them in the browser';
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return expected;
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return expected;
+  }
   const record = body as Record<string, unknown>;
   const extra = Object.keys(record).find((k) => k !== 'policy' && k !== 'document' && k !== 'noticeRecipients');
-  if (extra !== undefined) return `the field "${extra}" is not accepted: this route takes only the signed policy, its document and the signed list of notice recipients, never a passphrase or a key (${expected})`;
+  if (extra !== undefined) {
+    return `the field "${extra}" is not accepted: this route takes only the signed policy, its document and the signed list of notice recipients, never a passphrase or a key (${expected})`;
+  }
   const signed = (v: unknown): boolean => typeof v === 'object' && v !== null && !Array.isArray(v) && typeof (v as { body?: unknown }).body === 'object' && (v as { body?: unknown }).body !== null && typeof (v as { signature?: unknown }).signature === 'string';
-  if (!signed(record['policy'])) return `"policy" must be a signed policy ({ body, signature }); ${expected}`;
-  if (record['document'] !== undefined && !signed(record['document'])) return `"document" must be a signed document ({ body, signature }); ${expected}`;
+  if (!signed(record['policy'])) {
+    return `"policy" must be a signed policy ({ body, signature }); ${expected}`;
+  }
+  if (record['document'] !== undefined && !signed(record['document'])) {
+    return `"document" must be a signed document ({ body, signature }); ${expected}`;
+  }
   const list = record['noticeRecipients'];
   if (list !== undefined) {
     const shape: Record<string, unknown> | undefined = typeof list === 'object' && list !== null && !Array.isArray(list) ? Object.fromEntries(Object.entries(list)) : undefined;
@@ -236,14 +244,28 @@ interface Failure {
 }
 
 function failureOf(err: unknown): Failure {
-  if (err instanceof DaemonUnreachableError) return errorBody(503, 'daemon_unreachable', err.message);
-  if (err instanceof DaemonAuthError) return errorBody(502, 'daemon_token_refused', err.message);
+  if (err instanceof DaemonUnreachableError) {
+    return errorBody(503, 'daemon_unreachable', err.message);
+  }
+  if (err instanceof DaemonAuthError) {
+    return errorBody(502, 'daemon_token_refused', err.message);
+  }
   // An older daemon does not know a command of this module: the fix is the update, not a retry.
-  if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) return errorBody(502, 'daemon_error', `${err.message}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
-  if (err instanceof DaemonCommandError) return errorBody(502, 'daemon_error', err.message);
-  if (err instanceof RequestsAnswerError) return errorBody(502, 'daemon_error', err.message);
-  if (err instanceof RelayNotConfiguredError) return errorBody(503, 'relay_not_configured', err.message);
-  if (err instanceof RelayRequestError) return errorBody(502, 'relay_error', err.message);
+  if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
+    return errorBody(502, 'daemon_error', `${err.message}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
+  }
+  if (err instanceof DaemonCommandError) {
+    return errorBody(502, 'daemon_error', err.message);
+  }
+  if (err instanceof RequestsAnswerError) {
+    return errorBody(502, 'daemon_error', err.message);
+  }
+  if (err instanceof RelayNotConfiguredError) {
+    return errorBody(503, 'relay_not_configured', err.message);
+  }
+  if (err instanceof RelayRequestError) {
+    return errorBody(502, 'relay_error', err.message);
+  }
   return errorBody(500, 'internal', err instanceof Error ? err.message : String(err));
 }
 
@@ -361,7 +383,9 @@ async function reachabilityColumns(dir: string): Promise<{ decorate: <R extends 
   }
   return {
     decorate: <R extends { uuid: string; self: boolean }>(row: R): R => {
-      if (row.self) return { ...row, reachableState: 'self', reachable: 'this machine' };
+      if (row.self) {
+        return { ...row, reachableState: 'self', reachable: 'this machine' };
+      }
       const known = byUuid.get(row.uuid);
       return { ...row, reachableState: known?.state ?? 'unknown', reachable: known?.text ?? 'unknown', ...(known?.seenAt !== undefined ? { reachableSeenAt: known.seenAt } : {}) };
     },
@@ -525,7 +549,9 @@ export default function register(ctx: ModuleContextLike): void {
     '/requests/remote',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
       const { machine, request } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; request?: unknown }) : {};
       if (typeof machine !== 'string' || machine.length === 0 || typeof request !== 'object' || request === null) {
@@ -544,7 +570,9 @@ export default function register(ctx: ModuleContextLike): void {
     '/policy-read',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
       const { machine, request } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; request?: unknown }) : {};
       if (typeof machine !== 'string' || machine.length === 0 || typeof request !== 'object' || request === null) {
@@ -552,7 +580,9 @@ export default function register(ctx: ModuleContextLike): void {
       }
       try {
         const answer = (await callDaemon(configDir(), 'policyRead', REMOTE_TIMEOUT_MS, { peer: machine, request })) as { ok?: boolean; reason?: string; message?: string };
-        if (answer.ok === true) return reply.code(200).send(answer);
+        if (answer.ok === true) {
+          return reply.code(200).send(answer);
+        }
         const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
         const status = REMOTE_STATUS[reason] ?? 502;
         return reply.code(status).send(errorBody(status, reason, typeof answer.message === 'string' ? answer.message : 'the daemon did not answer with a policy'));
@@ -573,7 +603,9 @@ export default function register(ctx: ModuleContextLike): void {
     '/requests/peek',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
       const { machine, limit } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; limit?: unknown }) : {};
       if (typeof machine !== 'string' || machine.length === 0 || machine.length > 64 || (limit !== undefined && (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1))) {
@@ -591,7 +623,9 @@ export default function register(ctx: ModuleContextLike): void {
     '/wake',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
       const machine = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
       if (typeof machine !== 'string' || machine.length === 0 || machine.length > 64) {
@@ -599,7 +633,9 @@ export default function register(ctx: ModuleContextLike): void {
       }
       try {
         const answer = (await callDaemon(configDir(), 'wakePeer', WAKE_TIMEOUT_MS, { peer: machine })) as { ok?: boolean; reason?: string; message?: string };
-        if (answer.ok === true) return reply.code(200).send(answer);
+        if (answer.ok === true) {
+          return reply.code(200).send(answer);
+        }
         const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
         const status = WAKE_STATUS[reason] ?? 502;
         return reply.code(status).send(errorBody(status, reason, typeof answer.message === 'string' ? answer.message : 'the daemon did not wake the machine'));
@@ -617,7 +653,9 @@ export default function register(ctx: ModuleContextLike): void {
     try {
       kept = await callDaemon(configDir(), 'remoteRequestsKept', undefined, { peer });
     } catch (err) {
-      if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) return {};
+      if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
+        return {};
+      }
       return { note: `what is kept here for it could not be read: ${failureOf(err).error}` };
     }
     const page = await keptRemotePage({ kept: kept as KeptAnswer, failure, call: (c, p) => callDaemon(configDir(), c, undefined, p), nowSeconds: Math.floor(Date.now() / 1000) });
@@ -640,7 +678,9 @@ export default function register(ctx: ModuleContextLike): void {
       if (reason === 'unreachable' || reason === 'no-answer') {
         const peer = (payload as { peer: string }).peer;
         const keptPage = await keptListing(peer, { reason, message });
-        if (keptPage.page !== undefined) return reply.code(200).send(keptPage.page);
+        if (keptPage.page !== undefined) {
+          return reply.code(200).send(keptPage.page);
+        }
         return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, keptPage.note === undefined ? message : `${message} (${keptPage.note})`));
       }
       return reply.code(REMOTE_STATUS[reason] ?? 502).send(errorBody(REMOTE_STATUS[reason] ?? 502, reason, message));
@@ -658,7 +698,9 @@ export default function register(ctx: ModuleContextLike): void {
   const SENSITIVE = { effect: 'sensitive' } as const;
   const viaDaemon = async (req: unknown, reply: ReplyLike, command: string, payload: unknown | undefined, timeoutMs: number | undefined, ok: (result: unknown) => unknown = (r) => r, statuses: Record<string, number> = ALLOW_STATUS): Promise<unknown> => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     try {
       const answer = (await callDaemon(configDir(), command, timeoutMs, payload)) as { ok?: unknown; reason?: unknown; message?: unknown };
       if (typeof answer === 'object' && answer !== null && answer.ok === false) {
@@ -680,17 +722,23 @@ export default function register(ctx: ModuleContextLike): void {
 
   ctx.registerRoute('GET', '/allow/:machine', (req, reply) => {
     const machine = typeof req === 'object' && req !== null ? (req as { params?: { machine?: unknown } }).params?.machine : undefined;
-    if (typeof machine !== 'string' || machine.length === 0) return reply.code(400).send(errorBody(400, 'bad_request', 'expected the machine (name, alias or uuid) in the path: /allow/<machine>'));
+    if (typeof machine !== 'string' || machine.length === 0) {
+      return reply.code(400).send(errorBody(400, 'bad_request', 'expected the machine (name, alias or uuid) in the path: /allow/<machine>'));
+    }
     return viaDaemon(req, reply, 'allowContext', { machine }, undefined);
   }, SENSITIVE);
 
   ctx.registerRoute('POST', '/allow', (req, reply) => {
     // The header first (a stray request learns nothing about the body rules), then the shape; viaDaemon checks the header again, which is cheap.
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
     const problem = allowBodyProblem(body);
-    if (problem !== undefined) return reply.code(400).send(errorBody(400, 'bad_request', problem));
+    if (problem !== undefined) {
+      return reply.code(400).send(errorBody(400, 'bad_request', problem));
+    }
     const { policy, document, noticeRecipients } = body as { policy: unknown; document?: unknown; noticeRecipients?: { signed: unknown; document: unknown } };
     // Only these fields go to the daemon, re-built here: nothing else of the request can travel with them.
     const forwarded = { policy, ...(document === undefined ? {} : { document }), ...(noticeRecipients === undefined ? {} : { noticeRecipients: { signed: noticeRecipients.signed, document: noticeRecipients.document } }) };
@@ -755,7 +803,9 @@ export default function register(ctx: ModuleContextLike): void {
       return reply.code(200).send({ ok: true, id, message: `${who} rejected: the candidate is told on its next check` });
     } catch (err) {
       const kind = err instanceof RelayRequestError ? REJECT_KINDS[err.status] : undefined;
-      if (err instanceof RelayRequestError && kind !== undefined) return reply.code(err.status).send(errorBody(err.status, kind, err.message));
+      if (err instanceof RelayRequestError && kind !== undefined) {
+        return reply.code(err.status).send(errorBody(err.status, kind, err.message));
+      }
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);
     }
@@ -780,10 +830,14 @@ export default function register(ctx: ModuleContextLike): void {
   // the opening ONLY, shown once; the status never carries it. Only the number of minutes reaches the daemon.
   ctx.registerRoute('POST', '/introduction', (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
     const minutes = typeof body === 'object' && body !== null ? (body as { minutes?: unknown }).minutes : undefined;
-    if (minutes !== undefined && typeof minutes !== 'number') return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"minutes": <whole number from 1 to 15>} or no body: "minutes" is how long the window stays open'));
+    if (minutes !== undefined && typeof minutes !== 'number') {
+      return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"minutes": <whole number from 1 to 15>} or no body: "minutes" is how long the window stays open'));
+    }
     return viaDaemon(req, reply, 'introductionOpen', minutes === undefined ? {} : { minutes }, undefined, (r) => r, INTRODUCTION_STATUS);
   }, SENSITIVE);
   ctx.registerRoute('POST', '/introduction/close', (req, reply) => viaDaemon(req, reply, 'introductionClose', undefined, undefined, (r) => r, INTRODUCTION_STATUS), SENSITIVE);

@@ -44,8 +44,11 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
 
   // The result of an Allow, said once: a toast of the host (success leaves by itself); without a toast host the same words are a line above the table, never silent.
   const say = (text: string, tone: 'success' | 'info' = 'success') => {
-    if (s.toast === null) s.setResult({ tone: 'success', text });
-    else s.toast[tone](text);
+    if (s.toast === null) {
+      s.setResult({ tone: 'success', text });
+    } else {
+      s.toast[tone](text);
+    }
   };
 
   // The row of an Allow that ended leaves the table (the request is no longer held, or was answered): its progress is dropped.
@@ -59,7 +62,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
   // (the notice recipients were not sent, expired entries removed from the policy) is a line above the table, see `allowed`: it is never lost with the row.
   useEffect(() => {
     for (const [id, entry] of Object.entries(progress.entries)) {
-      if (s.announced.current.has(id) || rowProgressOf(entry.record, progress.now).kind !== 'done') continue;
+      if (s.announced.current.has(id) || rowProgressOf(entry.record, progress.now).kind !== 'done') {
+        continue;
+      }
       s.announced.current.add(id);
       say(toastText(entry.row.command, entry.record.machineName));
       leaveRow(id);
@@ -69,12 +74,16 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
 
   // What the toast of the end cannot carry, one line above the table (the row itself leaves): the same line told twice (two requests of one command allowed in a row) shows once.
   const tellAfterAllow = (warning: string, info: string, more: string[]) => {
-    if (warning === '' && info === '') return;
+    if (warning === '' && info === '') {
+      return;
+    }
     const text = warning !== '' ? warning : info;
     const lines = [...(warning !== '' && info !== '' ? [info] : []), ...more];
     // Several machines of one batch answer one after the other: a warning that is not told yet is ADDED to the one on screen, never replaces it (a signature built on a copy that was not read must stay visible).
     s.setResult((prev) => {
-      if (prev !== null && prev.text.includes(text)) return prev;
+      if (prev !== null && prev.text.includes(text)) {
+        return prev;
+      }
       const merged = prev !== null && prev.tone === 'warning' && warning !== '' ? `${prev.text.replace(/\.$/, '')}. ${text}` : text;
       return { tone: warning !== '' ? 'warning' : 'success', text: merged, ...(lines.length > 0 ? { details: lines } : {}) };
     });
@@ -92,7 +101,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     s.setSelectedRefused(null);
     say(text, tone);
     // What the toast cannot carry and the person must read (the notice recipients were not sent, expired entries removed): one line, as before.
-    if (extra.warning !== '' || extra.info !== '') s.setResult({ tone: extra.warning !== '' ? 'warning' : 'success', text: [extra.warning, extra.info].filter((t) => t !== '').join(' ') });
+    if (extra.warning !== '' || extra.info !== '') {
+      s.setResult({ tone: extra.warning !== '' ? 'warning' : 'success', text: [extra.warning, extra.info].filter((t) => t !== '').join(' ') });
+    }
     refresh();
   };
 
@@ -128,7 +139,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
 
   // The Dismiss of a notice row: the same local removal as the one of an already allowed command; a failure is said above the table and the row stays.
   const dismissNoticeRow = async (row: PendingRequestRow, group: RefusedGroup): Promise<void> => {
-    if (row.notice === undefined) return;
+    if (row.notice === undefined) {
+      return;
+    }
     s.setDismissError(null);
     try {
       await dismissNotice(api, row.notice);
@@ -150,7 +163,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     // The lifetime is chosen in the bar: with the extension ready its window is the only confirmation (no "How long?" dialog in between). Without it, the dialog asks the passphrase.
     // The ticks of the open rows at this moment are what the batch signs (the dialog only reads them).
     const selections = Object.fromEntries(sets.map((i) => [i.set.id, setTicks.selectionOf(i)]));
-    if (items.length > 0 || sets.length > 0) s.setBatch({ items, sets, selections, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(auto ? { auto: true as const } : {}) } : {}) });
+    if (items.length > 0 || sets.length > 0) {
+      s.setBatch({ items, sets, selections, ...(optionId !== undefined ? { choice: choiceOfBatchOption(optionId), ...(auto ? { auto: true as const } : {}) } : {}) });
+    }
   };
 
   const clearedFromBatch = () => s.clearSelection.current?.();
@@ -166,7 +181,9 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
       }),
       ...singles.map((i) => ({ count: 1, machine: i.machine.name })),
     ];
-    if (parts.length > 0) s.setResult({ tone: 'info', text: signedBannerText(parts) });
+    if (parts.length > 0) {
+      s.setResult({ tone: 'info', text: signedBannerText(parts) });
+    }
   };
 
   // The sets of a batch Allow once their machines answered: the set leaves the table with one line, a mark that failed is a warning that says the policy IS signed (never silent).
@@ -185,19 +202,28 @@ export function useRequestsTableActions({ api, state: s, progress, hiddenStore, 
     const src = row.src;
     if (action === 'allow') {
       // A set: the same as the bar with this row alone, the lifetime of the "Allow for" dropdown (with the extension its window is the only confirmation).
-      if (src.kind === 'set') allowMany([row], lifetimeId, signsAtOnce());
-      else if (src.kind === 'held') s.setSelected(src.row);
-      else if (src.kind === 'refused') s.setSelectedRefused({ row: src.row, group: src.group });
+      if (src.kind === 'set') {
+        allowMany([row], lifetimeId, signsAtOnce());
+      } else if (src.kind === 'held') {
+        s.setSelected(src.row);
+      } else if (src.kind === 'refused') {
+        s.setSelectedRefused({ row: src.row, group: src.group });
+      }
     } else if (action === 'deny') {
       denyActions.deny([row]);
     } else if (action === 'dismiss') {
-      if (src.kind === 'refused') void dismissNoticeRow(src.row, src.group);
+      if (src.kind === 'refused') {
+        void dismissNoticeRow(src.row, src.group);
+      }
     }
   };
 
   const onBatchAction = (action: string, list: TableRow[], info?: { skipped: TableRow[]; optionId?: string }) => {
-    if (action === 'allow') allowMany(list, info?.optionId);
-    else if (action === 'deny') denyActions.deny(list);
+    if (action === 'allow') {
+      allowMany(list, info?.optionId);
+    } else if (action === 'deny') {
+      denyActions.deny(list);
+    }
   };
 
   return { extensionReady, say, refresh, leaveRow, allowed, doneRefused, alreadyAllowed, clearedFromBatch, onSetsDone, onSetsSigned, onAction, onBatchAction, ...denyActions };

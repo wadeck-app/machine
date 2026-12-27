@@ -48,8 +48,12 @@ async function waiting(): Promise<IntroductionCandidacy> {
   const deadline = Date.now() + 15_000;
   for (;;) {
     const answer = await daemonCall<{ ok: true; candidacies: IntroductionCandidacy[] }>(a, 'introductionCandidacies');
-    if (answer.ok && answer.candidacies[0] !== undefined) return answer.candidacies[0];
-    if (Date.now() > deadline) throw new Error('no candidacy');
+    if (answer.ok && answer.candidacies[0] !== undefined) {
+      return answer.candidacies[0];
+    }
+    if (Date.now() > deadline) {
+      throw new Error('no candidacy');
+    }
     await new Promise((r) => setTimeout(r, 20));
   }
 }

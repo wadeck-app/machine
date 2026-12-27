@@ -30,7 +30,9 @@ export function requestsSetsSeed(name: RequestsSetsSeedName, startedAtMs: number
   const state = requestsSeed('requests-two-peers', startedAtMs);
   const own = state.byMachine[MIDGARD2];
   const think = state.byMachine[THINKCENTRE];
-  if (own === undefined || think === undefined) throw new Error('the requests-two-peers seed lost its machines');
+  if (own === undefined || think === undefined) {
+    throw new Error('the requests-two-peers seed lost its machines');
+  }
   state.setsState = emptySetsState();
   switch (name) {
     case 'requests-set-waiting':

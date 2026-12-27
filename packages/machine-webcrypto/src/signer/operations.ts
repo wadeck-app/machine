@@ -156,24 +156,36 @@ const OPERATION_DOMAIN: Record<OperationKind, string> = {
 async function verifyInputs(m: DistributePageMessage, publicKey: string): Promise<MessageRefusal | undefined> {
   const unsigned = (field: string, what: string): MessageRefusal =>
     refuse('bad-signature', field, `${field}: ${what} is not signed by the admin key this extension is paired with (the pinned admin key): the page was given altered data, or this is another network. Nothing was signed; reload the page and check \`machine admin show\``);
-  if (!(await verifyBody(REGISTRATION_DOMAIN, m.subject as unknown as { body: Json; signature: string }, publicKey))) return unsigned('subject', `the registration of ${esc(m.subject.body.name)}`);
+  if (!(await verifyBody(REGISTRATION_DOMAIN, m.subject as unknown as { body: Json; signature: string }, publicKey))) {
+    return unsigned('subject', `the registration of ${esc(m.subject.body.name)}`);
+  }
   for (let i = 0; i < m.others.length; i++) {
     const o = m.others[i] as SignedRegistration;
-    if (!(await verifyBody(REGISTRATION_DOMAIN, o as unknown as { body: Json; signature: string }, publicKey))) return unsigned(`others[${i}]`, `the registration of ${esc(o.body.name)}`);
+    if (!(await verifyBody(REGISTRATION_DOMAIN, o as unknown as { body: Json; signature: string }, publicKey))) {
+      return unsigned(`others[${i}]`, `the registration of ${esc(o.body.name)}`);
+    }
   }
   if (m.noticeRecipients !== null && !(await verifyBody(NOTICE_RECIPIENTS_DOMAIN, m.noticeRecipients as unknown as { body: Json; signature: string }, publicKey))) {
     return unsigned('noticeRecipients', 'the list of notice recipients');
   }
-  if (m.aliases !== null && !(await verifyBody(ALIASES_DOMAIN, m.aliases as unknown as { body: Json; signature: string }, publicKey))) return unsigned('aliases', 'the list of aliases');
+  if (m.aliases !== null && !(await verifyBody(ALIASES_DOMAIN, m.aliases as unknown as { body: Json; signature: string }, publicKey))) {
+    return unsigned('aliases', 'the list of aliases');
+  }
   return undefined;
 }
 
 function checkMembers(m: DistributePageMessage): MessageRefusal | undefined {
-  if (m.subject.body.uuid === m.adminUuid) return refuse('bad-body', 'subject', 'subject: the new machine is the admin machine itself: it has no other machine to be told about. Nothing was signed');
+  if (m.subject.body.uuid === m.adminUuid) {
+    return refuse('bad-body', 'subject', 'subject: the new machine is the admin machine itself: it has no other machine to be told about. Nothing was signed');
+  }
   for (let i = 0; i < m.others.length; i++) {
     const o = m.others[i] as SignedRegistration;
-    if (o.body.uuid === m.subject.body.uuid) return refuse('bad-body', `others[${i}]`, `others[${i}]: the machine to tell about is listed among the other machines: reload the page and try again`);
-    if (o.body.uuid === m.adminUuid) return refuse('bad-body', `others[${i}]`, `others[${i}]: the admin machine learns the new machine from the import, not from a document: reload the page and try again`);
+    if (o.body.uuid === m.subject.body.uuid) {
+      return refuse('bad-body', `others[${i}]`, `others[${i}]: the machine to tell about is listed among the other machines: reload the page and try again`);
+    }
+    if (o.body.uuid === m.adminUuid) {
+      return refuse('bad-body', `others[${i}]`, `others[${i}]: the admin machine learns the new machine from the import, not from a document: reload the page and try again`);
+    }
   }
   return undefined;
 }
@@ -184,7 +196,9 @@ function checkMembers(m: DistributePageMessage): MessageRefusal | undefined {
  */
 export async function prepareOperation(message: ApproveCandidacyPageMessage | DistributePageMessage, options: OperationOptions): Promise<{ ok: true; prepared: PreparedOperation } | MessageRefusal> {
   const parsed = parsePageMessage(message);
-  if (!parsed.ok) return parsed;
+  if (!parsed.ok) {
+    return parsed;
+  }
   const m = parsed.message;
   if (m.type !== 'approve-candidacy' && m.type !== 'distribute') {
     return refuse('unknown-type', 'type', `prepareOperation needs an "approve-candidacy" or "distribute" message (got "${m.type}")`);
@@ -201,9 +215,13 @@ export async function prepareOperation(message: ApproveCandidacyPageMessage | Di
     return { ok: true, prepared: { domain: m.type, message: m, canonical, digest, summary, pageLabel: label ?? null, decision: decide(summary), now: options.now, finalCode: code } };
   }
   const members = checkMembers(m);
-  if (members !== undefined) return members;
+  if (members !== undefined) {
+    return members;
+  }
   const unsigned = await verifyInputs(m, options.adminPublicKey);
-  if (unsigned !== undefined) return unsigned;
+  if (unsigned !== undefined) {
+    return unsigned;
+  }
   const summary = summarizeDistribution(m, options.now);
   return { ok: true, prepared: { domain: m.type, message: m, canonical, digest, summary, pageLabel: label ?? null, decision: decide(summary), now: options.now } };
 }

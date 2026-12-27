@@ -67,66 +67,108 @@ function header(type: TypeName): Buffer {
 
 function ipv4Bytes(address: string): Buffer {
   const parts = address.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) throw new Error(`discovery carries IPv4 addresses only, got ${JSON.stringify(address)}`);
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    throw new Error(`discovery carries IPv4 addresses only, got ${JSON.stringify(address)}`);
+  }
   return Buffer.from(parts);
 }
 
 export function encodeScan(nonce: Buffer): Buffer {
-  if (nonce.length !== 8) throw new Error('a discovery nonce is 8 bytes');
+  if (nonce.length !== 8) {
+    throw new Error('a discovery nonce is 8 bytes');
+  }
   return Buffer.concat([header('scan'), nonce, Buffer.alloc(SCAN_BYTES - HEADER_BYTES - 8)]);
 }
 
 export function encodeScanAnswer(a: { nonce: Buffer; port: number; keyIdPrefix: string; name: string }): Buffer {
-  if (a.nonce.length !== 8) throw new Error('a discovery nonce is 8 bytes');
-  if (!KEY_PREFIX.test(a.keyIdPrefix)) throw new Error(`the key id prefix must be 16 lowercase hexadecimal characters, got ${JSON.stringify(a.keyIdPrefix)}`);
+  if (a.nonce.length !== 8) {
+    throw new Error('a discovery nonce is 8 bytes');
+  }
+  if (!KEY_PREFIX.test(a.keyIdPrefix)) {
+    throw new Error(`the key id prefix must be 16 lowercase hexadecimal characters, got ${JSON.stringify(a.keyIdPrefix)}`);
+  }
   const problem = machineNameProblem(a.name);
-  if (problem !== undefined) throw new Error(`cannot announce the machine name ${JSON.stringify(a.name)}: ${problem}`);
+  if (problem !== undefined) {
+    throw new Error(`cannot announce the machine name ${JSON.stringify(a.name)}: ${problem}`);
+  }
   const port = Buffer.alloc(2);
   port.writeUInt16BE(a.port);
   return Buffer.concat([header('scan-answer'), a.nonce, port, Buffer.from(a.keyIdPrefix, 'hex'), Buffer.from([a.name.length]), Buffer.from(a.name, 'ascii')]);
 }
 
 export function encodeDatagram(d: Datagram): Buffer {
-  if (d.type === 'scan') return encodeScan(d.nonce);
-  if (d.type === 'scan-answer') return encodeScanAnswer(d);
+  if (d.type === 'scan') {
+    return encodeScan(d.nonce);
+  }
+  if (d.type === 'scan-answer') {
+    return encodeScanAnswer(d);
+  }
   const window = Buffer.alloc(4);
   window.writeUInt32BE(d.window);
   const port = Buffer.alloc(2);
   port.writeUInt16BE(d.port);
-  if (d.tags.length !== TAG_SLOTS || d.tags.some((t) => t.length !== TAG_BYTES)) throw new Error(`an announce or query holds exactly ${TAG_SLOTS} tags of ${TAG_BYTES} bytes`);
+  if (d.tags.length !== TAG_SLOTS || d.tags.some((t) => t.length !== TAG_BYTES)) {
+    throw new Error(`an announce or query holds exactly ${TAG_SLOTS} tags of ${TAG_BYTES} bytes`);
+  }
   return Buffer.concat([header(d.type), window, d.nonce, Buffer.from([4]), ipv4Bytes(d.address), port, ...d.tags]);
 }
 
 export function decodeDatagram(buf: Buffer): Decoded {
-  if (buf.length > MAX_DATAGRAM_BYTES) return { ok: false, problem: `datagram of ${buf.length} bytes, the limit is ${MAX_DATAGRAM_BYTES}` };
-  if (buf.length < HEADER_BYTES) return { ok: false, problem: 'datagram shorter than its header' };
-  if (!buf.subarray(0, 4).equals(MAGIC)) return { ok: false, problem: 'bad magic' };
-  if (buf[4] !== VERSION) return { ok: false, problem: `unsupported version ${buf[4]}` };
+  if (buf.length > MAX_DATAGRAM_BYTES) {
+    return { ok: false, problem: `datagram of ${buf.length} bytes, the limit is ${MAX_DATAGRAM_BYTES}` };
+  }
+  if (buf.length < HEADER_BYTES) {
+    return { ok: false, problem: 'datagram shorter than its header' };
+  }
+  if (!buf.subarray(0, 4).equals(MAGIC)) {
+    return { ok: false, problem: 'bad magic' };
+  }
+  if (buf[4] !== VERSION) {
+    return { ok: false, problem: `unsupported version ${buf[4]}` };
+  }
   const type = NAME_OF_TYPE.get(buf[5] as number);
-  if (type === undefined) return { ok: false, problem: `unknown type ${buf[5]}` };
+  if (type === undefined) {
+    return { ok: false, problem: `unknown type ${buf[5]}` };
+  }
   if (type === 'scan') {
-    if (buf.length !== SCAN_BYTES) return { ok: false, problem: `a scan is exactly ${SCAN_BYTES} bytes, got ${buf.length}` };
-    if (!buf.subarray(HEADER_BYTES + 8).every((b) => b === 0)) return { ok: false, problem: 'the padding of a scan is not zero' };
+    if (buf.length !== SCAN_BYTES) {
+      return { ok: false, problem: `a scan is exactly ${SCAN_BYTES} bytes, got ${buf.length}` };
+    }
+    if (!buf.subarray(HEADER_BYTES + 8).every((b) => b === 0)) {
+      return { ok: false, problem: 'the padding of a scan is not zero' };
+    }
     return { ok: true, datagram: { type, nonce: Buffer.from(buf.subarray(HEADER_BYTES, HEADER_BYTES + 8)) } };
   }
   if (type === 'scan-answer') {
     const fixed = HEADER_BYTES + 8 + 2 + 8 + 1;
-    if (buf.length < fixed) return { ok: false, problem: 'a scan answer is truncated' };
+    if (buf.length < fixed) {
+      return { ok: false, problem: 'a scan answer is truncated' };
+    }
     const nameLength = buf[fixed - 1] as number;
-    if (nameLength < 1 || nameLength > MAX_NAME_BYTES || buf.length !== fixed + nameLength) return { ok: false, problem: 'a scan answer has a wrong name length' };
+    if (nameLength < 1 || nameLength > MAX_NAME_BYTES || buf.length !== fixed + nameLength) {
+      return { ok: false, problem: 'a scan answer has a wrong name length' };
+    }
     // Every byte must be ASCII: a 7-bit decode would silently mask 0xE4 to 'd'.
-    if (buf.subarray(fixed).some((b) => b >= 0x80)) return { ok: false, problem: 'a scan answer holds a name with a non-ASCII byte' };
+    if (buf.subarray(fixed).some((b) => b >= 0x80)) {
+      return { ok: false, problem: 'a scan answer holds a name with a non-ASCII byte' };
+    }
     const name = buf.subarray(fixed).toString('latin1');
-    if (machineNameProblem(name) !== undefined) return { ok: false, problem: 'a scan answer holds an invalid machine name' };
+    if (machineNameProblem(name) !== undefined) {
+      return { ok: false, problem: 'a scan answer holds an invalid machine name' };
+    }
     return {
       ok: true,
       datagram: { type, nonce: Buffer.from(buf.subarray(HEADER_BYTES, HEADER_BYTES + 8)), port: buf.readUInt16BE(HEADER_BYTES + 8), keyIdPrefix: buf.subarray(HEADER_BYTES + 10, HEADER_BYTES + 18).toString('hex'), name },
     };
   }
   const size = HEADER_BYTES + 4 + 8 + 1 + 4 + 2 + TAG_SLOTS * TAG_BYTES;
-  if (buf.length !== size) return { ok: false, problem: `an announce or query is exactly ${size} bytes, got ${buf.length}` };
+  if (buf.length !== size) {
+    return { ok: false, problem: `an announce or query is exactly ${size} bytes, got ${buf.length}` };
+  }
   const at = HEADER_BYTES + 4 + 8;
-  if (buf[at] !== 4) return { ok: false, problem: `unsupported address family ${buf[at]}` };
+  if (buf[at] !== 4) {
+    return { ok: false, problem: `unsupported address family ${buf[at]}` };
+  }
   const address = [...buf.subarray(at + 1, at + 5)].join('.');
   const tags = Array.from({ length: TAG_SLOTS }, (_, i) => Buffer.from(buf.subarray(at + 7 + i * TAG_BYTES, at + 7 + (i + 1) * TAG_BYTES)));
   return { ok: true, datagram: { type, window: buf.readUInt32BE(HEADER_BYTES), nonce: Buffer.from(buf.subarray(HEADER_BYTES + 4, at)), address, port: buf.readUInt16BE(at + 5), tags } };
@@ -193,10 +235,16 @@ const onLink = (source: string, subnets: readonly Subnet[]): boolean => {
   return subnets.some((n) => {
     const mask = toInt(n.netmask);
     const own = toInt(n.address);
-    if (((s ^ own) & mask) >>> 0 !== 0) return false;
-    if (s === own) return false;
+    if (((s ^ own) & mask) >>> 0 !== 0) {
+      return false;
+    }
+    if (s === own) {
+      return false;
+    }
     const hostBits = ~mask >>> 0;
-    if (hostBits <= 1) return true;
+    if (hostBits <= 1) {
+      return true;
+    }
     return s !== ((own & mask) >>> 0) && s !== (((own & mask) | hostBits) >>> 0);
   });
 };
@@ -256,7 +304,9 @@ class Bucket {
   take(now: number): boolean {
     this.tokens = Math.min(this.perSecond, this.tokens + ((now - this.at) / 1000) * this.perSecond);
     this.at = now;
-    if (this.tokens < 1) return false;
+    if (this.tokens < 1) {
+      return false;
+    }
     this.tokens -= 1;
     return true;
   }
@@ -285,33 +335,57 @@ export function createDiscoveryReceiver(options: DiscoveryReceiverOptions): Disc
     handle(buf, source) {
       const now = options.now();
       // Cheapest checks first, and nothing spends a rate token before it passed them: an off-link or malformed flood must not drain the buckets of real peers.
-      if (buf.length > MAX_DATAGRAM_BYTES) return drop(`datagram of ${buf.length} bytes`);
-      if (!onLink(source, options.localSubnets())) return drop(`source ${source} is not on-link (not inside a subnet of an active interface)`);
-      if (buf.length < HEADER_BYTES || !buf.subarray(0, 4).equals(MAGIC)) return drop('bad magic or too short');
+      if (buf.length > MAX_DATAGRAM_BYTES) {
+        return drop(`datagram of ${buf.length} bytes`);
+      }
+      if (!onLink(source, options.localSubnets())) {
+        return drop(`source ${source} is not on-link (not inside a subnet of an active interface)`);
+      }
+      if (buf.length < HEADER_BYTES || !buf.subarray(0, 4).equals(MAGIC)) {
+        return drop('bad magic or too short');
+      }
       // The per-source bucket first (N4): a source that floods is stopped by its own bucket and spends nothing of the global one, which real announces share.
       let bucket = perSource.get(source);
       if (bucket === undefined) {
         bucket = new Bucket(SOURCE_PER_SECOND, now);
         remember(perSource, source, bucket);
       }
-      if (!bucket.take(now)) return drop(`rate limit (source ${source})`);
-      if (!global.take(now)) return drop('rate limit (all sources)');
+      if (!bucket.take(now)) {
+        return drop(`rate limit (source ${source})`);
+      }
+      if (!global.take(now)) {
+        return drop('rate limit (all sources)');
+      }
       const decoded = decodeDatagram(buf);
-      if (!decoded.ok) return drop(decoded.problem);
+      if (!decoded.ok) {
+        return drop(decoded.problem);
+      }
       const d = decoded.datagram;
-      if (d.type === 'scan-answer') return drop('a scan answer is for the CLI scan, not for a daemon');
+      if (d.type === 'scan-answer') {
+        return drop('a scan answer is for the CLI scan, not for a daemon');
+      }
       if (d.type === 'scan') {
         const info = options.scanAnswer();
-        if (info === undefined) return drop('discovery is not active');
-        if (!onLink(source, options.scanSubnets())) return drop(`scan from ${source}: the join scan is answered only while an introduction window is open and only on a private network of this machine`);
+        if (info === undefined) {
+          return drop('discovery is not active');
+        }
+        if (!onLink(source, options.scanSubnets())) {
+          return drop(`scan from ${source}: the join scan is answered only while an introduction window is open and only on a private network of this machine`);
+        }
         const last = lastScanAnswer.get(source);
-        if (last !== undefined && now - last < SCAN_ANSWER_GAP_MS) return drop(`scan from ${source} answered less than 2 s ago`);
+        if (last !== undefined && now - last < SCAN_ANSWER_GAP_MS) {
+          return drop(`scan from ${source} answered less than 2 s ago`);
+        }
         remember(lastScanAnswer, source, now);
         return { kind: 'reply', to: source, payload: encodeScanAnswer({ nonce: d.nonce, ...info }) };
       }
-      if (d.address !== source) return drop(`the address in the datagram (${d.address}) is not its source (${source})`);
+      if (d.address !== source) {
+        return drop(`the address in the datagram (${d.address}) is not its source (${source})`);
+      }
       const nonceKey = d.nonce.toString('hex');
-      if (seen.has(nonceKey)) return drop('replay: nonce already seen');
+      if (seen.has(nonceKey)) {
+        return drop('replay: nonce already seen');
+      }
       const mine = options.selfUuid;
       let sender: DiscoveryPeer | undefined;
       for (const peer of options.peers()) {
@@ -321,14 +395,22 @@ export function createDiscoveryReceiver(options: DiscoveryReceiverOptions): Disc
           break;
         }
       }
-      if (sender === undefined) return drop('no tag verifies for a trusted peer');
+      if (sender === undefined) {
+        return drop('no tag verifies for a trusted peer');
+      }
       const minutes = d.window - windowOf(now);
-      if (Math.abs(minutes) > 1) return { kind: 'skew', peerUuid: sender.uuid, minutes };
+      if (Math.abs(minutes) > 1) {
+        return { kind: 'skew', peerUuid: sender.uuid, minutes };
+      }
       seen.add(nonceKey);
-      if (seen.size > NONCE_CACHE) seen.delete(seen.values().next().value as string);
+      if (seen.size > NONCE_CACHE) {
+        seen.delete(seen.values().next().value as string);
+      }
       if (d.type === 'query') {
         const last = lastQueryAnswer.get(source);
-        if (last !== undefined && now - last < QUERY_ANSWER_GAP_MS) return drop(`query from ${source} answered less than 10 s ago`);
+        if (last !== undefined && now - last < QUERY_ANSWER_GAP_MS) {
+          return drop(`query from ${source} answered less than 10 s ago`);
+        }
         remember(lastQueryAnswer, source, now);
         return { kind: 'answer-query', peerUuid: sender.uuid, to: source, host: d.address, port: d.port };
       }
@@ -351,7 +433,9 @@ export class HintTable {
 
   record(peerUuid: string, host: string, port: number, nowMs: number): void {
     const problem = destinationProblem(host);
-    if (problem !== undefined) throw new Error(`refused a discovered address: ${problem}`);
+    if (problem !== undefined) {
+      throw new Error(`refused a discovered address: ${problem}`);
+    }
     const kept = (this.byPeer.get(peerUuid) ?? []).filter((h) => !(h.host === host && h.port === port));
     kept.unshift({ host, port, seenAt: nowMs });
     this.byPeer.set(peerUuid, kept.slice(0, HINTS_PER_PEER));
@@ -372,7 +456,9 @@ export class HintTable {
 
 /** The ONE short form of a key id shown to a person, by the `join` list and by `admin invite`: 8 hex characters, uppercase, two groups of 4. Information only, never typed. */
 export function formatKeyFingerprint(keyId: string): string {
-  if (!/^[0-9a-fA-F]{8,}$/.test(keyId)) throw new Error(`a key fingerprint needs at least 8 hexadecimal characters, got ${JSON.stringify(keyId.slice(0, 20))}`);
+  if (!/^[0-9a-fA-F]{8,}$/.test(keyId)) {
+    throw new Error(`a key fingerprint needs at least 8 hexadecimal characters, got ${JSON.stringify(keyId.slice(0, 20))}`);
+  }
   const head = keyId.slice(0, 8).toUpperCase();
   return `${head.slice(0, 4)}-${head.slice(4)}`;
 }
@@ -383,7 +469,9 @@ export function formatKeyFingerprint(keyId: string): string {
  * 128 bits needs no argument at all, and 8 groups of 4 is as long as a person is willing to compare. Anything that is not exactly the 32 hex characters of a key id is refused.
  */
 export function formatFullKeyFingerprint(keyId: string): string {
-  if (!/^[0-9a-fA-F]{32}$/.test(keyId)) throw new Error(`a full key fingerprint needs the 32 hexadecimal characters of a key id, got ${JSON.stringify(keyId.slice(0, 40))}`);
+  if (!/^[0-9a-fA-F]{32}$/.test(keyId)) {
+    throw new Error(`a full key fingerprint needs the 32 hexadecimal characters of a key id, got ${JSON.stringify(keyId.slice(0, 40))}`);
+  }
   return keyId.toUpperCase().match(/.{4}/g)!.join('-');
 }
 
@@ -408,17 +496,25 @@ export function collectCandidates(nonce: Buffer, answers: { from: string; answer
   const valid: { from: string; answer: ScanAnswerDatagram; key: string }[] = [];
   const seenKeys = new Set<string>();
   for (const { from, answer } of answers) {
-    if (!answer.nonce.equals(nonce) || !isUsableScanSource(from, localSubnets)) continue;
+    if (!answer.nonce.equals(nonce) || !isUsableScanSource(from, localSubnets)) {
+      continue;
+    }
     const key = `${from}:${answer.port}`;
-    if (seenKeys.has(key)) continue;
+    if (seenKeys.has(key)) {
+      continue;
+    }
     seenKeys.add(key);
     valid.push({ from, answer, key });
   }
   const perSource = new Map<string, number>();
   for (const pass of [0, 1]) {
     for (const { from, answer, key } of valid) {
-      if (byAddress.has(key) || (perSource.get(from) ?? 0) !== pass) continue;
-      if (byAddress.size >= MAX_CANDIDATES) continue;
+      if (byAddress.has(key) || (perSource.get(from) ?? 0) !== pass) {
+        continue;
+      }
+      if (byAddress.size >= MAX_CANDIDATES) {
+        continue;
+      }
       perSource.set(from, pass + 1);
       byAddress.set(key, { name: answer.name, host: from, port: answer.port, fingerprint: formatKeyFingerprint(answer.keyIdPrefix) });
     }
@@ -471,7 +567,9 @@ export function planInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Platfo
   const plan: InterfacePlan = { active: [], skipped: [] };
   for (const [name, infos] of Object.entries(o.interfaces)) {
     for (const info of infos ?? []) {
-      if (info.internal || (info.family !== 'IPv4' && info.family !== 4)) continue;
+      if (info.internal || (info.family !== 'IPv4' && info.family !== 4)) {
+        continue;
+      }
       const skip = (reason: string): void => void plan.skipped.push({ name, address: info.address, netmask: info.netmask, reason });
       if (o.mode === 'off') {
         skip('discovery is off (machine discovery enable turns it on)');
@@ -498,17 +596,25 @@ export function planInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Platfo
         skip('category: not detectable on this OS; active only while an introduction window is open or after machine discovery enable');
         continue;
       }
-      if (o.categories.kind === 'unknown') skip(`category unknown: ${o.categories.cause}`);
-      else if (o.categories.kind === 'undetectable') skip('category unknown: not detectable');
-      else {
+      if (o.categories.kind === 'unknown') {
+        skip(`category unknown: ${o.categories.cause}`);
+      } else if (o.categories.kind === 'undetectable') {
+        skip('category unknown: not detectable');
+      } else {
         const category = o.categories.byAlias.get(name);
-        if (category === undefined) skip('category unknown: no profile for this interface');
-        else if (category === 1 || category === 2) activate();
-        else skip(`category ${category === 0 ? 'Public' : category}: set the network to Private in the Windows settings, or run machine discovery enable`);
+        if (category === undefined) {
+          skip('category unknown: no profile for this interface');
+        } else if (category === 1 || category === 2) {
+          activate();
+        } else {
+          skip(`category ${category === 0 ? 'Public' : category}: set the network to Private in the Windows settings, or run machine discovery enable`);
+        }
       }
     }
   }
-  if (o.mode !== 'off') refuseOverlaps(plan);
+  if (o.mode !== 'off') {
+    refuseOverlaps(plan);
+  }
   return plan;
 }
 
@@ -522,26 +628,42 @@ const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
  */
 export function planScanInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Platform; interfaces: NetworkInterfacesShape; categories: CategoryRead; windowOpen: boolean }): InterfacePlan {
   const plan: InterfacePlan = { active: [], skipped: [] };
-  if (o.mode === 'off' || !o.windowOpen) return plan;
+  if (o.mode === 'off' || !o.windowOpen) {
+    return plan;
+  }
   const via = ': on the new machine use `machine join --via <address>`';
   for (const [name, infos] of Object.entries(o.interfaces)) {
     for (const info of infos ?? []) {
-      if (info.internal || (info.family !== 'IPv4' && info.family !== 4)) continue;
+      if (info.internal || (info.family !== 'IPv4' && info.family !== 4)) {
+        continue;
+      }
       const skip = (reason: string, quiet = false): void => void plan.skipped.push({ name, address: info.address, netmask: info.netmask, reason, ...(quiet ? { quiet: true } : {}) });
-      if (info.address.startsWith('169.254.')) skip('link-local address (no network)', true);
-      else if (VIRTUAL_NAME.test(name)) skip('virtual or VPN adapter (decided by the interface name)', true);
-      else if (info.mac !== undefined && VIRTUAL_MAC.test(info.mac)) skip('virtual adapter (decided by its MAC prefix: Hyper-V, VMware, VirtualBox or Docker)', true);
-      else if (o.platform === 'win32') {
-        if (o.categories.kind === 'unknown') skip(`category unknown: ${o.categories.cause}${via}`);
-        else if (o.categories.kind === 'undetectable') skip(`category unknown: not detectable${via}`);
-        else {
+      if (info.address.startsWith('169.254.')) {
+        skip('link-local address (no network)', true);
+      } else if (VIRTUAL_NAME.test(name)) {
+        skip('virtual or VPN adapter (decided by the interface name)', true);
+      } else if (info.mac !== undefined && VIRTUAL_MAC.test(info.mac)) {
+        skip('virtual adapter (decided by its MAC prefix: Hyper-V, VMware, VirtualBox or Docker)', true);
+      } else if (o.platform === 'win32') {
+        if (o.categories.kind === 'unknown') {
+          skip(`category unknown: ${o.categories.cause}${via}`);
+        } else if (o.categories.kind === 'undetectable') {
+          skip(`category unknown: not detectable${via}`);
+        } else {
           const category = o.categories.byAlias.get(name);
-          if (category === undefined) skip(`category unknown: no profile for this interface${via}`);
-          else if (category === 1 || category === 2) plan.active.push({ name, address: info.address, netmask: info.netmask });
-          else skip(`category ${category === 0 ? 'Public' : category}: the join scan is never answered there${via}`);
+          if (category === undefined) {
+            skip(`category unknown: no profile for this interface${via}`);
+          } else if (category === 1 || category === 2) {
+            plan.active.push({ name, address: info.address, netmask: info.netmask });
+          } else {
+            skip(`category ${category === 0 ? 'Public' : category}: the join scan is never answered there${via}`);
+          }
         }
-      } else if (PRIVATE_V4.test(info.address)) plan.active.push({ name, address: info.address, netmask: info.netmask });
-      else skip(`not a private address (RFC 1918): the category of this network cannot be read on this OS, so the join scan is not answered there${via}`);
+      } else if (PRIVATE_V4.test(info.address)) {
+        plan.active.push({ name, address: info.address, netmask: info.netmask });
+      } else {
+        skip(`not a private address (RFC 1918): the category of this network cannot be read on this OS, so the join scan is not answered there${via}`);
+      }
     }
   }
   refuseOverlaps(plan);
@@ -551,7 +673,9 @@ export function planScanInterfaces(o: { mode: DiscoveryMode; platform: NodeJS.Pl
 /** What `machine admin invite` says when a real network of this machine is not scanned: which one, and what to do instead. Undefined: nothing worth saying. */
 export function scanPublicNote(plan: InterfacePlan): string | undefined {
   const named = plan.skipped.filter((k) => k.quiet !== true);
-  if (named.length === 0) return undefined;
+  if (named.length === 0) {
+    return undefined;
+  }
   return `public network: this machine does not answer the join scan on ${named.map((k) => `${k.name} (${k.address}: ${k.reason.startsWith('its subnet') ? 'its subnet overlaps a network that is not scanned' : k.reason.replace(/: on the new machine use .*$/, '')})`).join('; ')}: on the new machine run \`machine join --via <address>\` with the address printed here`;
 }
 
@@ -585,7 +709,9 @@ function refuseOverlaps(plan: InterfacePlan): void {
 /** The JSON of `Get-NetConnectionProfile | Select InterfaceAlias,NetworkCategory | ConvertTo-Json -Compress`: one object, an array, or nothing. Loud on anything else. */
 export function parseConnectionProfiles(text: string): Map<string, number> {
   const out = new Map<string, number>();
-  if (text.trim() === '') return out;
+  if (text.trim() === '') {
+    return out;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -594,8 +720,12 @@ export function parseConnectionProfiles(text: string): Map<string, number> {
   }
   for (const item of Array.isArray(parsed) ? parsed : [parsed]) {
     const record = item as { InterfaceAlias?: unknown; NetworkCategory?: unknown } | null;
-    if (typeof record?.InterfaceAlias !== 'string') throw new Error('Get-NetConnectionProfile: an entry has no string InterfaceAlias');
-    if (typeof record.NetworkCategory !== 'number') throw new Error(`Get-NetConnectionProfile: ${JSON.stringify(record.InterfaceAlias)} has no numeric NetworkCategory`);
+    if (typeof record?.InterfaceAlias !== 'string') {
+      throw new Error('Get-NetConnectionProfile: an entry has no string InterfaceAlias');
+    }
+    if (typeof record.NetworkCategory !== 'number') {
+      throw new Error(`Get-NetConnectionProfile: ${JSON.stringify(record.InterfaceAlias)} has no numeric NetworkCategory`);
+    }
     out.set(record.InterfaceAlias, record.NetworkCategory);
   }
   return out;
@@ -619,20 +749,29 @@ export interface DiscoveryStatusInput {
 
 /** One line, the same words in `machine status`, `--json` and the daemon log. */
 export function discoveryStatusLine(s: DiscoveryStatusInput): string {
-  if (s.mode === 'off') return 'discovery: off (enable it: machine discovery enable)';
+  if (s.mode === 'off') {
+    return 'discovery: off (enable it: machine discovery enable)';
+  }
   if (s.active.length === 0) {
     const why = s.platform === 'win32' ? `no Private or Domain network${s.skipped.length > 0 ? `: ${s.skipped.map((k) => `${k.name} ${k.reason}`).join('; ')}` : ''}` : 'only while an introduction window is open';
     return `discovery: ${s.mode}, nothing active (${why}; machine discovery enable to force it)`;
   }
-  if (s.bindError !== undefined) return `discovery: ACTIVE BUT NOT LISTENING: ${s.bindError} (free UDP port ${s.port}, or run machine discovery disable)`;
+  if (s.bindError !== undefined) {
+    return `discovery: ACTIVE BUT NOT LISTENING: ${s.bindError} (free UDP port ${s.port}, or run machine discovery disable)`;
+  }
   const where = s.active.map((a) => `${a.address} (${a.name})`).join(', ');
   let line = `discovery: ${s.mode}, UDP ${s.port} on ${where}`;
-  if (s.peers === 0) line += '; no peer enrolled yet';
-  else if (s.heard === 0) {
+  if (s.peers === 0) {
+    line += '; no peer enrolled yet';
+  } else if (s.heard === 0) {
     line += `; nobody heard in 10 min (cannot tell nobody announces from a firewall dropping inbound UDP ${s.port} or Wi-Fi client isolation)`;
     for (const name of s.reachableButSilent) line += `; ${name}: reachable by TCP but silent on discovery: inactive on that machine, or UDP ${s.port} blocked on one side`;
-  } else line += `; heard ${s.heard} of ${s.peers} peers in the last 10 min`;
-  if (s.windowOpen) line += '; introduction window open: every interface is active until it closes';
+  } else {
+    line += `; heard ${s.heard} of ${s.peers} peers in the last 10 min`;
+  }
+  if (s.windowOpen) {
+    line += '; introduction window open: every interface is active until it closes';
+  }
   return line;
 }
 

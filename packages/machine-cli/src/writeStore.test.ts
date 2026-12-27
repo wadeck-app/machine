@@ -44,7 +44,9 @@ const codec: WriteCodec<W> = {
     if (typeof r !== 'object' || r === null || typeof r.key !== 'string' || (r.kind !== 'put' && r.kind !== 'remove') || !Number.isSafeInteger(r.at) || typeof r.wid !== 'string') {
       throw new Error('not a write');
     }
-    if (r.wid === 'forged') throw new Error('signature does not verify');
+    if (r.wid === 'forged') {
+      throw new Error('signature does not verify');
+    }
     return raw as W;
   },
 };
@@ -77,12 +79,16 @@ function setup(options: { dir?: string; platform?: 'posix' | 'win32'; caps?: Wri
 }
 
 const committed = (r: ReturnType<typeof commitWrites>) => {
-  if (r.status !== 'committed') throw new Error(`expected committed, got ${JSON.stringify(r)}`);
+  if (r.status !== 'committed') {
+    throw new Error(`expected committed, got ${JSON.stringify(r)}`);
+  }
   return r;
 };
 const stateOf = (ctx: WriteStoreCtx<W>) => {
   const line = readWriteStore(ctx);
-  if (line.kind === 'refused') throw new Error(`expected a readable store, got ${line.code}: ${line.message}`);
+  if (line.kind === 'refused') {
+    throw new Error(`expected a readable store, got ${line.code}: ${line.message}`);
+  }
   return line;
 };
 
@@ -241,7 +247,9 @@ describe('unverifiable store: refuse everything, loudly', () => {
       seed(s);
       const line = readWriteStore(s.mk(NOW));
       expect(line).toMatchObject({ kind: 'refused', code: 'store-damaged' });
-      if (line.kind !== 'refused') return;
+      if (line.kind !== 'refused') {
+        return;
+      }
       expect(line.message).toMatch(message);
       expect(line.message).toContain('/cfg/write-store.');
       expect(line.message).toMatch(/every command is refused/);
@@ -265,7 +273,9 @@ describe('unverifiable store: refuse everything, loudly', () => {
     s.fs.seed(s.path(writeGenerationName(1)), `{"schema":1,"gen":1,"maxAt":0,"writes":[],"pad":"${'x'.repeat(300)}"}`);
     const line = readWriteStore(s.mk(NOW));
     expect(line).toMatchObject({ kind: 'refused', code: 'store-damaged' });
-    if (line.kind === 'refused') expect(line.message).toMatch(/above the 200 byte limit/);
+    if (line.kind === 'refused') {
+      expect(line.message).toMatch(/above the 200 byte limit/);
+    }
   });
 
   it('a corrupt mirror is a warning on read (the store alone is the floor) and a loud non-fatal warning on commit', () => {
@@ -284,7 +294,9 @@ describe('unverifiable store: refuse everything, loudly', () => {
     s.fs.fail('list', 'EIO', { times: 1 });
     const line = readWriteStore(s.mk(NOW));
     expect(line).toMatchObject({ kind: 'refused', code: 'store-io' });
-    if (line.kind === 'refused') expect(line.message).toContain('/cfg');
+    if (line.kind === 'refused') {
+      expect(line.message).toContain('/cfg');
+    }
   });
 });
 
@@ -295,7 +307,9 @@ describe('byte cap', () => {
     const before = s.gens();
     const r = commitWrites(s.mk(NOW), [put('b', NOW, 'w1', 'y'.repeat(400))]);
     expect(r).toMatchObject({ status: 'refused', code: 'store-full' });
-    if (r.status !== 'refused') return;
+    if (r.status !== 'refused') {
+      return;
+    }
     expect(r.message).toMatch(/limit 400/);
     expect(r.message).toContain('/cfg');
     expect(r.message).toMatch(/ask the admin|wait/);
@@ -346,7 +360,9 @@ describe('key cap', () => {
     committed(commitWrites(s.mk(NOW), [put('a', 1), put('b', 1), put('c', 1)]));
     const r = commitWrites(s.mk(NOW), [put('d', 2)]);
     expect(r).toMatchObject({ status: 'refused', code: 'store-full' });
-    if (r.status === 'refused') expect(r.message).toMatch(/number of keys 4 \(limit 3, now 3\)/);
+    if (r.status === 'refused') {
+      expect(r.message).toMatch(/number of keys 4 \(limit 3, now 3\)/);
+    }
     committed(commitWrites(s.mk(NOW), [put('a', 2)]));
     committed(commitWrites(s.mk(NOW), [remove('b', 2)]));
     expect(stateOf(s.mk(NOW)).keys).toBe(3);
@@ -463,7 +479,9 @@ describe('rollback and restore: what is detected and what is not', () => {
     s.fs.seed(s.path(WRITE_STORE_MIRROR_NAME), JSON.stringify({ v: 1, gen: 1, maxAt: 500 }));
     const line = readWriteStore(s.mk(NOW));
     expect(line).toMatchObject({ kind: 'refused', code: 'store-rolled-back' });
-    if (line.kind === 'refused') expect(line.message).toMatch(/older copy was restored/);
+    if (line.kind === 'refused') {
+      expect(line.message).toMatch(/older copy was restored/);
+    }
   });
 
   it('detects content edited in place under the same generation (digest of the mirror)', () => {
@@ -473,7 +491,9 @@ describe('rollback and restore: what is detected and what is not', () => {
     s.fs.seed(s.path(writeGenerationName(1)), `${JSON.stringify({ schema: 1, gen: 1, maxAt: 100, writes: [] })}\n`);
     const line = readWriteStore(s.mk(NOW));
     expect(line).toMatchObject({ kind: 'refused', code: 'store-damaged' });
-    if (line.kind === 'refused') expect(line.message).toMatch(/differs from what this machine committed/);
+    if (line.kind === 'refused') {
+      expect(line.message).toMatch(/differs from what this machine committed/);
+    }
   });
 
   it('CANNOT detect a restore of the store AND the mirror together (one backup of the folder): documented limit', () => {
@@ -598,7 +618,9 @@ describe('Windows paths', () => {
     s.fs.seed(`${dir}/${writeGenerationName(2)}`, '{oops');
     const line = readWriteStore(s.mk(NOW));
     expect(line).toMatchObject({ kind: 'refused', code: 'store-damaged' });
-    if (line.kind === 'refused') expect(line.message).toContain(`${dir}/${writeGenerationName(2)}`);
+    if (line.kind === 'refused') {
+      expect(line.message).toContain(`${dir}/${writeGenerationName(2)}`);
+    }
   });
 
   it('on the REAL file system (hard links, atomic rename, backslash paths on Windows) a commit, a reload and a collection work', () => {

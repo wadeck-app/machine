@@ -30,8 +30,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(async () => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
   removeTempDir(configDir);
 });
@@ -44,7 +47,9 @@ function routes(): Map<string, Registered> {
 
 async function call(key: string, req: { headers?: Record<string, string>; body?: unknown }): Promise<{ status: number; body: any }> {
   const route = routes().get(key);
-  if (route === undefined) throw new Error(`route not registered: ${key}`);
+  if (route === undefined) {
+    throw new Error(`route not registered: ${key}`);
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };

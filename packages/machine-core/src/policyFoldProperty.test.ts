@@ -56,9 +56,15 @@ let opCounter = 0;
 function makeBase(r: Rand, withAliases: boolean): PolicyBody {
   const defaults = subset(r, COMMANDS, 0.6).map(ex);
   const peers: Record<string, PolicyEntry[]> = {};
-  if (r() < 0.7) peers[PEER_Q] = subset(r, COMMANDS, 0.5).map(ex);
-  if (r() < 0.3) peers[PEER_R] = subset(r, COMMANDS, 0.5).map(ex);
-  if (withAliases && r() < 0.5) defaults.push(ex('<@flow> run'));
+  if (r() < 0.7) {
+    peers[PEER_Q] = subset(r, COMMANDS, 0.5).map(ex);
+  }
+  if (r() < 0.3) {
+    peers[PEER_R] = subset(r, COMMANDS, 0.5).map(ex);
+  }
+  if (withAliases && r() < 0.5) {
+    defaults.push(ex('<@flow> run'));
+  }
   const deny: DenyEntry[] = subset(r, ['blk-0', 'blk-1', 'blk-2'], 0.4).map((command) => ({ shell: 'sh', command }));
   const aliases = withAliases ? [{ name: 'flow', text: 'node f.js' }] : undefined;
   const b = { target: TARGET, version: 7, baseVersion: 6, adminKeyId: KEY, issuedAt: NOW, notBefore: NOW - 60, notAfter: NOW + 3600, defaults, peers, ...(deny.length > 0 ? { deny } : {}), ...(aliases === undefined ? {} : { aliases }) } as PolicyBody;
@@ -67,9 +73,15 @@ function makeBase(r: Rand, withAliases: boolean): PolicyBody {
 
 function makeItem(r: Rand, withAliases: boolean): OpItem {
   const kind = int(r, 5);
-  if (kind <= 1) return { list: 'defaults', shell: 'sh', text: pick(r, COMMANDS), action: 'remove', expanded: '', ...(r() < 0.5 ? { scope: pick(r, ['all', 'list'] as const) } : {}) };
-  if (kind === 2) return { list: `peers.${pick(r, [PEER_Q, PEER_R])}`, shell: 'sh', text: pick(r, COMMANDS), action: 'remove', expanded: '' };
-  if (withAliases && kind === 3) return { list: 'defaults', shell: 'sh', text: '<@flow> run', action: 'remove', expanded: 'node f.js run' };
+  if (kind <= 1) {
+    return { list: 'defaults', shell: 'sh', text: pick(r, COMMANDS), action: 'remove', expanded: '', ...(r() < 0.5 ? { scope: pick(r, ['all', 'list'] as const) } : {}) };
+  }
+  if (kind === 2) {
+    return { list: `peers.${pick(r, [PEER_Q, PEER_R])}`, shell: 'sh', text: pick(r, COMMANDS), action: 'remove', expanded: '' };
+  }
+  if (withAliases && kind === 3) {
+    return { list: 'defaults', shell: 'sh', text: '<@flow> run', action: 'remove', expanded: 'node f.js run' };
+  }
   return { list: 'deny', shell: 'sh', text: pick(r, [...COMMANDS, 'blk-0', 'blk-3']), action: 'put', expanded: '' };
 }
 
@@ -89,7 +101,9 @@ const storeOf = (base: SignedPolicy): OpStore => ({ ...emptyOpStore(), base, ver
 const admitAll = (store: OpStore, ops: readonly SignedPolicyOp[]): OpStore => ops.reduce((s, o) => admitOp(s, o, ENV).store, store);
 const effectiveOf = (store: OpStore): string => {
   const f = foldRestrictions(store.base?.body ?? null, retainedOps(store), { target: TARGET, adminKeyId: KEY, now: NOW });
-  if (!f.ok) throw new Error(`fold failed: ${f.reason}: ${f.message}`);
+  if (!f.ok) {
+    throw new Error(`fold failed: ${f.reason}: ${f.message}`);
+  }
   return canonicalize(f.body as unknown as Json);
 };
 const ctxFold = { target: TARGET, adminKeyId: KEY, now: NOW };
@@ -137,7 +151,9 @@ describe('fold and admission: properties (seeded)', () => {
     const reallow: PolicyBody = { v: 1, target: TARGET, version: 8, baseVersion: 7, adminKeyId: KEY, issuedAt: NOW, notBefore: NOW - 60, notAfter: NOW + 3600, defaults: COMMANDS.map(ex), peers: { [PEER_Q]: COMMANDS.map(ex), [PEER_R]: COMMANDS.map(ex) } };
     const body: PolicyBody = built === undefined ? reallow : { ...reallow, v: 6, reads: built.reads };
     const result = applyPolicyToStore(store, signPolicy(body, admin.privateKeyPkcs8), ENV);
-    if (!result.ok) throw new Error(`${result.reason}: ${result.message}`);
+    if (!result.ok) {
+      throw new Error(`${result.reason}: ${result.message}`);
+    }
 
     // reading removes exactly the named ids, and they become covered with their digest
     expect(result.store.ops.map((o) => o.body.id).sort()).toEqual(ops.filter((o) => !namedIds.has(o.body.id)).map((o) => o.body.id).sort());
@@ -149,14 +165,17 @@ describe('fold and admission: properties (seeded)', () => {
     const blocked = new Set<string>();
     for (const o of ops.filter((x) => !namedIds.has(x.body.id))) {
       for (const it of o.body.items) {
-        if (it.action === 'put') blocked.add(it.text);
-        else if (it.list === 'defaults') {
+        if (it.action === 'put') {
+          blocked.add(it.text);
+        } else if (it.list === 'defaults') {
           lists.defaults?.delete(it.text);
           if ((it.scope ?? 'all') === 'all') {
             lists[PEER_Q]?.delete(it.text);
             lists[PEER_R]?.delete(it.text);
           }
-        } else lists[it.list.slice('peers.'.length)]?.delete(it.text);
+        } else {
+          lists[it.list.slice('peers.'.length)]?.delete(it.text);
+        }
       }
     }
     const eff = result.effective.body;
@@ -180,7 +199,9 @@ describe('fold and admission: properties (seeded)', () => {
     const built = buildReads({ retained: retainedOps(store) });
     const next: PolicyBody = { ...base.body, v: 6, version: 8, baseVersion: 7, reads: built!.reads };
     const result = applyPolicyToStore(store, signPolicy(next, admin.privateKeyPkcs8), ENV);
-    if (!result.ok) throw new Error(`${result.reason}: ${result.message}`);
+    if (!result.ok) {
+      throw new Error(`${result.reason}: ${result.message}`);
+    }
     expect(result.store.ops).toEqual([]);
     expect(result.heldBack).toEqual([]);
     // the effective lists are exactly the signed ones (the folded body only differs by the lowest version and the absence of reads)

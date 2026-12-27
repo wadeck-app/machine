@@ -65,7 +65,9 @@ describe('buildDistribution', () => {
       const toOther = peerDocs.find((d) => d.body.to === other.uuid)!;
       const opened = open(s.adminPair.publicKey, other, toOther);
       expect(opened).toMatchObject({ ok: true, kind: 'peer' });
-      if (!opened.ok || opened.kind !== 'peer') throw new Error('not a peer document');
+      if (!opened.ok || opened.kind !== 'peer') {
+        throw new Error('not a peer document');
+      }
       expect(opened.registration.uuid).toBe(s.subject.uuid);
       expect(opened.adminUuid).toBe(s.adminMachine.uuid);
       // The pair secret is the V2 secret of machine-core for the two machines and serials, and the same one is sealed to both sides.
@@ -75,7 +77,9 @@ describe('buildDistribution', () => {
 
       const toSubject = peerDocs.find((d) => d.body.to === s.subject.uuid && (open(s.adminPair.publicKey, s.subject, d) as { registration?: { uuid: string } }).registration?.uuid === other.uuid)!;
       const opened2 = open(s.adminPair.publicKey, s.subject, toSubject);
-      if (!opened2.ok || opened2.kind !== 'peer') throw new Error('not a peer document');
+      if (!opened2.ok || opened2.kind !== 'peer') {
+        throw new Error('not a peer document');
+      }
       const secret2 = openSealed(s.subject.identity.privateKeyPkcs8, opened2.sealedPairSecret, pairSecretDocumentContext(s.adminMachine.uuid, s.subject.uuid, other.uuid));
       expect(Buffer.from(secret2).toString('base64url')).toBe(expected);
     }
@@ -116,7 +120,9 @@ describe('buildDistribution', () => {
     expect(built.noticeRecipients).toBeNull();
     const doc = built.documents.find((d) => d.body.kind === 'notice-recipients' && d.body.to === s.subject.uuid)!;
     const opened = open(s.adminPair.publicKey, s.subject, doc);
-    if (!opened.ok || opened.kind !== 'notice-recipients') throw new Error('not a list');
+    if (!opened.ok || opened.kind !== 'notice-recipients') {
+      throw new Error('not a list');
+    }
     expect(opened.noticeRecipients).toEqual(stored);
   });
 
@@ -164,7 +170,9 @@ describe('buildDistribution', () => {
       expect(docs[0]!.body.id).toBe(coreDocumentId(`v2:aliases:${s.subject.uuid}:${stored.body.serial}:${stored.signature}`));
       const opened = open(s.adminPair.publicKey, s.subject, docs[0]);
       expect(opened).toMatchObject({ ok: true, kind: 'aliases' });
-      if (!opened.ok || opened.kind !== 'aliases') throw new Error('not an aliases document');
+      if (!opened.ok || opened.kind !== 'aliases') {
+        throw new Error('not an aliases document');
+      }
       expect(opened.aliases).toEqual(stored);
       expect(JSON.stringify(docs[0])).not.toContain('"box"');
     });

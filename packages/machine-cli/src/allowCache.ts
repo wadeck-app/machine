@@ -25,7 +25,9 @@ interface AllowCacheFile {
 /** The held views by sender. No file is no view; a damaged file throws, naming it (a missing view would be read as "unknown", a wrong one as a prediction). */
 export function readAllowViews(configDir: string): Record<string, PolicyBody> {
   const file = allowCacheFile(configDir);
-  if (!existsSync(file)) return {};
+  if (!existsSync(file)) {
+    return {};
+  }
   let parsed: Partial<AllowCacheFile> | null;
   try {
     parsed = JSON.parse(readFileSync(file, 'utf8')) as Partial<AllowCacheFile> | null;
@@ -51,10 +53,14 @@ export function acceptAllowView(configDir: string, origin: string, payload: Uint
   } catch (e) {
     throw new Error(`allow-sync from ${origin} is not a policy body this build reads (${(e as Error).message}): update machine on this machine and on the sender (machine cli update)`);
   }
-  if (body.target !== origin) throw new Error(`allow-sync names machine ${body.target} as its target but ${origin} sent it: a machine may only describe what it allows itself`);
+  if (body.target !== origin) {
+    throw new Error(`allow-sync names machine ${body.target} as its target but ${origin} sent it: a machine may only describe what it allows itself`);
+  }
   const views = readAllowViews(configDir);
   const held = views[origin];
-  if (held !== undefined && body.version <= held.version) return { stored: false };
+  if (held !== undefined && body.version <= held.version) {
+    return { stored: false };
+  }
   const next: AllowCacheFile = { v: 1, views: { ...views, [origin]: body } };
   writeFileAtomic(allowCacheFile(configDir), `${JSON.stringify(next)}\n`, 0o600);
   return { stored: true };

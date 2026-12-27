@@ -30,7 +30,9 @@ async function enroll(name: string) {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const result = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (result.code !== 0) throw new Error(`approve ${name} failed: ${result.err}`);
+  if (result.code !== 0) {
+    throw new Error(`approve ${name} failed: ${result.err}`);
+  }
 }
 
 /** What a real peer holds after its approval: the admin key pinned and the registration of the admin machine (its own serial and expiry) with the pair secret the admin keeps for it. */
@@ -183,7 +185,9 @@ describe('machine admin rename of THIS machine: what is sent', () => {
       const about = docs.filter((v) => v.ok && v.kind === 'peer' && v.registration.uuid === uuidOf('desktop') && v.registration.name === 'main');
       expect(about, name).toHaveLength(1);
       const doc = about[0];
-      if (!doc || !doc.ok || doc.kind !== 'peer') throw new Error('expected a peer document');
+      if (!doc || !doc.ok || doc.kind !== 'peer') {
+        throw new Error('expected a peer document');
+      }
       expect(doc.registration.identityPublicKey).toBe(identityKeyOf(adminDir));
       expect(doc.registration.serial).toBe(readNameSerial(adminDir));
       expect(openPairSecret(doc, readMachine(dirOf(name)).identity.privateKeyPkcs8)).toBe(secrets[name]);
@@ -262,7 +266,9 @@ describe('machine admin rename of THIS machine: retry guards and peers that are 
   it('M3: a retry never sends again a registration that a revocation installed here covers, and says so with the fix', async () => {
     expect((await rename(['desktop', 'main'])).code).toBe(0);
     const kept = readSelfRegistration(adminDir);
-    if (kept === undefined) throw new Error('test: no self registration kept');
+    if (kept === undefined) {
+      throw new Error('test: no self registration kept');
+    }
     await ownRevocation(kept.body.serial);
     baseline = relay.requests.length;
     const r = await rename(['main', 'main']);
@@ -276,7 +282,9 @@ describe('machine admin rename of THIS machine: retry guards and peers that are 
   it('M3: a retry refuses a kept registration that a later recorded serial supersedes', async () => {
     expect((await rename(['desktop', 'main'])).code).toBe(0);
     const kept = readSelfRegistration(adminDir);
-    if (kept === undefined) throw new Error('test: no self registration kept');
+    if (kept === undefined) {
+      throw new Error('test: no self registration kept');
+    }
     const raw = JSON.parse(readFileSync(identityFile(adminDir), 'utf8')) as Record<string, unknown>;
     writeFileSync(identityFile(adminDir), `${JSON.stringify({ ...raw, nameSerial: kept.body.serial + 10 }, null, 2)}
 `, { mode: 0o600 });

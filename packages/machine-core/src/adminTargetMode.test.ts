@@ -15,7 +15,9 @@ describe('adminTargetModeVerdict', () => {
   it('mode local: refused BEFORE any passphrase, with the cause, where it was read, and both fixes (decide on that machine, or give the list back)', () => {
     const v = adminTargetModeVerdict({ ...base, known: { mode: 'local', seenAt: NOW - 3600, source: 'machine requests' } });
     expect(v.kind).toBe('refuse');
-    if (v.kind !== 'refuse') return;
+    if (v.kind !== 'refuse') {
+      return;
+    }
     expect(v.cause).toContain('laptop manages its own allow list (policy mode local, read by');
     expect(v.cause).toContain('would refuse');
     expect(v.cause).toContain('machine requests');
@@ -31,7 +33,9 @@ describe('adminTargetModeVerdict', () => {
   it('unknown mode: a warning naming the cause of the doubt and the one command that settles it, never a refusal', () => {
     const v = adminTargetModeVerdict({ ...base, known: undefined });
     expect(v.kind).toBe('warn');
-    if (v.kind !== 'warn') return;
+    if (v.kind !== 'warn') {
+      return;
+    }
     expect(v.text).toContain('[warn]');
     expect(v.text).toContain('does not know whether laptop manages its own allow list');
     expect(v.text).toContain('machine requests laptop');

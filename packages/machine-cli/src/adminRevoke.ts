@@ -58,7 +58,9 @@ export interface RevokeIntro {
 
 /** What is said before the question: nothing, except the warning when a copy of the admin key was sent to the machine (uuid, key and serial go to the log). */
 export function revokeIntro(i: RevokeIntro): string {
-  if (i.copySentAt === undefined) return '';
+  if (i.copySentAt === undefined) {
+    return '';
+  }
   const when = new Date(i.copySentAt * 1000).toISOString().slice(0, 16).replace('T', ' ');
   return [`[warn] ${i.name} holds an encrypted copy of the admin key (sent ${when} UTC): revoking does not recall it`, 'Fix: with a passphrase of 20+ random characters nothing more is needed; with a shorter one re-initialize the admin key', ''].join('\n');
 }
@@ -79,7 +81,9 @@ export function revokeResult(i: RevokeResultInput): string {
   const { report } = i;
   const failed = report.failures.length > 0;
   const lines = [`  ${i.name} revoked.`];
-  if (i.recipients.length === 0) lines.push('    no other machine to tell');
+  if (i.recipients.length === 0) {
+    lines.push('    no other machine to tell');
+  }
   const width = Math.max(0, ...i.recipients.map((r) => r.name.length));
   const inboxed = report.delivered + report.alreadyThere > 0;
   let anyOffline = false;
@@ -89,8 +93,9 @@ export function revokeResult(i: RevokeResultInput): string {
     const offline = (report.offline ?? []).find((o) => o.toUuid === r.uuid);
     let status: string;
     let detail = '';
-    if (report.failures.some((f) => f.toUuid === r.uuid)) status = 'not told: failed (details below)';
-    else if (offline !== undefined) {
+    if (report.failures.some((f) => f.toUuid === r.uuid)) {
+      status = 'not told: failed (details below)';
+    } else if (offline !== undefined) {
       anyOffline = true;
       status = 'offline, not told yet';
       detail = offline.cause;
@@ -101,14 +106,22 @@ export function revokeResult(i: RevokeResultInput): string {
     } else if (fallback !== undefined || inboxed) {
       status = 'will be told when it is back';
       detail = fallback === undefined ? 'stored in the relay inbox' : `stored in the relay inbox; direct: ${fallback.cause}`;
-    } else status = 'not told: see below';
+    } else {
+      status = 'not told: see below';
+    }
     lines.push(`    ${r.name.padEnd(width)}    ${status}${i.verbose && detail !== '' ? ` (${detail})` : ''}`);
   }
-  if (anyOffline) lines.push('', `  Run \`${i.retry}\` when the offline machines are back (safe to run again).`);
+  if (anyOffline) {
+    lines.push('', `  Run \`${i.retry}\` when the offline machines are back (safe to run again).`);
+  }
   const old = [...new Set((report.fallbacks ?? []).filter((f) => f.code === 'peer-too-old').map((f) => f.toName))];
-  if (old.length > 0) lines.push('', `  [info] ${old.join(', ')} ${old.length === 1 ? 'runs' : 'run'} an older build and drops what it cannot read: run \`machine cli update\` there, then \`${i.retry}\`.`);
+  if (old.length > 0) {
+    lines.push('', `  [info] ${old.join(', ')} ${old.length === 1 ? 'runs' : 'run'} an older build and drops what it cannot read: run \`machine cli update\` there, then \`${i.retry}\`.`);
+  }
   // With a failure the warnings ride the error output (formatForCli), so they are not printed twice.
-  if (!failed && (report.warnings ?? []).length > 0) lines.push('', ...(report.warnings ?? []).map((w) => `  [warn] ${w}`));
+  if (!failed && (report.warnings ?? []).length > 0) {
+    lines.push('', ...(report.warnings ?? []).map((w) => `  [warn] ${w}`));
+  }
   return `${lines.join('\n')}\n`;
 }
 
@@ -119,15 +132,21 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   const pin = readAdminPin(configDir);
   const network = loadNetwork(configDir, o.now());
   const resolved = resolveMachineRef(o.reference, network.directory.machines(), networkAliasMap(configDir));
-  if (!resolved.ok) throw new UnresolvedReferenceError(`${resolved.message} (only machines this machine currently trusts can be revoked)`);
+  if (!resolved.ok) {
+    throw new UnresolvedReferenceError(`${resolved.message} (only machines this machine currently trusts can be revoked)`);
+  }
   const peer = network.directory.find(resolved.uuid);
   const serial = registeredSerial(configDir, resolved.uuid);
-  if (peer === undefined || serial === undefined) throw new Error(`cannot find the registration of ${resolved.uuid} in this machine's peer list: nothing was revoked`);
+  if (peer === undefined || serial === undefined) {
+    throw new Error(`cannot find the registration of ${resolved.uuid} in this machine's peer list: nothing was revoked`);
+  }
 
   // A copy cannot be recalled (admin-key-distribution.md section 4): the screen says so BEFORE the question, only when one was sent.
   const held = copyHolder(configDir, peer.peerId);
   const intro = revokeIntro({ name: peer.name, uuid: peer.peerId, keyId: keyId(peer.identityPublicKey), serial, copySentAt: held?.at });
-  if (intro !== '') o.say(intro);
+  if (intro !== '') {
+    o.say(intro);
+  }
   o.detail?.(`revoke ${peer.name}: uuid ${peer.peerId}, key ${keyId(peer.identityPublicKey)}, serial ${serial}`);
   const recipients = network.directory.machines().filter((m) => m.uuid !== peer.peerId).map((m) => ({ uuid: m.uuid, name: m.name }));
 
@@ -135,10 +154,14 @@ export async function runRevoke(configDir: string, o: RevokeOptions): Promise<Re
   try {
     answer = await o.ask(revokeQuestion(peer.name));
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the revocation of "${peer.name}": run \`machine admin revoke ${o.reference}\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not revoked: the revocation was not confirmed. Nothing was signed');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not revoked: the revocation was not confirmed. Nothing was signed');
+  }
 
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');

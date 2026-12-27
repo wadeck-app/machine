@@ -45,14 +45,18 @@ describe('parseMac', () => {
   ])('refuses %j (%s) and says what is expected', (text) => {
     const r = parseMac(text);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/aa:bb:cc:dd:ee:ff|six/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/aa:bb:cc:dd:ee:ff|six/);
+    }
   });
 
   it('refuses the all-zero, broadcast and multicast addresses: they are not the address of one network card', () => {
     for (const text of ['00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff', '01:00:5e:00:00:01']) {
       const r = parseMac(text);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.message).toMatch(/one network card/);
+      if (!r.ok) {
+        expect(r.message).toMatch(/one network card/);
+      }
     }
   });
 
@@ -64,7 +68,9 @@ describe('parseMac', () => {
 describe('buildMagicPacket', () => {
   it('is 6 bytes of 0xFF followed by the MAC 16 times: 102 bytes', () => {
     const r = parseMac('aa:bb:cc:dd:ee:01');
-    if (!r.ok) throw new Error('setup');
+    if (!r.ok) {
+      throw new Error('setup');
+    }
     const p = buildMagicPacket(r.bytes);
     expect(p.length).toBe(102);
     expect(Array.from(p.subarray(0, 6))).toEqual([255, 255, 255, 255, 255, 255]);
@@ -155,7 +161,9 @@ describe('selectWakeRoutes', () => {
   it('with no IPv4 address known, an explicit broadcast that is not one of this machine\'s networks is refused', () => {
     const r = selectWakeRoutes([lan], [], '10.255.255.255');
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe('broadcast-not-allowed');
+    if (!r.ok) {
+      expect(r.code).toBe('broadcast-not-allowed');
+    }
   });
 
   it('accepts an explicit broadcast only when it is the directed broadcast of a qualifying interface', () => {

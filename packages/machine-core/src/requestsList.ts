@@ -83,25 +83,41 @@ export interface VerifyRequestsListContext {
 }
 
 function wellFormed(signed: unknown): signed is SignedRequestsList {
-  if (typeof signed !== 'object' || signed === null) return false;
+  if (typeof signed !== 'object' || signed === null) {
+    return false;
+  }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) return false;
+  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+    return false;
+  }
   const b = body as Record<string, unknown>;
-  if (b['v'] !== 1) return false;
-  for (const key of ['id', 'source', 'target']) if (typeof b[key] !== 'string' || !isUuid(b[key] as string)) return false;
-  if (typeof b['nonce'] !== 'string') return false;
+  if (b['v'] !== 1) {
+    return false;
+  }
+  for (const key of ['id', 'source', 'target']) if (typeof b[key] !== 'string' || !isUuid(b[key] as string)) {
+    return false;
+  }
+  if (typeof b['nonce'] !== 'string') {
+    return false;
+  }
   try {
     decodeBase64urlStrict(b['nonce'], 16, 'nonce');
   } catch {
     return false;
   }
-  if (!Number.isSafeInteger(b['limit']) || (b['limit'] as number) < 1 || (b['limit'] as number) > REQUESTS_LIST_MAX_GROUPS) return false;
-  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['expiresAt']) || (b['expiresAt'] as number) <= (b['issuedAt'] as number)) return false;
+  if (!Number.isSafeInteger(b['limit']) || (b['limit'] as number) < 1 || (b['limit'] as number) > REQUESTS_LIST_MAX_GROUPS) {
+    return false;
+  }
+  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['expiresAt']) || (b['expiresAt'] as number) <= (b['issuedAt'] as number)) {
+    return false;
+  }
   return Object.keys(b).length === 8;
 }
 
 export function verifyRequestsList(signed: unknown, ctx: VerifyRequestsListContext): RequestsListResult {
-  if (!wellFormed(signed)) return { ok: false, reason: 'malformed', message: 'request refused: it is not a well-formed requests-list request' };
+  if (!wellFormed(signed)) {
+    return { ok: false, reason: 'malformed', message: 'request refused: it is not a well-formed requests-list request' };
+  }
   const { body, signature } = signed;
   let input: Uint8Array;
   try {
@@ -112,13 +128,21 @@ export function verifyRequestsList(signed: unknown, ctx: VerifyRequestsListConte
   if (!verifyBytes(ctx.adminPublicKey, input, signature)) {
     return { ok: false, reason: 'bad-signature', message: 'request refused: only the admin of this network may list the requests, and the signature does not match the admin key pinned on this machine' };
   }
-  if (body.target !== ctx.selfUuid) return { ok: false, reason: 'wrong-target', message: 'request refused: it is addressed to another machine' };
-  if (body.source !== ctx.peerUuid) return { ok: false, reason: 'source-mismatch', message: 'request refused: it names another machine than the one authenticated on this connection' };
+  if (body.target !== ctx.selfUuid) {
+    return { ok: false, reason: 'wrong-target', message: 'request refused: it is addressed to another machine' };
+  }
+  if (body.source !== ctx.peerUuid) {
+    return { ok: false, reason: 'source-mismatch', message: 'request refused: it names another machine than the one authenticated on this connection' };
+  }
   if (body.expiresAt - body.issuedAt > REQUESTS_LIST_MAX_LIFETIME_SECONDS) {
     return { ok: false, reason: 'lifetime-too-long', message: `request refused: it is valid for longer than ${REQUESTS_LIST_MAX_LIFETIME_SECONDS} seconds` };
   }
-  if (ctx.now < body.issuedAt - REQUESTS_LIST_SKEW_SECONDS) return { ok: false, reason: 'not-yet-valid', message: 'request refused: it is dated in the future; check that the clocks of both machines are correct' };
-  if (ctx.now > body.expiresAt + REQUESTS_LIST_SKEW_SECONDS) return { ok: false, reason: 'expired', message: 'request refused: it has expired; check that the clocks of both machines are correct' };
+  if (ctx.now < body.issuedAt - REQUESTS_LIST_SKEW_SECONDS) {
+    return { ok: false, reason: 'not-yet-valid', message: 'request refused: it is dated in the future; check that the clocks of both machines are correct' };
+  }
+  if (ctx.now > body.expiresAt + REQUESTS_LIST_SKEW_SECONDS) {
+    return { ok: false, reason: 'expired', message: 'request refused: it has expired; check that the clocks of both machines are correct' };
+  }
   return { ok: true, body };
 }
 
@@ -161,7 +185,9 @@ export function buildRequestsListAnswer(data: RequestsListData, maxBytes: number
   const { sets: _sets, setsTotal: _total, ...rest } = data;
   for (;;) {
     const answer: RequestsListAnswer = { type: 'requests-list', ...rest, chain, pending, truncated: pending.length < data.pendingTotal, ...(sets === undefined || sets.length === 0 ? {} : { sets }), ...(setsTotal === undefined ? {} : { setsTotal }) };
-    if (Buffer.byteLength(JSON.stringify(answer)) <= maxBytes) return answer;
+    if (Buffer.byteLength(JSON.stringify(answer)) <= maxBytes) {
+      return answer;
+    }
     if (pending.length > 0) {
       pending = pending.slice(0, pending.length - 1);
     } else if (sets !== undefined && sets.length > 0) {
@@ -192,16 +218,30 @@ const isInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numb
 /** What the admin machine reads from a peer: validated strictly, every text reduced to bounded printable ASCII. */
 export function parseRequestsListAnswer(raw: unknown, expectedId: string): ParsedAnswer {
   const bad = (why: string): ParsedAnswer => ({ ok: false, message: `the peer answered with a malformed requests list (${why}): it runs an incompatible version` });
-  if (typeof raw !== 'object' || raw === null) return bad('not an object');
+  if (typeof raw !== 'object' || raw === null) {
+    return bad('not an object');
+  }
   const a = raw as Record<string, unknown>;
-  if (a['type'] !== 'requests-list' || a['id'] !== expectedId) return bad('it answers another request');
+  if (a['type'] !== 'requests-list' || a['id'] !== expectedId) {
+    return bad('it answers another request');
+  }
   const machine = a['machine'] as { uuid?: unknown; name?: unknown } | null;
-  if (typeof machine !== 'object' || machine === null || typeof machine.uuid !== 'string' || !isUuid(machine.uuid) || typeof machine.name !== 'string') return bad('machine');
-  if (a['policyMode'] !== 'admin' && a['policyMode'] !== 'local') return bad('policyMode');
-  if (!isInt(a['now']) || !isInt(a['pendingTotal']) || !isInt(a['allowedNow']) || typeof a['truncated'] !== 'boolean') return bad('counters');
+  if (typeof machine !== 'object' || machine === null || typeof machine.uuid !== 'string' || !isUuid(machine.uuid) || typeof machine.name !== 'string') {
+    return bad('machine');
+  }
+  if (a['policyMode'] !== 'admin' && a['policyMode'] !== 'local') {
+    return bad('policyMode');
+  }
+  if (!isInt(a['now']) || !isInt(a['pendingTotal']) || !isInt(a['allowedNow']) || typeof a['truncated'] !== 'boolean') {
+    return bad('counters');
+  }
   const chain = a['chain'] as { ok?: unknown; line?: unknown } | null;
-  if (typeof chain !== 'object' || chain === null || (chain.ok !== true && !(chain.ok === false && isInt(chain.line)))) return bad('chain');
-  if (!Array.isArray(a['pending']) || a['pending'].length > REQUESTS_LIST_MAX_GROUPS) return bad('pending');
+  if (typeof chain !== 'object' || chain === null || (chain.ok !== true && !(chain.ok === false && isInt(chain.line)))) {
+    return bad('chain');
+  }
+  if (!Array.isArray(a['pending']) || a['pending'].length > REQUESTS_LIST_MAX_GROUPS) {
+    return bad('pending');
+  }
   // An older peer has no held requests to tell: the field is absent, not an error.
   const rawWaiting: unknown = a['waiting'] === undefined ? [] : a['waiting'];
   if (!Array.isArray(rawWaiting) || rawWaiting.length > REQUESTS_LIST_MAX_WAITING) {
@@ -266,22 +306,34 @@ export function parseRequestsListAnswer(raw: unknown, expectedId: string): Parse
   // The sets that wait (allow-set-request.md): another shape is another version, said loudly and for the whole answer, never a partial list.
   const sets: AdminSetView[] = [];
   const rawSets: unknown = a['sets'] === undefined ? [] : a['sets'];
-  if (!Array.isArray(rawSets) || rawSets.length > REQUESTS_LIST_MAX_SETS) return bad('sets');
+  if (!Array.isArray(rawSets) || rawSets.length > REQUESTS_LIST_MAX_SETS) {
+    return bad('sets');
+  }
   for (const item of rawSets) {
     const view = parseSetView(item);
-    if (view === undefined) return bad('a set that waits for the owner');
+    if (view === undefined) {
+      return bad('a set that waits for the owner');
+    }
     sets.push(view);
   }
-  if (a['setsTotal'] !== undefined && (!isInt(a['setsTotal']) || a['setsTotal'] < sets.length)) return bad('setsTotal');
-  if (a['setsError'] !== undefined && typeof a['setsError'] !== 'string') return bad('setsError');
+  if (a['setsTotal'] !== undefined && (!isInt(a['setsTotal']) || a['setsTotal'] < sets.length)) {
+    return bad('setsTotal');
+  }
+  if (a['setsError'] !== undefined && typeof a['setsError'] !== 'string') {
+    return bad('setsError');
+  }
   const serial = a['noticeRecipientsSerial'];
   if (serial !== undefined && serial !== null && !isInt(serial)) {
     return bad('noticeRecipientsSerial');
   }
   const pending: PendingGroup[] = [];
   for (const g of a['pending'] as Array<Record<string, unknown>>) {
-    if (typeof g !== 'object' || g === null || typeof g['peer'] !== 'string' || typeof g['shell'] !== 'string' || typeof g['command'] !== 'string' || typeof g['reason'] !== 'string') return bad('a group');
-    if (!isUuid(g['peer']) || !isInt(g['count']) || !isInt(g['firstSeen']) || !isInt(g['lastSeen'])) return bad('a group');
+    if (typeof g !== 'object' || g === null || typeof g['peer'] !== 'string' || typeof g['shell'] !== 'string' || typeof g['command'] !== 'string' || typeof g['reason'] !== 'string') {
+      return bad('a group');
+    }
+    if (!isUuid(g['peer']) || !isInt(g['count']) || !isInt(g['firstSeen']) || !isInt(g['lastSeen'])) {
+      return bad('a group');
+    }
     // The rule the caller declared for the payload of its last refused request (MACH-146): optional; another shape is another version, said loudly, never dropped
     // (dropping it would make the Allow of the page sign an entry that declares no input).
     let inputDecl: InputDeclaration | undefined;
@@ -334,20 +386,40 @@ const SET_VIEW_KEYS = ['id', 'peer', 'peerName', 'digest', 'name', 'createdAt', 
 /** One set of a `requests-list` answer, or of the local store, read by the strict parser: undefined when it is not valid. */
 export function parseSetView(item: unknown): AdminSetView | undefined {
   const o = asRecord(item);
-  if (o === undefined) return undefined;
-  for (const key of Object.keys(o)) if (!SET_VIEW_KEYS.includes(key) && key !== 'why') return undefined;
-  for (const key of SET_VIEW_KEYS) if (!(key in o)) return undefined;
-  if (typeof o['id'] !== 'string' || !isUuid(o['id']) || typeof o['peer'] !== 'string' || !isUuid(o['peer'])) return undefined;
-  if (typeof o['peerName'] !== 'string' || typeof o['name'] !== 'string' || typeof o['digest'] !== 'string' || !/^[0-9a-f]{64}$/.test(o['digest'])) return undefined;
-  if (o['why'] !== undefined && typeof o['why'] !== 'string') return undefined;
-  if (!isInt(o['createdAt']) || !isInt(o['expiresAt']) || o['createdAt'] === 0 || o['expiresAt'] === 0) return undefined;
+  if (o === undefined) {
+    return undefined;
+  }
+  for (const key of Object.keys(o)) if (!SET_VIEW_KEYS.includes(key) && key !== 'why') {
+    return undefined;
+  }
+  for (const key of SET_VIEW_KEYS) if (!(key in o)) {
+    return undefined;
+  }
+  if (typeof o['id'] !== 'string' || !isUuid(o['id']) || typeof o['peer'] !== 'string' || !isUuid(o['peer'])) {
+    return undefined;
+  }
+  if (typeof o['peerName'] !== 'string' || typeof o['name'] !== 'string' || typeof o['digest'] !== 'string' || !/^[0-9a-f]{64}$/.test(o['digest'])) {
+    return undefined;
+  }
+  if (o['why'] !== undefined && typeof o['why'] !== 'string') {
+    return undefined;
+  }
+  if (!isInt(o['createdAt']) || !isInt(o['expiresAt']) || o['createdAt'] === 0 || o['expiresAt'] === 0) {
+    return undefined;
+  }
   const parsed = manifestOfWire(o['manifest']);
-  if (!parsed.ok) return undefined;
+  if (!parsed.ok) {
+    return undefined;
+  }
   // The digest is computed again here: the admin shows it short and the caller compares it with its own.
-  if (allowSetDigest(parsed.manifest) !== o['digest'] || parsed.manifest.name !== o['name']) return undefined;
+  if (allowSetDigest(parsed.manifest) !== o['digest'] || parsed.manifest.name !== o['name']) {
+    return undefined;
+  }
   const declined = o['declined'];
   const count = parsed.manifest.entries.length;
-  if (!Array.isArray(declined) || !declined.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= count && (k === 0 || (n as number) > (declined[k - 1] as number)))) return undefined;
+  if (!Array.isArray(declined) || !declined.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= count && (k === 0 || (n as number) > (declined[k - 1] as number)))) {
+    return undefined;
+  }
   return {
     id: o['id'],
     peer: o['peer'],

@@ -20,14 +20,20 @@ const mib = (bytes: number): string => (bytes / MIB).toFixed(1);
 /** The refusal while the daemon runs: it keeps the chain head of the audit log in its memory, a second writer would break the chain. Cause and fix, the why goes to the log. */
 function daemonGuard(ctx: CommandContext, what: string): number | undefined {
   const state = readDaemonState(ctx.configDir, ctx.io.startup?.isAlive);
-  if (!state.running) return undefined;
+  if (!state.running) {
+    return undefined;
+  }
   ctx.out.detail(`the daemon keeps the chain head of the audit log in its memory: ${what} would write the log behind its back and break its chain`);
   return ctx.out.fail(`the daemon of this machine is running (pid ${state.pid}): ${what} would write the log behind its back`, 'run `machine stop`, then the command again, then start the daemon', EXIT.failure);
 }
 
 function usageValue(flag: string, text: string | undefined): number | undefined {
-  if (text === undefined) return undefined;
-  if (!/^\d+$/.test(text)) throw new Error(`${flag} must be a whole number (0 or more), got "${text}"`);
+  if (text === undefined) {
+    return undefined;
+  }
+  if (!/^\d+$/.test(text)) {
+    throw new Error(`${flag} must be a whole number (0 or more), got "${text}"`);
+  }
   return Number(text);
 }
 
@@ -35,20 +41,38 @@ export async function runAuditCommand(ctx: CommandContext): Promise<number> {
   const { args, rest } = ctx;
   const [sub, ...more] = rest;
   const bad = (cause: string, fix: string, detail?: string): number => usageFail(ctx, problem(cause, fix, detail));
-  if (sub !== 'verify' && sub !== 'prune' && sub !== 'migrate') return usageFail(ctx, unknownSubcommandProblem('audit', sub));
-  if (more.length > 0) return usageFail(ctx, arityProblem(`audit ${sub}`, sub === 'prune' ? '--keep 20' : '', undefined, more[0], `see \`machine audit ${sub} --help\``));
-  if (args.keep !== undefined && sub !== 'prune') return bad('--keep only applies to `machine audit prune`.', `machine audit prune --keep ${args.keep}`, 'it is the number of newest archives to keep');
-  if ((args.segment !== undefined || args.active) && sub !== 'verify') return bad('--segment and --active only apply to `machine audit verify`.', `machine audit verify ${args.active ? '--active' : `--segment ${args.segment}`}`, 'one segment, or the active file alone');
-  if (args.dryRun && sub === 'verify') return bad('--dry-run does not apply to `machine audit verify`: it only reads.', 'machine audit verify');
-  if (args.yes && sub !== 'prune') return bad('--yes only applies to `machine audit prune`.', 'machine audit prune --keep <n> --yes', 'it skips the y/N question');
-  if (sub === 'verify') return runVerify(ctx);
-  if (sub === 'prune') return runPrune(ctx);
+  if (sub !== 'verify' && sub !== 'prune' && sub !== 'migrate') {
+    return usageFail(ctx, unknownSubcommandProblem('audit', sub));
+  }
+  if (more.length > 0) {
+    return usageFail(ctx, arityProblem(`audit ${sub}`, sub === 'prune' ? '--keep 20' : '', undefined, more[0], `see \`machine audit ${sub} --help\``));
+  }
+  if (args.keep !== undefined && sub !== 'prune') {
+    return bad('--keep only applies to `machine audit prune`.', `machine audit prune --keep ${args.keep}`, 'it is the number of newest archives to keep');
+  }
+  if ((args.segment !== undefined || args.active) && sub !== 'verify') {
+    return bad('--segment and --active only apply to `machine audit verify`.', `machine audit verify ${args.active ? '--active' : `--segment ${args.segment}`}`, 'one segment, or the active file alone');
+  }
+  if (args.dryRun && sub === 'verify') {
+    return bad('--dry-run does not apply to `machine audit verify`: it only reads.', 'machine audit verify');
+  }
+  if (args.yes && sub !== 'prune') {
+    return bad('--yes only applies to `machine audit prune`.', 'machine audit prune --keep <n> --yes', 'it skips the y/N question');
+  }
+  if (sub === 'verify') {
+    return runVerify(ctx);
+  }
+  if (sub === 'prune') {
+    return runPrune(ctx);
+  }
   return runMigrate(ctx);
 }
 
 function runVerify(ctx: CommandContext): number {
   const { args, io, fail, emit, configDir } = ctx;
-  if (args.active && args.segment !== undefined) return usageFail(ctx, problem('--active and --segment cannot be combined.', 'machine audit verify --active', 'give one of them'));
+  if (args.active && args.segment !== undefined) {
+    return usageFail(ctx, problem('--active and --segment cannot be combined.', 'machine audit verify --active', 'give one of them'));
+  }
   let only: 'active' | number | undefined;
   try {
     const seg = usageValue('--segment', args.segment);
@@ -98,7 +122,9 @@ async function runPrune(ctx: CommandContext): Promise<number> {
   } catch (e) {
     return fail((e as Error).message);
   }
-  if (!plan.ok) return plan.message.startsWith('--keep') ? usageFail(ctx, problem(`${plan.message.replace(/\.?$/, '.')}`, 'machine audit prune --keep 20')) : fail(plan.message, EXIT.failure);
+  if (!plan.ok) {
+    return plan.message.startsWith('--keep') ? usageFail(ctx, problem(`${plan.message.replace(/\.?$/, '.')}`, 'machine audit prune --keep 20')) : fail(plan.message, EXIT.failure);
+  }
   if (plan.delete.length === 0) {
     emit({ deleted: 0, kept: plan.keep.length }, `[ok] nothing to prune: ${plan.keep.length} archived segment(s), at most ${keep} kept\n`);
     return EXIT.ok;
@@ -112,7 +138,9 @@ async function runPrune(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   }
   const blocked = daemonGuard(ctx, 'prune');
-  if (blocked !== undefined) return blocked;
+  if (blocked !== undefined) {
+    return blocked;
+  }
   io.stderr(`[info] ${intro}\n${listing.join('\n')}\n`);
   if (!args.yes) {
     let answer: string;
@@ -140,7 +168,9 @@ function runMigrate(ctx: CommandContext): number {
   const { args, fail, emit, configDir } = ctx;
   const file = auditLogFile(configDir);
   const layout = auditLayout(file);
-  if (!existsSync(file)) return fail(`there is no audit log in ${configDir}: nothing to migrate`);
+  if (!existsSync(file)) {
+    return fail(`there is no audit log in ${configDir}: nothing to migrate`);
+  }
   const { archives } = listArchives(layout);
   if (archives.length > 0) {
     emit({ migrated: false, segments: archives.length }, `[ok] the audit log is already in segments (${archives.length} archived): nothing to migrate\n`);
@@ -152,7 +182,9 @@ function runMigrate(ctx: CommandContext): number {
     return EXIT.ok;
   }
   const planned = planMigrationOfFile(layout);
-  if (!planned.ok) return fail(planned.message);
+  if (!planned.ok) {
+    return fail(planned.message);
+  }
   const p = planned.plan;
   const describe = `audit.log (${p.entries} entries, ${mib(p.originalBytes)} MiB)`;
   ctx.out.detail(`migrate ${file} into ${p.segments} segment(s) of at most ${mib(AUDIT_SEGMENT_MAX_BYTES)} MiB; the newest ${AUDIT_KEEP_TAIL_LINES} entries stay in the active file; no line is rewritten`);
@@ -161,7 +193,9 @@ function runMigrate(ctx: CommandContext): number {
     return EXIT.ok;
   }
   const blocked = daemonGuard(ctx, 'migrate');
-  if (blocked !== undefined) return blocked;
+  if (blocked !== undefined) {
+    return blocked;
+  }
   // Cutting a big log takes seconds: say what is happening at once.
   ctx.out.progress(`Migrating ${describe}...`);
   try {

@@ -62,7 +62,9 @@ async function readRequestsAnswer(session: PeerSession, id: string, timeoutMs: n
     const refused = answer as { reason?: unknown; message?: unknown };
     const reason = typeof refused.reason === 'string' ? refused.reason : 'refused';
     // An older build refuses any message other than `run` as `unknown-message`.
-    if (reason === 'unknown-message') return { ok: false, reason: 'peer-too-old', message: tooOldMessage };
+    if (reason === 'unknown-message') {
+      return { ok: false, reason: 'peer-too-old', message: tooOldMessage };
+    }
     // The text comes from the peer: bounded printable ASCII only.
     return { ok: false, reason: printable(reason, 40), message: typeof refused.message === 'string' ? printable(refused.message, 400) : 'the peer refused the request' };
   }

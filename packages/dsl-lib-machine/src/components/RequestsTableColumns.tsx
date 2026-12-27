@@ -32,8 +32,12 @@ function StateCell({ r, c }: { r: TableRow; c: RequestsTableController }) {
   // An Allow in progress or ended on this row: its word replaces the state ("Signing", "Not delivered", "Not signed"), nothing else.
   const rp = progressOf(r, c);
   // A set whose policy is signed and not yet installed by its machine (the line above the table says which).
-  if (r.src.kind === 'set' && r.src.answered) return <Badge label="Allowing" variant="info" tone="subtle" />;
-  if (rp !== undefined) return <Badge label={rp.label} variant={rp.variant} tone="subtle" />;
+  if (r.src.kind === 'set' && r.src.answered) {
+    return <Badge label="Allowing" variant="info" tone="subtle" />;
+  }
+  if (rp !== undefined) {
+    return <Badge label={rp.label} variant={rp.variant} tone="subtle" />;
+  }
   const left = r.src.kind === 'held' || r.src.kind === 'set' ? r.src.left : undefined;
   const partly = r.src.kind === 'set' && r.state === 'waiting' ? partlyAllowed(r.src.item.set.entries) : undefined;
   const variant = r.state === 'refused' ? 'default' : r.state === 'answered' ? 'info' : r.expired ? 'danger' : left !== undefined && left <= URGENT_SECONDS ? 'danger' : 'warning';

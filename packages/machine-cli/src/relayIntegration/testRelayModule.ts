@@ -24,15 +24,21 @@ const FIX = `set ${RELAY_MODULE_ENV} to the file tests/helpers/test-relay.mjs of
 
 export async function loadCreateTestRelay(env: Record<string, string | undefined> = process.env): Promise<CreateTestRelay> {
   const given = env[RELAY_MODULE_ENV]?.trim();
-  if (given === undefined || given === '') throw new Error(`${RELAY_MODULE_ENV} is not set: ${FIX}`);
+  if (given === undefined || given === '') {
+    throw new Error(`${RELAY_MODULE_ENV} is not set: ${FIX}`);
+  }
   const file = resolve(given);
-  if (!existsSync(file)) throw new Error(`${RELAY_MODULE_ENV} points to a file that does not exist (${file}): ${FIX}`);
+  if (!existsSync(file)) {
+    throw new Error(`${RELAY_MODULE_ENV} points to a file that does not exist (${file}): ${FIX}`);
+  }
   let loaded: { createTestRelay?: unknown };
   try {
     loaded = (await import(pathToFileURL(file).href)) as { createTestRelay?: unknown };
   } catch (e) {
     throw new Error(`cannot load ${file} (${(e as Error).message}): is \`npm ci\` done in the poc-node repository? ${FIX}`);
   }
-  if (typeof loaded.createTestRelay !== 'function') throw new Error(`${file} does not export createTestRelay: ${FIX}`);
+  if (typeof loaded.createTestRelay !== 'function') {
+    throw new Error(`${file} does not export createTestRelay: ${FIX}`);
+  }
   return loaded.createTestRelay as CreateTestRelay;
 }

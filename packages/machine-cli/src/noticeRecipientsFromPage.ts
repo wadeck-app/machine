@@ -60,7 +60,9 @@ function selfOf(configDir: string): MachineIdentity | Failure {
   try {
     return readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was signed`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was signed`);
+    }
     throw e;
   }
 }
@@ -72,10 +74,16 @@ function machinesOf(configDir: string, self: MachineIdentity, now: number): Arra
 
 /** Everything the page needs BEFORE it asks the passphrase. Read-only. Payload: exactly `{}`. */
 export function noticeRecipientsContext(configDir: string, payload: unknown, now: number): NoticeRecipientsContextOk | Failure {
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload) || Object.keys(payload).length > 0) return fail('bad-payload', BAD_CONTEXT);
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload) || Object.keys(payload).length > 0) {
+    return fail('bad-payload', BAD_CONTEXT);
+  }
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   const pin = readAdminPin(configDir);
   let current: SignedNoticeRecipients | undefined;
   try {
@@ -133,14 +141,24 @@ export async function noticeRecipientsApply(
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<NoticeRecipientsApplyAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) return fail('bad-payload', BAD_PAYLOAD);
+  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
   const documents = p['documents'];
-  if (typeof p['signed'] !== 'object' || p['signed'] === null || Array.isArray(p['signed'])) return fail('bad-payload', `"signed" is not a signed list of notice recipients: ${BAD_PAYLOAD}`);
-  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  if (typeof p['signed'] !== 'object' || p['signed'] === null || Array.isArray(p['signed'])) {
+    return fail('bad-payload', `"signed" is not a signed list of notice recipients: ${BAD_PAYLOAD}`);
+  }
+  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) {
+    return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  }
 
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   const pin = readAdminPin(configDir);
   const nothing = 'Nothing was installed or delivered';
   const reload = `${nothing}. Reload the page and try again`;
@@ -187,7 +205,9 @@ export async function noticeRecipientsApply(
   for (const raw of documents) {
     const addressee = (raw as { body?: { to?: unknown } } | null)?.body?.to;
     const envelope = verifyDocumentEnvelope(raw, { adminPublicKey: pin.adminPublicKey, selfUuid: typeof addressee === 'string' ? addressee : '', now });
-    if (!envelope.ok) return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. ${reload}`);
+    if (!envelope.ok) {
+      return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. ${reload}`);
+    }
     const key = `${envelope.body.to}:${envelope.body.id}`;
     if (!expected.has(key) || envelope.kind !== 'notice-recipients') {
       return fail(
@@ -195,8 +215,12 @@ export async function noticeRecipientsApply(
         `document ${envelope.body.id} (${envelope.kind}, for machine ${envelope.body.to}) is not one this list needs: the page and this machine disagree about who is trusted here, or the document was altered. ${reload}`,
       );
     }
-    if (received.has(key)) return fail('bad-document', `document ${envelope.body.id} was sent twice. ${reload}`);
-    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. ${nothing}`);
+    if (received.has(key)) {
+      return fail('bad-document', `document ${envelope.body.id} was sent twice. ${reload}`);
+    }
+    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+      return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. ${nothing}`);
+    }
     received.set(key, raw as SignedDocument);
   }
 
@@ -242,7 +266,9 @@ export async function noticeRecipientsApply(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored || sent.refused) remaining.push(item);
+    if (!sent.stored || sent.refused) {
+      remaining.push(item);
+    }
   }
   report.failures.push(...notSent);
   return finish();

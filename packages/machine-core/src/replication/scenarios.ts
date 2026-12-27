@@ -18,7 +18,9 @@ const names = (...ns: string[]): Record<string, string> => Object.fromEntries(ns
 /** Runs a scenario with a strategy. `until` keeps only the events up to that time and stops the clock there (the state at that moment). */
 export function runScenario(sc: Scenario, strategy: string, extra: Partial<SimConfig> = {}, until?: number): SimResult {
   const factory = STRATEGIES[strategy];
-  if (factory === undefined) throw new Error(`unknown strategy ${strategy}: registered are ${Object.keys(STRATEGIES).join(', ')}`);
+  if (factory === undefined) {
+    throw new Error(`unknown strategy ${strategy}: registered are ${Object.keys(STRATEGIES).join(', ')}`);
+  }
   const keep = <T extends { t: number }>(xs: T[]): T[] => (until === undefined ? xs : xs.filter((e) => e.t <= until));
   const msgs = keep(sc.msgs).map((m) => (until === undefined ? m : { ...m, ...(m.arrivals ? { arrivals: keep(m.arrivals) } : {}) }));
   return simulate({ ...sc.cfg, strategy: factory, ...(until !== undefined ? { horizon: until } : {}), ...extra }, keep(sc.conn), msgs);

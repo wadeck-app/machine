@@ -32,7 +32,9 @@ export class Applier {
     const { log, store } = this.deps;
     const index = (await store.applied()) + 1;
     const entry = await log.get(index);
-    if (entry === undefined) return { kind: 'idle' };
+    if (entry === undefined) {
+      return { kind: 'idle' };
+    }
     const { proposalId, ...rest } = entry.value.command;
     void rest;
     const existing = await store.record(proposalId);
@@ -44,7 +46,9 @@ export class Applier {
       return { kind: 'applied', index, record };
     }
     if (existing !== undefined) {
-      if (existing.state === 'in-doubt') return this.paused(index, proposalId);
+      if (existing.state === 'in-doubt') {
+        return this.paused(index, proposalId);
+      }
       if (existing.state === 'started') {
         if (!this.deps.canRerun) {
           await store.setRecord(proposalId, { index, state: 'in-doubt', cause: 'the process stopped after `started` and the handler cannot be called again safely' });

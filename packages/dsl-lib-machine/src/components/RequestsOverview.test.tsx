@@ -549,7 +549,9 @@ describe('a browser storage that cannot be read', () => {
   it('is reported in one line, by the Safer mode switch', () => {
     // Only OUR keys are unreadable: the dev A/B hooks (`ab.<id>`) read the same storage and are not what this test is about.
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
-      if (key.startsWith('ab.')) return null;
+      if (key.startsWith('ab.')) {
+        return null;
+      }
       throw new Error('denied');
     });
     render(<RequestsOverview {...props()} />);
@@ -747,7 +749,9 @@ describe('clear history (a view filter)', () => {
 
   it('a storage that cannot be read says so with the fix and shows the whole history', async () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
-      if (key.startsWith('ab.')) return null;
+      if (key.startsWith('ab.')) {
+        return null;
+      }
       throw new Error('denied');
     });
     render(<RequestsOverview {...props({ history: HISTORY })} />);

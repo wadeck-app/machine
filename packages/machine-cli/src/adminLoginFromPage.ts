@@ -46,7 +46,9 @@ export function createAdminLoginService(configDir: string, deps: AdminLoginDeps 
   const refuse = (reason: AdminLoginRefusal, message: string): AdminLoginAnswer => ({ ok: false, reason, message });
 
   async function start(): Promise<AdminLoginAnswer> {
-    if (current.ok && current.state === 'waiting') return current;
+    if (current.ok && current.state === 'waiting') {
+      return current;
+    }
     let held;
     try {
       held = readRelayAdminConfig(configDir);
@@ -94,12 +96,16 @@ export function createAdminLoginService(configDir: string, deps: AdminLoginDeps 
         onStarted,
       }).then(
         (result) => {
-          if (controller === mine) current = { ok: true, state: 'approved', label: result.label, scopes: result.scopes };
+          if (controller === mine) {
+            current = { ok: true, state: 'approved', label: result.label, scopes: result.scopes };
+          }
         },
         (e: unknown) => {
           const message = e instanceof Error ? e.message : String(e);
           // A newer start owns the state now (this one was cancelled): its end is of no interest.
-          if (controller !== mine) return;
+          if (controller !== mine) {
+            return;
+          }
           if (!announced) {
             current = { ok: true, state: 'idle' };
             resolve(refuse(e instanceof AccessLoginUnsupportedError ? 'relay-unsupported' : 'relay-error', message));

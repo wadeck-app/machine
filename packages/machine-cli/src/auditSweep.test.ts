@@ -197,7 +197,9 @@ describe('pruneOlderThan: crash safety and failed deletes', { timeout: 120_000 }
     const r = log.pruneOlderThan({
       nowMs: now,
       unlink: (path) => {
-        if (path === busy) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        if (path === busy) {
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
         unlinkSync(path);
       },
     });
@@ -228,7 +230,9 @@ describe('pruneOlderThan: crash safety and failed deletes', { timeout: 120_000 }
     const r = log.pruneOlderThan({
       nowMs: now,
       unlink: (path) => {
-        if (path === side) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        if (path === side) {
+          throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        }
         unlinkSync(path);
       },
     });

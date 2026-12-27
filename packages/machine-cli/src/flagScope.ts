@@ -40,16 +40,26 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   const blockCommand = (command === 'admin' || command === 'policy') && rest[0] === 'block';
   if (blockCommand) {
     const blockProblem = blockFlagProblem(command, args);
-    if (blockProblem !== undefined) return blockProblem;
+    if (blockProblem !== undefined) {
+      return blockProblem;
+    }
   }
   if (args.passthrough.length > 0 && command !== 'run' && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && !((command === 'admin' || command === 'policy') && rest[0] === 'cmd-alias')) {
     return p('"--" only introduces a command line on `machine run`, `machine distribute`, `machine admin|policy allow` and `machine admin|policy block`.', `machine ${line}`);
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
-  if (args.network !== undefined && !peerConnect) return p('--network only applies to `machine peer connect <machine> --network <name> ...`.', 'machine peer connect <machine> --network <name> --address <host:port>', 'it is the network file that command acts on; `machine network use <name>` switches the active network');
-  if (args.via !== undefined && command !== 'join') return p('--via only applies to `machine join`.', 'machine join --via <host:port>', 'it enrolls through a machine of the network: `machine help join`');
-  if (args.log && command !== 'join') return p('--log only applies to `machine join`.', 'machine join --log', '`machine log` is the activity log of this machine, `machine join --log` the last lines of the join diagnostic log');
-  if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) return p('--close only applies to `machine admin invite`.', 'machine admin invite --close', 'it closes the introduction window of this machine');
+  if (args.network !== undefined && !peerConnect) {
+    return p('--network only applies to `machine peer connect <machine> --network <name> ...`.', 'machine peer connect <machine> --network <name> --address <host:port>', 'it is the network file that command acts on; `machine network use <name>` switches the active network');
+  }
+  if (args.via !== undefined && command !== 'join') {
+    return p('--via only applies to `machine join`.', 'machine join --via <host:port>', 'it enrolls through a machine of the network: `machine help join`');
+  }
+  if (args.log && command !== 'join') {
+    return p('--log only applies to `machine join`.', 'machine join --log', '`machine log` is the activity log of this machine, `machine join --log` the last lines of the join diagnostic log');
+  }
+  if (args.closeWindow === true && !(command === 'admin' && rest[0] === 'invite')) {
+    return p('--close only applies to `machine admin invite`.', 'machine admin invite --close', 'it closes the introduction window of this machine');
+  }
   const policyOps = command === 'admin' && rest[0] === 'policy' && rest[1] === 'ops';
   if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key') && !(policyOps && args.to === undefined)) {
     return p(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`${args.to === undefined ? ' and `machine admin policy ops`' : ''}.`, `machine admin share-key --to <machine>${args.to === undefined ? ' --resend' : ''}`);
@@ -59,7 +69,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     return p(`${flag} does not apply to \`machine ${command}\`.`, args.list ? 'machine admin allow <machine> --list' : 'machine admin allow <machine> --remove -- <command>', '--list and --remove apply to `machine admin allow`, `machine policy allow`, the block commands (--remove) and `machine peer connect <machine> --remove`');
   }
   const installProblem = installFlagProblem(command, rest, args);
-  if (installProblem !== undefined) return installProblem;
+  if (installProblem !== undefined) {
+    return installProblem;
+  }
   const adminAllow = command === 'admin' && rest[0] === 'allow';
   const adminAllowSet = command === 'admin' && rest[0] === 'allow-set';
   const adminAllowSetAll = command === 'admin' && rest[0] === 'allow-set-all';
@@ -162,7 +174,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   }
   // run-log: the filters of `machine log` belong to it alone, and it takes none of the `requests` ones
   const logFlagProblem = logOnlyFlagProblem(command, args);
-  if (logFlagProblem !== undefined) return logFlagProblem;
+  if (logFlagProblem !== undefined) {
+    return logFlagProblem;
+  }
   if (args.wait !== undefined && command !== 'run' && command !== 'run-defaults' && command !== 'batch-allow') {
     return p('--wait only applies to `machine run`, `machine run-defaults` and `machine batch-allow`.', `machine run <machine> --wait ${args.wait} -- <command>`, 'on `run` it keeps the request open on the target while its owner allows or denies it (10 s to 60 min)');
   }
@@ -195,9 +209,15 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   const sendUsed = sendFlag.find(([, v]) => v !== undefined);
   // MACH-274: `machine admin message-rights set --file <json>` also takes --file.
   const messageRightsSet = command === 'admin' && rest[0] === 'message-rights' && rest[1] === 'set';
-  if (sendUsed !== undefined && command !== 'send' && !(messageRightsSet && sendUsed[0] === '--file')) return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
-  if (args.topic !== undefined && command !== 'inbox') return p('--topic only applies to `machine inbox`.', `machine inbox --topic ${args.topic}`, 'inbox lists the messages of one topic');
-  if (args.noWake && (command === 'send' || command === 'outbox')) return p(`--no-wake is not needed on \`machine ${command}\`: it never wakes a machine unless you add --wake.`, `machine ${command === 'send' ? 'send <machine> <topic> --stdin' : 'outbox flush'}`);
+  if (sendUsed !== undefined && command !== 'send' && !(messageRightsSet && sendUsed[0] === '--file')) {
+    return p(`${sendUsed[0]} only applies to \`machine send\`.`, sendUsed[2], 'a message to ONE machine: the payload is --stdin or --file <path>, --key makes a resend the same message, --lifetime is how long it waits (24h by default, 30d at most)');
+  }
+  if (args.topic !== undefined && command !== 'inbox') {
+    return p('--topic only applies to `machine inbox`.', `machine inbox --topic ${args.topic}`, 'inbox lists the messages of one topic');
+  }
+  if (args.noWake && (command === 'send' || command === 'outbox')) {
+    return p(`--no-wake is not needed on \`machine ${command}\`: it never wakes a machine unless you add --wake.`, `machine ${command === 'send' ? 'send <machine> <topic> --stdin' : 'outbox flush'}`);
+  }
   if (args.wake && args.noWake) {
     return p('--wake and --no-wake cannot be combined.', command === 'run' ? 'machine run <machine> --wake -- <command>' : 'machine ping <machine> --wake', '--wake forces the wake of a peer that cannot be reached, --no-wake forbids it');
   }
@@ -210,8 +230,12 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (!peerConnect) {
     const settings: Array<[string, unknown]> = [['--show', args.show || undefined], ['--no-shell', args.noShell || undefined], ['--type', args.type], ['--wake-mac', args.wakeMac], ['--wake-broadcast', args.wakeBroadcast], ['--wake-probe', args.wakeProbe], ['--wake-wait', args.wakeWait], ['--wake-max-unicast', args.wakeMaxUnicast], ['--wake-max-broadcast', args.wakeMaxBroadcast], ['--wake-connect-timeout', args.wakeConnectTimeout], ['--wake-settle', args.wakeSettle], ['--wake-hedge', args.wakeHedge]];
     const used = settings.find(([, v]) => v !== undefined);
-    if (used) return p(`${used[0]} only applies to \`machine peer connect\`.`, `machine peer connect <machine> ${typed(used[0], used[1])}`, '`machine peer connect <machine> ...` sets how this machine reaches a peer: pinned addresses, Wake-on-LAN');
-    if (args.addressList.length > 1) return p('--address can be given only once here.', `machine peer connect <machine> ${args.addressList.map((a) => `--address ${a}`).join(' ')}`);
+    if (used) {
+      return p(`${used[0]} only applies to \`machine peer connect\`.`, `machine peer connect <machine> ${typed(used[0], used[1])}`, '`machine peer connect <machine> ...` sets how this machine reaches a peer: pinned addresses, Wake-on-LAN');
+    }
+    if (args.addressList.length > 1) {
+      return p('--address can be given only once here.', `machine peer connect <machine> ${args.addressList.map((a) => `--address ${a}`).join(' ')}`);
+    }
   }
   if (args.generate && !(command === 'setup' || (command === 'admin' && rest[0] === 'init'))) {
     return p('--generate only applies to `machine admin init` and `machine setup`.', 'machine admin init --generate', 'a random admin passphrase instead of a chosen one');
@@ -223,7 +247,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     }
     // The rules that do not depend on the passphrase fail now, before anything is asked.
     const problem = checkHint(args.hint);
-    if (!problem.ok) return p(`--hint: ${problem.message}.`, 'machine admin init --hint "<up to 80 printable ASCII characters>"');
+    if (!problem.ok) {
+      return p(`--hint: ${problem.message}.`, 'machine admin init --hint "<up to 80 printable ASCII characters>"');
+    }
   }
   // --policy is a signed file for `admin resend --policy <file>` and admin|local for join and setup (decision 70): nowhere else.
   if (args.policy !== undefined && !(command === 'join' || command === 'setup' || (command === 'admin' && rest[0] === 'resend'))) {
@@ -232,11 +258,19 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.policy !== undefined && (command === 'join' || command === 'setup') && args.policy !== 'admin' && args.policy !== 'local') {
     return p(`--policy must be "admin" or "local", got "${args.policy}".`, `machine ${command} --policy admin`, '"admin": the admin signs the allow list (the default); "local": this machine manages its own');
   }
-  if (args.count !== undefined && command !== 'ping') return p('--count only applies to `machine ping`.', `machine ping <machine> --count ${args.count}`, 'the number of rounds, 1 to 10');
-  if (args.advertise.length > 0 && command !== 'daemon') return p('--advertise only applies to `machine daemon`.', `machine daemon --advertise ${args.advertise[0] as string}`, 'it chooses the addresses the daemon publishes in its address record');
+  if (args.count !== undefined && command !== 'ping') {
+    return p('--count only applies to `machine ping`.', `machine ping <machine> --count ${args.count}`, 'the number of rounds, 1 to 10');
+  }
+  if (args.advertise.length > 0 && command !== 'daemon') {
+    return p('--advertise only applies to `machine daemon`.', `machine daemon --advertise ${args.advertise[0] as string}`, 'it chooses the addresses the daemon publishes in its address record');
+  }
   // --verbose is accepted on every command: it only changes what out.detail mirrors on stderr (the candidacy code of join, setup and admin approve is shown by it too).
-  if (args.quiet && command !== 'cli') return p('--quiet only applies to `machine cli self-check`.', 'machine cli self-check --quiet');
-  if (args.forceRegister && command !== 'cli') return p('--force-register only applies to `machine cli register`.', 'machine cli register --force-register');
+  if (args.quiet && command !== 'cli') {
+    return p('--quiet only applies to `machine cli self-check`.', 'machine cli self-check --quiet');
+  }
+  if (args.forceRegister && command !== 'cli') {
+    return p('--force-register only applies to `machine cli register`.', 'machine cli register --force-register');
+  }
   if (args.width !== undefined && !(command === 'log' && args.follow)) {
     return p('--width only applies to `machine log --follow`.', `machine log --follow --width ${args.width}`, 'the columns the rows are fitted to, 40 to 300');
   }
@@ -244,7 +278,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     const first = args.keep !== undefined ? ['--keep', 'machine audit prune', args.keep] : args.segment !== undefined ? ['--segment', 'machine audit verify', args.segment] : ['--active', 'machine audit verify', undefined];
     return p(`${first[0] as string} only applies to \`${first[1] as string}\`.`, `${first[1] as string} ${typed(first[0] as string, first[2])}`);
   }
-  if (args.follow && command !== 'cli' && command !== 'log') return p('--follow only applies to `machine log` and `machine cli logs`.', 'machine log --follow', 'the live stream of the activity of this machine, or of the updater and daemon log');
+  if (args.follow && command !== 'cli' && command !== 'log') {
+    return p('--follow only applies to `machine log` and `machine cli logs`.', 'machine log --follow', 'the live stream of the activity of this machine, or of the updater and daemon log');
+  }
   if (args.fullAccess && !(command === 'admin' && rest[0] === 'login')) {
     return p('--full-access only applies to `machine admin login`.', 'machine admin login --full-access', 'a FULL-ACCESS token can also manage tokens; without it the admin token is limited to machine rights');
   }
@@ -256,9 +292,13 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
     if (!forEnable && command !== 'join' && command !== 'setup') {
       return p('--no-start only applies to `machine startup enable`, `machine join` and `machine setup`.', 'machine startup enable --no-start', 'it registers the startup job without starting the daemon now');
     }
-    if (!forEnable && !args.autoStartup) return p('--no-start needs --auto-startup on `machine join` and `machine setup`.', `machine ${command} --auto-startup --no-start`, 'without --auto-startup no startup job is created and no daemon is started');
+    if (!forEnable && !args.autoStartup) {
+      return p('--no-start needs --auto-startup on `machine join` and `machine setup`.', `machine ${command} --auto-startup --no-start`, 'without --auto-startup no startup job is created and no daemon is started');
+    }
   }
-  if (args.autoStartup && command !== 'join' && command !== 'setup') return p('--auto-startup only applies to `machine join` and `machine setup`.', 'machine startup enable', 'to start machine at login by itself, run `machine startup enable`');
+  if (args.autoStartup && command !== 'join' && command !== 'setup') {
+    return p('--auto-startup only applies to `machine join` and `machine setup`.', 'machine startup enable', 'to start machine at login by itself, run `machine startup enable`');
+  }
 
   if (args.promptTimeout !== undefined) {
     const seconds = Number(args.promptTimeout);

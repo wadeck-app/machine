@@ -18,7 +18,9 @@ const policy = (target: string, version: number): SignedPolicy => {
   let current: SignedPolicy | undefined;
   for (let v = 1; v <= version; v++) {
     const edit = nextPolicyBody(current?.body, { target, adminKeyId: keyId(admin.publicKey), now: NOW }, { kind: 'allow', entry: { shell: 'sh', command: `echo ${v}` } });
-    if (!edit.changed) throw new Error('no change');
+    if (!edit.changed) {
+      throw new Error('no change');
+    }
     current = signPolicy(edit.body, admin.privateKeyPkcs8);
   }
   return current as SignedPolicy;

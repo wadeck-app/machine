@@ -20,7 +20,9 @@ function make(over: { job?: boolean; daemon?: { version: string } | undefined; e
       },
       enable: async () => {
         calls.push('enable');
-        if (over.enableFails) throw new Error(over.enableFails);
+        if (over.enableFails) {
+          throw new Error(over.enableFails);
+        }
         return { action: 'updated' };
       },
     },
@@ -31,7 +33,9 @@ function make(over: { job?: boolean; daemon?: { version: string } | undefined; e
       },
       quit: async () => {
         calls.push('quit');
-        if (over.quitFails) throw new Error(over.quitFails);
+        if (over.quitFails) {
+          throw new Error(over.quitFails);
+        }
       },
     },
     say: (line) => lines.push(line),
@@ -92,12 +96,16 @@ describe('post-update and the requests a restart would cut', () => {
     t.deps.automatic = over.automatic;
     t.deps.daemon.activity = async () => {
       t.calls.push('activity');
-      if (over.activity instanceof Error) throw over.activity;
+      if (over.activity instanceof Error) {
+        throw over.activity;
+      }
       return over.activity ?? { holds: 0, running: 0 };
     };
     t.deps.daemon.restartForUpdate = async (v) => {
       t.calls.push(`restartForUpdate ${v}`);
-      if (over.restart instanceof Error) throw over.restart;
+      if (over.restart instanceof Error) {
+        throw over.restart;
+      }
       return over.restart ?? { action: 'restart' };
     };
     return t;
@@ -267,7 +275,9 @@ describe('post-update, manual, legacy job: nothing about the restart is left sil
     let n = 0;
     const t = legacy({
       version: async () => {
-        if (n++ === 0) throw new Error('ECONNREFUSED 127.0.0.1:5999');
+        if (n++ === 0) {
+          throw new Error('ECONNREFUSED 127.0.0.1:5999');
+        }
         return undefined;
       },
       withActivity: true,

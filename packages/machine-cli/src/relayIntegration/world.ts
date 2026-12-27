@@ -50,17 +50,23 @@ let address = 0;
  * tests gets its own source address, like the helper of the relay does for its own calls. Only the test process is affected.
  */
 function distinctAddresses(): void {
-  if (fetchWrapped++ > 0) return;
+  if (fetchWrapped++ > 0) {
+    return;
+  }
   originalFetch = globalThis.fetch;
   const real = originalFetch;
   globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const headers = new Headers(init?.headers);
-    if (!headers.has('x-forwarded-for')) headers.set('x-forwarded-for', `10.0.0.1, 203.0.113.${(address++ % 250) + 1}`);
+    if (!headers.has('x-forwarded-for')) {
+      headers.set('x-forwarded-for', `10.0.0.1, 203.0.113.${(address++ % 250) + 1}`);
+    }
     return real(input, { ...init, headers });
   }) as typeof fetch;
 }
 function restoreFetch(): void {
-  if (--fetchWrapped === 0 && originalFetch !== undefined) globalThis.fetch = originalFetch;
+  if (--fetchWrapped === 0 && originalFetch !== undefined) {
+    globalThis.fetch = originalFetch;
+  }
 }
 
 export interface World {
@@ -121,7 +127,9 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
         if (o.approveDevice !== false) {
           for (const match of out.matchAll(/^\s*Code\s+([A-Z0-9]{4}-[A-Z0-9]{4})\s*$/gm)) {
             const code = match[1] as string;
-            if (approvedCodes.has(code)) continue;
+            if (approvedCodes.has(code)) {
+              continue;
+            }
             approvedCodes.add(code);
             await relay.approveDeviceCode(code);
           }
@@ -144,7 +152,9 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
         ask: async (label) => {
           // The "Allow list" question of join and setup (decision 70) is the last one of those commands: unplanned, the person presses Enter (the admin).
           const answer = visible.shift() ?? (label.trim().startsWith('Choice [1]') ? '' : undefined);
-          if (answer === undefined) throw new Error(`unexpected question in \`machine ${args.join(' ')}\`: "${label}" (no answer was planned)`);
+          if (answer === undefined) {
+            throw new Error(`unexpected question in \`machine ${args.join(' ')}\`: "${label}" (no answer was planned)`);
+          }
           asked.push(`${label.trim()} ${answer}`);
           return answer;
         },
@@ -193,8 +203,11 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
       await relay.close().catch((e: Error) => problems.push(`relay: ${e.message}`));
       restoreFetch();
       for (const [k, v] of Object.entries(saved)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
+        if (v === undefined) {
+          delete process.env[k];
+        } else {
+          process.env[k] = v;
+        }
       }
       const target = process.env.MACHINE_RELAY_TRANSCRIPT;
       // The directory the transcripts of the UX audit are written to (one JSON file per test file); nothing is written without it.
@@ -203,7 +216,9 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
         writeFileSync(join(target, `${name}.json`), `${JSON.stringify(transcript, null, 1)}\n`);
       }
       rmSync(root, { recursive: true, force: true });
-      if (problems.length > 0) throw new Error(`cleanup problems: ${problems.join('; ')}`);
+      if (problems.length > 0) {
+        throw new Error(`cleanup problems: ${problems.join('; ')}`);
+      }
     },
   };
 }

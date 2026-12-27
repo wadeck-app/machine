@@ -43,13 +43,17 @@ describe('custom durations: whole minutes, bounded, named errors', () => {
   it.each(['', ' ', '0', '-3', '1.5', '1e2', '0x10', '045', 'abc', '45 ', '+5', String(MAX_CUSTOM_MINUTES + 1), '99999999999999999999'])('refuses %j and says the rule', text => {
     const r = parseCustomMinutes(text);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/minutes/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/minutes/);
+    }
   });
 
   it('refuses a duration that is already a preset, with the fix', () => {
     const r = parseCustomMinutes('15');
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.message).toMatch(/already.*15 min/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/already.*15 min/);
+    }
   });
 
   it('the maximum is explicit and finite', () => {

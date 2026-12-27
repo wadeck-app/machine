@@ -53,20 +53,30 @@ export interface CliMetaDeps {
  * updater's journal and is shown every time (its next run repairs it). A development build shows nothing: the state belongs to the install.
  */
 export function printUpdateNotice(configDir: string, version: string, stderr: (text: string) => void, opts: { blockedShownElsewhere?: boolean } = {}): void {
-  if (!isReleaseVersion(version)) return;
+  if (!isReleaseVersion(version)) {
+    return;
+  }
   const pending = postUpdatePendingNotice(configDir);
-  if (pending) stderr(`[machine] ${pending.text}\n`);
+  if (pending) {
+    stderr(`[machine] ${pending.text}\n`);
+  }
   // An update that failed and waits for its retry: said at every command (the status screen has its own line), until it is installed.
   const blocked = opts.blockedShownElsewhere === true ? null : blockedUpdateNotice(configDir, version, Date.now());
-  if (blocked) stderr(`[machine] ${blocked.text}\n`);
+  if (blocked) {
+    stderr(`[machine] ${blocked.text}\n`);
+  }
   const state = readUpdateStateReadOnly(configDir);
   const notice = updateNotice(state);
-  if (state === null || notice === null) return;
+  if (state === null || notice === null) {
+    return;
+  }
   if (state.status !== 'applying') {
     const key = noticeKey(state);
     const seenFile = join(configDir, NOTICE_SEEN_FILE);
     try {
-      if ((JSON.parse(readFileSync(seenFile, 'utf8')) as { key?: unknown }).key === key) return;
+      if ((JSON.parse(readFileSync(seenFile, 'utf8')) as { key?: unknown }).key === key) {
+        return;
+      }
     } catch {
       // No marker yet (or an unreadable one): the notice is shown.
     }
@@ -95,7 +105,9 @@ export function daemonControl(configDir: string, version: string): PostUpdateDep
       // A restart that is going ahead is waited for, like `quit`: the daemon reads update-state.json when it starts again, after the record the post-update writes next.
       if (asked.action === 'restart') {
         for (let i = 0; i < 100 && (await client.isRunning()); i++) await new Promise((r) => setTimeout(r, 100));
-        if (await client.isRunning()) throw new Error('the daemon did not stop within 10 seconds');
+        if (await client.isRunning()) {
+          throw new Error('the daemon did not stop within 10 seconds');
+        }
       }
       return asked;
     },
@@ -103,7 +115,9 @@ export function daemonControl(configDir: string, version: string): PostUpdateDep
     quit: async () => {
       await (client as unknown as { send(command: string): Promise<unknown> }).send('quit');
       for (let i = 0; i < 100 && (await client.isRunning()); i++) await new Promise((r) => setTimeout(r, 100));
-      if (await client.isRunning()) throw new Error('the daemon did not stop within 10 seconds');
+      if (await client.isRunning()) {
+        throw new Error('the daemon did not stop within 10 seconds');
+      }
     },
   };
 }
@@ -153,7 +167,9 @@ function resolveDeps(ctx: CommandContext): CliMetaDeps {
             return await startupStatus(startupCtx);
           } catch (e) {
             // No orch means no startup job: not every user supervises the daemon with orch, and that must not make every update a failure.
-            if (e instanceof OrchNotInstalledError) return { exists: false };
+            if (e instanceof OrchNotInstalledError) {
+              return { exists: false };
+            }
             throw e;
           }
         },
@@ -173,8 +189,11 @@ async function withConfigDirEnv<T>(configDir: string, fn: () => Promise<T>): Pro
   try {
     return await fn();
   } finally {
-    if (previous === undefined) delete process.env.MACHINE_CONFIG_DIR;
-    else process.env.MACHINE_CONFIG_DIR = previous;
+    if (previous === undefined) {
+      delete process.env.MACHINE_CONFIG_DIR;
+    } else {
+      process.env.MACHINE_CONFIG_DIR = previous;
+    }
   }
 }
 
@@ -186,14 +205,24 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
   if (!['version', 'update', 'rollback', 'self-check', 'logs', 'post-update', 'register'].includes(sub)) {
     return usageFail(ctx, unknownSubcommandProblem('cli', sub));
   }
-  if (extra.length > 0) return usageFail(ctx, arityProblem(`cli ${sub}`, '', undefined, extra[0], USAGE));
-  if (args.quiet && sub !== 'self-check') return usageFail(ctx, problem('--quiet only applies to `machine cli self-check`.', 'machine cli self-check --quiet'));
-  if (args.follow && sub !== 'logs') return usageFail(ctx, problem('--follow only applies to `machine cli logs`.', 'machine cli logs --follow'));
-  if (args.forceRegister && sub !== 'register') return usageFail(ctx, problem('--force-register only applies to `machine cli register`.', 'machine cli register --force-register'));
+  if (extra.length > 0) {
+    return usageFail(ctx, arityProblem(`cli ${sub}`, '', undefined, extra[0], USAGE));
+  }
+  if (args.quiet && sub !== 'self-check') {
+    return usageFail(ctx, problem('--quiet only applies to `machine cli self-check`.', 'machine cli self-check --quiet'));
+  }
+  if (args.follow && sub !== 'logs') {
+    return usageFail(ctx, problem('--follow only applies to `machine cli logs`.', 'machine cli logs --follow'));
+  }
+  if (args.forceRegister && sub !== 'register') {
+    return usageFail(ctx, problem('--force-register only applies to `machine cli register`.', 'machine cli register --force-register'));
+  }
 
   const deps = resolveDeps(ctx);
   const devRefusal = (): number | undefined => {
-    if (isReleaseVersion(deps.version)) return undefined;
+    if (isReleaseVersion(deps.version)) {
+      return undefined;
+    }
     ctx.out.detail(devBuildRefusalMessage('machine', deps.version));
     return ctx.out.fail(`dev build ${deps.version}: refusing to update the global install of machine.`, 'machine cli update (run it with the installed binary, not with this build)', EXIT.failure);
   };
@@ -204,10 +233,15 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         await deps.showVersion(PACKAGE_NAME, deps.version);
         // The installed version is not the one the daemon executes: ask the running daemon (local port), warn loudly when it differs.
         for (const line of daemonVersionLines(await checkDaemonVersion({ installed: deps.version, daemonVersion: () => (deps.postUpdate.daemon as PostUpdateDeps['daemon']).version() }))) {
-          if (isDaemonVersionWarning(line)) io.stderr(`${line}\n`);
-          else io.stdout(`${line}\n`);
+          if (isDaemonVersionWarning(line)) {
+            io.stderr(`${line}\n`);
+          } else {
+            io.stdout(`${line}\n`);
+          }
         }
-        if (bare) io.stdout('more: machine cli --help (update, rollback, logs, self-check, ...)\n');
+        if (bare) {
+          io.stdout('more: machine cli --help (update, rollback, logs, self-check, ...)\n');
+        }
         return EXIT.ok;
       case 'register': {
         // Explicit request: no development-build skip here, the user asked for it. Every outcome of registerOnStart is a log line.
@@ -226,7 +260,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
           return ctx.out.fail(result.outcome === 'not-installed' ? `${cause}, so the admin page cannot be offered` : `registration with app-core failed: ${cause}`, result.outcome === 'not-installed' ? 'install app-core, then run `machine cli register`' : 'fix the cause above, then run `machine cli register`', EXIT.failure);
         }
         // A skip is a warning, not a result: stderr, exit 0.
-        if (skipped.length > 0) io.stderr(skipped.join(''));
+        if (skipped.length > 0) {
+          io.stderr(skipped.join(''));
+        }
         emit({ version: deps.version, ...(skipped.length > 0 ? { skipped: skipped.map((l) => l.trimEnd()) } : {}), log: lines.map((l) => l.trimEnd()) }, lines.join(''));
         return EXIT.ok;
       }
@@ -237,8 +273,12 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         // Before anything else: a repo-built bundle is older than every published version, so the updater would run `npm install -g`
         // over the real install. The updater refuses too.
         const refused = devRefusal();
-        if (refused !== undefined) return refused;
-        if (!existsSync(deps.updaterPath)) return ctx.out.fail(`updater not found: ${deps.updaterPath}`, `this is not an installed release: run \`npm install -g ${PACKAGE_NAME}\``, EXIT.failure);
+        if (refused !== undefined) {
+          return refused;
+        }
+        if (!existsSync(deps.updaterPath)) {
+          return ctx.out.fail(`updater not found: ${deps.updaterPath}`, `this is not an installed release: run \`npm install -g ${PACKAGE_NAME}\``, EXIT.failure);
+        }
         io.stderr('[warn] the update restarts the daemon (startup job): a remote command still running is cut\n');
         ctx.out.detail(`update state: ${join(configDir, 'update-state.json')}`);
         // The shared updater command reports a failing updater through process.exitCode and returns (bin.ts would overwrite it with this command's code):
@@ -261,22 +301,32 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
       }
       case 'rollback': {
         const refused = devRefusal();
-        if (refused !== undefined) return refused;
+        if (refused !== undefined) {
+          return refused;
+        }
         io.stderr('[warn] the rollback restarts the daemon (startup job): a remote command still running is cut\n');
         // The daemon consumes update-state.json at its start: it comes back from the durable record of the last update, or this fails with the fix.
         const prepared = prepareRollback(configDir, deps.version);
-        if (prepared.note !== undefined) io.stderr(`[machine] ${prepared.note}\n`);
+        if (prepared.note !== undefined) {
+          io.stderr(`[machine] ${prepared.note}\n`);
+        }
         try {
           await deps.rollback(PACKAGE_NAME, configDir);
         } catch (e) {
           // A failed reinstall must not leave a state the daemon would take for a fresh update; the record stays for the retry.
-          if (prepared.restored) rmSync(join(configDir, 'update-state.json'), { force: true });
+          if (prepared.restored) {
+            rmSync(join(configDir, 'update-state.json'), { force: true });
+          }
           throw e;
         }
         forgetLastUpdate(configDir);
         const post = await deps.spawnPostUpdate();
-        if (post.output.length > 0) io.stderr(post.output.endsWith('\n') ? post.output : `${post.output}\n`);
-        if (post.code !== 0) return ctx.out.fail('the previous version is installed, but post-update failed: the startup job or the running daemon may still use the newer one', 'fix the cause above, then run `machine cli post-update`', EXIT.failure);
+        if (post.output.length > 0) {
+          io.stderr(post.output.endsWith('\n') ? post.output : `${post.output}\n`);
+        }
+        if (post.code !== 0) {
+          return ctx.out.fail('the previous version is installed, but post-update failed: the startup job or the running daemon may still use the newer one', 'fix the cause above, then run `machine cli post-update`', EXIT.failure);
+        }
         return EXIT.ok;
       }
       case 'self-check': {
@@ -298,7 +348,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         // The restart above makes the daemon consume update-state.json: an update by an older updater must leave its record first.
         try {
           const recorded = recordUpdateFromState(configDir, readUpdateStateReadOnly(configDir), deps.version);
-          if (recorded.reason !== undefined) io.stderr(`[warn] ${recorded.reason}\n`);
+          if (recorded.reason !== undefined) {
+            io.stderr(`[warn] ${recorded.reason}\n`);
+          }
         } catch (e) {
           io.stderr(`[warn] cannot record the last update for \`machine cli rollback\`: ${(e as Error).message}\n`);
         }
@@ -309,7 +361,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
       }
     }
   } catch (e) {
-    if (e instanceof StartupError) return fail(e.message);
+    if (e instanceof StartupError) {
+      return fail(e.message);
+    }
     return fail((e as Error).message);
   }
 }

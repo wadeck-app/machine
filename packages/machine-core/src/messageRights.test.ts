@@ -42,7 +42,9 @@ describe('rightFor', () => {
     const { body } = setup();
     const r = rightFor(body, THIRD, 'task', MAC);
     expect(r).toMatchObject({ ok: false, reason: 'not-allowed' });
-    if (r.ok) throw new Error('expected a refusal');
+    if (r.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(r.fix).toBe(`machine admin message-rights allow task ${THIRD} ${MAC}`);
     expect(r.cause).toContain(THIRD);
     expect(r.cause).toContain('task');
@@ -59,7 +61,9 @@ describe('rightFor', () => {
   it('the fix uses the names given by the caller when it has them', () => {
     const { body } = setup();
     const r = rightFor(body, THIRD, 'task', MAC, { nameOf: (u) => (u === THIRD ? 'laptop' : 'mac-m2') });
-    if (r.ok) throw new Error('expected a refusal');
+    if (r.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(r.fix).toBe('machine admin message-rights allow task laptop mac-m2');
   });
 
@@ -83,7 +87,9 @@ describe('rightFor', () => {
 
   it('no manifest at all is a refusal that says how to create one', () => {
     const r = rightFor(undefined, YOGA, 'task', MAC);
-    if (r.ok) throw new Error('expected a refusal');
+    if (r.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(r.reason).toBe('not-allowed');
     expect(r.fix).toBe(`machine admin message-rights allow task ${YOGA} ${MAC}`);
   });

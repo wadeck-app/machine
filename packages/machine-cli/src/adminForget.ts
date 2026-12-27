@@ -80,10 +80,14 @@ export async function runForgetRelayRecord(configDir: string, o: ForgetOptions):
   try {
     answer = await o.ask(`Forget ${label} on the relay? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm: run \`machine admin forget-relay-record ${o.reference}\` in a terminal window. Nothing was deleted`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not removed: the deletion was not confirmed. Nothing was deleted');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not removed: the deletion was not confirmed. Nothing was deleted');
+  }
 
   await viaAdminToken(() => access.client.deleteMachine(uuid));
   if (revoked) {

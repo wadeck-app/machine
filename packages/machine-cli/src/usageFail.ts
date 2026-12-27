@@ -6,7 +6,9 @@ import { SHELLS } from '@wadeck-app/machine-core';
 
 /** Prints the usage error and returns its exit code (2 unless the command says otherwise). */
 export function usageFail(ctx: Pick<CommandContext, 'out'>, problem: UsageProblem, exit: number = EXIT.usage): number {
-  if (problem.detail !== undefined) ctx.out.detail(problem.detail);
+  if (problem.detail !== undefined) {
+    ctx.out.detail(problem.detail);
+  }
   return ctx.out.fail(problem.cause, problem.fix, exit);
 }
 

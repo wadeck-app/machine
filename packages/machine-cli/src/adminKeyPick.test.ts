@@ -51,7 +51,9 @@ function fake(answers: string[], typed: string[] = ['']) {
     ask: async (label) => {
       asked.push(label);
       const next = answers.shift();
-      if (next === undefined) throw new Error('no terminal');
+      if (next === undefined) {
+        throw new Error('no terminal');
+      }
       return next;
     },
     say: (text) => said.push(text),
@@ -65,7 +67,9 @@ async function refusal(run: Promise<unknown>): Promise<{ cause: string; fix: str
   try {
     await run;
   } catch (e) {
-    if (e instanceof KeyCopyRefusal) return { cause: e.message, fix: e.fix };
+    if (e instanceof KeyCopyRefusal) {
+      return { cause: e.message, fix: e.fix };
+    }
     throw e;
   }
   throw new Error('expected a KeyCopyRefusal, the command went through');

@@ -69,7 +69,9 @@ export async function buildAliases(input: BuildAliasesInput): Promise<BuiltAlias
     }
   }
   for (const to of recipients) {
-    if (to.body.uuid === input.adminUuid) throw new Error(`the peers to inform include the admin machine "${to.body.name}": it keeps the list itself. Reload the page and try again. Nothing was signed`);
+    if (to.body.uuid === input.adminUuid) {
+      throw new Error(`the peers to inform include the admin machine "${to.body.name}": it keeps the list itself. Reload the page and try again. Nothing was signed`);
+    }
     // The daemon serves these registrations through a backend the page does not trust: a registration is used (its identity key seals the document) only when the admin key signed it.
     if (!(await verifyBody(REGISTRATION_DOMAIN, to as unknown as { body: Json; signature: string }, input.adminPublicKey))) {
       throw new Error(

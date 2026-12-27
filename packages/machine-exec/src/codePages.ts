@@ -147,11 +147,15 @@ const cp1252 = new TextDecoder('windows-1252');
 /** The text of `bytes` in the code page, or undefined when the page is not supported or a byte has no character in it. */
 export function decodeCodePage(bytes: Uint8Array, page: number): string | undefined {
   if (page === 1252) {
-    for (const b of bytes) if (CP1252_UNDEFINED.has(b)) return undefined;
+    for (const b of bytes) if (CP1252_UNDEFINED.has(b)) {
+      return undefined;
+    }
     return cp1252.decode(bytes);
   }
   const upper = UPPER_HALF[page];
-  if (upper === undefined) return undefined;
+  if (upper === undefined) {
+    return undefined;
+  }
   const chars: string[] = [];
   for (const b of bytes) chars.push(String.fromCharCode(b < 0x80 ? b : upper[b - 0x80]!));
   return chars.join('');

@@ -80,10 +80,14 @@ export const emptyFoldState = (): FoldState => ({ winners: new Map(), base: NO_B
 
 /** Total order of two writes of one key: (at, restriction first, wid). Positive = `a` wins, 0 = same order position. */
 export function compareWrites(a: FoldWrite, b: FoldWrite): number {
-  if (a.at !== b.at) return a.at - b.at;
+  if (a.at !== b.at) {
+    return a.at - b.at;
+  }
   const ra = a.kind === 'remove' ? 1 : 0;
   const rb = b.kind === 'remove' ? 1 : 0;
-  if (ra !== rb) return ra - rb;
+  if (ra !== rb) {
+    return ra - rb;
+  }
   return a.wid < b.wid ? -1 : a.wid > b.wid ? 1 : 0;
 }
 
@@ -107,21 +111,27 @@ const digestOf = (d: FoldDoc): string => JSON.stringify(d);
 /** A remove over a key still held by the legacy base must stay: dropping it would show the base entry again. */
 function collect(winners: Map<string, FoldWrite>, base: FoldBase, floor: number): void {
   for (const [k, w] of winners) {
-    if (w.kind === 'remove' && w.at < floor && !base.keys.includes(k)) winners.delete(k);
+    if (w.kind === 'remove' && w.at < floor && !base.keys.includes(k)) {
+      winners.delete(k);
+    }
   }
 }
 
 export function admitDocument(state: FoldState, doc: FoldDoc, now: number): { state: FoldState; result: FoldAdmitResult } {
   const seen = state.ids.get(doc.id);
   if (seen !== undefined) {
-    if (seen === digestOf(doc)) return { state, result: { outcome: 'duplicate' } };
+    if (seen === digestOf(doc)) {
+      return { state, result: { outcome: 'duplicate' } };
+    }
     return {
       state,
       result: { outcome: 'refused', refusal: { reason: 'id-conflict', cause: `document id ${doc.id} was already admitted with other content`, fix: 'ids must never be reused: sign the change as a new document with a fresh id' } },
     };
   }
   const refusal = checkAdmission(doc, now);
-  if (refusal !== undefined) return { state, result: { outcome: 'refused', refusal } };
+  if (refusal !== undefined) {
+    return { state, result: { outcome: 'refused', refusal } };
+  }
 
   const floor = Math.max(state.floor, now - RETENTION_SECONDS);
   const winners = new Map(state.winners);
@@ -174,15 +184,21 @@ export function mergeStates(a: FoldState, b: FoldState): FoldState {
   const winners = new Map(a.winners);
   for (const [k, w] of b.winners) {
     const cur = winners.get(k);
-    if (cur === undefined || compareWrites(w, cur) > 0) winners.set(k, w);
+    if (cur === undefined || compareWrites(w, cur) > 0) {
+      winners.set(k, w);
+    }
   }
-  for (const [k, w] of winners) if (w.kind === 'put' && w.at < floor) winners.delete(k);
+  for (const [k, w] of winners) if (w.kind === 'put' && w.at < floor) {
+    winners.delete(k);
+  }
   collect(winners, base, floor);
   const ids = new Map(a.ids);
   // Same id with two digests cannot converge by arrival: keep the smaller digest, deterministically.
   for (const [id, d] of b.ids) {
     const cur = ids.get(id);
-    if (cur === undefined || d < cur) ids.set(id, d);
+    if (cur === undefined || d < cur) {
+      ids.set(id, d);
+    }
   }
   return { winners, base, ids, floor, gen: Math.max(a.gen, b.gen) };
 }
@@ -190,7 +206,9 @@ export function mergeStates(a: FoldState, b: FoldState): FoldState {
 /** Allowed = the winning write is a put that has not expired; else the legacy base. An expired winner does not revive an older write. */
 export function isAllowed(state: FoldState, key: string, now: number): boolean {
   const w = state.winners.get(key);
-  if (w !== undefined) return w.kind === 'put' && (w.payload?.expires === undefined || now < w.payload.expires);
+  if (w !== undefined) {
+    return w.kind === 'put' && (w.payload?.expires === undefined || now < w.payload.expires);
+  }
   return state.base.keys.includes(key);
 }
 

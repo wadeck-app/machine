@@ -102,8 +102,12 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
     );
   }
   for (const other of others) {
-    if (other.body.uuid === subject.body.uuid) throw new Error(`the peers to inform include the new machine "${other.body.name}" itself: reload the page and approve again. Nothing was signed`);
-    if (other.body.uuid === input.adminUuid) throw new Error(`the peers to inform include the admin machine "${other.body.name}": it learns the new machine from the import, not from a document. Reload the page and approve again. Nothing was signed`);
+    if (other.body.uuid === subject.body.uuid) {
+      throw new Error(`the peers to inform include the new machine "${other.body.name}" itself: reload the page and approve again. Nothing was signed`);
+    }
+    if (other.body.uuid === input.adminUuid) {
+      throw new Error(`the peers to inform include the admin machine "${other.body.name}": it learns the new machine from the import, not from a document. Reload the page and approve again. Nothing was signed`);
+    }
     // The daemon serves these registrations through a backend the page does not trust: a registration is used (its identity key seals the pair secret) only when the admin key signed it.
     if (!(await verifyBody(REGISTRATION_DOMAIN, other as unknown as { body: Json; signature: string }, input.adminPublicKey))) {
       throw new Error(

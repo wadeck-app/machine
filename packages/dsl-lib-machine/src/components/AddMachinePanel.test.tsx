@@ -28,7 +28,9 @@ function fakeApi(o: { status?: unknown[]; open?: unknown | Error; close?: unknow
   const statuses = [...(o.status ?? [{ ok: true, open: false }])];
   const next = (): unknown => (statuses.length > 1 ? statuses.shift() : statuses[0]);
   const answer = (v: unknown): unknown => {
-    if (v instanceof Error) throw v;
+    if (v instanceof Error) {
+      throw v;
+    }
     return v;
   };
   return {
@@ -37,19 +39,25 @@ function fakeApi(o: { status?: unknown[]; open?: unknown | Error; close?: unknow
     get: async (path: string) => {
       calls.push(`GET ${path}`);
       // The row of the machine that joined (the approval has its own tests: AddMachineApprove.test.tsx).
-      if (path === '/introduction/candidates') return { candidates: [CANDIDATE_ROW], count: 1 };
+      if (path === '/introduction/candidates') {
+        return { candidates: [CANDIDATE_ROW], count: 1 };
+      }
       return answer(next());
     },
     post: async (path: string) => {
       calls.push(`POST ${path}`);
       if (path === '/introduction') {
         // Opening again after a close: the daemon now says open.
-        if (calls.includes('POST /introduction/close')) statuses.splice(0, statuses.length, openStatus());
+        if (calls.includes('POST /introduction/close')) {
+          statuses.splice(0, statuses.length, openStatus());
+        }
         return answer(o.open ?? OPENED);
       }
       // Like the daemon: once closed, every later read says closed.
       const closed = o.close ?? { ok: true, open: false, closedBecause: 'closed', failures: 0 };
-      if (!(closed instanceof Error)) statuses.splice(0, statuses.length, closed);
+      if (!(closed instanceof Error)) {
+        statuses.splice(0, statuses.length, closed);
+      }
       return answer(closed);
     },
   } as never;

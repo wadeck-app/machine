@@ -59,8 +59,12 @@ async function until<T>(read: () => Promise<T | undefined>, label: string): Prom
   const deadline = Date.now() + 8000;
   for (;;) {
     const value = await read();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
     await new Promise((r) => setTimeout(r, 20));
   }
 }
@@ -137,7 +141,9 @@ describe('machine join --via: the whole flow with no relay', () => {
     expect(approved.out + approved.err).not.toMatch(lonely(pin));
     const everything = (dir: string): string[] => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
     for (const file of [...everything(a), ...everything(c)]) {
-      if (statSync(file).size > 5_000_000) continue;
+      if (statSync(file).size > 5_000_000) {
+        continue;
+      }
       const text = readFileSync(file, 'latin1');
       expect(lonely(pin).test(text), file).toBe(false);
     }

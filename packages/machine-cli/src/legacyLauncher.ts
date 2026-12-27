@@ -35,8 +35,11 @@ function unlinkLinks(dir: string, fs: FsLike): void {
   for (const name of fs.readdirSync(dir)) {
     const path = join(dir, name);
     const stat = fs.lstatSync(path);
-    if (stat.isSymbolicLink()) fs.unlinkSync(path);
-    else if (stat.isDirectory()) unlinkLinks(path, fs);
+    if (stat.isSymbolicLink()) {
+      fs.unlinkSync(path);
+    } else if (stat.isDirectory()) {
+      unlinkLinks(path, fs);
+    }
   }
 }
 
@@ -48,7 +51,9 @@ function countEntries(dir: string, fs: FsLike): number | undefined {
       n += 1;
       const path = join(dir, name);
       // lstat never follows: a link counts as one entry and is not entered.
-      if (fs.lstatSync(path).isDirectory()) n += countEntries(path, fs) ?? 0;
+      if (fs.lstatSync(path).isDirectory()) {
+        n += countEntries(path, fs) ?? 0;
+      }
     }
     return n;
   } catch {
@@ -77,14 +82,18 @@ export function pruneStaged(configDir: string, keepStamp: string, fs: FsLike = n
     }
     entries = fs.readdirSync(binDir, { withFileTypes: true });
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return result;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return result;
+    }
     result.problem = `cannot read ${binDir} (${(e as Error).message}): the staged launchers of an older release were not removed. Check its permissions, then run \`machine startup enable\` again`;
     return result;
   }
   const foreign: string[] = [];
   const partial: string[] = [];
   for (const entry of entries) {
-    if (entry.name === keepStamp) continue;
+    if (entry.name === keepStamp) {
+      continue;
+    }
     if (!entry.isDirectory() || !STAGED_STAMP.test(entry.name)) {
       foreign.push(entry.name);
       continue;
@@ -99,10 +108,16 @@ export function pruneStaged(configDir: string, keepStamp: string, fs: FsLike = n
       result.skipped.push(entry.name);
       const after = countEntries(folder, fs);
       // Unreadable now (undefined) cannot be told from "emptied": counted as partial, the safe reading.
-      if (before !== undefined && (after === undefined || after < before)) partial.push(entry.name);
+      if (before !== undefined && (after === undefined || after < before)) {
+        partial.push(entry.name);
+      }
     }
   }
-  if (partial.length > 0) result.partial = partial;
-  if (foreign.length > 0) result.foreign = foreign;
+  if (partial.length > 0) {
+    result.partial = partial;
+  }
+  if (foreign.length > 0) {
+    result.foreign = foreign;
+  }
   return result;
 }

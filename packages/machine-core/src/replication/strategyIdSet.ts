@@ -55,7 +55,9 @@ export class IdSetReplica extends BaseReplica implements ReplicaStrategy {
 
   diff(theirs: Summary): Outgoing {
     const p = theirs.payload as IdSetPayload | undefined;
-    if (p === undefined) return { docs: [], acks: [] };
+    if (p === undefined) {
+      return { docs: [], acks: [] };
+    }
     const theirHeld = new Set(p.held);
     const theirTomb = new Set(p.tomb);
     const wanted = [...this.store.values()].filter((d) => !theirHeld.has(d.id) && !theirTomb.has(d.id)).sort((a, b) => a.issuedAt - b.issuedAt || (a.id < b.id ? -1 : 1));

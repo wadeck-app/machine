@@ -26,14 +26,20 @@ export function blockFlagProblem(command: string, args: BlockFlags): UsageProble
   if (lifetime !== undefined) {
     return { cause: `${lifetime} does not apply to \`${where}\`: a block has no lifetime.`, fix: block, detail: `a block that expires would be lifted by the clock without your signature; remove it later with \`${where} --remove\`` };
   }
-  if (args.renew) return { cause: `--renew does not apply to \`${where}\`: a block has no counter and no expiry.`, fix: block };
+  if (args.renew) {
+    return { cause: `--renew does not apply to \`${where}\`: a block has no counter and no expiry.`, fix: block };
+  }
   if (args.stdin !== undefined || args.stdinFormat !== undefined || args.stdinMax !== undefined || args.stdinChars !== undefined) {
     return { cause: `--stdin, --stdin-format, --stdin-max and --stdin-chars do not apply to \`${where}\`: a block judges the command text only.`, fix: block, detail: 'the payload is never read for a block' };
   }
   if (args.peer !== undefined) {
     return { cause: `--peer does not apply to \`${where}\`: a block is machine-wide.`, fix: 'machine policy allow --peer <machine> -- <command>', detail: 'a block wins over the default list and over every own list; to restrict one peer, give it an own list' };
   }
-  if (args.list) return { cause: `\`${where}\` has no --list.`, fix: command === 'admin' ? 'machine admin allow <machine> --list' : 'machine policy allow --list', detail: '`machine allowed` and the allow lists show the blocks after the allow entries' };
-  if (command === 'policy' && args.out !== undefined) return { cause: `--out does not apply to \`${where}\`: the local policy is installed on this machine.`, fix: block };
+  if (args.list) {
+    return { cause: `\`${where}\` has no --list.`, fix: command === 'admin' ? 'machine admin allow <machine> --list' : 'machine policy allow --list', detail: '`machine allowed` and the allow lists show the blocks after the allow entries' };
+  }
+  if (command === 'policy' && args.out !== undefined) {
+    return { cause: `--out does not apply to \`${where}\`: the local policy is installed on this machine.`, fix: block };
+  }
   return undefined;
 }

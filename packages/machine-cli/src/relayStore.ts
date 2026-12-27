@@ -30,7 +30,9 @@ function readConfigAt(path: string, again: string): RelayConfig | undefined {
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
     throw new Error(`cannot read ${path}: ${(e as Error).message}`);
   }
   const corrupt = (why: string) => new Error(`${path} is corrupt or invalid (${why}): delete it and ${again}`);
@@ -40,12 +42,18 @@ function readConfigAt(path: string, again: string): RelayConfig | undefined {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw corrupt('not a JSON object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw corrupt('not a JSON object');
+  }
   const o = raw as Record<string, unknown>;
   for (const key of ['relayUrl', 'token', 'label', 'claimedAt'] as const) {
-    if (typeof o[key] !== 'string') throw corrupt(`${key} is missing`);
+    if (typeof o[key] !== 'string') {
+      throw corrupt(`${key} is missing`);
+    }
   }
-  if ((o.token as string).length === 0 || (o.relayUrl as string).length === 0) throw corrupt('relayUrl or token is empty');
+  if ((o.token as string).length === 0 || (o.relayUrl as string).length === 0) {
+    throw corrupt('relayUrl or token is empty');
+  }
   return { relayUrl: o.relayUrl as string, token: o.token as string, label: o.label as string, claimedAt: o.claimedAt as string };
 }
 
@@ -70,7 +78,9 @@ function writeConfigAt(configDir: string, target: string, config: RelayConfig, r
   try {
     linkSync(temp, target);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Error(`${target} already exists: ${already}; pass --force to replace it`);
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new Error(`${target} already exists: ${already}; pass --force to replace it`);
+    }
     throw e;
   } finally {
     unlinkSync(temp);
@@ -107,7 +117,9 @@ export function readCandidacy(configDir: string): CandidacyState | undefined {
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
     throw new Error(`cannot read ${path}: ${(e as Error).message}`);
   }
   const corrupt = (why: string) => new Error(`${path} is corrupt or invalid (${why}): delete it, then run \`machine join --resume\` to post a new candidacy`);
@@ -117,13 +129,19 @@ export function readCandidacy(configDir: string): CandidacyState | undefined {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw corrupt('not a JSON object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw corrupt('not a JSON object');
+  }
   const o = raw as Record<string, unknown>;
   for (const key of ['id', 'random', 'name', 'identityPublicKey'] as const) {
-    if (typeof o[key] !== 'string' || (o[key] as string).length === 0) throw corrupt(`${key} is missing`);
+    if (typeof o[key] !== 'string' || (o[key] as string).length === 0) {
+      throw corrupt(`${key} is missing`);
+    }
   }
   for (const key of ['createdAt', 'expiresAt'] as const) {
-    if (typeof o[key] !== 'number') throw corrupt(`${key} is missing`);
+    if (typeof o[key] !== 'number') {
+      throw corrupt(`${key} is missing`);
+    }
   }
   return {
     v: 1,
@@ -148,6 +166,8 @@ export function deleteCandidacy(configDir: string): void {
   try {
     unlinkSync(candidacyFile(configDir));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`cannot delete ${candidacyFile(configDir)}: ${(e as Error).message}`);
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw new Error(`cannot delete ${candidacyFile(configDir)}: ${(e as Error).message}`);
+    }
   }
 }

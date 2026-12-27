@@ -56,7 +56,9 @@ export function useRequestsRows({ held, refused, sets, allow, entries, hiddenSto
   );
   // The figure of the side menu: the rows of the same model (what the owner hid, answered or allowed leaves it at once, a set with nothing left to decide is no row), for every machine.
   const badgeCount = useMemo<number | undefined>(() => {
-    if (badge === undefined) return undefined;
+    if (badge === undefined) {
+      return undefined;
+    }
     const orphansOfAll = Object.values(entries).filter((e) => !badge.held.some((r) => r.id === e.row.id)).map((e) => e.row);
     const heldOfAll = [...badge.held.filter((r) => !state.answered.has(r.id)), ...orphansOfAll];
     return buildRows({ held: heldOfAll, refused: badge.refused, sets: badge.sets, allow, records: entries, hidden: hiddenStore.hidden, allowedRefused: state.allowedRefused, undelivered: state.undelivered, setsAnswered: state.setsAnswered, setsActive: state.setsActive, hasSelection: setTicks.hasSelection, fetchedAt, elapsedSince }).length;

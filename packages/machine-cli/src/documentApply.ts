@@ -130,7 +130,9 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
         o.audit?.({ event: 'message-rights-installed', id: verified.body.id, serial: incoming.body.serial, entries: incoming.body.rights.length });
         return {};
       }
-      if (installed.reason === 'already-installed') return { reason: 'already-installed' };
+      if (installed.reason === 'already-installed') {
+        return { reason: 'already-installed' };
+      }
       const heldSerial = readMessageRights(o.configDir, adminPublicKey)?.body.serial;
       throw new Error(
         `message-rights manifest refused (not-newer): serial ${incoming.body.serial} does not replace the held serial ${String(heldSerial)}: only a higher serial replaces it, so an older or replayed manifest is never installed. If this one is the intended manifest, run \`machine admin message-rights allow <topic> <origin> <receiver>\` (or \`set --file\`) on the admin machine to sign a newer one`,
@@ -139,14 +141,18 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
     if (verified.kind === 'self-registration') {
       // The admin renamed THIS machine (decision 114): only its name changes, never its key or uuid.
       const installed = installSelfRegistration(o.configDir, o.self, verified.signedRegistration, { now });
-      if (installed.changed) o.onInstalled?.();
+      if (installed.changed) {
+        o.onInstalled?.();
+      }
       return installed.changed ? {} : { reason: 'already-installed' };
     }
     if (verified.kind === 'admin-key-copy') {
       // An encrypted copy of the admin key (decision 177): kept PENDING, never applied. Only `machine admin key accept` (a human) writes the key file.
       const { file, adminKeyId, from } = verified.copy.body;
       const held = keyFileState(o.configDir, file);
-      if (held.state === 'same') return { reason: 'already-installed' };
+      if (held.state === 'same') {
+        return { reason: 'already-installed' };
+      }
       if (held.state !== 'absent') {
         throw new Error(
           `admin key copy refused (file-exists): this machine already holds an encrypted admin key file${held.reason !== undefined ? ` that ${held.reason}` : ' with other bytes than this copy'}; it was KEPT and the copy was not stored. A copy never overwrites: move it away (${adminKeyFile(o.configDir)}) if you want this one, then ask the sender to send it again (machine admin share-key --to <this machine> --resend)`,
@@ -158,7 +164,9 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
         o.audit?.({ event: 'admin-key-copy-received', id, from, adminKeyId });
       }
       const added = addPendingCopy(o.configDir, { id, from, adminKeyId, receivedAt: now, file }, now);
-      if (added === 'added') o.log?.(`[warn] an encrypted admin key copy is waiting on this machine (code ${adminKeyCopyShortCode(id)}): run machine admin key accept ${adminKeyCopyShortCode(id)}, or machine admin key reject ${adminKeyCopyShortCode(id)}`);
+      if (added === 'added') {
+        o.log?.(`[warn] an encrypted admin key copy is waiting on this machine (code ${adminKeyCopyShortCode(id)}): run machine admin key accept ${adminKeyCopyShortCode(id)}, or machine admin key reject ${adminKeyCopyShortCode(id)}`);
+      }
       return added === 'added' ? {} : { reason: 'already-installed' };
     }
     if (verified.revocation.body.entries.some((entry) => entry.uuid === selfUuid)) {
@@ -174,8 +182,12 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
 
   /** What a thrown error means for the document: a state cured elsewhere is DEFERRED (typed), anything else is trouble of this machine. */
   const fromThrown = (e: unknown, kind: string, id: string): ApplyResult | undefined => {
-    if (e instanceof DeferredError) return { status: 'deferred', reason: e.reason, kind, id, message: e.message };
-    if (e instanceof StoreError && (e.code === 'store-busy' || e.code === 'store-unsupported')) return { status: 'deferred', reason: e.code, kind, id, message: e.message };
+    if (e instanceof DeferredError) {
+      return { status: 'deferred', reason: e.reason, kind, id, message: e.message };
+    }
+    if (e instanceof StoreError && (e.code === 'store-busy' || e.code === 'store-unsupported')) {
+      return { status: 'deferred', reason: e.code, kind, id, message: e.message };
+    }
     return undefined;
   };
 
@@ -214,14 +226,20 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       o.onInstalled?.();
       return { status: 'installed', kind, id };
     }
-    if (admission.status === 'duplicate') return { status: 'already-installed', kind, id };
-    if (admission.status === 'refused') return { status: 'refused', reason: admission.reason, kind, id, message: admission.message };
+    if (admission.status === 'duplicate') {
+      return { status: 'already-installed', kind, id };
+    }
+    if (admission.status === 'refused') {
+      return { status: 'refused', reason: admission.reason, kind, id, message: admission.message };
+    }
     return { status: 'deferred', reason: admission.reason, kind, id, message: admission.message };
   };
 
   /** One restriction op: verified by the envelope, admitted through the generation store (single writer rule, spec 2.7, 2.9). Acknowledged only after the read-back of the commit. */
   const admit = (verified: Extract<VerifiedDocument, { kind: 'policy-op' }>, kind: string, id: string): ApplyResult => {
-    if (verified.op.body.v === POLICY_OP_ALLOW_VERSION) return admitWrites(verified, kind, id);
+    if (verified.op.body.v === POLICY_OP_ALLOW_VERSION) {
+      return admitWrites(verified, kind, id);
+    }
     const now = o.now();
     let admission: ReturnType<typeof admitOpToStore>;
     try {
@@ -238,10 +256,16 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       o.onInstalled?.();
       return { status: 'installed', kind, id };
     }
-    if (admission.status === 'duplicate' || admission.status === 'covered') return { status: 'already-installed', kind, id };
+    if (admission.status === 'duplicate' || admission.status === 'covered') {
+      return { status: 'already-installed', kind, id };
+    }
     const reason = admission.reason ?? 'unknown';
-    if (admission.status === 'refused') return { status: 'refused', reason, kind, id, message: admission.message };
-    if ((DEFERRED_REASONS as readonly string[]).includes(reason)) return { status: 'deferred', reason: reason as DeferredReason, kind, id, message: admission.message };
+    if (admission.status === 'refused') {
+      return { status: 'refused', reason, kind, id, message: admission.message };
+    }
+    if ((DEFERRED_REASONS as readonly string[]).includes(reason)) {
+      return { status: 'deferred', reason: reason as DeferredReason, kind, id, message: admission.message };
+    }
     return { status: 'error', kind, id, message: `restriction held for an unknown reason (${reason}): ${admission.message}` };
   };
 
@@ -279,13 +303,17 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
       return { status: 'unverified', reason: 'id-mismatch', kind, id: expectedId };
     }
     const id = verified.body.id;
-    if (verified.kind === 'policy-op') return admit(verified, kind, id);
+    if (verified.kind === 'policy-op') {
+      return admit(verified, kind, id);
+    }
     let outcome: { reason?: string };
     try {
       outcome = install(verified, network.policy);
     } catch (e) {
       const typed = fromThrown(e, kind, id);
-      if (typed !== undefined) return typed;
+      if (typed !== undefined) {
+        return typed;
+      }
       const message = (e as Error).message;
       if (/not-yet-valid/.test(message)) {
         return { status: 'deferred', reason: 'not-yet-valid', kind, id, message };

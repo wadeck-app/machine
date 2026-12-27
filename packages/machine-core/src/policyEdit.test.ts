@@ -24,7 +24,9 @@ describe('nextPolicyBody: the next signed version of a policy, built from the cu
   it('without a current policy the first version is 1, edited from 0, and valid', () => {
     const r = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { shell: 'sh', command: 'echo hi' } });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body).toMatchObject({ v: 1, target: TARGET, version: 1, baseVersion: 0, adminKeyId: ctx.adminKeyId, issuedAt: ctx.now, notBefore: ctx.now, defaults: [{ shell: 'sh', command: 'echo hi' }], peers: {} });
     expect(r.body.notAfter).toBeGreaterThan(ctx.now);
     expect(() => assertPolicyBody(r.body)).not.toThrow();
@@ -35,7 +37,9 @@ describe('nextPolicyBody: the next signed version of a policy, built from the cu
   it('with a current policy: version + 1, base = the current version, existing entries kept, new entry last', () => {
     const r = nextPolicyBody(current(), ctx, { kind: 'allow', entry: { shell: 'ps', command: 'Get-Date' } });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body.version).toBe(4);
     expect(r.body.baseVersion).toBe(3);
     expect(r.body.defaults).toEqual([
@@ -70,7 +74,9 @@ describe('nextPolicyBody: the next signed version of a policy, built from the cu
     const base = current({ peers: { [PEER]: [{ shell: 'sh', command: 'ls' }] } });
     const r = nextPolicyBody(base, ctx, { kind: 'allow', entry: { shell: 'sh', command: 'df' } });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body.peers).toEqual({ [PEER]: [{ shell: 'sh', command: 'ls' }] });
     expect(r.peersWithOwnList).toEqual([PEER]);
   });

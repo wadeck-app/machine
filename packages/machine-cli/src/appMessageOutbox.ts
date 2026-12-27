@@ -41,7 +41,9 @@ export class AppMessageOutboxStore {
     private readonly file: string,
     private readonly options: AppMessageOutboxOptions,
   ) {
-    if (!existsSync(file)) return;
+    if (!existsSync(file)) {
+      return;
+    }
     try {
       this.state = assertOutboxState(JSON.parse(readFileSync(file, 'utf8')));
     } catch (e) {
@@ -84,7 +86,9 @@ export class AppMessageOutboxStore {
   /** Removes what passed its `notAfter`, one audit line each (id, topic, addressee, size, attempts: never the payload). Writes the audit BEFORE the removal is saved. */
   sweep(): { expired: OutboxEntry[] } {
     const { expired } = scheduleOutbox(this.state, this.options.now());
-    if (expired.length === 0) return { expired };
+    if (expired.length === 0) {
+      return { expired };
+    }
     for (const e of expired) {
       this.options.audit.write({ event: 'app-message-expired', id: e.id, topic: e.topic, to: e.to, size: e.size, attempts: e.attempts, notAfter: e.notAfter });
     }

@@ -63,10 +63,16 @@ const DAY = 86400;
 
 /** The flag of a hint the owner must see (permanent, 50 calls or more, more than 7 days): machine-core `askRisk`. */
 function flagOf(entry: SetEntrySeed): string | undefined {
-  if (entry.for === 'permanent') return 'permanent (no limit)';
-  if (entry.times !== undefined && entry.times >= 50) return `a large number of calls (${entry.times})`;
+  if (entry.for === 'permanent') {
+    return 'permanent (no limit)';
+  }
+  if (entry.times !== undefined && entry.times >= 50) {
+    return `a large number of calls (${entry.times})`;
+  }
   const m = entry.for === undefined ? null : /^(\d+)([smhd])$/.exec(entry.for);
-  if (m !== null && Number(m[1]) * ({ s: 1, m: 60, h: 3600, d: DAY }[m[2] as 's' | 'm' | 'h' | 'd'] ?? 1) > 7 * DAY) return `a long duration (${entry.for})`;
+  if (m !== null && Number(m[1]) * ({ s: 1, m: 60, h: 3600, d: DAY }[m[2] as 's' | 'm' | 'h' | 'd'] ?? 1) > 7 * DAY) {
+    return `a long duration (${entry.for})`;
+  }
   return undefined;
 }
 
@@ -74,7 +80,9 @@ const key = (machineUuid: string, shell: string, text: string): string => `${mac
 
 /** A set is over when the owner denied it or nothing in it can be decided any more (every entry allowed, declined or refused). */
 function decided(seed: SetSeed, machineUuid: string, state: SetsState): boolean {
-  if (state.closed[seed.id] !== undefined) return true;
+  if (state.closed[seed.id] !== undefined) {
+    return true;
+  }
   return rowEntries(seed, machineUuid, state).every((e) => !e.pickable);
 }
 
@@ -156,9 +164,15 @@ export function resolveSetStep(state: SetsState, seeds: readonly SetSeed[], body
     return { state, answer: fail(400, 'bad_request', 'expected {"id": "<set id>", "declined": [<entry numbers>]} or {"id": "<set id>", "deny": true}') };
   }
   const seed = seeds.find((s) => s.id.startsWith(b.id as string));
-  if (seed === undefined) return { state, answer: fail(404, 'unknown-set', `this machine holds no set with the id "${b.id}": it was withdrawn, it expired and aged out, or the id is wrong (\`machine requests <machine>\` lists the sets that wait)`) };
-  if (state.resolveRefusal !== undefined) return { state, answer: fail(409, 'set-closed', state.resolveRefusal) };
-  if (state.closed[seed.id] !== undefined) return { state, answer: fail(409, 'set-closed', `the set "${seed.name}" already ended: ${state.closed[seed.id]}. Nothing to resolve`) };
+  if (seed === undefined) {
+    return { state, answer: fail(404, 'unknown-set', `this machine holds no set with the id "${b.id}": it was withdrawn, it expired and aged out, or the id is wrong (\`machine requests <machine>\` lists the sets that wait)`) };
+  }
+  if (state.resolveRefusal !== undefined) {
+    return { state, answer: fail(409, 'set-closed', state.resolveRefusal) };
+  }
+  if (state.closed[seed.id] !== undefined) {
+    return { state, answer: fail(409, 'set-closed', `the set "${seed.name}" already ended: ${state.closed[seed.id]}. Nothing to resolve`) };
+  }
   if (b.deny === true) {
     return { state: { ...state, closed: { ...state.closed, [seed.id]: 'denied' } }, answer: { status: 200, body: { ok: true, id: seed.id, name: seed.name, state: 'denied', declined: state.declined[seed.id] ?? [] } } };
   }

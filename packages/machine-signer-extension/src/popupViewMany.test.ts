@@ -54,7 +54,9 @@ function mount(view: PopupView) {
 }
 const q = <T extends HTMLElement>(root: HTMLElement, sel: string): T => {
   const node = root.querySelector<T>(sel);
-  if (node === null) throw new Error(`no element ${sel}`);
+  if (node === null) {
+    throw new Error(`no element ${sel}`);
+  }
   return node;
 };
 const flush = (): Promise<void> => new Promise(r => setTimeout(r, 0));

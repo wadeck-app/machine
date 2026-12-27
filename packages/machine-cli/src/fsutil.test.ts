@@ -51,8 +51,11 @@ describe('writeFileAtomic', () => {
   it('syncs the directory after the rename where the platform allows it, never failing the write when it does not', () => {
     writeFileAtomic(join(dir, 'a.json'), 'x', 0o600);
     const afterRename = calls.slice(calls.indexOf('rename') + 1);
-    if (process.platform === 'win32') expect(afterRename).not.toContain('fsync');
-    else expect(afterRename).toContain('fsync');
+    if (process.platform === 'win32') {
+      expect(afterRename).not.toContain('fsync');
+    } else {
+      expect(afterRename).toContain('fsync');
+    }
   });
 
   it('a failed write removes the temporary file and reports the cause', () => {

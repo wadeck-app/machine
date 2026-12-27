@@ -24,7 +24,9 @@ describe('greyPng', () => {
         expect(img.data[i]).toBe(img.data[i + 1]);
         expect(img.data[i]).toBe(img.data[i + 2]);
         expect(img.data[i + 3]).toBe(src.data[i + 3]);
-        if (src.data[i] !== src.data[i + 2]) coloured = true;
+        if (src.data[i] !== src.data[i + 2]) {
+          coloured = true;
+        }
       }
       expect(coloured).toBe(true);
     }

@@ -155,7 +155,9 @@ describe('the list of scenarios', () => {
         const handler = routes[`GET ${path}`] as NonNullable<(typeof routes)[string]>;
         const answer = handler({ method: 'GET', path, params: {}, query: new URLSearchParams(), body: undefined }) as { status?: number; body: Record<string, unknown> };
         // The error scenarios fail the candidacies source ON PURPOSE (503, 502, 500): their tab count fails the same way, which is the fact the scenario shows.
-        if (s.id.includes('error') || s.id.includes('unreachable-502')) continue;
+        if (s.id.includes('error') || s.id.includes('unreachable-502')) {
+          continue;
+        }
         expect(answer.status ?? 200, `${s.id}: ${path}`).toBe(200);
         expect(typeof answer.body[c.field], `${s.id}: ${path} ${c.field}`).toBe('number');
       }

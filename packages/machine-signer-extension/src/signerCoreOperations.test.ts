@@ -15,7 +15,9 @@ const page = { origin: ORIGIN, frameId: 0 };
 async function shownView(core: { view(): Promise<PopupView> }) {
   for (let i = 0; i < 200; i++) {
     const v = await core.view();
-    if (v.pending !== null) return v;
+    if (v.pending !== null) {
+      return v;
+    }
     await settle();
   }
   return core.view();

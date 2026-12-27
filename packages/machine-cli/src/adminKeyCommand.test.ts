@@ -47,7 +47,9 @@ async function arrive(file: AdminKeyEnvelope = adminFile()): Promise<string> {
   const info = exportMachineInfo(laptop);
   const document = buildAdminKeyCopyDocument({ to: info.uuid, from: SENDER, file, issuedAt: now() - 5, expiresAt: now() + 1000, recipientIdentityPublicKey: info.identityPublicKey }, key.privateKeyPkcs8);
   const result = createDocumentApplier({ configDir: laptop, self: readMachine(laptop), now, audit: () => undefined })(document);
-  if (result.status !== 'installed') throw new Error(`the copy did not become pending: ${JSON.stringify(result)}`);
+  if (result.status !== 'installed') {
+    throw new Error(`the copy did not become pending: ${JSON.stringify(result)}`);
+  }
   return document.body.id;
 }
 
@@ -61,13 +63,17 @@ function script(typed: string[], answers: string[] = ['y']) {
     prompt: async (label: string) => {
       labels.push(label);
       const next = typed.shift();
-      if (next === undefined) throw new Error(`unexpected passphrase prompt: ${label}`);
+      if (next === undefined) {
+        throw new Error(`unexpected passphrase prompt: ${label}`);
+      }
       return next;
     },
     ask: async (label: string) => {
       asked.push(label);
       const next = answers.shift();
-      if (next === undefined) throw new Error(`unexpected question: ${label}`);
+      if (next === undefined) {
+        throw new Error(`unexpected question: ${label}`);
+      }
       return next;
     },
   };
@@ -282,7 +288,9 @@ describe('machine admin key reencrypt', () => {
     expect(after.kdf.iterations).toBe(SHARED_COPY_ITERATIONS);
     expect(decryptAdminKey(after, NEW).publicKey).toBe(before.publicKey);
     expect(() => decryptAdminKey(after, admin.passphrase)).toThrow(/wrong passphrase/);
-    if (process.platform !== 'win32') expect(statSync(adminKeyFile(adminDir)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(adminKeyFile(adminDir)).mode & 0o777).toBe(0o600);
+    }
     expect(r.out).toMatch(/\[ok\]/);
     expect(r.out + r.err).not.toContain(NEW);
     expect(r.out + r.err).not.toContain(admin.passphrase);

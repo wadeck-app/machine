@@ -48,8 +48,12 @@ export function commandForLog(args: string[]): string {
     const name = eq === -1 ? a : a.slice(0, eq);
     if (SECRET_VALUE_FLAGS.has(name)) {
       out.push(name, '<redacted>');
-      if (eq === -1 && i + 1 < args.length && args[i + 1] !== '--') i++;
-    } else out.push(a);
+      if (eq === -1 && i + 1 < args.length && args[i + 1] !== '--') {
+        i++;
+      }
+    } else {
+      out.push(a);
+    }
   }
   return redact(out.join(' '));
 }
@@ -58,9 +62,13 @@ export function commandForLog(args: string[]): string {
 function rotate(folder: string, nowMs: number): void {
   try {
     for (const f of readdirSync(folder)) {
-      if (!LOG_FILE.test(f)) continue;
+      if (!LOG_FILE.test(f)) {
+        continue;
+      }
       try {
-        if (nowMs - statSync(join(folder, f)).mtimeMs > KEEP_DAYS * 86_400_000) unlinkSync(join(folder, f));
+        if (nowMs - statSync(join(folder, f)).mtimeMs > KEEP_DAYS * 86_400_000) {
+          unlinkSync(join(folder, f));
+        }
       } catch {
         // one file that cannot be removed does not matter
       }
@@ -95,7 +103,9 @@ export function openCliLog(configDir: string, args: string[], warn: (text: strin
       const day = new Date(now()).toISOString().slice(0, 10);
       mkdirSync(join(configDir, 'logs'), { recursive: true });
       const file = join(configDir, 'logs', `${day}.ndjson`);
-      if (capped) return;
+      if (capped) {
+        return;
+      }
       if (existsSync(file) && statSync(file).size >= DAILY_LOG_CAP_BYTES) {
         capped = true;
         appendFileSync(file, line(`log size cap of ${DAILY_LOG_CAP_BYTES / 1024 / 1024} MB reached: nothing more is kept today (older days are deleted after ${KEEP_DAYS} days; see \`machine cli logs\`)`));
@@ -115,7 +125,9 @@ export function openCliLog(configDir: string, args: string[], warn: (text: strin
     path,
     detail: (text) => write(redact(text)),
     output: (text) => {
-      for (const line of text.split('\n')) if (STATUS_LINE.test(line)) write(redact(line));
+      for (const line of text.split('\n')) if (STATUS_LINE.test(line)) {
+        write(redact(line));
+      }
     },
     finish: (exitCode) => write(`exit ${exitCode} after ${now() - started} ms`),
   };

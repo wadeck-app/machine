@@ -25,17 +25,37 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** The refusal of a malformed report (the first problem), or the report itself. */
 function checked(payload: unknown): AdminPolicySignedReport | string {
-  if (!isObject(payload)) return 'the audit report of a signed policy must be an object';
+  if (!isObject(payload)) {
+    return 'the audit report of a signed policy must be an object';
+  }
   const extra = Object.keys(payload).find((k) => !REPORT_KEYS.includes(k));
-  if (extra !== undefined) return `the audit report of a signed policy has no field "${extra}": only counts and words can be recorded`;
-  if (payload['via'] !== 'cli') return 'the audit report of a signed policy has a missing or unexpected "via" (a command writes "cli")';
-  if (!isText(payload['target'], 64)) return 'the audit report of a signed policy has a missing or malformed "target"';
-  if (!isText(payload['targetName'], 200)) return 'the audit report of a signed policy has a missing or malformed "targetName"';
-  if (!isCount(payload['version'])) return 'the audit report of a signed policy has a missing or malformed "version"';
-  if (!isCount(payload['baseVersion'])) return 'the audit report of a signed policy has a missing or malformed "baseVersion"';
-  if (typeof payload['delivery'] !== 'string' || !(ADMIN_POLICY_DELIVERIES as readonly string[]).includes(payload['delivery'])) return `the audit report of a signed policy has a missing or unknown "delivery" (one of ${ADMIN_POLICY_DELIVERIES.join(', ')})`;
-  if (payload['cause'] !== undefined && typeof payload['cause'] !== 'string') return 'the audit report of a signed policy has a malformed "cause"';
-  if (payload['retry'] !== undefined && payload['retry'] !== true) return 'the audit report of a signed policy has a malformed "retry"';
+  if (extra !== undefined) {
+    return `the audit report of a signed policy has no field "${extra}": only counts and words can be recorded`;
+  }
+  if (payload['via'] !== 'cli') {
+    return 'the audit report of a signed policy has a missing or unexpected "via" (a command writes "cli")';
+  }
+  if (!isText(payload['target'], 64)) {
+    return 'the audit report of a signed policy has a missing or malformed "target"';
+  }
+  if (!isText(payload['targetName'], 200)) {
+    return 'the audit report of a signed policy has a missing or malformed "targetName"';
+  }
+  if (!isCount(payload['version'])) {
+    return 'the audit report of a signed policy has a missing or malformed "version"';
+  }
+  if (!isCount(payload['baseVersion'])) {
+    return 'the audit report of a signed policy has a missing or malformed "baseVersion"';
+  }
+  if (typeof payload['delivery'] !== 'string' || !(ADMIN_POLICY_DELIVERIES as readonly string[]).includes(payload['delivery'])) {
+    return `the audit report of a signed policy has a missing or unknown "delivery" (one of ${ADMIN_POLICY_DELIVERIES.join(', ')})`;
+  }
+  if (payload['cause'] !== undefined && typeof payload['cause'] !== 'string') {
+    return 'the audit report of a signed policy has a malformed "cause"';
+  }
+  if (payload['retry'] !== undefined && payload['retry'] !== true) {
+    return 'the audit report of a signed policy has a malformed "retry"';
+  }
   const change = payload['change'];
   const lifetimes = isObject(change) ? change['lifetimes'] : undefined;
   if (!isObject(change) || Object.keys(change).some((k) => !CHANGE_KEYS.includes(k)) || !isCount(change['added']) || !isCount(change['removed']) || !isCount(change['denyAdded']) || !isCount(change['denyRemoved']) || !isObject(lifetimes) || Object.keys(lifetimes).some((k) => !LIFETIME_KEYS.includes(k)) || !LIFETIME_KEYS.every((k) => isCount(lifetimes[k]))) {
@@ -56,7 +76,9 @@ export function createPolicyAuditor(deps: { configDir: string; now: () => number
   return {
     record(payload) {
       const report = checked(payload);
-      if (typeof report === 'string') return { ok: false, message: `${report}: it was NOT recorded` };
+      if (typeof report === 'string') {
+        return { ok: false, message: `${report}: it was NOT recorded` };
+      }
       const entry = adminPolicySignedEntry({ ...report, delivery: report.delivery as AdminPolicyDelivery }, new Date(deps.now() * 1000).toISOString());
       try {
         write(entry);

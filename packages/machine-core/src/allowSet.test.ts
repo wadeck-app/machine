@@ -43,7 +43,9 @@ const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 const manifestJson = (entries: unknown[], over: Record<string, unknown> = {}): string => JSON.stringify({ v: 1, name: 'task remote', entries, ...over });
 function manifestOf(entries: unknown[] = [entry(), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })], over: Record<string, unknown> = {}): Manifest {
   const r = parseManifest(manifestJson(entries, over), 'sh');
-  if (!r.ok) throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+  if (!r.ok) {
+    throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+  }
   return r.manifest;
 }
 
@@ -99,7 +101,9 @@ describe('allowSetDigest', () => {
     const without = parseManifest(manifestJson([{ id: 'a', text: 'flow status' }]), 'sh');
     const withShell = parseManifest(manifestJson([{ id: 'a', shell: 'sh', text: 'flow status' }]), 'sh');
     const other = parseManifest(manifestJson([{ id: 'a', text: 'flow status' }]), 'bash');
-    if (!without.ok || !withShell.ok || !other.ok) throw new Error('invalid');
+    if (!without.ok || !withShell.ok || !other.ok) {
+      throw new Error('invalid');
+    }
     expect(allowSetDigest(without.manifest)).toBe(allowSetDigest(withShell.manifest));
     expect(allowSetDigest(other.manifest)).not.toBe(allowSetDigest(without.manifest));
   });
@@ -109,7 +113,9 @@ describe('manifestToWire', () => {
   it('round-trips through the strict parser: same entries, same digest, every shell explicit', () => {
     const m = manifestOf([entry({ times: 50, why: 'list', stdin: { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k' } }), entry({ id: 'two', text: 'flow list', for: '30d' })], { tool: 'task 2026.12.1' });
     const again = parseManifest(JSON.stringify(manifestToWire(m)), 'ps');
-    if (!again.ok) throw new Error(again.errors.map((e) => e.message).join('|'));
+    if (!again.ok) {
+      throw new Error(again.errors.map((e) => e.message).join('|'));
+    }
     expect(again.manifest.entries.map((e) => [e.shell, e.shellFrom, e.text, e.times, e.for, e.stdin])).toEqual(m.entries.map((e) => [e.shell, 'entry', e.text, e.times, e.for, e.stdin]));
     expect(allowSetDigest(again.manifest)).toBe(allowSetDigest(m));
   });
@@ -125,7 +131,9 @@ describe('parseTtl and parseSetWhy', () => {
   it.each(['9m', '8d', '600', '10', 'abc', '1w', '0d', ''])('refuses %j with the range in the message', (text) => {
     const r = parseTtl(text);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/10m to 7d/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/10m to 7d/);
+    }
   });
   it('why: printable ASCII, 1 to 200', () => {
     expect(parseSetWhy('needed by the flow tool').ok).toBe(true);
@@ -201,13 +209,17 @@ describe('allow-set-request frame', () => {
     const bad = make({ manifest: { v: 1, name: 'x', entries: [{ id: 'one', shell: 'sh', text: 'flow show <x:text>' }] } });
     const r = verifyAllowSetRequest(bad, ctx);
     expect(r).toMatchObject({ ok: false, reason: 'bad-manifest' });
-    if (!r.ok) expect(r.message).toMatch(/one/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/one/);
+    }
   });
 
   it('refuses a manifest whose entry has no shell: the target never applies a default of its own', () => {
     const r = verifyAllowSetRequest(make({ manifest: { v: 1, name: 'x', entries: [{ id: 'one', text: 'flow status' }] } }), ctx);
     expect(r).toMatchObject({ ok: false, reason: 'bad-manifest' });
-    if (!r.ok) expect(r.message).toMatch(/shell/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/shell/);
+    }
   });
 
   it('refuses an oversize manifest: 51 entries, a text of 513 characters, or a document above 64 KiB', () => {
@@ -230,7 +242,9 @@ describe('allow-set-withdraw frame', () => {
   it('verifies, and carries the set id', () => {
     const r = verifyAllowSetWithdraw(make(), ctx);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.body.setId).toBe(SET);
+    if (r.ok) {
+      expect(r.body.setId).toBe(SET);
+    }
   });
   it('refuses a bad signature, another target, an unknown key, a set id that is not a uuid or an 8 hex prefix', () => {
     expect(verifyAllowSetWithdraw(make(), { ...ctx, sourcePublicKey: generateSigningKeyPair().publicKey })).toMatchObject({ ok: false, reason: 'bad-signature' });
@@ -278,7 +292,9 @@ describe('decideAllowSetRequest: the store logic', () => {
   it('stores a new set: every entry waiting, an id from the target, the ttl as the deadline', () => {
     const r = submit(empty(), { ttl: 3600 });
     expect(r.kind).toBe('ack');
-    if (r.kind !== 'ack') return;
+    if (r.kind !== 'ack') {
+      return;
+    }
     expect(r.created).toBe(true);
     expect(r.ack).toMatchObject({ state: 'open', created: true, expiresAt: NOW + 3600, name: 'task remote' });
     expect(r.ack.entries).toEqual([{ index: 1, state: 'waiting' }, { index: 2, state: 'waiting' }]);
@@ -288,9 +304,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('is idempotent by (peer, digest): the same manifest again returns the open set and stores nothing new', () => {
     const first = submit(empty());
-    if (first.kind !== 'ack') throw new Error('expected ack');
+    if (first.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const again = submit(first.data, { manifest: manifestOf([entry({ id: 'other-id' }), entry({ id: 'x', text: 'flow show <flowId:name> --json' })], { name: 'renamed' }) });
-    if (again.kind !== 'ack') throw new Error('expected ack');
+    if (again.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(again.created).toBe(false);
     expect(again.ack.created).toBe(false);
     expect(again.ack.setId).toBe(first.ack.setId);
@@ -301,7 +321,9 @@ describe('decideAllowSetRequest: the store logic', () => {
     let data = empty();
     for (let i = 0; i < 5; i++) {
       const r = submit(data);
-      if (r.kind !== 'ack') throw new Error('expected ack');
+      if (r.kind !== 'ack') {
+        throw new Error('expected ack');
+      }
       data = r.data;
     }
     expect(data.sets).toHaveLength(1);
@@ -309,9 +331,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('the same manifest from ANOTHER peer is another set; each peer sees only its own', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const b = submit(a.data, { peer: PEER_B });
-    if (b.kind !== 'ack') throw new Error('expected ack');
+    if (b.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(b.created).toBe(true);
     expect(b.ack.setId).not.toBe(a.ack.setId);
     expect(b.data.sets).toHaveLength(2);
@@ -319,9 +345,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('--status creates nothing and answers the open set', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const s = submit(a.data, { mode: 'status' });
-    if (s.kind !== 'ack') throw new Error('expected ack');
+    if (s.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(s.created).toBe(false);
     expect(s.ack.setId).toBe(a.ack.setId);
     expect(s.data).toEqual(a.data);
@@ -330,9 +360,13 @@ describe('decideAllowSetRequest: the store logic', () => {
   it('--status of a set nobody sent is refused unknown-set, naming the fix; another peer\'s set is not visible', () => {
     const none = submit(empty(), { mode: 'status' });
     expect(none).toMatchObject({ kind: 'refused', reason: 'unknown-set' });
-    if (none.kind === 'refused') expect(none.message).toMatch(/batch-allow/);
+    if (none.kind === 'refused') {
+      expect(none.message).toMatch(/batch-allow/);
+    }
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const spy = submit(a.data, { peer: PEER_B, mode: 'status' });
     expect(spy).toMatchObject({ kind: 'refused', reason: 'unknown-set' });
   });
@@ -340,7 +374,9 @@ describe('decideAllowSetRequest: the store logic', () => {
   it('states come from the CURRENT policy: an entry in force is already-allowed, the other waits', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     const r = submit(empty(), { ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
     expect(r.ack.state).toBe('partial');
   });
@@ -348,14 +384,18 @@ describe('decideAllowSetRequest: the store logic', () => {
   it('a typed entry is already-allowed only by the same template text; another shell does not count', () => {
     const typed = policyOf([{ shell: 'sh', template: 'flow show <flowId:name> --json' }, { shell: 'bash', command: 'flow status' }]);
     const r = submit(empty(), { ctx: ctxOf(typed) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack.entries.map((e) => e.state)).toEqual(['different', 'already-allowed']);
   });
 
   it('uses the list that applies to the caller: its own list replaces the defaults', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }], { peers: { [PEER_A]: [{ shell: 'sh', command: 'something else' }] } });
     const r = submit(empty(), { ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack.entries.map((e) => e.state)).toEqual(['waiting', 'waiting']);
   });
 
@@ -364,7 +404,9 @@ describe('decideAllowSetRequest: the store logic', () => {
     const used = policyOf([{ shell: 'sh', command: 'flow status', limits: { maxCalls: 2 } }]);
     const a = submit(empty(), { ctx: ctxOf(expired) });
     const b = submit(empty(), { ctx: ctxOf(used, { usage: () => 2 }) });
-    if (a.kind !== 'ack' || b.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack' || b.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(a.ack.entries[0]).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/expired/) });
     expect(b.ack.entries[0]).toMatchObject({ state: 'renew-needed', note: expect.stringMatching(/limit|used up|exhausted/) });
   });
@@ -372,14 +414,18 @@ describe('decideAllowSetRequest: the store logic', () => {
   it('an exact entry blocked by the deny list is refused, with the cause', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }], { v: 4, deny: [{ shell: 'sh', command: 'flow status' }] });
     const r = submit(empty(), { ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack.entries[0]).toMatchObject({ state: 'refused', note: expect.stringMatching(/deny list/) });
   });
 
   it('when every entry is already allowed nothing is stored and the answer says granted', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }, { shell: 'sh', template: 'flow show <flowId:name> --json' }]);
     const r = submit(empty(), { ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.created).toBe(false);
     expect(r.ack.state).toBe('granted');
     expect(r.ack.setId).toBeUndefined();
@@ -388,9 +434,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('the set is open until it expires: after the ttl the state is expired, waiting entries read expired, nothing is granted', () => {
     const a = submit(empty(), { ttl: 600 });
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const later = submit(a.data, { mode: 'status', now: NOW + 601 });
-    if (later.kind !== 'ack') throw new Error('expected ack');
+    if (later.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(later.ack.state).toBe('expired');
     expect(later.ack.entries.map((e) => e.state)).toEqual(['expired', 'expired']);
     expect(later.expired).toHaveLength(1);
@@ -398,9 +448,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('a submit after the expiry starts a NEW set (some entries are not allowed)', () => {
     const a = submit(empty(), { ttl: 600 });
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const later = submit(a.data, { now: NOW + 601 });
-    if (later.kind !== 'ack') throw new Error('expected ack');
+    if (later.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(later.created).toBe(true);
     expect(later.ack.setId).not.toBe(a.ack.setId);
   });
@@ -409,20 +463,28 @@ describe('decideAllowSetRequest: the store logic', () => {
     let data = empty();
     for (let i = 0; i < MAX_PENDING_SETS_PER_PEER; i++) {
       const r = submit(data, { manifest: manifestOf([entry({ text: `flow status ${i}` })]) });
-      if (r.kind !== 'ack') throw new Error('expected ack');
+      if (r.kind !== 'ack') {
+        throw new Error('expected ack');
+      }
       data = r.data;
     }
     const over = submit(data, { manifest: manifestOf([entry({ text: 'flow status 99' })]) });
     expect(over).toMatchObject({ kind: 'refused', reason: 'allow-set-limit-peer' });
-    if (over.kind === 'refused') expect(over.message).toMatch(/--withdraw/);
+    if (over.kind === 'refused') {
+      expect(over.message).toMatch(/--withdraw/);
+    }
     expect(data.sets).toHaveLength(MAX_PENDING_SETS_PER_PEER);
     // other peers fill the machine
     const peers = Array.from({ length: 10 }, (_, i) => `5b4e28ba-2fa1-4d3b-a3f4-${String(i).padStart(12, '0')}`);
     let machine = empty();
     for (const [i, p] of peers.entries()) {
-      if (i >= MAX_PENDING_SETS) break;
+      if (i >= MAX_PENDING_SETS) {
+        break;
+      }
       const r = submit(machine, { peer: p, manifest: manifestOf([entry({ text: `flow ${i}` })]) });
-      if (r.kind !== 'ack') throw new Error(`expected ack ${i}`);
+      if (r.kind !== 'ack') {
+        throw new Error(`expected ack ${i}`);
+      }
       machine = r.data;
     }
     const full = submit(machine, { peer: PEER_B, manifest: manifestOf([entry({ text: 'flow other' })]) });
@@ -442,7 +504,9 @@ describe('decideAllowSetRequest: the store logic', () => {
       closed: { state: 'withdrawn' as const, at: NOW - 400 },
     }));
     const r = submit({ v: 1, sets: closed });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.data.sets.length).toBeLessThanOrEqual(MAX_STORED_SETS);
     expect(r.data.sets.some((s) => s.peer === PEER_A)).toBe(true);
     expect(r.data.sets.some((s) => s.id === closed[0]?.id)).toBe(false);
@@ -462,7 +526,9 @@ describe('decideAllowSetRequest: the store logic', () => {
 
   it('display strings stay data: a name with shell syntax is carried as is in the store, never interpreted', () => {
     const r = submit(empty(), { manifest: manifestOf([entry({ id: 'a', why: '$(touch /tmp/x); `id`' })], { name: 'x; rm -rf ~' }) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.data.sets[0]?.name).toBe('x; rm -rf ~');
   });
 });
@@ -470,9 +536,13 @@ describe('decideAllowSetRequest: the store logic', () => {
 describe('decideAllowSetWithdraw', () => {
   it('the caller withdraws its own set: closed, entries withdrawn, restricting only', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const w = decideAllowSetWithdraw({ data: a.data, peer: PEER_A, setId: a.ack.setId as string, ctx: ctxOf(undefined), requestId: SELF });
-    if (w.kind !== 'ack') throw new Error('expected ack');
+    if (w.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(w.ack.state).toBe('withdrawn');
     expect(w.ack.entries.map((e) => e.state)).toEqual(['withdrawn', 'withdrawn']);
     expect(w.changed).toBe(true);
@@ -481,29 +551,41 @@ describe('decideAllowSetWithdraw', () => {
 
   it('works with the 8 character prefix of the id', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const w = decideAllowSetWithdraw({ data: a.data, peer: PEER_A, setId: (a.ack.setId as string).slice(0, 8), ctx: ctxOf(undefined), requestId: SELF });
     expect(w.kind).toBe('ack');
   });
 
   it('another peer cannot withdraw it: the answer is the same as for an id that does not exist, and the set is untouched', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const theirs = decideAllowSetWithdraw({ data: a.data, peer: PEER_B, setId: a.ack.setId as string, ctx: ctxOf(undefined), requestId: SELF });
     const missing = decideAllowSetWithdraw({ data: a.data, peer: PEER_B, setId: '9a4e28ba-2fa1-4d3b-a3f4-0123456789ab', ctx: ctxOf(undefined), requestId: SELF });
     expect(theirs).toMatchObject({ kind: 'refused', reason: 'unknown-set' });
     expect(missing).toMatchObject({ kind: 'refused', reason: 'unknown-set' });
-    if (theirs.kind === 'refused' && missing.kind === 'refused') expect(theirs.message.replace(/[0-9a-f-]{36}/, 'ID')).toBe(missing.message.replace(/[0-9a-f-]{36}/, 'ID'));
+    if (theirs.kind === 'refused' && missing.kind === 'refused') {
+      expect(theirs.message.replace(/[0-9a-f-]{36}/, 'ID')).toBe(missing.message.replace(/[0-9a-f-]{36}/, 'ID'));
+    }
     expect(a.data.sets[0]?.closed).toBeUndefined();
   });
 
   it('a withdraw is idempotent: the second one answers withdrawn and changes nothing', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const w1 = decideAllowSetWithdraw({ data: a.data, peer: PEER_A, setId: a.ack.setId as string, ctx: ctxOf(undefined), requestId: SELF });
-    if (w1.kind !== 'ack') throw new Error('expected ack');
+    if (w1.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const w2 = decideAllowSetWithdraw({ data: w1.data, peer: PEER_A, setId: a.ack.setId as string, ctx: ctxOf(undefined), requestId: SELF });
-    if (w2.kind !== 'ack') throw new Error('expected ack');
+    if (w2.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(w2.ack.state).toBe('withdrawn');
     expect(w2.changed).toBe(false);
     expect(w2.data).toEqual(w1.data);
@@ -511,20 +593,30 @@ describe('decideAllowSetWithdraw', () => {
 
   it('withdrawing does not take back an entry the admin already allowed (it stays allowed)', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     const w = decideAllowSetWithdraw({ data: a.data, peer: PEER_A, setId: a.ack.setId as string, ctx: ctxOf(policy), requestId: SELF });
-    if (w.kind !== 'ack') throw new Error('expected ack');
+    if (w.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(w.ack.entries.map((e) => e.state)).toEqual(['allowed', 'withdrawn']);
   });
 
   it('a new submit after a withdraw starts a new set', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const w = decideAllowSetWithdraw({ data: a.data, peer: PEER_A, setId: a.ack.setId as string, ctx: ctxOf(undefined), requestId: SELF });
-    if (w.kind !== 'ack') throw new Error('expected ack');
+    if (w.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const again = submit(w.data);
-    if (again.kind !== 'ack') throw new Error('expected ack');
+    if (again.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(again.created).toBe(true);
   });
 });
@@ -532,12 +624,16 @@ describe('decideAllowSetWithdraw', () => {
 describe('parseAllowSetsData (the file)', () => {
   it('round-trips what the decision produced', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(parseAllowSetsData(JSON.parse(JSON.stringify(a.data)))).toEqual(a.data);
   });
   it('refuses a damaged file loudly: wrong shape, a digest that does not match the manifest, too many sets', () => {
     const a = submit(empty());
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(() => parseAllowSetsData({ v: 2, sets: [] })).toThrow(/allow-sets\.json/);
     expect(() => parseAllowSetsData(null)).toThrow(/allow-sets\.json/);
     const forged = JSON.parse(JSON.stringify(a.data));
@@ -556,7 +652,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
   const stdinOf = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k', ...over });
   const inputOf = (stdin: Record<string, unknown>) => {
     const declared = manifestOf([entry({ stdin })]).entries[0]?.stdin;
-    if (declared === undefined) throw new Error('test stdin invalid');
+    if (declared === undefined) {
+      throw new Error('test stdin invalid');
+    }
     return declared;
   };
   const JSON64 = inputOf(stdinOf());
@@ -564,7 +662,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
   const TYPED = 'flow show <flowId:name> --json';
   const stateOf = (entries: unknown[], policy: PolicyBody | undefined, over: Partial<EntryContext> = {}) => {
     const r = submit(empty(), { manifest: manifestOf(entries), ctx: ctxOf(policy, over) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     return r.ack.entries[0];
   };
 
@@ -591,8 +691,11 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     it(row.name, () => {
       const result = stateOf([row.manifest], policyOf(row.policy));
       expect(result).toMatchObject({ index: 1, state: row.state });
-      if (row.note !== undefined) expect(result?.note).toMatch(row.note);
-      else expect(result?.note).toBeUndefined();
+      if (row.note !== undefined) {
+        expect(result?.note).toMatch(row.note);
+      } else {
+        expect(result?.note).toBeUndefined();
+      }
     });
   }
 
@@ -608,7 +711,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
   it('the entry list of the caller replaces the default list for the states too', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }], { peers: { [PEER_A]: [{ shell: 'sh', template: TYPED }] } });
     const r = submit(empty(), { manifest: manifestOf([entry(), entry({ id: 'show', text: 'flow show abc --json' })]), ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack.entries.map((e) => e.state)).toEqual(['waiting', 'already-allowed']);
   });
 
@@ -616,17 +721,23 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     const policy = policyOf([{ shell: 'sh', template: TYPED }]);
     const manifest = manifestOf([entry({ id: 'a', text: 'flow show abc --json' }), entry({ id: 'b', text: 'flow status' })]);
     const created = submit(empty(), { manifest, ctx: ctxOf(policy) });
-    if (created.kind !== 'ack') throw new Error('expected ack');
+    if (created.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(created.created).toBe(true);
     expect(created.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
     expect(created.ack.state).toBe('partial');
     const status = submit(created.data, { manifest, mode: 'status', ctx: ctxOf(policy) });
-    if (status.kind !== 'ack') throw new Error('expected ack');
+    if (status.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(status.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
     // The owner signs the second one later: that one is `allowed` (granted by a signature after the set), the first stays `already-allowed`.
     const later = policyOf([{ shell: 'sh', template: TYPED }, { shell: 'sh', command: 'flow status' }]);
     const after = submit(created.data, { manifest, mode: 'status', ctx: ctxOf(later) });
-    if (after.kind !== 'ack') throw new Error('expected ack');
+    if (after.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(after.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'allowed']);
     expect(after.ack.state).toBe('granted');
   });
@@ -635,9 +746,13 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     const policy = policyOf([{ shell: 'sh', command: 'flow status', limits: { expiresAt: NOW + 10 } }]);
     const manifest = manifestOf([entry(), entry({ id: 'b', text: 'flow list' })]);
     const created = submit(empty(), { manifest, ctx: ctxOf(policy) });
-    if (created.kind !== 'ack') throw new Error('expected ack');
+    if (created.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const later = submit(created.data, { manifest, mode: 'status', now: NOW + 11, ctx: ctxOf(policy) });
-    if (later.kind !== 'ack') throw new Error('expected ack');
+    if (later.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(later.ack.entries.map((e) => e.state)).toEqual(['renew-needed', 'waiting']);
   });
 
@@ -646,7 +761,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     const manifest = manifestOf([entry(), entry({ id: 'b', text: 'flow show abc --json' })]);
     for (const mode of ['submit', 'status'] as const) {
       const r = submit(empty(), { manifest, mode, ctx: ctxOf(policy) });
-      if (r.kind !== 'ack') throw new Error('expected ack');
+      if (r.kind !== 'ack') {
+        throw new Error('expected ack');
+      }
       expect(r.ack.state).toBe('granted');
       expect(r.ack.setId).toBeUndefined();
       expect(r.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'already-allowed']);
@@ -657,7 +774,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
   it('an entry with another input rule is not "already allowed": the set is stored and waits for the owner', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status', input: TEXT8 }]);
     const r = submit(empty(), { manifest: manifestOf([entry({ stdin: stdinOf() })]), ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.created).toBe(true);
     expect(r.ack.state).toBe('open');
   });
@@ -665,7 +784,9 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
   it('the file keeps which entries were already allowed, strictly: out of range or unsorted is refused', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     const created = submit(empty(), { ctx: ctxOf(policy) });
-    if (created.kind !== 'ack') throw new Error('expected ack');
+    if (created.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(created.data.sets[0]?.already).toEqual([1]);
     expect(parseAllowSetsData(JSON.parse(JSON.stringify(created.data)))).toEqual(created.data);
     const bad = JSON.parse(JSON.stringify(created.data));

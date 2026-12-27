@@ -94,8 +94,12 @@ interface Call { url: string; body: unknown; headers: Record<string, string> | u
 let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
 const answer = (value: unknown): unknown => {
-  if (value instanceof Error) throw value;
-  if (value === undefined) throw new Error('unexpected call');
+  if (value instanceof Error) {
+    throw value;
+  }
+  if (value === undefined) {
+    throw new Error('unexpected call');
+  }
   return value;
 };
 
@@ -108,13 +112,27 @@ beforeEach(() => {
   state.retry = undefined;
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown, headers?: Record<string, string>) => {
     calls.push({ url, body, headers });
-    if (url === `GET /api/modules/machine/rename-context/${LAPTOP.uuid}`) return answer(state.renameContext);
-    if (url === `GET /api/modules/machine/rename-context/${SELF.uuid}`) return selfRenameContext();
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
-    if (url === 'POST /api/modules/machine/rename') return answer(state.renameAnswer);
-    if (url === 'GET /api/modules/machine/aliases-context') return answer(state.aliasesContext);
-    if (url === 'POST /api/modules/machine/aliases') return answer(state.aliasesAnswer);
-    if (url === 'POST /api/modules/machine/delivery-retry') return answer(state.retry);
+    if (url === `GET /api/modules/machine/rename-context/${LAPTOP.uuid}`) {
+      return answer(state.renameContext);
+    }
+    if (url === `GET /api/modules/machine/rename-context/${SELF.uuid}`) {
+      return selfRenameContext();
+    }
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
+    if (url === 'POST /api/modules/machine/rename') {
+      return answer(state.renameAnswer);
+    }
+    if (url === 'GET /api/modules/machine/aliases-context') {
+      return answer(state.aliasesContext);
+    }
+    if (url === 'POST /api/modules/machine/aliases') {
+      return answer(state.aliasesAnswer);
+    }
+    if (url === 'POST /api/modules/machine/delivery-retry') {
+      return answer(state.retry);
+    }
     throw new Error(`unexpected call ${url}`);
   };
   elevate = vi.fn(async () => undefined);

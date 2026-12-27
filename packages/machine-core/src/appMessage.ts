@@ -69,14 +69,22 @@ export interface BuildAppMessageInput {
 }
 
 export function buildAppMessage(input: BuildAppMessageInput): SignedAppMessage {
-  if (!UUID_V4.test(input.origin) || !UUID_V4.test(input.to)) throw new Error('app-message: origin and addressee must be machine uuids');
-  if (!TOPIC_PATTERN.test(input.topic)) throw new Error(`app-message: topic must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
+  if (!UUID_V4.test(input.origin) || !UUID_V4.test(input.to)) {
+    throw new Error('app-message: origin and addressee must be machine uuids');
+  }
+  if (!TOPIC_PATTERN.test(input.topic)) {
+    throw new Error(`app-message: topic must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
+  }
   if (input.payload.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
     throw new Error(`app-message: payload is ${input.payload.length} bytes, the limit is ${APP_MESSAGE_MAX_PAYLOAD_BYTES} bytes (16 KiB): send a reference (an id) and let the receiver read the data, or split it`);
   }
   const lifetime = input.lifetimeSeconds ?? APP_MESSAGE_DEFAULT_LIFETIME_SECONDS;
-  if (!Number.isSafeInteger(lifetime) || lifetime <= 0) throw new Error('app-message: lifetime must be a positive whole number of seconds');
-  if (lifetime > APP_MESSAGE_MAX_LIFETIME_SECONDS) throw new Error(`app-message: lifetime ${lifetime} s is above the limit of 30 days (${APP_MESSAGE_MAX_LIFETIME_SECONDS} s)`);
+  if (!Number.isSafeInteger(lifetime) || lifetime <= 0) {
+    throw new Error('app-message: lifetime must be a positive whole number of seconds');
+  }
+  if (lifetime > APP_MESSAGE_MAX_LIFETIME_SECONDS) {
+    throw new Error(`app-message: lifetime ${lifetime} s is above the limit of 30 days (${APP_MESSAGE_MAX_LIFETIME_SECONDS} s)`);
+  }
   const id = newAppMessageId(input.origin, input.idempotencyKey);
   const sealed = sealTo(input.recipientIdentityPublicKey, input.payload, appMessageSealContext(input.origin, input.to, id, input.topic));
   const body: AppMessageBody = { v: 1, id, origin: input.origin, to: input.to, topic: input.topic, issuedAt: input.now, notAfter: input.now + lifetime, payload: { sealed } };
@@ -126,37 +134,53 @@ const BODY_KEYS = ['v', 'id', 'origin', 'to', 'topic', 'issuedAt', 'notAfter', '
  * payload cap. The right predicate runs only after the signature is proven (no oracle for forged junk). Nothing is executed here.
  */
 export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext): AppMessageResult {
-  if (!isObject(signed) || typeof signed.signature !== 'string' || !isObject(signed.body)) return fail('malformed', 'app-message refused: it is not a signed message ({ body, signature })');
+  if (!isObject(signed) || typeof signed.signature !== 'string' || !isObject(signed.body)) {
+    return fail('malformed', 'app-message refused: it is not a signed message ({ body, signature })');
+  }
   let size: number;
   try {
     size = canonicalize(signed as unknown as Json).length;
   } catch {
     return fail('malformed', 'app-message refused: it cannot be serialized');
   }
-  if (size > APP_MESSAGE_MAX_BYTES) return fail('too-large', `app-message refused: ${size} bytes, the limit is ${APP_MESSAGE_MAX_BYTES} bytes. Nothing was read from it`);
+  if (size > APP_MESSAGE_MAX_BYTES) {
+    return fail('too-large', `app-message refused: ${size} bytes, the limit is ${APP_MESSAGE_MAX_BYTES} bytes. Nothing was read from it`);
+  }
   const b = signed.body;
   const keys = Object.keys(b);
-  if (b.v !== 1 || keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => keys.includes(k))) return fail('malformed', 'app-message refused: unknown version or unexpected fields (the sender may run a newer build: `machine cli update`)');
+  if (b.v !== 1 || keys.length !== BODY_KEYS.length || !BODY_KEYS.every((k) => keys.includes(k))) {
+    return fail('malformed', 'app-message refused: unknown version or unexpected fields (the sender may run a newer build: `machine cli update`)');
+  }
   if (typeof b.id !== 'string' || !APP_MESSAGE_ID_PATTERN.test(b.id) || typeof b.origin !== 'string' || typeof b.to !== 'string' || typeof b.topic !== 'string' || !TOPIC_PATTERN.test(b.topic)) {
     return fail('malformed', 'app-message refused: bad id, origin, addressee or topic');
   }
   if (!UUID_V4.test(b.origin) || !UUID_V4.test(b.to) || !b.id.startsWith(`${b.origin}:`) || !RANDOM_PART.test(b.id.slice(b.origin.length + 1))) {
     return fail('malformed', `app-message refused: the id must start with the origin uuid (${b.origin}): an origin cannot use another machine's id space`);
   }
-  if (!Number.isSafeInteger(b.issuedAt) || !Number.isSafeInteger(b.notAfter)) return fail('malformed', `app-message ${b.id} refused: issuedAt and notAfter must be whole seconds`);
+  if (!Number.isSafeInteger(b.issuedAt) || !Number.isSafeInteger(b.notAfter)) {
+    return fail('malformed', `app-message ${b.id} refused: issuedAt and notAfter must be whole seconds`);
+  }
   const body = b as unknown as AppMessageBody;
   const origin = ctx.resolveOrigin(body.origin);
-  if (origin === undefined) return fail('unknown-origin', `app-message ${body.id} refused: machine ${body.origin} is not registered on this machine (it is not part of this network, or this machine misses its registration)`);
-  if (ctx.isRevoked?.(body.origin, origin.serial) === true) return fail('revoked', `app-message ${body.id} refused: machine ${body.origin} is revoked`);
+  if (origin === undefined) {
+    return fail('unknown-origin', `app-message ${body.id} refused: machine ${body.origin} is not registered on this machine (it is not part of this network, or this machine misses its registration)`);
+  }
+  if (ctx.isRevoked?.(body.origin, origin.serial) === true) {
+    return fail('revoked', `app-message ${body.id} refused: machine ${body.origin} is revoked`);
+  }
   if (!verifySigned(APP_MESSAGE_DOMAIN, body as unknown as Json, origin.publicKey, signed.signature)) {
     return fail('bad-signature', `app-message ${body.id} has an invalid signature: it was altered or not signed by the key registered for machine ${body.origin}`);
   }
-  if (body.to !== ctx.selfUuid) return fail('wrong-recipient', `app-message ${body.id} is addressed to machine ${body.to}, not to this machine (${ctx.selfUuid})`);
+  if (body.to !== ctx.selfUuid) {
+    return fail('wrong-recipient', `app-message ${body.id} is addressed to machine ${body.to}, not to this machine (${ctx.selfUuid})`);
+  }
   const skew = ctx.skewSeconds ?? DOCUMENT_SKEW_SECONDS;
   if (ctx.now + Math.max(skew, NOT_YET_VALID_LEEWAY_SECONDS) < body.issuedAt) {
     return fail('not-yet-valid', `app-message ${body.id} is dated ${new Date(body.issuedAt * 1000).toISOString()}, in the future: check the clocks of this machine and of ${body.origin}`);
   }
-  if (ctx.now - skew > body.notAfter) return fail('expired', `app-message ${body.id} expired at ${new Date(body.notAfter * 1000).toISOString()}: the sender must send it again, or check the clock of this machine`);
+  if (ctx.now - skew > body.notAfter) {
+    return fail('expired', `app-message ${body.id} expired at ${new Date(body.notAfter * 1000).toISOString()}: the sender must send it again, or check the clock of this machine`);
+  }
   if (body.notAfter <= body.issuedAt || body.notAfter - body.issuedAt > APP_MESSAGE_MAX_LIFETIME_SECONDS) {
     return fail('lifetime-too-long', `app-message ${body.id} refused: its lifetime must be positive and at most 30 days (${APP_MESSAGE_MAX_LIFETIME_SECONDS} s)`);
   }
@@ -176,7 +200,9 @@ export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext):
   } catch {
     return fail('cannot-open', `app-message ${body.id} refused: its payload does not open with this machine's key (sealed to another machine, altered, or sealed for another origin, topic or id)`);
   }
-  if (opened.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) return fail('too-large', `app-message ${body.id} refused: its payload is ${opened.length} bytes, the limit is ${APP_MESSAGE_MAX_PAYLOAD_BYTES} bytes`);
+  if (opened.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
+    return fail('too-large', `app-message ${body.id} refused: its payload is ${opened.length} bytes, the limit is ${APP_MESSAGE_MAX_PAYLOAD_BYTES} bytes`);
+  }
   return { ok: true, id: body.id, origin: body.origin, topic: body.topic, issuedAt: body.issuedAt, notAfter: body.notAfter, payload: opened };
 }
 
@@ -206,7 +232,9 @@ export function signAppMessageAck(body: Omit<AppMessageAckBody, 'v'>, addresseeP
 export type AppMessageAckResult = { ok: true } | { ok: false; reason: 'malformed' | 'bad-signature' | 'wrong-message'; message: string };
 
 export function verifyAppMessageAck(signed: unknown, ctx: { addresseePublicKey: string; expectedMessageId: string }): AppMessageAckResult {
-  if (!isObject(signed) || typeof signed.signature !== 'string' || !isObject(signed.body)) return { ok: false, reason: 'malformed', message: 'ack refused: it is not a signed ack ({ body, signature })' };
+  if (!isObject(signed) || typeof signed.signature !== 'string' || !isObject(signed.body)) {
+    return { ok: false, reason: 'malformed', message: 'ack refused: it is not a signed ack ({ body, signature })' };
+  }
   const b = signed.body;
   if (b.v !== 1 || typeof b.messageId !== 'string' || typeof b.origin !== 'string' || typeof b.by !== 'string' || !Number.isSafeInteger(b.at) || Object.keys(b).length !== 5) {
     return { ok: false, reason: 'malformed', message: 'ack refused: unexpected fields' };
@@ -214,6 +242,8 @@ export function verifyAppMessageAck(signed: unknown, ctx: { addresseePublicKey: 
   if (!verifySigned(APP_MESSAGE_ACK_DOMAIN, b as unknown as Json, ctx.addresseePublicKey, signed.signature)) {
     return { ok: false, reason: 'bad-signature', message: `ack for ${b.messageId} has an invalid signature: it was altered or not signed by the key registered for the addressee` };
   }
-  if (b.messageId !== ctx.expectedMessageId) return { ok: false, reason: 'wrong-message', message: `ack is for message ${b.messageId}, not for ${ctx.expectedMessageId}` };
+  if (b.messageId !== ctx.expectedMessageId) {
+    return { ok: false, reason: 'wrong-message', message: `ack is for message ${b.messageId}, not for ${ctx.expectedMessageId}` };
+  }
   return { ok: true };
 }

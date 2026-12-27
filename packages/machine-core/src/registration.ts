@@ -34,8 +34,12 @@ export const MAX_VALID_DAYS = 3650;
 
 /** `validTo` of a registration signed at `validFrom`: with `days` the explicit limit (1 to 3650), without it no expiry (NO_EXPIRY_SECONDS). */
 export function registrationValidTo(validFrom: number, days?: number): number {
-  if (days === undefined) return validFrom + NO_EXPIRY_SECONDS;
-  if (!Number.isSafeInteger(days) || days < 1 || days > MAX_VALID_DAYS) throw new Error(`the validity must be 1 to ${MAX_VALID_DAYS} days; omit it for no expiry`);
+  if (days === undefined) {
+    return validFrom + NO_EXPIRY_SECONDS;
+  }
+  if (!Number.isSafeInteger(days) || days < 1 || days > MAX_VALID_DAYS) {
+    throw new Error(`the validity must be 1 to ${MAX_VALID_DAYS} days; omit it for no expiry`);
+  }
   return validFrom + days * 86_400;
 }
 
@@ -59,31 +63,49 @@ function isNonNegativeInt(x: unknown): x is number {
 
 /** Throws an Error naming the first problem; the message is meant to be shown to the user. */
 export function assertRegistrationBody(value: unknown): asserts value is RegistrationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('registration: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('registration: the body must be an object');
+  }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!FIELDS.includes(key)) throw new Error(`registration: unknown field "${key}"`);
+    if (!FIELDS.includes(key)) {
+      throw new Error(`registration: unknown field "${key}"`);
+    }
   }
   for (const key of FIELDS) {
-    if (!(key in record)) throw new Error(`registration: missing field "${key}"`);
+    if (!(key in record)) {
+      throw new Error(`registration: missing field "${key}"`);
+    }
   }
-  if (record.v !== 1) throw new Error(`registration: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
-  if (typeof record.uuid !== 'string' || !UUID_V4.test(record.uuid)) throw new Error('registration: uuid must be a lowercase version 4 UUID');
+  if (record.v !== 1) {
+    throw new Error(`registration: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
+  }
+  if (typeof record.uuid !== 'string' || !UUID_V4.test(record.uuid)) {
+    throw new Error('registration: uuid must be a lowercase version 4 UUID');
+  }
   if (typeof record.name !== 'string' || !NAME.test(record.name)) {
     throw new Error('registration: name must be 1 to 32 characters (letters, digits, "_" or "-"), starting with a letter or a digit');
   }
-  if (typeof record.identityPublicKey !== 'string') throw new Error('registration: identityPublicKey must be a string');
+  if (typeof record.identityPublicKey !== 'string') {
+    throw new Error('registration: identityPublicKey must be a string');
+  }
   try {
     keyId(record.identityPublicKey);
   } catch (e) {
     throw new Error(`registration: identityPublicKey is invalid: ${(e as Error).message}`);
   }
-  if (!isNonNegativeInt(record.serial) || record.serial < 1) throw new Error('registration: serial must be a positive integer');
-  if (!isNonNegativeInt(record.validFrom)) throw new Error('registration: validFrom must be epoch seconds (a non-negative integer)');
+  if (!isNonNegativeInt(record.serial) || record.serial < 1) {
+    throw new Error('registration: serial must be a positive integer');
+  }
+  if (!isNonNegativeInt(record.validFrom)) {
+    throw new Error('registration: validFrom must be epoch seconds (a non-negative integer)');
+  }
   if (!isNonNegativeInt(record.validTo) || record.validTo <= record.validFrom) {
     throw new Error('registration: validTo must be epoch seconds after validFrom');
   }
-  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) throw new Error('registration: adminKeyId must be 32 lowercase hex characters');
+  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) {
+    throw new Error('registration: adminKeyId must be 32 lowercase hex characters');
+  }
 }
 
 export function signRegistration(body: RegistrationBody, adminPrivateKeyPkcs8: Uint8Array): SignedRegistration {
@@ -105,14 +127,18 @@ export interface VerifyRegistrationContext {
 
 export function verifyRegistration(signed: SignedRegistration, ctx: VerifyRegistrationContext): RegistrationResult {
   try {
-    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') throw new Error('registration: missing signature');
+    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') {
+      throw new Error('registration: missing signature');
+    }
     assertRegistrationBody(signed.body);
   } catch (e) {
     return { ok: false, reason: 'malformed', message: (e as Error).message };
   }
   const { body } = signed;
   const pinnedId = tryKeyId(ctx.adminPublicKey);
-  if (pinnedId === undefined) return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  if (pinnedId === undefined) {
+    return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  }
   if (body.adminKeyId !== pinnedId) {
     return {
       ok: false,

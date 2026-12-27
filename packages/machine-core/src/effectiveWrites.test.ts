@@ -35,7 +35,9 @@ const id = (n: number): string => `op${String(n).padStart(20, '0')}`;
 const writesOf = (items: OpItem[], at: number, n: number): FoldWrite[] => policyOpWrites(op(items, at, id(n)));
 const entry = (command: string, over: Partial<PolicyEntry> = {}): PolicyEntry => ({ shell: 'sh', command, ...over }) as PolicyEntry;
 const ok = (r: ReturnType<typeof composePolicy>): PolicyBody => {
-  if (!r.ok) throw new Error(`expected ok, got ${r.reason}: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`expected ok, got ${r.reason}: ${r.message}`);
+  }
   return r.body;
 };
 const commands = (list: PolicyEntry[]): string[] => list.map((e) => e.command ?? e.template ?? '');
@@ -74,7 +76,9 @@ describe('composePolicy: layers', () => {
     const w = writesOf([item(`peers.${PEER}`, 'uptime', 'put')], NOW, 1);
     const none = composePolicy(base([entry('ls')]), [], w, ctx);
     expect(ok(none).peers).toEqual({});
-    if (none.ok) expect(none.effects).toContainEqual(expect.objectContaining({ state: 'no-own-list' }));
+    if (none.ok) {
+      expect(none.effects).toContainEqual(expect.objectContaining({ state: 'no-own-list' }));
+    }
     expect(commands(ok(composePolicy(base([entry('ls')], { peers: { [PEER]: [entry('a')] } }), [], w, ctx)).peers[PEER] as PolicyEntry[])).toEqual(['a', 'uptime']);
   });
 
@@ -97,7 +101,9 @@ describe('composePolicy: time order between a write and a retained restriction o
     const w = writesOf([item('defaults', 'uptime', 'put')], NOW, 1);
     const r = composePolicy(base(), [restriction([item('defaults', 'uptime', 'remove')], NOW + 5, 2)], w, ctx);
     expect(ok(r).defaults).toEqual([]);
-    if (r.ok) expect(r.effects).toContainEqual(expect.objectContaining({ state: 'shadowed-by-restriction' }));
+    if (r.ok) {
+      expect(r.effects).toContainEqual(expect.objectContaining({ state: 'shadowed-by-restriction' }));
+    }
   });
 
   it('a restriction EARLIER than the put does not: the put re-adds the command (re-add works)', () => {

@@ -77,7 +77,9 @@ describe('editing a policy with an input declaration', () => {
   });
   it('removing the only input entry brings the version back (nothing needs version 3)', () => {
     const first = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: withInput() });
-    if (!first.changed) throw new Error('unreachable');
+    if (!first.changed) {
+      throw new Error('unreachable');
+    }
     const removed = nextPolicyBody(first.body, ctx, { kind: 'remove', command: 'task remote-call' });
     expect(removed.changed && removed.body.v).toBe(1);
     const many = nextPolicyBodyRemoveMany(first.body, ctx, [{ index: 1, shell: 'sh', text: 'task remote-call' }]);
@@ -85,11 +87,15 @@ describe('editing a policy with an input declaration', () => {
   });
   it('allowing the same command with another declaration REPLACES it (the declaration is what the entry authorizes), it is not "already allowed"', () => {
     const first = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: withInput() });
-    if (!first.changed) throw new Error('unreachable');
+    if (!first.changed) {
+      throw new Error('unreachable');
+    }
     const wider = withInput('task remote-call', { ...INPUT, maxBytes: 131072, chars: [...INPUT.chars] });
     const second = nextPolicyBody(first.body, ctx, { kind: 'allow', entry: wider });
     expect(second.changed).toBe(true);
-    if (!second.changed) throw new Error('unreachable');
+    if (!second.changed) {
+      throw new Error('unreachable');
+    }
     expect(second.body.defaults).toHaveLength(1);
     expect(second.body.defaults[0]?.input?.maxBytes).toBe(131072);
     expect(second.renewed).toHaveLength(1);
@@ -101,7 +107,9 @@ describe('editing a policy with an input declaration', () => {
   });
   it('a renewal of an entry keeps its declaration', () => {
     const first = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: { ...withInput(), limits: { maxCalls: 2 } } });
-    if (!first.changed) throw new Error('unreachable');
+    if (!first.changed) {
+      throw new Error('unreachable');
+    }
     const renewed = nextPolicyBodyRenewMany(first.body, ctx, [{ index: 1, shell: 'sh', text: 'task remote-call' }], { maxCalls: 5 });
     expect(renewed.body.defaults[0]?.input?.format).toBe('json');
     expect(renewed.body.v).toBe(3);

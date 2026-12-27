@@ -112,10 +112,14 @@ export function buildPolicyOp(input: BuildPolicyOpInput): PolicyOpBody {
   }
   let widening = false;
   input.items.forEach((item, i) => {
-    if (typeof item !== 'object' || item === null || !isWideningItem(item)) return;
+    if (typeof item !== 'object' || item === null || !isWideningItem(item)) {
+      return;
+    }
     widening = true;
     const aliasProblem = widenAliasProblem(item);
-    if (aliasProblem !== undefined) throw new Error(`policy-op: items[${i}]: ${aliasProblem}`);
+    if (aliasProblem !== undefined) {
+      throw new Error(`policy-op: items[${i}]: ${aliasProblem}`);
+    }
   });
   return {
     v: widening ? POLICY_OP_ALLOW_VERSION : POLICY_OP_VERSION,
@@ -135,22 +139,36 @@ const posInt = (x: unknown): x is number => typeof x === 'number' && Number.isSa
 
 /** The text of a list name problem, or undefined. */
 function listProblem(list: unknown): string | undefined {
-  if (list === 'defaults' || list === 'deny') return undefined;
-  if (typeof list === 'string' && list.startsWith('peers.') && UUID_V4.test(list.slice('peers.'.length))) return undefined;
+  if (list === 'defaults' || list === 'deny') {
+    return undefined;
+  }
+  if (typeof list === 'string' && list.startsWith('peers.') && UUID_V4.test(list.slice('peers.'.length))) {
+    return undefined;
+  }
   return `list must be "defaults", "deny" or "peers.<uuid>" (a lowercase version 4 UUID), got ${JSON.stringify(list)}`;
 }
 
 function assertItem(raw: unknown, index: number, writes: boolean): asserts raw is OpItem {
   const where = `policy-op: items[${index}]`;
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${where} must be an object`);
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error(`${where} must be an object`);
+  }
   const item = raw as Record<string, unknown>;
   for (const key of Object.keys(item)) {
-    if (!['list', 'shell', 'text', 'action', 'expanded', 'scope', ...(writes ? ['limits', 'input'] : [])].includes(key)) throw new Error(`${where}: unknown field "${key}"`);
+    if (!['list', 'shell', 'text', 'action', 'expanded', 'scope', ...(writes ? ['limits', 'input'] : [])].includes(key)) {
+      throw new Error(`${where}: unknown field "${key}"`);
+    }
   }
   const lp = listProblem(item.list);
-  if (lp !== undefined) throw new Error(`${where}: ${lp}`);
-  if (!SHELLS.includes(item.shell as Shell)) throw new Error(`${where}: shell must be one of ${SHELLS.join(', ')} (got ${String(item.shell)})`);
-  if (item.action !== 'remove' && item.action !== 'put') throw new Error(`${where}: action must be "remove" or "put" (got ${JSON.stringify(item.action)})`);
+  if (lp !== undefined) {
+    throw new Error(`${where}: ${lp}`);
+  }
+  if (!SHELLS.includes(item.shell as Shell)) {
+    throw new Error(`${where}: shell must be one of ${SHELLS.join(', ')} (got ${String(item.shell)})`);
+  }
+  if (item.action !== 'remove' && item.action !== 'put') {
+    throw new Error(`${where}: action must be "remove" or "put" (got ${JSON.stringify(item.action)})`);
+  }
   if (!writes && item.action === 'put' && item.list !== 'deny') {
     throw new Error(`${where}: an allow is never an op (it widens): "put" is only for the deny list; allow it with a whole policy, signed after a read (machine admin allow <machine> -- <command>)`);
   }
@@ -158,31 +176,55 @@ function assertItem(raw: unknown, index: number, writes: boolean): asserts raw i
     throw new Error(`${where}: lifting a block (unblock) is never an op (it widens): sign a whole policy, built on a read of the target (machine admin block <machine> --remove)`);
   }
   for (const key of ['text', 'expanded'] as const) {
-    if (typeof item[key] !== 'string') throw new Error(`${where}: ${key} must be a string`);
+    if (typeof item[key] !== 'string') {
+      throw new Error(`${where}: ${key} must be a string`);
+    }
     const problem = commandTextProblem(item[key] as string);
-    if (problem !== undefined) throw new Error(`${where}: ${key}: ${problem}`);
+    if (problem !== undefined) {
+      throw new Error(`${where}: ${key}: ${problem}`);
+    }
   }
   const { text, expanded } = item as { text: string; expanded: string };
   if (writes && isWideningItem(item as { list: string; action: string })) {
     const aliasProblem = widenAliasProblem(item);
-    if (aliasProblem !== undefined) throw new Error(`${where}: ${aliasProblem}`);
+    if (aliasProblem !== undefined) {
+      throw new Error(`${where}: ${aliasProblem}`);
+    }
   }
-  if (hasAliasMarker(expanded)) throw new Error(`${where}: expanded must be a plain line without <@ (it is the expansion of text at signing): expand the alias before signing`);
-  if (!hasAliasMarker(text) && text !== expanded) throw new Error(`${where}: text holds no alias, so expanded must equal it (text "${text}", expanded "${expanded}")`);
+  if (hasAliasMarker(expanded)) {
+    throw new Error(`${where}: expanded must be a plain line without <@ (it is the expansion of text at signing): expand the alias before signing`);
+  }
+  if (!hasAliasMarker(text) && text !== expanded) {
+    throw new Error(`${where}: text holds no alias, so expanded must equal it (text "${text}", expanded "${expanded}")`);
+  }
   if ('scope' in item) {
-    if (item.action !== 'remove' || item.list !== 'defaults') throw new Error(`${where}: scope is only for a remove on "defaults" (a peer list is always reached alone, a block has no scope)`);
-    if (item.scope !== 'all' && item.scope !== 'list') throw new Error(`${where}: scope must be "all" or "list" (got ${JSON.stringify(item.scope)})`);
+    if (item.action !== 'remove' || item.list !== 'defaults') {
+      throw new Error(`${where}: scope is only for a remove on "defaults" (a peer list is always reached alone, a block has no scope)`);
+    }
+    if (item.scope !== 'all' && item.scope !== 'list') {
+      throw new Error(`${where}: scope must be "all" or "list" (got ${JSON.stringify(item.scope)})`);
+    }
   }
   for (const field of ['limits', 'input'] as const) {
-    if (!(field in item)) continue;
-    if (item.action === 'remove') throw new Error(`${where}: ${field} is not for a remove (a remove names the entry it deletes): leave it out`);
-    if (item.list === 'deny') throw new Error(`${where}: ${field} is not for a block (a block has no limits and judges the command text only): leave it out`);
+    if (!(field in item)) {
+      continue;
+    }
+    if (item.action === 'remove') {
+      throw new Error(`${where}: ${field} is not for a remove (a remove names the entry it deletes): leave it out`);
+    }
+    if (item.list === 'deny') {
+      throw new Error(`${where}: ${field} is not for a block (a block has no limits and judges the command text only): leave it out`);
+    }
   }
   if (writes && item.action === 'put' && item.list !== 'deny') {
     // The same reader as an entry of a whole policy: one rule set for limits, input and the typed form.
     const entry: Record<string, unknown> = { shell: item.shell, ...(looksLikePlaceholder(text) ? { template: text } : { command: text }) };
-    if ('limits' in item) entry.limits = item.limits;
-    if ('input' in item) entry.input = item.input;
+    if ('limits' in item) {
+      entry.limits = item.limits;
+    }
+    if ('input' in item) {
+      entry.input = item.input;
+    }
     try {
       assertEntries([entry], item.list as string, 3, []);
     } catch (e) {
@@ -200,10 +242,16 @@ export interface PolicyOpReadOptions {
 
 /** Strict reading of an op body: every field named, nothing unknown, every refusal says which field and what to write. */
 export function assertPolicyOpBody(value: unknown, options: PolicyOpReadOptions = {}): asserts value is PolicyOpBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('policy-op: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('policy-op: the body must be an object');
+  }
   const r = value as Record<string, unknown>;
-  for (const key of Object.keys(r)) if (!BODY_KEYS.includes(key)) throw new Error(`policy-op: unknown field "${key}"`);
-  for (const key of BODY_KEYS) if (!(key in r)) throw new Error(`policy-op: missing field "${key}"`);
+  for (const key of Object.keys(r)) if (!BODY_KEYS.includes(key)) {
+    throw new Error(`policy-op: unknown field "${key}"`);
+  }
+  for (const key of BODY_KEYS) if (!(key in r)) {
+    throw new Error(`policy-op: missing field "${key}"`);
+  }
   const writes = options.allowWrites === true;
   if (r.v === POLICY_OP_ALLOW_VERSION && !writes) {
     throw new Error(`policy-op: unsupported format 2 (this path reads format ${POLICY_OP_VERSION}; format 2 carries allow and unblock writes, which it does not take): sign the change as a whole policy (machine admin allow), or ${UPDATE_HINT}`);
@@ -211,19 +259,43 @@ export function assertPolicyOpBody(value: unknown, options: PolicyOpReadOptions 
   if (r.v !== POLICY_OP_VERSION && r.v !== POLICY_OP_ALLOW_VERSION) {
     throw new Error(`policy-op: unsupported format ${String(r.v)} (this build reads ${writes ? 'formats 1 and 2' : `format ${POLICY_OP_VERSION}`}): ${UPDATE_HINT}`);
   }
-  if (!posInt(r.level)) throw new Error('policy-op: level must be a positive integer');
-  if (r.level > POLICY_OP_LEVEL) throw new Error(`policy-op: op level ${r.level} is above the level ${POLICY_OP_LEVEL} this build understands: ${UPDATE_HINT}`);
-  if (typeof r.id !== 'string' || !OP_ID_PATTERN.test(r.id)) throw new Error('policy-op: id must be 22 base64url characters (128 random bits)');
-  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) throw new Error('policy-op: target must be a lowercase version 4 UUID');
-  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) throw new Error('policy-op: adminKeyId must be 32 lowercase hex characters');
-  if (typeof r.signer !== 'string' || !UUID_V4.test(r.signer)) throw new Error('policy-op: signer must be a lowercase version 4 UUID (the signing machine)');
-  for (const key of ['issuedAt', 'notBefore', 'notAfter'] as const) if (!posInt(r[key])) throw new Error(`policy-op: ${key} must be epoch seconds`);
+  if (!posInt(r.level)) {
+    throw new Error('policy-op: level must be a positive integer');
+  }
+  if (r.level > POLICY_OP_LEVEL) {
+    throw new Error(`policy-op: op level ${r.level} is above the level ${POLICY_OP_LEVEL} this build understands: ${UPDATE_HINT}`);
+  }
+  if (typeof r.id !== 'string' || !OP_ID_PATTERN.test(r.id)) {
+    throw new Error('policy-op: id must be 22 base64url characters (128 random bits)');
+  }
+  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) {
+    throw new Error('policy-op: target must be a lowercase version 4 UUID');
+  }
+  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) {
+    throw new Error('policy-op: adminKeyId must be 32 lowercase hex characters');
+  }
+  if (typeof r.signer !== 'string' || !UUID_V4.test(r.signer)) {
+    throw new Error('policy-op: signer must be a lowercase version 4 UUID (the signing machine)');
+  }
+  for (const key of ['issuedAt', 'notBefore', 'notAfter'] as const) if (!posInt(r[key])) {
+    throw new Error(`policy-op: ${key} must be epoch seconds`);
+  }
   const { notBefore, notAfter } = r as { notBefore: number; notAfter: number };
-  if (notAfter <= notBefore) throw new Error('policy-op: notAfter must be after notBefore');
-  if (notAfter - notBefore > OP_MAX_WINDOW_SECONDS) throw new Error('policy-op: the window is longer than 30 days (the relay drops a document after 30 days): shorten it');
-  if (!Array.isArray(r.items)) throw new Error('policy-op: items must be a list');
-  if (r.items.length === 0) throw new Error('policy-op: an op needs at least one item');
-  if (r.items.length > OP_MAX_ITEMS) throw new Error(`policy-op: ${r.items.length} items, the limit is ${OP_MAX_ITEMS}: split the batch in several ops`);
+  if (notAfter <= notBefore) {
+    throw new Error('policy-op: notAfter must be after notBefore');
+  }
+  if (notAfter - notBefore > OP_MAX_WINDOW_SECONDS) {
+    throw new Error('policy-op: the window is longer than 30 days (the relay drops a document after 30 days): shorten it');
+  }
+  if (!Array.isArray(r.items)) {
+    throw new Error('policy-op: items must be a list');
+  }
+  if (r.items.length === 0) {
+    throw new Error('policy-op: an op needs at least one item');
+  }
+  if (r.items.length > OP_MAX_ITEMS) {
+    throw new Error(`policy-op: ${r.items.length} items, the limit is ${OP_MAX_ITEMS}: split the batch in several ops`);
+  }
   r.items.forEach((item, i) => assertItem(item, i, r.v === POLICY_OP_ALLOW_VERSION));
   if (r.v === POLICY_OP_ALLOW_VERSION && !r.items.some((item) => isWideningItem(item as { list: string; action: string }))) {
     throw new Error('policy-op: format 2 holds at least one allow or unblock (it exists only for them): write the restrictions as format 1');
@@ -237,7 +309,9 @@ function sizeProblem(signed: { body: unknown; signature: unknown }): string | un
   } catch (e) {
     return `it cannot be canonicalized (${(e as Error).message})`;
   }
-  if (bytes > OP_MAX_BYTES) return `the signed op is ${bytes} bytes, the limit is ${OP_MAX_BYTES / 1024} KiB: split the batch in several ops or shorten the texts`;
+  if (bytes > OP_MAX_BYTES) {
+    return `the signed op is ${bytes} bytes, the limit is ${OP_MAX_BYTES / 1024} KiB: split the batch in several ops or shorten the texts`;
+  }
   return undefined;
 }
 
@@ -245,7 +319,9 @@ function sizeProblem(signed: { body: unknown; signature: unknown }): string | un
 export function signPolicyOp(body: PolicyOpBody, adminPrivateKeyPkcs8: Uint8Array, options: PolicyOpReadOptions = {}): SignedPolicyOp {
   assertPolicyOpBody(body, options);
   const problem = sizeProblem({ body, signature: SIGNATURE_PLACEHOLDER });
-  if (problem !== undefined) throw new Error(`policy-op: ${problem}`);
+  if (problem !== undefined) {
+    throw new Error(`policy-op: ${problem}`);
+  }
   return { body, signature: signDocument(POLICY_OP_DOMAIN, body as unknown as Json, adminPrivateKeyPkcs8) };
 }
 
@@ -272,11 +348,17 @@ export interface VerifyPolicyOpContext {
  */
 export function verifyPolicyOp(signed: unknown, ctx: VerifyPolicyOpContext): PolicyOpResult {
   const malformed = (message: string): PolicyOpResult => ({ ok: false, reason: 'malformed', message });
-  if (typeof signed !== 'object' || signed === null || Array.isArray(signed)) return malformed('policy-op: the op must be an object { body, signature }');
+  if (typeof signed !== 'object' || signed === null || Array.isArray(signed)) {
+    return malformed('policy-op: the op must be an object { body, signature }');
+  }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) return malformed('policy-op: the op must hold a body and a signature');
+  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+    return malformed('policy-op: the op must hold a body and a signature');
+  }
   const size = sizeProblem({ body, signature });
-  if (size !== undefined) return malformed(`policy-op: ${size}`);
+  if (size !== undefined) {
+    return malformed(`policy-op: ${size}`);
+  }
   const level = (body as { level?: unknown }).level;
   if (typeof level === 'number' && Number.isSafeInteger(level) && level > POLICY_OP_LEVEL) {
     return { ok: false, reason: 'unknown-level', message: `policy-op: op level ${level} is above the level ${POLICY_OP_LEVEL} this build understands: ${UPDATE_HINT}, then send the restriction again` };
@@ -286,9 +368,13 @@ export function verifyPolicyOp(signed: unknown, ctx: VerifyPolicyOpContext): Pol
   } catch (e) {
     return malformed((e as Error).message);
   }
-  if ((ctx.mode ?? 'admin') === 'local') return { ok: false, reason: 'wrong-mode', message: MANAGED_LOCALLY_MESSAGE };
+  if ((ctx.mode ?? 'admin') === 'local') {
+    return { ok: false, reason: 'wrong-mode', message: MANAGED_LOCALLY_MESSAGE };
+  }
   const pinned = tryKeyId(ctx.adminPublicKey);
-  if (pinned === undefined) return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  if (pinned === undefined) {
+    return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  }
   if (body.adminKeyId !== pinned) {
     return { ok: false, reason: 'wrong-admin-key', message: `policy-op: the op is certified by key ${body.adminKeyId}, but this machine pins admin key ${pinned}: sign it with the admin key of this network` };
   }
@@ -312,7 +398,9 @@ export function verifyPolicyOp(signed: unknown, ctx: VerifyPolicyOpContext): Pol
 /** Admission of the op as ONE document of the fold: expired, window above 30 days, a date more than 120 s ahead (refused, never deferred). Reuses `checkAdmission`. */
 export function checkPolicyOpAdmission(body: PolicyOpBody, now: number): Refusal | undefined {
   const refusal = checkAdmission({ id: body.id, issuedAt: body.issuedAt, notAfter: body.notAfter, writes: [] }, now);
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
   if (body.notBefore > now + SKEW_SECONDS) {
     return { reason: 'clock-ahead', cause: `op ${body.id} starts ${body.notBefore - now} s ahead of this machine, the maximum is ${SKEW_SECONDS} s`, fix: 'fix the clock of the signing machine (time sync), then sign again' };
   }

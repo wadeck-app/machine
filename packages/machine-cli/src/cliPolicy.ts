@@ -44,7 +44,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         );
         return EXIT.ok;
       }
-      if (first !== 'enable' || second !== undefined) return bad(first === 'enable' ? arityProblem('policy local enable', '', undefined, second, 'usage: machine policy local enable [--hint <text>]') : problem(`unknown policy local subcommand "${first}".`, 'machine policy local enable', unknownSubcommandMessage('policy', `local ${first}`)));
+      if (first !== 'enable' || second !== undefined) {
+        return bad(first === 'enable' ? arityProblem('policy local enable', '', undefined, second, 'usage: machine policy local enable [--hint <text>]') : problem(`unknown policy local subcommand "${first}".`, 'machine policy local enable', unknownSubcommandMessage('policy', `local ${first}`)));
+      }
       const r = await runLocalEnable(configDir, { ...local, ...(args.hint !== undefined ? { hint: args.hint } : {}) });
       emit(
         { policyMode: 'local', localPolicyKeyId: r.keyId, setAside: r.setAside },
@@ -63,7 +65,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     }
 
     if (sub === 'delegate') {
-      if (first !== undefined) return bad(arityProblem('policy delegate', '', undefined, first));
+      if (first !== undefined) {
+        return bad(arityProblem('policy delegate', '', undefined, first));
+      }
       const r = await runDelegate(configDir, local);
       emit(
         { policyMode: 'admin', archivedKey: r.archivedKey, ...(r.archivedPolicy !== undefined ? { archivedPolicy: r.archivedPolicy } : {}) },
@@ -80,7 +84,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     if (sub === 'cmd-alias') {
       // Command aliases <@name> of THIS machine (command-aliases.md section 7): `set <name> <text>`, `rm <name>`, `list`.
       const parsed = cmdAliasWords(rest.slice(1), args.passthrough, 'machine policy');
-      if (!parsed.ok) return bad(parsed.problem);
+      if (!parsed.ok) {
+        return bad(parsed.problem);
+      }
       const r = await runLocalCmdAlias(configDir, { ...local, mode: parsed.mode, ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.text !== undefined ? { text: parsed.text } : {}) });
       emit(r, '');
       return editExit(r);
@@ -88,24 +94,38 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
 
     if (sub === 'block') {
       const blockUsage = 'usage: machine policy block [--shell cmd|ps|bash|sh] [--reason <text>] -- <command> | machine policy block --remove [--shell <shell>] (-- <command> | --index <n>)';
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, 'machine policy block', '-- <command>'));
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+        return bad(unknownShellProblem(args.shell, 'machine policy block', '-- <command>'));
+      }
       const blockWords = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
       const blockIndex = parseIndex(args.index);
-      if (!blockIndex.ok) return bad(problem(`${blockIndex.message}.`, 'machine policy allow --list', blockUsage));
-      if (blockIndex.index !== undefined && blockWords.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
+      if (!blockIndex.ok) {
+        return bad(problem(`${blockIndex.message}.`, 'machine policy allow --list', blockUsage));
+      }
+      if (blockIndex.index !== undefined && blockWords.length > 0) {
+        return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
+      }
       // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
       if (blockIndex.index === undefined && blockWords.length > 0) {
         const msys = msysGuard(blockWords.join(' '), { verb: 'policy-block', reference: '', acknowledged: args.allowMsysPaths === true });
-        if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
-        if (msys.kind === 'warn') ctx.io.stderr(msys.text);
+        if (msys.kind === 'refuse') {
+          return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+        }
+        if (msys.kind === 'warn') {
+          ctx.io.stderr(msys.text);
+        }
       }
       if (blockIndex.index === undefined) {
-        if (blockWords.length === 0) return bad(problem('`machine policy block` needs a command.', 'machine policy block -- <command>', blockUsage));
+        if (blockWords.length === 0) {
+          return bad(problem('`machine policy block` needs a command.', 'machine policy block -- <command>', blockUsage));
+        }
         if (blockWords.length > 1 && blockWords.some((word) => /[\s"'`]/.test(word))) {
           return bad(quotingProblem('machine policy block', 'blocked'));
         }
       }
-      if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', 'machine policy block --reason "<text>" -- <command>', blockUsage));
+      if (args.remove && args.reason !== undefined) {
+        return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', 'machine policy block --reason "<text>" -- <command>', blockUsage));
+      }
       const r = await runLocalBlock(configDir, {
         ...local,
         mode: args.remove ? 'remove' : 'block',
@@ -122,12 +142,20 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       // The sets of commands a caller asked of THIS machine (`machine batch-allow`), decided here with the local policy key (MACH-168).
       const setUsage = 'usage: machine policy allow-set <set-id> (--entries <numbers or ids> | --all-entries | --aliases <names>) [--aliases <names>] [--times <n> | --for <duration> | --until <date>] | machine policy deny-set <set-id> [--reason <text>]';
       const form = sub === 'allow-set' ? '<set-id> --entries <numbers or ids>' : '<set-id>';
-      if (first === undefined) return bad(arityProblem(`policy ${sub}`, form, 'the id of a set', undefined, setUsage));
-      if (second !== undefined) return bad(arityProblem(`policy ${sub}`, form, undefined, second, setUsage));
-      if (!/^[0-9a-f][0-9a-f-]{7,35}$/.test(first)) return bad(problem(`"${first.slice(0, 40)}" is not a set id.`, 'machine requests', `${setUsage} (give the first 8 or more characters of the id that \`machine requests\` prints: 0-9, a-f and -)`));
+      if (first === undefined) {
+        return bad(arityProblem(`policy ${sub}`, form, 'the id of a set', undefined, setUsage));
+      }
+      if (second !== undefined) {
+        return bad(arityProblem(`policy ${sub}`, form, undefined, second, setUsage));
+      }
+      if (!/^[0-9a-f][0-9a-f-]{7,35}$/.test(first)) {
+        return bad(problem(`"${first.slice(0, 40)}" is not a set id.`, 'machine requests', `${setUsage} (give the first 8 or more characters of the id that \`machine requests\` prints: 0-9, a-f and -)`));
+      }
       const lifetimeGiven = [args.times, args.for, args.until].some((v) => v !== undefined);
       if (sub === 'deny-set') {
-        if (lifetimeGiven || args.entries !== undefined || args.allEntries === true || args.aliasPicks !== undefined) return bad(problem('`machine policy deny-set` signs nothing, so it takes no lifetime, no --entries, no --all-entries and no --aliases.', `machine policy deny-set ${first}`, setUsage));
+        if (lifetimeGiven || args.entries !== undefined || args.allEntries === true || args.aliasPicks !== undefined) {
+          return bad(problem('`machine policy deny-set` signs nothing, so it takes no lifetime, no --entries, no --all-entries and no --aliases.', `machine policy deny-set ${first}`, setUsage));
+        }
         const r = await runLocalDenySet(configDir, { setId: first, ...(args.reason !== undefined ? { reason: args.reason } : {}), say: local.say });
         emit(r, '');
         return EXIT.ok;
@@ -136,7 +164,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) {
         return bad(problem('choose what to do with the set: --entries, --all-entries or --aliases.', `machine policy allow-set ${first} --entries <numbers or ids>`, `${setUsage} (--entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries); \`machine requests\` lists the entries and aliases with their numbers and names; to refuse the whole set: \`machine policy deny-set ${first}\`)`));
       }
-      if (args.reason !== undefined) return bad(problem('--reason belongs to `machine policy deny-set`.', `machine policy deny-set ${first} --reason "<text>"`, setUsage));
+      if (args.reason !== undefined) {
+        return bad(problem('--reason belongs to `machine policy deny-set`.', `machine policy deny-set ${first} --reason "<text>"`, setUsage));
+      }
       const r = await runLocalAllowSet(configDir, {
         ...local,
         setId: first,
@@ -151,23 +181,35 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
 
     // sub === 'allow'
     const usage ='usage: machine policy allow [--shell cmd|ps|bash|sh] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] -- <command> | machine policy allow --remove [--shell <shell>] [--peer <machine>] (-- <command> | --index <n>) | machine policy allow --list';
-    if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', 'machine policy allow --list', usage));
-    if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, 'machine policy allow', '-- <command>'));
+    if (args.list && args.remove) {
+      return bad(problem('--list and --remove cannot be combined.', 'machine policy allow --list', usage));
+    }
+    if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+      return bad(unknownShellProblem(args.shell, 'machine policy allow', '-- <command>'));
+    }
     const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(1);
     const parsedIndex = parseIndex(args.index);
     const index = parsedIndex.ok ? parsedIndex.index : undefined;
-    if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, 'machine policy allow --list', usage));
+    if (!parsedIndex.ok) {
+      return bad(problem(`${parsedIndex.message}.`, 'machine policy allow --list', usage));
+    }
     if (index !== undefined && words.length > 0) {
       return bad(problem('--index replaces the command: give one or the other.', `machine policy allow --remove --index ${index}`, usage));
     }
     // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
     if (index === undefined && words.length > 0) {
       const msys = msysGuard(words.join(' '), { verb: 'policy-allow', reference: '', acknowledged: args.allowMsysPaths === true });
-      if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
-      if (msys.kind === 'warn') ctx.io.stderr(msys.text);
+      if (msys.kind === 'refuse') {
+        return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+      }
+      if (msys.kind === 'warn') {
+        ctx.io.stderr(msys.text);
+      }
     }
     if (args.list) {
-      if (words.length > 0 || args.peer !== undefined) return bad(problem('--list takes no command and no --peer.', 'machine policy allow --list', usage));
+      if (words.length > 0 || args.peer !== undefined) {
+        return bad(problem('--list takes no command and no --peer.', 'machine policy allow --list', usage));
+      }
     } else if (index === undefined) {
       if (words.length === 0 && !args.remove && args.peer === undefined) {
         // MACH-198 (D-198-1): no command, no --list/--remove: do not just fail, show what waits (the same listing as `machine requests`) and the next step.
@@ -177,7 +219,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         }
         return code;
       }
-      if (words.length === 0) return bad(problem('`machine policy allow` needs a command.', 'machine policy allow -- <command>', usage));
+      if (words.length === 0) {
+        return bad(problem('`machine policy allow` needs a command.', 'machine policy allow -- <command>', usage));
+      }
       if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
         return bad(quotingProblem('machine policy allow', 'allowed'));
       }
@@ -187,7 +231,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     try {
       declared = inputOf(args);
     } catch (e) {
-      if (e instanceof InputDeclarationError) return bad(problem(`${e.message}. Nothing was signed.`, `machine policy allow --stdin text --stdin-chars letters+digits+space -- <command>`));
+      if (e instanceof InputDeclarationError) {
+        return bad(problem(`${e.message}. Nothing was signed.`, `machine policy allow --stdin text --stdin-chars letters+digits+space -- <command>`));
+      }
       throw e;
     }
     const r = await runLocalAllow(configDir, {
@@ -205,8 +251,12 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     emit(r, '');
     return editExit(r);
   } catch (e) {
-    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-    if (e instanceof NotInitializedError) return fail(e.message);
+    if (e instanceof UnresolvedReferenceError) {
+      return fail(e.message, EXIT.reference);
+    }
+    if (e instanceof NotInitializedError) {
+      return fail(e.message);
+    }
     throw e;
   }
 }

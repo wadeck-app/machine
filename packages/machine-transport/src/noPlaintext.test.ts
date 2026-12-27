@@ -46,7 +46,9 @@ async function start(): Promise<Harness> {
 async function until(condition: () => boolean, label: string): Promise<void> {
   const deadline = Date.now() + 5000;
   while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
     await new Promise((r) => setTimeout(r, 10));
   }
 }
@@ -64,7 +66,9 @@ function plainExchange(port: number, send: Buffer | undefined, waitMs: number): 
     const chunks: Buffer[] = [];
     let closed = false;
     const socket = net.connect(port, '127.0.0.1', () => {
-      if (send) socket.write(send);
+      if (send) {
+        socket.write(send);
+      }
     });
     closers.push(() => socket.destroy());
     socket.on('error', () => undefined);

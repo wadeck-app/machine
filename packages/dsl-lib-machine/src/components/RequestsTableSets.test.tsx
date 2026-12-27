@@ -31,15 +31,25 @@ function install(seed: Parameters<typeof requestsSetsSeed>[0] = 'requests-set-wa
   const compiled = compileRoutes(routes);
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
-    if (holdReads !== undefined && url.startsWith(`GET ${P}/allow/`)) await holdReads;
-    if (allowFails !== undefined && url === `POST ${P}/allow`) throw new Error(allowFails);
-    if (resolveFails !== undefined && url === `POST ${P}/allow-sets/resolve`) throw new Error(resolveFails);
+    if (holdReads !== undefined && url.startsWith(`GET ${P}/allow/`)) {
+      await holdReads;
+    }
+    if (allowFails !== undefined && url === `POST ${P}/allow`) {
+      throw new Error(allowFails);
+    }
+    if (resolveFails !== undefined && url === `POST ${P}/allow-sets/resolve`) {
+      throw new Error(resolveFails);
+    }
     const [method, path] = url.split(' ') as [string, string];
     const found = matchScenarioRoute(compiled, method, path);
-    if (found === undefined) throw new Error(`the scenario answers no ${url}`);
+    if (found === undefined) {
+      throw new Error(`the scenario answers no ${url}`);
+    }
     const out = await found.handler({ method, path, params: found.params, query: new URLSearchParams(), body });
     const status = out.status ?? 200;
-    if (status >= 400) throw Object.assign(new Error((out.body as { message: string }).message), { status, kind: (out.body as { kind: string }).kind });
+    if (status >= 400) {
+      throw Object.assign(new Error((out.body as { message: string }).message), { status, kind: (out.body as { kind: string }).kind });
+    }
     return out.body;
   };
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });

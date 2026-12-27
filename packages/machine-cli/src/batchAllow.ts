@@ -105,13 +105,25 @@ export async function readManifest(source: string, io: CommandContext['io'], fla
 
 /** The exit code a `--wait` ends with, or undefined while it goes on. Pure. */
 export function waitEnd(ack: Pick<AllowSetAck, 'state' | 'entries'>, timeUp: boolean): number | undefined {
-  if (ack.state === 'granted' || ack.entries.every((e) => isInForce(e.state))) return EXIT.ok;
-  if (ack.state === 'withdrawn') return BATCH_EXIT.withdrawn;
-  if (ack.state === 'expired') return BATCH_EXIT.expired;
-  if (ack.state === 'denied') return BATCH_EXIT.denied;
+  if (ack.state === 'granted' || ack.entries.every((e) => isInForce(e.state))) {
+    return EXIT.ok;
+  }
+  if (ack.state === 'withdrawn') {
+    return BATCH_EXIT.withdrawn;
+  }
+  if (ack.state === 'expired') {
+    return BATCH_EXIT.expired;
+  }
+  if (ack.state === 'denied') {
+    return BATCH_EXIT.denied;
+  }
   // The owner decided every entry (allowed or declined) and some are not allowed: nothing more will come, so the wait ends now.
-  if (!ack.entries.some((e) => UNDECIDED.includes(e.state)) && ack.entries.some((e) => isInForce(e.state))) return BATCH_EXIT.partial;
-  if (!timeUp) return undefined;
+  if (!ack.entries.some((e) => UNDECIDED.includes(e.state)) && ack.entries.some((e) => isInForce(e.state))) {
+    return BATCH_EXIT.partial;
+  }
+  if (!timeUp) {
+    return undefined;
+  }
   return ack.entries.some((e) => isInForce(e.state)) ? BATCH_EXIT.partial : BATCH_EXIT.waiting;
 }
 
@@ -158,12 +170,22 @@ function rowsOf(ack: AllowSetAck, manifest: Manifest | undefined): Row[] {
 
 /** Everything a person needs to read next, in one place. */
 export function nextStep(machine: string, ack: AllowSetAck): string {
-  if (ack.state === 'granted') return 'every command is allowed: nothing more to do';
-  if (ack.state === 'denied') return `the owner of ${machine} denied the set${ack.reason === undefined ? ' (no reason given)' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it. Change what you ask, then send the manifest again`;
-  if (ack.state === 'withdrawn') return `the set was withdrawn: nothing is asked of the owner of ${machine} any more; send the manifest again to ask again`;
+  if (ack.state === 'granted') {
+    return 'every command is allowed: nothing more to do';
+  }
+  if (ack.state === 'denied') {
+    return `the owner of ${machine} denied the set${ack.reason === undefined ? ' (no reason given)' : `: ${printable(ack.reason, 200)}`}; nothing was allowed by it. Change what you ask, then send the manifest again`;
+  }
+  if (ack.state === 'withdrawn') {
+    return `the set was withdrawn: nothing is asked of the owner of ${machine} any more; send the manifest again to ask again`;
+  }
   // The entries are read from the CURRENT policy: a set can expire undecided while its commands were allowed by another decision since.
-  if (ack.state === 'expired' && ack.entries.length > 0 && ack.entries.every((e) => isInForce(e.state))) return `the set expired on ${machine} without a decision of its own, but all ${ack.entries.length} commands are allowed there now (by another decision of its owner): nothing more to do`;
-  if (ack.state === 'expired') return `the set expired on ${machine} without a decision: send the manifest again (\`machine batch-allow ${machine} --manifest <file|-> [--ttl <10m..7d>]\`)`;
+  if (ack.state === 'expired' && ack.entries.length > 0 && ack.entries.every((e) => isInForce(e.state))) {
+    return `the set expired on ${machine} without a decision of its own, but all ${ack.entries.length} commands are allowed there now (by another decision of its owner): nothing more to do`;
+  }
+  if (ack.state === 'expired') {
+    return `the set expired on ${machine} without a decision: send the manifest again (\`machine batch-allow ${machine} --manifest <file|-> [--ttl <10m..7d>]\`)`;
+  }
   const waiting = ack.entries.filter((e) => UNDECIDED.includes(e.state)).length;
   if (waiting === 0) {
     const declined = ack.entries.filter((e) => e.state === 'declined').length;
@@ -178,8 +200,12 @@ export function nextStep(machine: string, ack: AllowSetAck): string {
 function msysOfManifest(ctx: CommandContext, machine: string, manifest: Manifest): number | undefined {
   for (const e of manifest.entries) {
     const guard = msysGuard(e.text, { verb: 'batch-allow', reference: machine, acknowledged: ctx.args.allowMsysPaths === true });
-    if (guard.kind === 'refuse') return ctx.out.fail(`entry ${e.index} (${e.id}): ${guard.cause}`, guard.fix, EXIT.usage);
-    if (guard.kind === 'warn') ctx.io.stderr(`entry ${e.index} (${e.id}): ${guard.text}`);
+    if (guard.kind === 'refuse') {
+      return ctx.out.fail(`entry ${e.index} (${e.id}): ${guard.cause}`, guard.fix, EXIT.usage);
+    }
+    if (guard.kind === 'warn') {
+      ctx.io.stderr(`entry ${e.index} (${e.id}): ${guard.text}`);
+    }
   }
   return undefined;
 }
@@ -225,13 +251,17 @@ export async function runBatchAllow(ctx: CommandContext): Promise<number> {
   let ttl: number = ALLOW_SET_TTL.defaultSeconds;
   if (args.ttl !== undefined) {
     const parsed = parseTtl(args.ttl);
-    if (!parsed.ok) return bad(problem(sentence(parsed.message), `${base} --ttl 24h`));
+    if (!parsed.ok) {
+      return bad(problem(sentence(parsed.message), `${base} --ttl 24h`));
+    }
     ttl = parsed.seconds;
   }
   let why: string | undefined;
   if (args.why !== undefined) {
     const parsed = parseSetWhy(args.why);
-    if (!parsed.ok) return bad(problem(sentence(parsed.message), `${base} --why "<reason>"`));
+    if (!parsed.ok) {
+      return bad(problem(sentence(parsed.message), `${base} --why "<reason>"`));
+    }
     why = parsed.why;
   }
   let waitSeconds: number | undefined;
@@ -265,7 +295,9 @@ async function runCheck(ctx: CommandContext, machine: string): Promise<number> {
     return EXIT.failure;
   }
   const msysRefusal = msysOfManifest(ctx, machine, result.manifest);
-  if (msysRefusal !== undefined) return msysRefusal;
+  if (msysRefusal !== undefined) {
+    return msysRefusal;
+  }
   const summary = summarizeManifest(result.manifest);
   if (args.json) {
     io.stdout(`${JSON.stringify({ v: 1, valid: true, machine, shell: { value: chosen.shell, source }, summary }, null, 2)}\n`);
@@ -294,7 +326,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   const json = args.json;
   // With --json every outcome is ONE document on stdout; the cause and the fix are always on stderr too.
   const failWith = (reason: string, message: string, code: number): number => {
-    if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, reason, message }, null, 2)}\n`);
+    if (json) {
+      io.stdout(`${JSON.stringify({ v: 1, ok: false, reason, message }, null, 2)}\n`);
+    }
     return ctx.fail(message, code);
   };
   const withdrawing = args.withdraw !== undefined;
@@ -303,19 +337,27 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   if (!withdrawing) {
     const read = await readManifest(args.manifest as string, io);
     if (!read.ok) {
-      if (read.kind === 'usage') return printUsage(ctx, problem(read.message, read.fix.replaceAll('<machine>', machine), read.detail));
+      if (read.kind === 'usage') {
+        return printUsage(ctx, problem(read.message, read.fix.replaceAll('<machine>', machine), read.detail));
+      }
       const errors = read.errors ?? [];
-      if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors }, null, 2)}\n`);
+      if (json) {
+        io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors }, null, 2)}\n`);
+      }
       io.stderr(`[fail] manifest not valid: ${errors.length} ${errors.length === 1 ? 'problem' : 'problems'}\n${errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
       return EXIT.failure;
     }
     manifestSource = { text: read.text };
   }
   const trusted = resolveTrustedPeer(ctx, machine, { reference: EXIT.reference, failure: EXIT.peer }, SELF_ADVICE.allow);
-  if ('exit' in trusted) return trusted.exit;
+  if ('exit' in trusted) {
+    return trusted.exit;
+  }
   const { self, peer } = trusted;
   const connection = connectionOf(ctx, peer);
-  if (!connection.ok) return connection.exit;
+  if (!connection.ok) {
+    return connection.exit;
+  }
 
   // The shell of an entry that names none: --shell, else the default of this peer (`machine peer connect <m> --shell`). Never guessed from the platform here.
   let manifest: Manifest | undefined;
@@ -324,13 +366,17 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     const chosen = resolveRunShell({ explicit: args.shell, peerDefault: connection.connection?.shell, platform: process.platform });
     const parsed = parseManifest(manifestSource.text, chosen.shell);
     if (!parsed.ok) {
-      if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors: parsed.errors }, null, 2)}\n`);
+      if (json) {
+        io.stdout(`${JSON.stringify({ v: 1, ok: false, valid: false, errors: parsed.errors }, null, 2)}\n`);
+      }
       io.stderr(`[fail] manifest not valid: ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((e) => `  - ${formatManifestError(e)}\n`).join('')}`);
       return EXIT.failure;
     }
     manifest = parsed.manifest;
     const msysRefusal = msysOfManifest(ctx, machine, manifest);
-    if (msysRefusal !== undefined) return msysRefusal;
+    if (msysRefusal !== undefined) {
+      return msysRefusal;
+    }
     if (chosen.source === 'platform') {
       if (manifest.entries.some((e) => e.shellFrom === 'default')) {
         return printUsage(ctx, problem(`some entries name no shell and ${machine} has no default shell on this machine.`, `machine batch-allow ${machine} --manifest ${args.manifest} --shell <cmd|ps|bash|sh>`, `or set it once with \`machine peer connect ${machine} --shell <shell>\` (nothing was sent: the shell is part of the entry the owner signs, it is never guessed)`));
@@ -344,7 +390,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   }
   const wakeSettings = wakeSettingsFor(ctx, peer, connection.connection, (flag) => `machine batch-allow ${machine} ${withdrawing ? `--withdraw ${args.withdraw}` : `--manifest ${args.manifest}`} ${flag}`);
   if (!wakeSettings.ok) {
-    if (json) io.stdout(`${JSON.stringify({ v: 1, ok: false, reason: 'usage', message: `${wakeSettings.message} Fix: ${wakeSettings.fix}` }, null, 2)}\n`);
+    if (json) {
+      io.stdout(`${JSON.stringify({ v: 1, ok: false, reason: 'usage', message: `${wakeSettings.message} Fix: ${wakeSettings.fix}` }, null, 2)}\n`);
+    }
     return ctx.out.fail(wakeSettings.message, wakeSettings.fix, EXIT.peer);
   }
 
@@ -379,7 +427,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
     }
     try {
       const common = { identity: self.identity, source: self.uuid, target: peer.peerId, peerName: peer.name, now: epochSeconds() };
-      if (input.kind === 'withdraw') return await allowSetOnPeer(opened.session, { ...common, kind: 'withdraw', setId: input.setId });
+      if (input.kind === 'withdraw') {
+        return await allowSetOnPeer(opened.session, { ...common, kind: 'withdraw', setId: input.setId });
+      }
       const answered = await allowSetOnPeer(opened.session, { ...common, kind: 'request', mode: input.mode, ttl: flags.ttl, manifest: manifest as Manifest, ...(requestId !== undefined ? { requestId } : {}), ...(flags.why !== undefined ? { why: flags.why } : {}) });
       if (requestId !== undefined) {
         const id = requestId;
@@ -389,7 +439,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
         if (answered.ok && answered.ack.setId !== undefined) {
           const setId = answered.ack.setId;
           transactSentSets(ctx.configDir, (data) => ({ data: markSentSetDelivered(data, { requestId: id, setId, now: epochSeconds() }), changed: true, result: undefined }));
-        } else if (answered.ok || !kept) transactSentSets(ctx.configDir, (data) => ({ data: dropSentSet(data, id), changed: true, result: undefined }));
+        } else if (answered.ok || !kept) {
+          transactSentSets(ctx.configDir, (data) => ({ data: dropSentSet(data, id), changed: true, result: undefined }));
+        }
       }
       return answered;
     } catch (e) {
@@ -401,7 +453,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   const failed = (r: { reason: string; message: string }): number => failWith(r.reason, `${peer.name}: ${r.message}`, r.reason === 'unreachable' || r.reason === 'no-answer' || r.reason === 'peer-too-old' || r.reason === 'unexpected-answer' || r.reason === 'failed' ? EXIT.peer : EXIT.failure);
 
   const first = withdrawing ? await call({ kind: 'withdraw', setId: args.withdraw as string }) : await call({ kind: 'request', mode: args.batchStatus === true ? 'status' : 'submit' });
-  if (!first.ok) return failed(first);
+  if (!first.ok) {
+    return failed(first);
+  }
   if (manifest !== undefined && first.ack.digest !== allowSetDigest(manifest)) {
     return failWith('unexpected-answer', `${peer.name} answered for another manifest than the one sent (its digest differs): it runs an incompatible version; run \`machine cli update\` on both machines`, EXIT.peer);
   }
@@ -434,7 +488,9 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
       }
       await sleep(BATCH_POLL_MS, io.timing?.signal);
       const next = await call({ kind: 'request', mode: 'status' });
-      if (!next.ok) return failed(next);
+      if (!next.ok) {
+        return failed(next);
+      }
       ack = next.ack;
     }
   }
@@ -470,8 +526,11 @@ async function runSend(ctx: CommandContext, machine: string, flags: { ttl: numbe
   // The exit code stays the one of the outcome (waitEnd); a partial result is a warning, anything else a failure.
   if (outcome !== undefined && code !== EXIT.ok) {
     const end = batchWaitEnd(outcome, peer.name, ack);
-    if (outcome === 'partial') ctx.out.warn(end.cause, end.fix);
-    else ctx.out.fail(end.cause, end.fix, code);
+    if (outcome === 'partial') {
+      ctx.out.warn(end.cause, end.fix);
+    } else {
+      ctx.out.fail(end.cause, end.fix, code);
+    }
   }
   return code;
 }
@@ -528,7 +587,9 @@ export function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'w
   for (const r of i.rows) {
     const what = r.text === undefined ? '' : `${r.id ?? ''} [${r.shell ?? '?'}] ${r.text}  `;
     lines.push(`  ${r.index}. ${what}${r.state}${r.note === undefined ? '' : ` (${r.note})`}`);
-    if (r.expanded !== undefined) lines.push(`       expands to: ${r.expanded}${r.proposed === undefined ? '' : `  (proposed: ${r.proposed.map((n) => `<@${n}>`).join(', ')} defined by this manifest)`}`);
+    if (r.expanded !== undefined) {
+      lines.push(`       expands to: ${r.expanded}${r.proposed === undefined ? '' : `  (proposed: ${r.proposed.map((n) => `<@${n}>`).join(', ')} defined by this manifest)`}`);
+    }
   }
   // Each on its own aligned line. "A set grants nothing and runs nothing" is said by --help, not by every output.
   const actions: Array<[label: string, value: string]> = [['Next', i.step]];

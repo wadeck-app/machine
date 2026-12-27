@@ -80,7 +80,9 @@ describe('a policy body this extension cannot show is refused loudly, with the f
   it('a valid v5 body is prepared, and the aliases are in the summary that the digest covers', async () => {
     const prepared = await prepareSign(message(policyBodyWithAliases()), { now: NOW });
     expect(prepared.ok).toBe(true);
-    if (!prepared.ok) return;
+    if (!prepared.ok) {
+      return;
+    }
     expect(prepared.prepared.summary.text).toContain('<@sbx> = "/usr/bin/sbx"');
     expect(prepared.prepared.summary.text).toContain('expands to: "/usr/bin/sbx list"');
     expect(prepared.prepared.digest).toMatch(/^[0-9a-f]{64}$/);
@@ -92,7 +94,9 @@ describe('a version 6 policy (reads) is shown by this extension', () => {
     expect(() => assertBodyForDomain(DOMAIN, policyReadsBody())).not.toThrow();
     const prepared = await prepareSign(message(policyReadsBody()), { now: NOW });
     expect(prepared.ok).toBe(true);
-    if (prepared.ok) expect(prepared.prepared.summary.text).toContain('Digest of what was read');
+    if (prepared.ok) {
+      expect(prepared.prepared.summary.text).toContain('Digest of what was read');
+    }
     expect(problem({ ...policyReadsBody(), futureField: 1 })).toMatch(/"futureField".*update the extension, then sign again/);
   });
 });
@@ -102,7 +106,9 @@ describe('a version 7 policy (the cap of a list) is shown by this extension', ()
     expect(() => assertBodyForDomain(DOMAIN, policyCapBody())).not.toThrow();
     const prepared = await prepareSign(message(policyCapBody()), { now: NOW });
     expect(prepared.ok).toBe(true);
-    if (!prepared.ok) return;
+    if (!prepared.ok) {
+      return;
+    }
     expect(prepared.prepared.summary.text).toContain('Cap of a list: 500 entries');
     const other = await prepareSign(message({ ...policyCapBody(), maxEntriesPerList: 501 }), { now: NOW });
     expect(other.ok && other.prepared.digest).not.toBe(prepared.prepared.digest);

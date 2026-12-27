@@ -66,14 +66,22 @@ export async function tryRestrictionOp(configDir: string, o: RestrictionOpInput)
     o.say(`[info] ${why}: this change goes as a whole policy, built on a read of "${target.name}"\n`);
     return { kind: 'whole-policy', ...extra };
   };
-  if (o.unsupported !== undefined) return whole(o.unsupported);
-  if (o.withSession === undefined) return whole('no way to reach the machine was given to this command');
+  if (o.unsupported !== undefined) {
+    return whole(o.unsupported);
+  }
+  if (o.withSession === undefined) {
+    return whole('no way to reach the machine was given to this command');
+  }
   const built = restrictionItems(o.request);
   // A text that is wrong whatever the target says is reported by the whole-policy path with its own words (the same refusal as before).
-  if (!built.ok) return built.reason === 'invalid' ? { kind: 'whole-policy' } : whole(built.message);
+  if (!built.ok) {
+    return built.reason === 'invalid' ? { kind: 'whole-policy' } : whole(built.message);
+  }
 
   const capability = await ensureOpsCapability(configDir, { target, withSession: o.withSession, now: o.now() });
-  if (capability.kind === 'unreachable') return { kind: 'whole-policy', unreachable: capability.error };
+  if (capability.kind === 'unreachable') {
+    return { kind: 'whole-policy', unreachable: capability.error };
+  }
   if (capability.kind === 'not-capable') {
     // A build that predates restrictions is the normal case of a network being updated: the whole policy goes as it always did, the fact is for the command log (decision 62).
     if (capability.reason === 'peer-too-old') {
@@ -98,10 +106,14 @@ export async function tryRestrictionOp(configDir: string, o: RestrictionOpInput)
   try {
     answer = await o.ask(`${o.verb} this on "${target.name}": sign a restriction WITHOUT reading ${target.name} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days) and send it? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the restriction: run \`machine admin ${o.request.kind === 'block' ? 'block' : 'allow'} ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the restriction was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the restriction was not confirmed. Nothing was signed or sent');
+  }
 
   const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
   o.say('Signing...\n');
@@ -137,6 +149,8 @@ export async function tryRestrictionOp(configDir: string, o: RestrictionOpInput)
     out += `[warn] the restriction is NOT in force on "${target.name}" yet: it applies when ${target.name} receives it (until ${clockText(body.notAfter, o.now())}); \`machine admin policy ops ${target.name}\` shows where it stands\n`;
   }
   o.say(out);
-  if (err !== '') (o.warn ?? o.say)(err);
+  if (err !== '') {
+    (o.warn ?? o.say)(err);
+  }
   return { kind: 'signed-op', uuid: target.uuid, name: target.name, opId: body.id, delivery, failed: formatted.failed, out: out + err };
 }

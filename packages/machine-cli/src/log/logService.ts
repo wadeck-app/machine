@@ -143,11 +143,15 @@ function decode(topic: string, bytes: Uint8Array): Record<string, unknown> {
   } catch {
     throw new Error(`log message "${topic}" is not valid JSON: the sender runs an incompatible build; update it with \`machine cli update\``);
   }
-  if (!isObject(raw)) throw new Error(`log message "${topic}" is not an object: the sender runs an incompatible build; update it with \`machine cli update\``);
+  if (!isObject(raw)) {
+    throw new Error(`log message "${topic}" is not an object: the sender runs an incompatible build; update it with \`machine cli update\``);
+  }
   return raw;
 }
 const need = (cond: boolean, topic: string, what: string): void => {
-  if (!cond) throw new Error(`log message "${topic}" is malformed (${what}): the sender runs an incompatible build; update it with \`machine cli update\``);
+  if (!cond) {
+    throw new Error(`log message "${topic}" is malformed (${what}): the sender runs an incompatible build; update it with \`machine cli update\``);
+  }
 };
 const wholeSlot = (x: unknown): x is number => typeof x === 'number' && Number.isSafeInteger(x) && x >= 1;
 const isBallot = (x: unknown): x is Ballot => isObject(x) && Number.isSafeInteger(x['counter']) && typeof x['proposer'] === 'string' && (x['proposer'] as string).length > 0;
@@ -196,7 +200,9 @@ export class LogNode implements LogService {
       }
       this.proposals.set(r.proposalId, { id: r.proposalId, command: r.command, reason: 'queued again after a daemon restart', attempts: r.attempts, ...(r.failed !== undefined ? { failed: r.failed } : {}) });
     }
-    if (dropped) this.persist();
+    if (dropped) {
+      this.persist();
+    }
     this.log = new OrderedLog({ store: stores.decided, genesis: LOG_GENESIS, votingSetFor: () => this.voterSet, resolveKey: deps.resolveKey });
     this.voter = new Voter({
       self: deps.self.uuid,
@@ -208,7 +214,9 @@ export class LogNode implements LogService {
       clock: () => deps.now(),
       skewSeconds: () => deps.settings().skewBoundSeconds,
       checkCommand: (c) => {
-        if (typeof c['topic'] !== 'string' || !TOPIC_PATTERN.test(c['topic'])) return { ok: false, cause: `the command topic ${JSON.stringify(c['topic'])} is not a valid topic`, fix: 'the submitting tool must name a topic matching ' + String(TOPIC_PATTERN) };
+        if (typeof c['topic'] !== 'string' || !TOPIC_PATTERN.test(c['topic'])) {
+          return { ok: false, cause: `the command topic ${JSON.stringify(c['topic'])} is not a valid topic`, fix: 'the submitting tool must name a topic matching ' + String(TOPIC_PATTERN) };
+        }
         return checkCommandOrigin(c, deps.resolveKey);
       },
     });
@@ -218,13 +226,19 @@ export class LogNode implements LogService {
   // ---- public interface ----
 
   registerApplier(topic: string, applier: LogApplier): void {
-    if (!TOPIC_PATTERN.test(topic)) throw new Error(`log applier: topic "${topic}" must match ${String(TOPIC_PATTERN)}`);
-    if (this.appliers.has(topic)) throw new Error(`log applier: the topic "${topic}" already has an applier: a topic has exactly one, change the code that registers the second one`);
+    if (!TOPIC_PATTERN.test(topic)) {
+      throw new Error(`log applier: topic "${topic}" must match ${String(TOPIC_PATTERN)}`);
+    }
+    if (this.appliers.has(topic)) {
+      throw new Error(`log applier: the topic "${topic}" already has an applier: a topic has exactly one, change the code that registers the second one`);
+    }
     this.appliers.set(topic, applier);
   }
 
   async submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }> {
-    if (typeof cmd?.topic !== 'string' || !TOPIC_PATTERN.test(cmd.topic)) throw new Error(`log submit: topic ${JSON.stringify(cmd?.topic)} must match ${String(TOPIC_PATTERN)}: give the topic of the registered applier`);
+    if (typeof cmd?.topic !== 'string' || !TOPIC_PATTERN.test(cmd.topic)) {
+      throw new Error(`log submit: topic ${JSON.stringify(cmd?.topic)} must match ${String(TOPIC_PATTERN)}: give the topic of the registered applier`);
+    }
     let size: number;
     try {
       size = Buffer.byteLength(JSON.stringify(cmd.args ?? null));
@@ -232,7 +246,9 @@ export class LogNode implements LogService {
       throw new Error(`log submit: the arguments of "${cmd.topic}" are not JSON (${errText(e)}): pass plain JSON values`);
     }
     const max = this.deps.settings().maxCommandBytes;
-    if (size > max) throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes, and the 16 KiB message limit): send a reference (an id) and keep the data outside the log`);
+    if (size > max) {
+      throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes, and the 16 KiB message limit): send a reference (an id) and keep the data outside the log`);
+    }
     const id = randomUUID();
     // signed by this machine as origin: every voter checks it, the applier can trust `origin`
     const command = signCommand({ proposalId: id, topic: cmd.topic, args: (cmd.args ?? null) as Json, origin: this.deps.self.uuid }, this.deps.self.privateKeyPkcs8);
@@ -250,7 +266,9 @@ export class LogNode implements LogService {
   }
 
   private launch(proposal: Proposal): void {
-    if (this.driving.has(proposal.id)) return;
+    if (this.driving.has(proposal.id)) {
+      return;
+    }
     this.driving.add(proposal.id);
     void this.drive(proposal)
       .catch((e) => {
@@ -258,7 +276,9 @@ export class LogNode implements LogService {
         this.deps.log(`[warn] log: proposal ${proposal.id} stopped: ${errText(e)}`);
       })
       .then(() => {
-        if (proposal.failed !== undefined) this.persist();
+        if (proposal.failed !== undefined) {
+          this.persist();
+        }
       })
       .catch((e) => this.deps.log(`[warn] log: the failure of proposal ${proposal.id} could not be saved: ${errText(e)}`))
       .finally(() => this.driving.delete(proposal.id));
@@ -267,13 +287,18 @@ export class LogNode implements LogService {
   /** The proposals not applied yet (and the failed ones, newest `resultHistory`) go to pending.json. A stopped service never writes: the next one owns the file. */
   private persist(): void {
     const store = this.deps.stores.pending;
-    if (store === undefined || this.stopped) return;
+    if (store === undefined || this.stopped) {
+      return;
+    }
     const live: PendingRecord[] = [];
     const failed: PendingRecord[] = [];
     for (const p of this.proposals.values()) {
       const base = { proposalId: p.id, command: p.command, attempts: p.attempts };
-      if (p.failed !== undefined) failed.push({ ...base, state: 'failed', failed: p.failed });
-      else live.push({ ...base, state: 'pending' });
+      if (p.failed !== undefined) {
+        failed.push({ ...base, state: 'failed', failed: p.failed });
+      } else {
+        live.push({ ...base, state: 'pending' });
+      }
     }
     store.write([...live, ...failed.slice(-this.deps.settings().resultHistory)]);
   }
@@ -286,14 +311,18 @@ export class LogNode implements LogService {
   async status(): Promise<LogStatus> {
     const divergentSince = this.applied.divergentSince;
     let lastNote: { index: number; note: string } | undefined;
-    for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) lastNote = { index: o.index, note: o.note };
+    for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) {
+      lastNote = { index: o.index, note: o.note };
+    }
     return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}) };
   }
 
   /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */
   acknowledge(): DivergentSince | undefined {
     const { divergentSince, ...rest } = this.applied;
-    if (divergentSince === undefined) return undefined;
+    if (divergentSince === undefined) {
+      return undefined;
+    }
     this.deps.stores.applied.write(rest);
     this.applied = rest;
     return divergentSince;
@@ -303,12 +332,18 @@ export class LogNode implements LogService {
     const done =this.applied.results[id];
     if (done !== undefined) {
       const kind = done.kind === undefined ? {} : { kind: done.kind };
-      if (done.state === 'failed') return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
+      if (done.state === 'failed') {
+        return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}) };
+      }
       return { state: 'done', ...kind, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.note !== undefined ? { note: done.note } : {}), index: done.index };
     }
     const p = this.proposals.get(id);
-    if (p === undefined) return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or its outcome is older than the last ${this.deps.settings().resultHistory} kept: log.resultHistory)`, fix: 'if the command matters, check its effect, then submit it again (a command is applied at most once per proposalId, a new submit is a new command); raise log.resultHistory in log-settings.json to remember more outcomes' };
-    if (p.failed !== undefined) return { state: 'failed', reason: p.failed.cause, fix: p.failed.fix };
+    if (p === undefined) {
+      return { state: 'failed', reason: `no command ${id} is known on this machine (it was not submitted here, or its outcome is older than the last ${this.deps.settings().resultHistory} kept: log.resultHistory)`, fix: 'if the command matters, check its effect, then submit it again (a command is applied at most once per proposalId, a new submit is a new command); raise log.resultHistory in log-settings.json to remember more outcomes' };
+    }
+    if (p.failed !== undefined) {
+      return { state: 'failed', reason: p.failed.cause, fix: p.failed.fix };
+    }
     return { state: 'pending', reason: p.decidedAt !== undefined ? `decided at slot ${p.decidedAt}, applying here` : p.reason, ...(p.decidedAt !== undefined ? { index: p.decidedAt } : {}) };
   }
 
@@ -318,10 +353,16 @@ export class LogNode implements LogService {
     this.stopped = false;
     this.decidedAtStart = this.deps.stores.decided.last();
     const d = this.applied.divergentSince;
-    if (d !== undefined) this.deps.log(`[warn] ordered log: this machine is DIVERGENT since entry ${d.index}: ${d.cause}. Fix: ${d.fix}`);
-    if (this.deps.stores.pending === undefined) this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
+    if (d !== undefined) {
+      this.deps.log(`[warn] ordered log: this machine is DIVERGENT since entry ${d.index}: ${d.cause}. Fix: ${d.fix}`);
+    }
+    if (this.deps.stores.pending === undefined) {
+      this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
+    }
     // every proposal kept at the last stop is driven again with the SAME proposalId (a command decided elsewhere meanwhile is found in the log: no second slot)
-    for (const p of this.proposals.values()) if (p.failed === undefined) this.launch(p);
+    for (const p of this.proposals.values()) if (p.failed === undefined) {
+      this.launch(p);
+    }
     this.kickApply();
     void this.ensureSynced().catch((e) => this.deps.log(`[warn] log: catch-up at start failed: ${errText(e)}`));
   }
@@ -336,10 +377,14 @@ export class LogNode implements LogService {
 
   /** A registered peer connected or spoke to this daemon: ask it for what this machine misses (rate limited per peer). */
   onPeerContact(uuid: string): void {
-    if (!this.started || this.stopped || uuid === this.deps.self.uuid) return;
+    if (!this.started || this.stopped || uuid === this.deps.self.uuid) {
+      return;
+    }
     const now = Date.now();
     const last = this.lastContact.get(uuid);
-    if (last !== undefined && now - last < this.deps.settings().catchUpMinIntervalMs) return;
+    if (last !== undefined && now - last < this.deps.settings().catchUpMinIntervalMs) {
+      return;
+    }
     this.lastContact.set(uuid, now);
     void this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${errText(e)}`));
   }
@@ -385,7 +430,9 @@ export class LogNode implements LogService {
       case 'log-decide': {
         need(wholeSlot(m['slot']) && isCertificate(m['certificate']) && isValue(m['value']), topic, 'expected { slot, certificate, value }');
         const outcome = await this.learn(m['slot'] as number, m['certificate'] as Certificate, m['value'] as SlotValue);
-        if (outcome === 'buffered') void this.catchUpFrom(origin).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(origin)} failed: ${errText(e)}`));
+        if (outcome === 'buffered') {
+          void this.catchUpFrom(origin).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(origin)} failed: ${errText(e)}`));
+        }
         return;
       }
       case 'log-fetch': {
@@ -440,7 +487,9 @@ export class LogNode implements LogService {
 
   private settle(rid: string, from: string, reply: unknown): void {
     const p = this.pending.get(rid);
-    if (p === undefined) return;
+    if (p === undefined) {
+      return;
+    }
     if (p.to !== from) {
       this.deps.log(`[warn] log: an answer to request ${rid} came from ${this.name(from)} but it was sent to ${this.name(p.to)}: ignored`);
       return;
@@ -477,7 +526,9 @@ export class LogNode implements LogService {
   private async learn(slot: number, certificate: Certificate, value: SlotValue, fetched = false): Promise<'decided' | 'known' | 'buffered' | 'rejected'> {
     const cursor = await this.deps.stores.decided.last();
     // not learned through a decide round: the apply of this slot is a replay for the applier (AppliedCommand.catchup)
-    if (fetched && slot > cursor) this.fetchedSlots.add(slot);
+    if (fetched && slot > cursor) {
+      this.fetchedSlots.add(slot);
+    }
     try {
       if (slot <= cursor) {
         // `decide` is idempotent for the same value and throws loudly for another one
@@ -485,7 +536,9 @@ export class LogNode implements LogService {
         return 'known';
       }
       if (slot > cursor + 1) {
-        if (this.future.size < FUTURE_MAX) this.future.set(slot, { certificate, value });
+        if (this.future.size < FUTURE_MAX) {
+          this.future.set(slot, { certificate, value });
+        }
         return 'buffered';
       }
       await this.exclusive(certificate.reached, () => this.log.decide(slot, certificate, value));
@@ -495,7 +548,9 @@ export class LogNode implements LogService {
         await this.exclusive(f.certificate.reached, () => this.log.decide(next, f.certificate, f.value));
         next += 1;
       }
-      for (const k of this.future.keys()) if (k < next) this.future.delete(k);
+      for (const k of this.future.keys()) if (k < next) {
+        this.future.delete(k);
+      }
     } catch (e) {
       this.deps.log(`[error] log: slot ${slot} was refused: ${errText(e)}`);
       return 'rejected';
@@ -512,9 +567,13 @@ export class LogNode implements LogService {
     let bytes = 0;
     for (let i = from; i <= last; i++) {
       const e: DecidedEntry | undefined = await decided.get(i);
-      if (e === undefined) break;
+      if (e === undefined) {
+        break;
+      }
       const size = Buffer.byteLength(JSON.stringify(e));
-      if (entries.length > 0 && bytes + size > budget) break;
+      if (entries.length > 0 && bytes + size > budget) {
+        break;
+      }
       entries.push({ index: i, value: e.value, certificate: e.certificate });
       bytes += size;
     }
@@ -526,18 +585,26 @@ export class LogNode implements LogService {
   /** Fetches the decided entries this machine misses from one peer, page after page. True when the peer answered. */
   private catchUpFrom(peer: string): Promise<boolean> {
     const running = this.fetching.get(peer);
-    if (running !== undefined) return running;
+    if (running !== undefined) {
+      return running;
+    }
     const run = (async () => {
       let answered = false;
       for (let round = 0; round < 1000; round++) {
         const from = (await this.deps.stores.decided.last()) + 1;
         const reply = (await this.request(peer, 'log-fetch', { from })) as { last?: number } | undefined;
-        if (reply === undefined) break;
+        if (reply === undefined) {
+          break;
+        }
         answered = true;
         const after = await this.deps.stores.decided.last();
-        if (after >= (reply.last as number) || after < from) break;
+        if (after >= (reply.last as number) || after < from) {
+          break;
+        }
       }
-      if (answered) this.synced = true;
+      if (answered) {
+        this.synced = true;
+      }
       return answered;
     })().finally(() => this.fetching.delete(peer));
     this.fetching.set(peer, run);
@@ -546,15 +613,21 @@ export class LogNode implements LogService {
 
   /** True when this machine caught up with at least one peer since it started (or has no peer at all). */
   private ensureSynced(): Promise<boolean> {
-    if (this.synced) return Promise.resolve(true);
-    if (this.syncing !== undefined) return this.syncing;
+    if (this.synced) {
+      return Promise.resolve(true);
+    }
+    if (this.syncing !== undefined) {
+      return this.syncing;
+    }
     const peers = this.deps.peers();
     if (peers.length === 0) {
       this.synced = true;
       return Promise.resolve(true);
     }
     this.syncing = Promise.all(peers.map((p) => this.catchUpFrom(p).catch(() => false))).then((r) => {
-      if (r.some(Boolean)) this.synced = true;
+      if (r.some(Boolean)) {
+        this.synced = true;
+      }
       return this.synced;
     }).finally(() => (this.syncing = undefined));
     return this.syncing;
@@ -563,7 +636,9 @@ export class LogNode implements LogService {
   // ---- apply ----
 
   private kickApply(): void {
-    if (!this.started || this.stopped) return;
+    if (!this.started || this.stopped) {
+      return;
+    }
     if (this.applying !== undefined) {
       this.applyAgain = true;
       return;
@@ -583,10 +658,14 @@ export class LogNode implements LogService {
     const { decided } = this.deps.stores;
     for (;;) {
       // a stopped service applies nothing more (the next one owns the stores)
-      if (this.stopped) return;
+      if (this.stopped) {
+        return;
+      }
       const index = this.applied.applied + 1;
       const entry = await decided.get(index);
-      if (entry === undefined) return;
+      if (entry === undefined) {
+        return;
+      }
       const c = entry.value.command;
       const proposalId = c.proposalId;
       const catchup = index <= (await this.decidedAtStart) || this.fetchedSlots.has(index);
@@ -615,10 +694,15 @@ export class LogNode implements LogService {
           }
           try {
             const hint = await applier.apply({ index, proposalId, origin: String(c['origin']), proposer: entry.certificate.ballot.proposer, self: this.deps.self.uuid, at: entry.value.at, catchup, topic, args: c['args'] });
-            if (hint === undefined) outcome = { index, state: 'done' };
-            else if (hint.kind === 'done') outcome = { index, state: 'done', note: hint.note };
-            else if (hint.kind === 'refused') outcome = { index, state: 'done', kind: 'refused', reason: hint.reason };
-            else outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix };
+            if (hint === undefined) {
+              outcome = { index, state: 'done' };
+            } else if (hint.kind === 'done') {
+              outcome = { index, state: 'done', note: hint.note };
+            } else if (hint.kind === 'refused') {
+              outcome = { index, state: 'done', kind: 'refused', reason: hint.reason };
+            } else {
+              outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix };
+            }
           } catch (e) {
             outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${errText(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on' };
           }
@@ -632,7 +716,9 @@ export class LogNode implements LogService {
       this.deps.stores.applied.write(next);
       this.applied = next;
       // the proposal is applied here: its record is not pending any more (the outcome answers `result`)
-      if (this.proposals.delete(proposalId)) this.persist();
+      if (this.proposals.delete(proposalId)) {
+        this.persist();
+      }
     }
   }
 
@@ -640,7 +726,9 @@ export class LogNode implements LogService {
   private bounded(results: Record<string, AppliedOutcome>): Record<string, AppliedOutcome> {
     const max = this.deps.settings().resultHistory;
     const ids = Object.keys(results);
-    if (ids.length <= max) return results;
+    if (ids.length <= max) {
+      return results;
+    }
     const kept = ids.sort((a, b) => results[b]!.index - results[a]!.index).slice(0, max);
     return Object.fromEntries(kept.reverse().map((id) => [id, results[id]!]));
   }
@@ -654,12 +742,19 @@ export class LogNode implements LogService {
   private transport(reached: readonly string[]): Transport {
     const ask = async <R>(to: string, topic: 'log-prepare' | 'log-accept', slot: number, local: () => Promise<R>, body: Record<string, Json>): Promise<R | undefined> => {
       let reply: unknown;
-      if (to === this.deps.self.uuid) reply = await this.exclusive(reached, local);
-      else reply = await this.request(to, topic, { slot, reached: [...reached], ...body });
-      if (!isObject(reply)) return undefined;
+      if (to === this.deps.self.uuid) {
+        reply = await this.exclusive(reached, local);
+      } else {
+        reply = await this.request(to, topic, { slot, reached: [...reached], ...body });
+      }
+      if (!isObject(reply)) {
+        return undefined;
+      }
       if (reply['kind'] === 'decided') {
         // someone decided this slot before: learn it (verified against ITS reached set) and tell the proposer nothing, it re-reads the log
-        if (isCertificate(reply['certificate']) && isValue(reply['value'])) await this.learn(slot, reply['certificate'], reply['value'], true);
+        if (isCertificate(reply['certificate']) && isValue(reply['value'])) {
+          await this.learn(slot, reply['certificate'], reply['value'], true);
+        }
         return undefined;
       }
       return reply as unknown as R;
@@ -726,8 +821,12 @@ export class LogNode implements LogService {
         await this.backoff();
         continue;
       }
-      if (prepared.kind === 'decided') continue;
-      if ((await decided.last()) >= slot) continue;
+      if (prepared.kind === 'decided') {
+        continue;
+      }
+      if ((await decided.last()) >= slot) {
+        continue;
+      }
       this.proposerSet = reached;
       const accepted = await this.proposer.accept(slot, prepared.ballot, prepared.value, this.transport(reached));
       if (accepted.kind === 'decided') {
@@ -736,7 +835,9 @@ export class LogNode implements LogService {
         this.announce(slot, certificate, accepted.value);
         continue;
       }
-      if (accepted.kind === 'nacked') seenCounter = Math.max(seenCounter, accepted.highest.counter);
+      if (accepted.kind === 'nacked') {
+        seenCounter = Math.max(seenCounter, accepted.highest.counter);
+      }
       p.reason = accepted.kind === 'nacked' ? `another proposer is working on slot ${slot}: retrying after a short random wait (round ${attempt} of ${max})` : `${accepted.cause} (round ${attempt} of ${max}): ${accepted.fix}`;
       await this.backoff();
     }

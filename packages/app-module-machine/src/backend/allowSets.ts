@@ -157,8 +157,12 @@ export async function policyForStatuses(call: LoadSetsInput['call'], machine: { 
     const answer = await call('allowContext', { machine: machine.uuid });
     if (isObject(answer) && answer['ok'] === true) {
       const current = answer['current'];
-      if (current === null || current === undefined) return {};
-      if (isObject(current) && isObject(current['body'])) return { current: current['body'] as unknown as PolicyBody };
+      if (current === null || current === undefined) {
+        return {};
+      }
+      if (isObject(current) && isObject(current['body'])) {
+        return { current: current['body'] as unknown as PolicyBody };
+      }
       return { note: withoutPolicyNote(machine.name, 'the daemon sent a policy in an unexpected shape') };
     }
     const reason = isObject(answer) && typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
@@ -186,8 +190,11 @@ export async function loadSets(input: LoadSetsInput): Promise<LoadedSets> {
   let unreadable = 0;
   for (const raw of answer['sets']) {
     const view = parseSetView(raw);
-    if (view === undefined) unreadable += 1;
-    else views.push(view);
+    if (view === undefined) {
+      unreadable += 1;
+    } else {
+      views.push(view);
+    }
   }
   const problems: string[] = [];
   if (unreadable > 0) {
@@ -197,7 +204,9 @@ export async function loadSets(input: LoadSetsInput): Promise<LoadedSets> {
   if (total > views.length + unreadable) {
     problems.push(`${total} sets wait on ${input.machine.name} but ${views.length} are shown: decide these first, then the others appear.`);
   }
-  if (views.length === 0) return { sets: [], setsError: problems.join(' ') };
+  if (views.length === 0) {
+    return { sets: [], setsError: problems.join(' ') };
+  }
   const policy = await policyForStatuses(input.call, input.machine);
   return { sets: setRows(views, policy.current, input.machine, input.now, policy.note), setsError: problems.join(' ') };
 }
@@ -218,7 +227,9 @@ export async function remoteSets(input: { call: LoadSetsInput['call']; machine: 
   if (answer.setsTotal !== undefined && answer.setsTotal > views.length) {
     problems.push(`${answer.setsTotal} sets wait on ${machine.name} but ${views.length} are shown: decide these first, then the others appear.`);
   }
-  if (views.length === 0) return { sets: [], setsError: problems.join(' ') };
+  if (views.length === 0) {
+    return { sets: [], setsError: problems.join(' ') };
+  }
   const policy = await policyForStatuses(input.call, machine);
   return { sets: setRows(views, policy.current, machine, answer.now, policy.note), setsError: problems.join(' ') };
 }

@@ -73,17 +73,25 @@ export function noticeRecipientsContext(state: MachinesState): MachinesStep<Noti
 const RULE = 'expected exactly {"signed": <signed list of notice recipients>, "documents": [<signed inbox document>...]}, nothing else: reload the page and save again';
 
 function problem(body: unknown): string | undefined {
-  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) return RULE;
+  if (!isObject(body) || Object.keys(body).length !== 2 || !('signed' in body) || !('documents' in body)) {
+    return RULE;
+  }
   const signed = body['signed'];
-  if (!isObject(signed) || !isObject(signed['body']) || !Array.isArray(signed['body']['recipients']) || typeof signed['body']['serial'] !== 'number') return `"signed" must be the signed list of notice recipients: ${RULE}`;
-  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) return `"documents" must be a list of signed documents: ${RULE}`;
+  if (!isObject(signed) || !isObject(signed['body']) || !Array.isArray(signed['body']['recipients']) || typeof signed['body']['serial'] !== 'number') {
+    return `"signed" must be the signed list of notice recipients: ${RULE}`;
+  }
+  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) {
+    return `"documents" must be a list of signed documents: ${RULE}`;
+  }
   return undefined;
 }
 
 /** `POST /notice-recipients`: the daemon keeps the list the page signed (a higher serial, only this machine and trusted peers), then the planned delivery to the peers. */
 export function noticeRecipientsApply(state: MachinesState, body: NoticeRecipientsRequest): MachinesStep<NoticeRecipientsApplyAnswer> {
   const wrong = problem(body);
-  if (wrong !== undefined) return refuse(state, 400, 'bad_request', wrong);
+  if (wrong !== undefined) {
+    return refuse(state, 400, 'bad_request', wrong);
+  }
   const nothing = 'Nothing was installed or delivered';
   const reload = `${nothing}. Reload the page and save again`;
   const current = state.noticeRecipients ?? null;
@@ -110,7 +118,9 @@ export function noticeRecipientsApply(state: MachinesState, body: NoticeRecipien
     if (kind !== 'notice-recipients' || !told.some((m) => m.uuid === to)) {
       return refuse(state, 422, 'bad-document', `a document (${kind === '' ? 'no kind' : kind}, for machine ${to === '' ? 'unknown' : to}) is not one this list needs: the page and this machine disagree about who is trusted here, or the document was altered. ${reload}`);
     }
-    if (seen.has(to)) return refuse(state, 422, 'bad-document', `a document for machine ${to} was sent twice. ${reload}`);
+    if (seen.has(to)) {
+      return refuse(state, 422, 'bad-document', `a document for machine ${to} was sent twice. ${reload}`);
+    }
     seen.add(to);
   }
   const sorted = [...new Set(chosen)];

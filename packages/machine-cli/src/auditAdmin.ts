@@ -23,7 +23,9 @@ export interface PruneOptions extends AuditLogOptions {
  * log and only finishes the deletion (the entry is never written twice). Under the lock of the log: no daemon may hold its chain head meanwhile (the caller checks).
  */
 export function applyAuditPrune(file: string, plan: Extract<PrunePlan, { ok: true }>, options: PruneOptions = {}): { deleted: number; sealWritten: boolean } {
-  if (plan.seal === null) return { deleted: 0, sealWritten: false };
+  if (plan.seal === null) {
+    return { deleted: 0, sealWritten: false };
+  }
   const seal = plan.seal;
   const layout = auditLayout(file);
   return withFileLock(file, () => {
@@ -36,14 +38,20 @@ export function applyAuditPrune(file: string, plan: Extract<PrunePlan, { ok: tru
         return false;
       }
     });
-    if (!already) log.writeSeal(seal);
+    if (!already) {
+      log.writeSeal(seal);
+    }
     options.afterSeal?.();
     let deleted = 0;
     for (const name of plan.files) {
       const path = join(layout.archiveDir, name);
-      if (!existsSync(path)) continue;
+      if (!existsSync(path)) {
+        continue;
+      }
       unlinkSync(path);
-      if (!name.endsWith('.meta.json')) deleted += 1;
+      if (!name.endsWith('.meta.json')) {
+        deleted += 1;
+      }
     }
     return { deleted, sealWritten: !already };
   });

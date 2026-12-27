@@ -55,11 +55,19 @@ export async function policyReadCommand(configDir: string, payload: unknown, now
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
-  if (!resolved.ok) return fail('unknown-peer', resolved.message);
+  if (!resolved.ok) {
+    return fail('unknown-peer', resolved.message);
+  }
   const peer = network.directory.find(resolved.uuid);
-  if (resolved.uuid === self.uuid || peer === undefined) return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
-  if (body.target !== peer.peerId) return fail('wrong-target', `the request is not addressed to ${peer.name}: sign a request for its uuid ${peer.peerId}`);
-  if (body.source !== self.uuid) return fail('source-mismatch', `the request must name this machine (${self.uuid}) as its source: the target only accepts it on the connection of that machine`);
+  if (resolved.uuid === self.uuid || peer === undefined) {
+    return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
+  if (body.target !== peer.peerId) {
+    return fail('wrong-target', `the request is not addressed to ${peer.name}: sign a request for its uuid ${peer.peerId}`);
+  }
+  if (body.source !== self.uuid) {
+    return fail('source-mismatch', `the request must name this machine (${self.uuid}) as its source: the target only accepts it on the connection of that machine`);
+  }
 
   // Only what this daemon can verify is forwarded: the admin signature against the PINNED key, the shape and the dates. The nonce (replay) is checked by the target.
   let pin;
@@ -69,7 +77,9 @@ export async function policyReadCommand(configDir: string, payload: unknown, now
     return fail('no-admin', (e as Error).message);
   }
   const verified = verifyPolicyRead(p.request, { adminPublicKey: pin.adminPublicKey, selfUuid: peer.peerId, peerUuid: self.uuid, now });
-  if (!verified.ok) return fail(verified.reason, verified.message);
+  if (!verified.ok) {
+    return fail(verified.reason, verified.message);
+  }
 
   const target = { uuid: peer.peerId, name: peer.name };
   let session: PeerSession | undefined;
@@ -97,11 +107,15 @@ export async function policyReadCommand(configDir: string, payload: unknown, now
 
   if (fetched.ok) {
     const notes = [...fetched.warnings];
-    if (fetched.base === undefined) notes.push(`${target.name} has no policy yet (version 0): this change builds from nothing.`);
+    if (fetched.base === undefined) {
+      notes.push(`${target.name} has no policy yet (version 0): this change builds from nothing.`);
+    }
     return { ok: true, read: true, target, version: fetched.version, highestSeen: fetched.highestSeen, current: fetched.base ?? null, notes, cache: fetched.cache, ...(fetched.pending === undefined ? {} : { pending: fetched.pending }) };
   }
   // Only a target that cannot ANSWER is a choice; a refusal of what it answered (mode local, another key, a restore, a bad store) never is.
-  if (fetched.reason !== 'unreachable' && fetched.reason !== 'peer-too-old') return fail(fetched.reason, fetched.message);
+  if (fetched.reason !== 'unreachable' && fetched.reason !== 'peer-too-old') {
+    return fail(fetched.reason, fetched.message);
+  }
   const { copy, notes } = copyOfTarget(configDir, target, pin.adminPublicKey);
   const rehearse = `or sign on the last verified copy (${copy === undefined ? 'none held here: version 0, empty' : `version ${copy.body.version}`}) without reading ${target.name}: it refuses the document if its policy moved, then run \`machine admin policy refresh ${target.name}\` and sign again`;
   return fetched.reason === 'unreachable'

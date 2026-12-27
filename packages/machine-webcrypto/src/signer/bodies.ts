@@ -27,13 +27,23 @@ const REQUESTS_LIST_MAX_LIFETIME = 60;
 const REQUESTS_LIST_FIELDS = ['v', 'id', 'nonce', 'source', 'target', 'limit', 'issuedAt', 'expiresAt'];
 
 export function assertRequestsListBody(value: unknown): void {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new BodyProblem('requests-list: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BodyProblem('requests-list: the body must be an object');
+  }
   const r = value as Record<string, unknown>;
-  for (const key of Object.keys(r)) if (!REQUESTS_LIST_FIELDS.includes(key)) throw new BodyProblem(`requests-list: unknown field "${key}"`);
-  for (const key of REQUESTS_LIST_FIELDS) if (!(key in r)) throw new BodyProblem(`requests-list: missing field "${key}"`);
-  if (r.v !== 1) throw new BodyProblem(`requests-list: unsupported version ${String(r.v)} (this build reads version 1): update machine`);
+  for (const key of Object.keys(r)) if (!REQUESTS_LIST_FIELDS.includes(key)) {
+    throw new BodyProblem(`requests-list: unknown field "${key}"`);
+  }
+  for (const key of REQUESTS_LIST_FIELDS) if (!(key in r)) {
+    throw new BodyProblem(`requests-list: missing field "${key}"`);
+  }
+  if (r.v !== 1) {
+    throw new BodyProblem(`requests-list: unsupported version ${String(r.v)} (this build reads version 1): update machine`);
+  }
   for (const key of ['id', 'source', 'target']) {
-    if (typeof r[key] !== 'string' || !UUID.test(r[key])) throw new BodyProblem(`requests-list: ${key} must be a lowercase UUID`);
+    if (typeof r[key] !== 'string' || !UUID.test(r[key])) {
+      throw new BodyProblem(`requests-list: ${key} must be a lowercase UUID`);
+    }
   }
   try {
     decodeBase64urlStrict(r.nonce as string, 16, 'nonce');
@@ -43,8 +53,12 @@ export function assertRequestsListBody(value: unknown): void {
   if (!Number.isSafeInteger(r.limit) || (r.limit as number) < 1 || (r.limit as number) > REQUESTS_LIST_MAX_LIMIT) {
     throw new BodyProblem(`requests-list: limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_LIMIT}`);
   }
-  if (!Number.isSafeInteger(r.issuedAt) || (r.issuedAt as number) < 1) throw new BodyProblem('requests-list: issuedAt must be epoch seconds');
-  if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) throw new BodyProblem('requests-list: expiresAt must be epoch seconds after issuedAt');
+  if (!Number.isSafeInteger(r.issuedAt) || (r.issuedAt as number) < 1) {
+    throw new BodyProblem('requests-list: issuedAt must be epoch seconds');
+  }
+  if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) {
+    throw new BodyProblem('requests-list: expiresAt must be epoch seconds after issuedAt');
+  }
   if ((r.expiresAt as number) - (r.issuedAt as number) > REQUESTS_LIST_MAX_LIFETIME) {
     throw new BodyProblem(`requests-list: it must not live longer than ${REQUESTS_LIST_MAX_LIFETIME} seconds (the peer refuses a longer one)`);
   }
@@ -54,21 +68,35 @@ const POLICY_READ_FIELDS = ['v', 'id', 'nonce', 'source', 'target', 'issuedAt', 
 
 /** The body of requests-list without `limit` (machine-core policyRead.ts): the target refuses an unknown field, a longer life and a version other than 1. */
 export function assertPolicyReadBody(value: unknown): void {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new BodyProblem('policy-read: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BodyProblem('policy-read: the body must be an object');
+  }
   const r = value as Record<string, unknown>;
-  for (const key of Object.keys(r)) if (!POLICY_READ_FIELDS.includes(key)) throw new BodyProblem(`policy-read: unknown field "${key}"`);
-  for (const key of POLICY_READ_FIELDS) if (!(key in r)) throw new BodyProblem(`policy-read: missing field "${key}"`);
-  if (r.v !== 1) throw new BodyProblem(`policy-read: unsupported version ${String(r.v)} (this build reads version 1): update machine`);
+  for (const key of Object.keys(r)) if (!POLICY_READ_FIELDS.includes(key)) {
+    throw new BodyProblem(`policy-read: unknown field "${key}"`);
+  }
+  for (const key of POLICY_READ_FIELDS) if (!(key in r)) {
+    throw new BodyProblem(`policy-read: missing field "${key}"`);
+  }
+  if (r.v !== 1) {
+    throw new BodyProblem(`policy-read: unsupported version ${String(r.v)} (this build reads version 1): update machine`);
+  }
   for (const key of ['id', 'source', 'target']) {
-    if (typeof r[key] !== 'string' || !UUID.test(r[key])) throw new BodyProblem(`policy-read: ${key} must be a lowercase UUID`);
+    if (typeof r[key] !== 'string' || !UUID.test(r[key])) {
+      throw new BodyProblem(`policy-read: ${key} must be a lowercase UUID`);
+    }
   }
   try {
     decodeBase64urlStrict(r.nonce as string, 16, 'nonce');
   } catch (e) {
     throw new BodyProblem(`policy-read: nonce is invalid: ${(e as Error).message}`);
   }
-  if (!Number.isSafeInteger(r.issuedAt) || (r.issuedAt as number) < 1) throw new BodyProblem('policy-read: issuedAt must be epoch seconds');
-  if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) throw new BodyProblem('policy-read: expiresAt must be epoch seconds after issuedAt');
+  if (!Number.isSafeInteger(r.issuedAt) || (r.issuedAt as number) < 1) {
+    throw new BodyProblem('policy-read: issuedAt must be epoch seconds');
+  }
+  if (!Number.isSafeInteger(r.expiresAt) || (r.expiresAt as number) <= (r.issuedAt as number)) {
+    throw new BodyProblem('policy-read: expiresAt must be epoch seconds after issuedAt');
+  }
   if ((r.expiresAt as number) - (r.issuedAt as number) > POLICY_READ_MAX_LIFETIME_SECONDS) {
     throw new BodyProblem(`policy-read: it must not live longer than ${POLICY_READ_MAX_LIFETIME_SECONDS} seconds (the target refuses a longer one)`);
   }
@@ -104,7 +132,9 @@ export function assertSealedDocumentBody(value: unknown): void {
   }
   const sealed = (payload as { sealed: unknown }).sealed;
   try {
-    if (typeof sealed !== 'string' || sealed.length === 0) throw new Error('empty');
+    if (typeof sealed !== 'string' || sealed.length === 0) {
+      throw new Error('empty');
+    }
     decodeBase64urlAny(sealed, 'sealed');
   } catch {
     throw new BodyProblem('document: payload.sealed must be non-empty unpadded base64url text', 'body.payload');
@@ -177,7 +207,9 @@ export function assertBodyForDomain(domain: SignerDomain, body: unknown): void {
         return;
     }
   } catch (e) {
-    if (e instanceof BodyProblem) throw e;
+    if (e instanceof BodyProblem) {
+      throw e;
+    }
     throw new BodyProblem((e as Error).message);
   }
   throw new BodyProblem(`no validator for the domain ${String(domain)}`);

@@ -8,7 +8,9 @@ import { writeFileAtomic } from './fsutil.js';
 
 function syncDirectory(dir: string): 'synced' | 'skipped' {
   // Windows cannot open a directory for fsync: SKIPPED, and reported to the caller (a power cut can lose the newest generation entry there, spec 2.7 residual).
-  if (process.platform === 'win32') return 'skipped';
+  if (process.platform === 'win32') {
+    return 'skipped';
+  }
   let fd: number | undefined;
   try {
     fd = openSync(dir, 'r');
@@ -18,7 +20,9 @@ function syncDirectory(dir: string): 'synced' | 'skipped' {
     // Some file systems refuse to sync a directory: reported as skipped, never as synced.
     return 'skipped';
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
   }
 }
 

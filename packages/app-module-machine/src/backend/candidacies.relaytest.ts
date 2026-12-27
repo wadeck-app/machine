@@ -23,11 +23,17 @@ interface TestRelay {
 
 async function loadRelay(): Promise<TestRelay> {
   const given = process.env[ENV]?.trim();
-  if (given === undefined || given === '') throw new Error(`${ENV} is not set: ${FIX}`);
+  if (given === undefined || given === '') {
+    throw new Error(`${ENV} is not set: ${FIX}`);
+  }
   const file = resolve(given);
-  if (!existsSync(file)) throw new Error(`${ENV} points to a file that does not exist (${file}): ${FIX}`);
+  if (!existsSync(file)) {
+    throw new Error(`${ENV} points to a file that does not exist (${file}): ${FIX}`);
+  }
   const loaded = (await import(pathToFileURL(file).href)) as { createTestRelay?: () => Promise<TestRelay> };
-  if (typeof loaded.createTestRelay !== 'function') throw new Error(`${file} does not export createTestRelay: ${FIX}`);
+  if (typeof loaded.createTestRelay !== 'function') {
+    throw new Error(`${file} does not export createTestRelay: ${FIX}`);
+  }
   return loaded.createTestRelay();
 }
 
@@ -42,8 +48,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (configDir !== undefined) removeTempDir(configDir);
-  if (relay !== undefined) await relay.close();
+  if (configDir !== undefined) {
+    removeTempDir(configDir);
+  }
+  if (relay !== undefined) {
+    await relay.close();
+  }
 });
 
 describe('listCandidacies against the real relay', () => {

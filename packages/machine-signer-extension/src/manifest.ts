@@ -32,8 +32,12 @@ export function buildManifest(input: ManifestInput) {
   if (input.origins.length === 0) {
     throw new Error('the extension needs at least one origin it may talk to: pass --origin http://localhost:<port> (the address of the machine admin page), once per page');
   }
-  if (!/^[0-9]+(\.[0-9]+){0,3}$/.test(input.version)) throw new Error(`version "${input.version}" is not one Chrome accepts: use 1 to 4 numbers separated by dots, like 0.1.0`);
-  if (input.key !== undefined && !/^[A-Za-z0-9+/]+={0,2}$/.test(input.key)) throw new Error('the manifest key is not base64 text: pass the public key as one line of base64 (no PEM header)');
+  if (!/^[0-9]+(\.[0-9]+){0,3}$/.test(input.version)) {
+    throw new Error(`version "${input.version}" is not one Chrome accepts: use 1 to 4 numbers separated by dots, like 0.1.0`);
+  }
+  if (input.key !== undefined && !/^[A-Za-z0-9+/]+={0,2}$/.test(input.key)) {
+    throw new Error('the manifest key is not base64 text: pass the public key as one line of base64 (no PEM header)');
+  }
   const matches = [...new Set(input.origins.map(originToMatchPattern))];
   return {
     manifest_version: 3,

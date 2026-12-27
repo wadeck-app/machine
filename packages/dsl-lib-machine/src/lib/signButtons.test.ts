@@ -22,7 +22,9 @@ describe('the buttons that sign say "Sign and <verb>"', () => {
       for (const m of read(name).matchAll(/confirmLabel=(?:"([^"]+)"|\{([^}]+)\})/g)) {
         // A ternary holds the labels in quotes next to the strings it compares (`action === 'set'`): a label starts with a capital.
         for (const l of (m[2] ?? '').matchAll(/'([A-Z][^']*)'/g)) labels.push(l[1] ?? '');
-        if (m[1] !== undefined) labels.push(m[1]);
+        if (m[1] !== undefined) {
+          labels.push(m[1]);
+        }
       }
     }
     const shown = labels.filter((l) => l !== '');

@@ -18,7 +18,9 @@ export function askedTimes(countText: string | undefined): number | undefined {
 export function repeatedAskHint(countText: string | undefined | ReadonlyArray<string | undefined>, lifetimeId: string): string | undefined {
   // Several rows (the batch dialog): the most asked one speaks.
   const times = typeof countText === 'string' || countText === undefined ? askedTimes(countText) : Math.max(0, ...countText.map((t) => askedTimes(t) ?? 0)) || undefined;
-  if (times === undefined || times < REPEATED_ASK_THRESHOLD || !SHORT.has(lifetimeId)) return undefined;
+  if (times === undefined || times < REPEATED_ASK_THRESHOLD || !SHORT.has(lifetimeId)) {
+    return undefined;
+  }
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
   const what = lifetimeId === 'once' ? 'one use will be refused again' : `${label} will expire and be refused again`;
   return `Asked ${times} times: ${what}. Pick a longer lifetime.`;

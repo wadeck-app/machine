@@ -48,7 +48,9 @@ describe('carry round planner', () => {
     for (let i = 0; i < 28; i++) s.put(doc({ to: THIRD, n: 200 + i, issuedAt: NOW - 100 + i }), ctx);
     for (let i = 0; i < 3; i++) s.put(doc({ to: PEER, n: 300 + i, issuedAt: NOW - 500 + i }), ctx);
     const p = plan(s);
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     expect(p.push.length).toBe(32);
     expect(p.truncated.push).toBe(true);
     // The addressee is served first, whatever its age.
@@ -73,7 +75,9 @@ describe('carry round planner', () => {
     s.put(doc({ to: OTHER, n: 3 }), ctx);
     s.put(doc({ to: THIRD, n: 4 }), ctx);
     const p = plan(s, { held: [idOf(1)], acks: [ack(2, OTHER, otherKey)] });
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     // 1: the peer holds it. 2: the addressee acked it (the copy is dropped here). 4: addressee revoked, held and never offered.
     expect(p.push.map((x) => x.id)).toEqual([idOf(3)]);
     expect(s.has(idOf(2))).toBe(false);
@@ -89,7 +93,9 @@ describe('carry round planner', () => {
     const forged = ack(2, OTHER, peerKey);
     const unknown = ack(3, THIRD, otherKey);
     const p = plan(s, { held: [], acks: [ack(1, OTHER, otherKey), forged, unknown] });
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     expect(p.acks).toMatchObject({ dropped: 1, tombstoned: 0 });
     expect(p.acks.ignored.map((i) => i.reason).sort()).toEqual(['invalid', 'unverifiable']);
     expect(p.acks.ignored.every((i) => i.message.length > 20)).toBe(true);
@@ -102,7 +108,9 @@ describe('carry round planner', () => {
     const s = make();
     s.put(doc({ to: THIRD, n: 1 }), ctx);
     const p = plan(s, { held: [], acks: [ack(1, OTHER, otherKey)] });
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     expect(p.push.map((x) => x.id)).toEqual([idOf(1)]);
   });
 
@@ -111,7 +119,9 @@ describe('carry round planner', () => {
     s.put(doc({ n: 1 }), ctx);
     const ids = Array.from({ length: 40 }, (_, i) => idOf(1000 + i));
     const p = plan(s, { held: [idOf(1), ...ids], acks: [] });
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     expect(p.want).toEqual(ids.slice(0, 32));
     expect(p.truncated.want).toBe(true);
   });
@@ -125,7 +135,9 @@ describe('carry round planner', () => {
     const evicted = s.evictedIds();
     expect(evicted.length).toBe(1);
     const p = plan(s, { held: [idOf(1), idOf(2), evicted[0]!, idOf(3), idOf(4)], acks: [ack(4, OTHER, otherKey)] });
-    if (p.status !== 'planned') throw new Error('expected a plan');
+    if (p.status !== 'planned') {
+      throw new Error('expected a plan');
+    }
     expect(p.want).toEqual([idOf(3)]);
   });
 

@@ -131,7 +131,9 @@ describe('the edits keep the cap and the version', () => {
   it('allow keeps the field (v7) and takes the cap for its own check', () => {
     const r = nextPolicyBody(capped({ defaults: many(550) }), ctx, { kind: 'allow', entry: exact('new') });
     expect(r.changed && r.body).toMatchObject({ v: 7, maxEntriesPerList: 600 });
-    if (r.changed) expect(r.body.defaults).toHaveLength(551);
+    if (r.changed) {
+      expect(r.body.defaults).toHaveLength(551);
+    }
   });
 
   it('remove, prune and renew keep it', () => {
@@ -199,7 +201,9 @@ describe('nextPolicyBodySetMaxEntries', () => {
   it('sets the cap: version 7, field written, lists untouched, version + 1', () => {
     const r = nextPolicyBodySetMaxEntries(body({ defaults: many(10) }), ctx, 800);
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body).toMatchObject({ v: 7, maxEntriesPerList: 800, version: 4, baseVersion: 3 });
     expect(r.body.defaults).toEqual(many(10));
     expect(r.from).toBe(500);
@@ -220,7 +224,9 @@ describe('nextPolicyBodySetMaxEntries', () => {
   it('500 puts the default back: the field is omitted and the lowest version is written, when every list fits', () => {
     const r = nextPolicyBodySetMaxEntries(withCap(600, { defaults: many(150) }), ctx, 500);
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect('maxEntriesPerList' in r.body).toBe(false);
     expect(r.body.v).toBe(1);
   });
@@ -250,7 +256,9 @@ describe('the fold of retained restrictions keeps the cap (a machine over 500 en
     const { buildPolicyOp } = await import('./policyOp.js');
     const opBody = buildPolicyOp({ target: TARGET, adminKeyId: KEY, signer: '33333333-3333-4333-8333-333333333333', now: NOW, id: 'a'.repeat(22), items: [{ list: 'defaults', shell: 'sh', text: 'echo 0', action: 'remove', expanded: 'echo 0' }] });
     const r = foldRestrictions(withCap(600, { defaults: many(550) }), [{ body: opBody }], { target: TARGET, adminKeyId: KEY, now: NOW });
-    if (!r.ok) throw new Error(`${r.reason}: ${r.message}`);
+    if (!r.ok) {
+      throw new Error(`${r.reason}: ${r.message}`);
+    }
     expect(r.body).toMatchObject({ v: 7, maxEntriesPerList: 600 });
     expect(r.body.defaults).toHaveLength(549);
     expect(() => assertPolicyBody(r.body)).not.toThrow();

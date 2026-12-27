@@ -73,7 +73,9 @@ async function postNewCandidacy(configDir: string, client: RelayClient, info: Ma
     posted = await client.postCandidacy({ ...base, ...(policy !== undefined ? { policyMode: policy.mode } : {}) });
   } catch (e) {
     // A relay older than poc-node 73b4465 refuses the unknown field with a 400 that names it; a refused post creates nothing, so it is posted again without it (once, no loop). Any other 400 stays an error.
-    if (policy === undefined || !(e instanceof RelayError) || e.status !== 400 || e.code !== 'invalid_body' || !(e.humanText ?? '').includes('policyMode')) throw e;
+    if (policy === undefined || !(e instanceof RelayError) || e.status !== 400 || e.code !== 'invalid_body' || !(e.humanText ?? '').includes('policyMode')) {
+      throw e;
+    }
     policy.warn(
       `[warn] this relay does not carry the allow-list type yet: the admin will see "not declared" on the candidacy; tell them you chose ${policy.mode}\n`,
       policy.mode,
@@ -160,8 +162,12 @@ export function deviceLabel(machineName: string): string {
 export type JoinArgument = { kind: 'code'; code: string } | { kind: 'relay'; relayUrl: string };
 export function classifyJoinArgument(argument: string): JoinArgument {
   const text = argument.trim();
-  if (text.length === 0) throw new Error('the argument of `machine join` is empty: give a relay host or URL (or nothing for the default relay), or an 8-digit pairing code');
-  if (/^[\d\s-]+$/.test(text)) return { kind: 'code', code: text };
+  if (text.length === 0) {
+    throw new Error('the argument of `machine join` is empty: give a relay host or URL (or nothing for the default relay), or an 8-digit pairing code');
+  }
+  if (/^[\d\s-]+$/.test(text)) {
+    return { kind: 'code', code: text };
+  }
   return { kind: 'relay', relayUrl: /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}` };
 }
 
@@ -207,7 +213,9 @@ export async function joinWithDeviceLogin(configDir: string, options: DeviceLogi
   try {
     return await storeTokenAndPost(configDir, relayUrl, claimed, info, options);
   } catch (e) {
-    if (readRelayConfig(configDir)?.token === polled.token) throw e;
+    if (readRelayConfig(configDir)?.token === polled.token) {
+      throw e;
+    }
     throw new Error(`the relay delivered a token but it could not be saved (${(e as Error).message}): the token is lost. Revoke "${printable(polled.label)}" in the relay console (Tokens), then ${restart}`);
   }
 }
@@ -247,7 +255,9 @@ export async function awaitDeviceApproval(o: AwaitDeviceApprovalOptions): Promis
     }
     try {
       const polled = await client.deviceLoginPoll(deviceCode, o.access);
-      if (polled.status === 'approved') return polled;
+      if (polled.status === 'approved') {
+        return polled;
+      }
       if (polled.status === 'denied') {
         throw new Error(`the request was denied in the relay console (a different code was chosen than the one shown here, or it was denied there): nothing was stored. If it was a mistake, ${restart}, and approve the request that shows this code`);
       }
@@ -262,7 +272,9 @@ export async function awaitDeviceApproval(o: AwaitDeviceApprovalOptions): Promis
 `);
       }
     } catch (e) {
-      if (!(e instanceof RelayError)) throw e;
+      if (!(e instanceof RelayError)) {
+        throw e;
+      }
       if (e.status === 429) {
         wait = Math.max(e.retryAfterSeconds !== undefined ? e.retryAfterSeconds * 1000 : DEFAULT_DEVICE_RETRY_MS, intervalMs);
         say(`[warn] the relay is rate limiting: next check in ${Math.ceil(wait / 1000)} s
@@ -282,7 +294,9 @@ export async function awaitDeviceApproval(o: AwaitDeviceApprovalOptions): Promis
 export const realTiming = (): Timing => ({
   sleep: (ms, signal) =>
     new Promise<void>((resolve) => {
-      if (signal?.aborted) return resolve();
+      if (signal?.aborted) {
+        return resolve();
+      }
       const timer = setTimeout(done, ms);
       function done() {
         clearTimeout(timer);
@@ -310,15 +324,25 @@ export async function waitForDecision(
   const { timing, signal } = options;
   const deadline = timing.nowMs() + options.timeoutMs;
   for (;;) {
-    if (signal?.aborted) return { kind: 'interrupted' };
+    if (signal?.aborted) {
+      return { kind: 'interrupted' };
+    }
     let wait = timing.pollIntervalMs;
     try {
       const status = await client.getCandidacy(id);
-      if (status.status === 'approved') return { kind: 'approved', approval: status.approval };
-      if (status.status === 'rejected') return { kind: 'rejected' };
+      if (status.status === 'approved') {
+        return { kind: 'approved', approval: status.approval };
+      }
+      if (status.status === 'rejected') {
+        return { kind: 'rejected' };
+      }
     } catch (e) {
-      if (!(e instanceof RelayError)) throw e;
-      if (e.status === 404) return { kind: 'expired' };
+      if (!(e instanceof RelayError)) {
+        throw e;
+      }
+      if (e.status === 404) {
+        return { kind: 'expired' };
+      }
       if (e.status === 429) {
         wait = Math.max(e.retryAfterSeconds !== undefined ? e.retryAfterSeconds * 1000 : DEFAULT_RETRY_MS, 0);
         options.warn(`[warn] the relay is rate limiting: next check in ${Math.ceil(wait / 1000)} s`);
@@ -328,9 +352,13 @@ export async function waitForDecision(
         throw e;
       }
     }
-    if (signal?.aborted) return { kind: 'interrupted' };
+    if (signal?.aborted) {
+      return { kind: 'interrupted' };
+    }
     const remaining = deadline - timing.nowMs();
-    if (remaining <= 0) return { kind: 'timeout' };
+    if (remaining <= 0) {
+      return { kind: 'timeout' };
+    }
     if (wait >= remaining) {
       await timing.sleep(remaining, signal);
       return signal?.aborted ? { kind: 'interrupted' } : { kind: 'timeout' };
@@ -453,12 +481,16 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
   o.step?.('candidacy');
   o.onPosted({ ...resultOf(relayUrl, label, state), resumed });
   const posted = resultOf(relayUrl, label, state);
-  if (!o.wait) return { status: 'posted', posted };
+  if (!o.wait) {
+    return { status: 'posted', posted };
+  }
   // Self-approval only for a candidacy that is still pending: a resume after an approval (or a rejection, or an expiry) goes to the wait, which handles each.
   let approvedHere = false;
   if (state.approval === undefined && o.beforeWait !== undefined) {
     const current = await client.getCandidacy(state.id).catch(() => undefined);
-    if (current?.status === 'pending') approvedHere = await o.beforeWait(state);
+    if (current?.status === 'pending') {
+      approvedHere = await o.beforeWait(state);
+    }
   }
 
   const clock = o.now ?? (() => new Date());
@@ -474,7 +506,9 @@ export async function runJoin(configDir: string, o: FlowOptions): Promise<FlowRe
       o.say(`Waiting for the admin, up to ${Math.max(1, Math.round(timeoutMs / 60_000))} min (Ctrl-C stops). On the admin machine run: machine admin approve\n`);
     }
     let outcome = await waitForDecision(client, state.id, { timing: o.timing, timeoutMs, ...(o.timing.signal ? { signal: o.timing.signal } : {}), warn: (t) => o.say(`${t}\n`) });
-    if (outcome.kind === 'timeout' && cappedByExpiry) outcome = { kind: 'expired' };
+    if (outcome.kind === 'timeout' && cappedByExpiry) {
+      outcome = { kind: 'expired' };
+    }
     if (outcome.kind === 'approved') {
       // Kept before anything is verified or asked: the relay drops an approved entry after 5 minutes.
       // An approved answer without approval is kept as null: refused by the check, never polled again.
@@ -537,7 +571,9 @@ export async function enroll(configDir: string, state: CandidacyState, info: Mac
   // A stored approval is only good for a short time after it was received (an old file without the date is as old as it gets).
   const tooOld = (at: number): string | undefined => {
     const received = state.approvalReceivedAt;
-    if (received !== undefined && at - received <= APPROVAL_MAX_AGE_SECONDS) return undefined;
+    if (received !== undefined && at - received <= APPROVAL_MAX_AGE_SECONDS) {
+      return undefined;
+    }
     const age = received === undefined ? 'its date of receipt is unknown' : `it was received ${Math.round((at - received) / 60)} min ago, the limit is ${APPROVAL_MAX_AGE_SECONDS / 60} min`;
     return `the approval is too old (${age}): ask the admin to approve again: ${words.again}. It was discarded and nothing was pinned or imported`;
   };
@@ -563,12 +599,16 @@ export async function enroll(configDir: string, state: CandidacyState, info: Mac
   const adminRef = adminName !== undefined ? `"${printable(adminName)}"` : 'the admin machine';
   // Throws when another admin key is already pinned: before the human is asked anything.
   const alreadyPinned = isAlreadyPinned(configDir, checked);
-  if (o.authenticatedIntroduction !== true) o.step?.('compare');
+  if (o.authenticatedIntroduction !== true) {
+    o.step?.('compare');
+  }
   if (o.authenticatedIntroduction === true) {
     // Nothing to compare: the machine the key came from was authenticated by the PIN proof and the fingerprints.
   } else if (alreadyPinned) {
     // The first machine of a network created this admin key itself: no code, and nothing to explain. Any other machine says why it is not asked.
-    if (checked.approval.adminUuid !== checked.selfBody.uuid) o.say(`${blankBefore(o.say)}Admin key ${checked.admin.adminKeyId} is already pinned here: no security code to compare.\n`);
+    if (checked.approval.adminUuid !== checked.selfBody.uuid) {
+      o.say(`${blankBefore(o.say)}Admin key ${checked.admin.adminKeyId} is already pinned here: no security code to compare.\n`);
+    }
   } else {
     o.say(`${blankBefore(o.say)}Security code   ${code}\n`);
     const keep = words.keep;
@@ -582,10 +622,14 @@ export async function enroll(configDir: string, state: CandidacyState, info: Mac
         // The reason is in the question itself (docs: "Why the security code is compared on the joining machine"; threat-model T-05).
         answer = await o.ask(`This pins the admin key ${checked.admin.adminKeyId}. Same code on ${adminRef}? [y/N] `);
       } catch (e) {
-        if (e instanceof PromptTimeoutError) throw e;
+        if (e instanceof PromptTimeoutError) {
+          throw e;
+        }
         throw new Error(`no terminal to confirm the security code ${code}: the admin key was NOT pinned. ${words.noTerminal(code, adminRef)}. ${keep}`);
       }
-      if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error(`security code not confirmed: the admin key was NOT pinned. ${keep}`);
+      if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+        throw new Error(`security code not confirmed: the admin key was NOT pinned. ${keep}`);
+      }
     }
   }
 

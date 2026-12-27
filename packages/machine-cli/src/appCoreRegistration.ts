@@ -30,7 +30,9 @@ function realOrResolved(p: string): string {
       return path.join(fs.realpathSync.native(current), ...missing);
     } catch {
       const parent = path.dirname(current);
-      if (parent === current) return path.join(current, ...missing);
+      if (parent === current) {
+        return path.join(current, ...missing);
+      }
       missing.unshift(path.basename(current));
       current = parent;
     }
@@ -94,10 +96,14 @@ const PARTIAL_MAX_AGE_MS = 60 * 60 * 1000;
 function findSymbolicLink(dir: string): string | undefined {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isSymbolicLink()) return full;
+    if (entry.isSymbolicLink()) {
+      return full;
+    }
     if (entry.isDirectory()) {
       const nested = findSymbolicLink(full);
-      if (nested !== undefined) return nested;
+      if (nested !== undefined) {
+        return nested;
+      }
     }
   }
   return undefined;
@@ -152,7 +158,9 @@ export function stageAppModule(sourceDir: string, machineConfigDir: string, stam
       fs.renameSync(partial, target);
     } catch (renameError) {
       fs.rmSync(partial, { recursive: true, force: true });
-      if (!fs.existsSync(manifest)) throw renameError;
+      if (!fs.existsSync(manifest)) {
+        throw renameError;
+      }
     }
   } catch (err) {
     fs.rmSync(partial, { recursive: true, force: true });
@@ -180,7 +188,9 @@ export function pruneStagedModules(machineConfigDir: string, keepStamp: string):
     }
     if (entry.name.endsWith(PARTIAL_SUFFIX)) {
       try {
-        if (Date.now() - fs.statSync(path.join(stagedModulesRoot(machineConfigDir), entry.name)).mtimeMs < PARTIAL_MAX_AGE_MS) continue;
+        if (Date.now() - fs.statSync(path.join(stagedModulesRoot(machineConfigDir), entry.name)).mtimeMs < PARTIAL_MAX_AGE_MS) {
+          continue;
+        }
       } catch {
         continue;
       }
@@ -230,8 +240,12 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
   // when this call has no config dir or stamp to record it with. A record that cannot be written is a log line: the registration itself is not undone.
   const record = (outcome: AppCoreOutcome, detail: string | undefined, onlyIfDirExists = false): void => {
     const { machineConfigDir, moduleStamp } = options;
-    if (machineConfigDir === undefined || moduleStamp === undefined) return;
-    if (onlyIfDirExists && !fs.existsSync(machineConfigDir)) return;
+    if (machineConfigDir === undefined || moduleStamp === undefined) {
+      return;
+    }
+    if (onlyIfDirExists && !fs.existsSync(machineConfigDir)) {
+      return;
+    }
     try {
       recordAppCoreStatus(machineConfigDir, { outcome, stamp: moduleStamp, ...(detail === undefined ? {} : { detail }), at: Date.now() });
     } catch (e) {
@@ -283,8 +297,11 @@ export async function registerOnStart(options: RegisterOnStartOptions): Promise<
     log(text);
     // registered, or deferred (app-core reads the pickup file at its next start): done. Anything else needs the person.
     const done = outcome.status === 'registered' || outcome.status === 'deferred';
-    if (done) record('ok', undefined);
-    else record('failed', text);
+    if (done) {
+      record('ok', undefined);
+    } else {
+      record('failed', text);
+    }
 
     // Older copies go only once app-core holds the new path (accepted now, or left as the file it reads at its
     // next start). A refusal or an unconfirmed answer means it may still remember the old one, which must keep working.

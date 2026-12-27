@@ -5,7 +5,9 @@ import type { RemoteUnlock } from './useRemoteUnlock.js';
 
 /** The form that signs the read-only `requests-list` of every other machine with the admin key (passphrase, or one click per machine in the extension). */
 export function RemoteUnlockModal({ unlock, peers, self, api }: { unlock: RemoteUnlock; peers: Array<{ name: string }>; self: { uuid: string } | undefined; api: AllowApi }) {
-  if (!unlock.asking) return null;
+  if (!unlock.asking) {
+    return null;
+  }
   return (
     <ConfirmSignModal
       title="Unlock the admin key to see the other machines"

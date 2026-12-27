@@ -29,7 +29,9 @@ export interface MakeDocInput {
 /** A document with a real `documentId` (22 characters of base64url). Not signed: the simulator models the signature as "always valid". */
 export function makeDoc(input: MakeDocInput): SimDoc {
   const ttl = input.ttl ?? DEFAULT_TTL_SECONDS;
-  if (ttl > DOCUMENT_RETENTION_SECONDS) throw new Error(`makeDoc: ttl ${ttl} is above the 30 days a document may live`);
+  if (ttl > DOCUMENT_RETENTION_SECONDS) {
+    throw new Error(`makeDoc: ttl ${ttl} is above the 30 days a document may live`);
+  }
   return {
     id: documentId(JSON.stringify([input.kind, input.to, input.issuedAt, input.inner, input.salt ?? ''])),
     kind: input.kind,
@@ -70,10 +72,14 @@ export function randomTimeline(seed: number, o: RandomOptions = {}): Timeline {
   const count = Math.min(6, Math.max(2, o.machines ?? 3 + Math.floor(rnd() * 4)));
   const machines = Array.from({ length: count }, (_, i) => uuidOf(`M${i}`));
   const awake = new Set(machines.filter(() => rnd() < 0.5));
-  if (awake.size === 0) awake.add(machines[0]!);
+  if (awake.size === 0) {
+    awake.add(machines[0]!);
+  }
   const key = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
   const links = new Set<string>();
-  for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) if (rnd() < 0.5) links.add(key(machines[i]!, machines[j]!));
+  for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) if (rnd() < 0.5) {
+    links.add(key(machines[i]!, machines[j]!));
+  }
   const initial = { awake: [...awake], links: [...links].map((l) => l.split('|') as [string, string]) };
   // `admin-key-copy` is not simulated: it is a one-shot document for ONE addressee that is never replaced or superseded, so the serial and version models below
   // do not describe it (it is delivered, then accepted or rejected by a human). Naming the kinds keeps the generated timelines of the study unchanged.
@@ -101,18 +107,24 @@ export function randomTimeline(seed: number, o: RandomOptions = {}): Timeline {
       const ttl = o.ttl ?? 3600 + Math.floor(rnd() * 7 * 86_400);
       let inner: Inner;
       const again = o.concurrent === true && rnd() < 0.25 && lastDoc.has(`${to}:${kind}`);
-      if (kind === 'peer') inner = { subject: pick(machines), serial: 1 + (rnd() < 0.2 ? 1 : 0) };
-      else if (kind === 'revocation') inner = { entries: [{ uuid: pick(machines), serial: 1 + (rnd() < 0.2 ? 1 : 0) }] };
-      else if (kind === 'policy') {
+      if (kind === 'peer') {
+        inner = { subject: pick(machines), serial: 1 + (rnd() < 0.2 ? 1 : 0) };
+      } else if (kind === 'revocation') {
+        inner = { entries: [{ uuid: pick(machines), serial: 1 + (rnd() < 0.2 ? 1 : 0) }] };
+      } else if (kind === 'policy') {
         const prev = lastDoc.get(`${to}:${kind}`);
         const v = again && prev?.version !== undefined ? prev.version : (version.get(to) ?? 0) + 1;
-        if (!again) version.set(to, v);
+        if (!again) {
+          version.set(to, v);
+        }
         inner = { version: v, baseVersion: v - 1, content: `p${i}` };
         lastDoc.set(`${to}:${kind}`, { version: v });
       } else {
         const prev = lastDoc.get(`${to}:${kind}`);
         const s = again && prev?.serial !== undefined ? prev.serial : (serial.get(`${to}:${kind}`) ?? 0) + 1;
-        if (!again) serial.set(`${to}:${kind}`, s);
+        if (!again) {
+          serial.set(`${to}:${kind}`, s);
+        }
         inner = { serial: s, content: `a${i}` };
         lastDoc.set(`${to}:${kind}`, { serial: s });
       }
@@ -120,30 +132,34 @@ export function randomTimeline(seed: number, o: RandomOptions = {}): Timeline {
       continue;
     }
     const options: (() => void)[] = [];
-    if (asleep.length > 0)
+    if (asleep.length > 0) {
       options.push(() => {
         const node = pick(asleep);
         awake.add(node);
         conn.push({ t, type: 'wake', node });
       });
-    if (awake.size > 0)
+    }
+    if (awake.size > 0) {
       options.push(() => {
         const node = pick([...awake]);
         awake.delete(node);
         conn.push({ t, type: 'sleep', node });
       });
-    if (unlinked.length > 0)
+    }
+    if (unlinked.length > 0) {
       options.push(() => {
         const [a, b] = pick(unlinked);
         links.add(key(a, b));
         conn.push({ t, type: 'link', a, b });
       });
-    if (linked.length > 0)
+    }
+    if (linked.length > 0) {
       options.push(() => {
         const [a, b] = pick(linked);
         links.delete(key(a, b));
         conn.push({ t, type: 'unlink', a, b });
       });
+    }
     pick(options)();
   }
   return { machines, initial, conn, msgs, lastT: t };

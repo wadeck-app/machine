@@ -8,6 +8,8 @@ export const SECRETS_DIRNAME = '_secrets_';
 
 export function resolveModuleConfigDir(env: Record<string, string | undefined>): string {
   const fromEnv = env['MACHINE_CONFIG_DIR'];
-  if (fromEnv !== undefined && fromEnv.length > 0) return fromEnv;
+  if (fromEnv !== undefined && fromEnv.length > 0) {
+    return fromEnv;
+  }
   return ConfigDir.get('machine');
 }

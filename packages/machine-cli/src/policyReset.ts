@@ -54,13 +54,19 @@ export async function runPolicyResetFlow(configDir: string, i: ResetInput): Prom
   const pin = readAdminPin(configDir);
   // The probe comes BEFORE the passphrase, so that nobody types it for a machine that cannot answer.
   const probe = await i.withSession(async () => undefined);
-  if (!probe.ok) return failed('unreachable', `${target.name} cannot be reached (${probe.error})`, unreachableFix(target.name));
+  if (!probe.ok) {
+    return failed('unreachable', `${target.name} cannot be reached (${probe.error})`, unreachableFix(target.name));
+  }
 
   const pair = await unlockAdminKeyRetry(configDir, i.prompt, asLines(i.say));
   const read = await i.withSession((session) => readPolicyWithOps(session, { adminPrivateKeyPkcs8: pair.privateKeyPkcs8, source: i.selfUuid, target: target.uuid, now: i.now() }));
-  if (!read.ok) return failed('unreachable', `${target.name} cannot be reached (${read.error})`, unreachableFix(target.name));
+  if (!read.ok) {
+    return failed('unreachable', `${target.name} cannot be reached (${read.error})`, unreachableFix(target.name));
+  }
   if (!read.value.ok) {
-    if (read.value.reason === 'peer-ops-unsupported') return failed('peer-ops-unsupported', `${target.name} runs an older build that cannot hold restrictions: there is no restriction store to reset`, PEER_NO_OPS_READ_MESSAGE.split('. ')[1]?.replace(/^Update/, 'update') ?? 'update it with `machine cli update` on that machine');
+    if (read.value.reason === 'peer-ops-unsupported') {
+      return failed('peer-ops-unsupported', `${target.name} runs an older build that cannot hold restrictions: there is no restriction store to reset`, PEER_NO_OPS_READ_MESSAGE.split('. ')[1]?.replace(/^Update/, 'update') ?? 'update it with `machine cli update` on that machine');
+    }
     return failed(read.value.reason, `could not read the restriction store of ${target.name} (${read.value.reason})`, read.value.message);
   }
   const first: PolicyReadAnswer = read.value.pages[0] as PolicyReadAnswer;
@@ -68,10 +74,18 @@ export async function runPolicyResetFlow(configDir: string, i: ResetInput): Prom
     return failed('mode-local', `"${target.name}" manages its own allow list (policy mode local): it has no restriction store and an admin signature would be refused there`, 'run `machine policy delegate` on that machine to give the list back to the admin first');
   }
   const ops = first.ops;
-  if (ops === undefined) return failed('no-ops-section', `${target.name} answered without the state of its restriction store`, `update ${target.name} with \`machine cli update\`, then run the command again`);
-  if (ops.state === 'ok' || ops.state === 'old-layout') return { kind: 'not-needed', store: ops.state };
-  if (ops.state !== 'damaged') return { kind: 'not-supported', state: ops.state, message: ops.message ?? 'no detail', floor: ops.floor ?? first.highestSeen };
-  if (ops.reset === undefined) return failed('no-token', `${target.name} reports its restriction store damaged but issued no reset token (${ops.message ?? 'no detail'})`, 'run the command again (a token is issued at each read of a damaged store); if it persists, update the machine with `machine cli update`');
+  if (ops === undefined) {
+    return failed('no-ops-section', `${target.name} answered without the state of its restriction store`, `update ${target.name} with \`machine cli update\`, then run the command again`);
+  }
+  if (ops.state === 'ok' || ops.state === 'old-layout') {
+    return { kind: 'not-needed', store: ops.state };
+  }
+  if (ops.state !== 'damaged') {
+    return { kind: 'not-supported', state: ops.state, message: ops.message ?? 'no detail', floor: ops.floor ?? first.highestSeen };
+  }
+  if (ops.reset === undefined) {
+    return failed('no-token', `${target.name} reports its restriction store damaged but issued no reset token (${ops.message ?? 'no detail'})`, 'run the command again (a token is issued at each read of a damaged store); if it persists, update the machine with `machine cli update`');
+  }
 
   // The base: the last verified copy held here, else nothing. A damaged copy is not a base (said), never silently used.
   let copy: PolicyBody | undefined;
@@ -94,10 +108,14 @@ export async function runPolicyResetFlow(configDir: string, i: ResetInput): Prom
   try {
     answer = await i.ask(`Reset the restriction store of "${target.name}": sign policy version ${body.version} (drops its retained restrictions) and send it? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the reset: run \`machine admin policy reset ${target.name}\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the reset was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the reset was not confirmed. Nothing was signed or sent');
+  }
 
   i.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
@@ -119,13 +137,17 @@ export async function runPolicyResetFlow(configDir: string, i: ResetInput): Prom
     install: () => undefined,
   });
   i.say(sent.out);
-  if (sent.err !== '') (i.warn ?? i.say)(sent.err);
+  if (sent.err !== '') {
+    (i.warn ?? i.say)(sent.err);
+  }
   return { kind: 'reset', version: body.version, delivery: sent.delivery, failed: sent.failed, out: sent.out + sent.err };
 }
 
 /** What the person reads for the results that signed nothing. */
 export function resetLines(name: string, r: ResetResult): string[] {
-  if (r.kind === 'not-needed') return [`The restriction store of ${name} is fine (${r.store}): nothing to reset, nothing was signed`];
+  if (r.kind === 'not-needed') {
+    return [`The restriction store of ${name} is fine (${r.store}): nothing to reset, nothing was signed`];
+  }
   if (r.kind === 'not-supported') {
     return [
       `The restriction store of ${name} is ${r.state}: ${r.message}`,
@@ -140,10 +162,16 @@ export async function runPolicyReset(ctx: CommandContext, prompt: Prompt, ask: (
   const { rest, io, configDir, out, emit, args } = ctx;
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const usage = 'usage: machine admin policy reset <machine> (repairs a restriction store that cannot be read: drops what it retained, after a confirmation and the admin passphrase)';
-  if (rest[2] === undefined) return usageFail(ctx, problem('`machine admin policy reset` needs a machine.', 'machine admin policy reset <machine>', usage));
-  if (rest.length > 3) return usageFail(ctx, arityProblem('admin policy reset', rest[2], undefined, rest[3], usage));
+  if (rest[2] === undefined) {
+    return usageFail(ctx, problem('`machine admin policy reset` needs a machine.', 'machine admin policy reset <machine>', usage));
+  }
+  if (rest.length > 3) {
+    return usageFail(ctx, arityProblem('admin policy reset', rest[2], undefined, rest[3], usage));
+  }
   const trusted = resolveTrustedPeer(ctx, rest[2], { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.refresh);
-  if ('exit' in trusted) return trusted.exit;
+  if ('exit' in trusted) {
+    return trusted.exit;
+  }
   const { peer, self } = trusted;
   out.progress(`Asking ${peer.name}...`);
   const r = await runPolicyResetFlow(configDir, {
@@ -157,7 +185,9 @@ export async function runPolicyReset(ctx: CommandContext, prompt: Prompt, ask: (
     warn: io.stderr,
     detail: out.detail,
   });
-  if (r.kind === 'failed') return out.fail(r.cause, r.fix, EXIT.failure);
+  if (r.kind === 'failed') {
+    return out.fail(r.cause, r.fix, EXIT.failure);
+  }
   emit(r, `${resetLines(peer.name, r).map((l) => `${l}\n`).join('')}`);
   return r.kind === 'reset' && r.failed ? EXIT.failure : r.kind === 'not-supported' ? EXIT.failure : EXIT.ok;
 }

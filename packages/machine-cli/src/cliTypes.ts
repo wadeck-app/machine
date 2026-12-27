@@ -87,7 +87,9 @@ export const EXIT = { ok: 0, failure: 1, usage: 2, reference: 3, peer: 255 } as 
  * "Already allowed/blocked" and "not allowed/not blocked" stay 0: the list is as the person wants it (idempotent).
  */
 export function editExit(r: { kind: string; reason?: string; failed?: boolean }): number {
-  if (r.kind === 'signed' || r.kind === 'signed-op') return r.failed === true ? EXIT.failure : EXIT.ok;
+  if (r.kind === 'signed' || r.kind === 'signed-op') {
+    return r.failed === true ? EXIT.failure : EXIT.ok;
+  }
   return r.kind === 'unchanged' && (r.reason === 'bad-index' || r.reason === 'ambiguous') ? EXIT.failure : EXIT.ok;
 }
 
@@ -329,12 +331,18 @@ export type ParsedIndexList = { ok: true; indexes: number[] | undefined } | { ok
  * one. Undefined when the flag is absent; the message (cause only, the caller adds the fix) when an item is not a number or an entry is named twice.
  */
 export function parseIndexList(text: string | undefined): ParsedIndexList {
-  if (text === undefined) return { ok: true, indexes: undefined };
+  if (text === undefined) {
+    return { ok: true, indexes: undefined };
+  }
   const indexes: number[] = [];
   for (const item of text.split(',')) {
     const one = parseIndex(item);
-    if (!one.ok || one.index === undefined) return { ok: false, message: `--index must be entry numbers shown by --list, separated by commas (176,175,31), each from 1 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}, got ${JSON.stringify(text)}` };
-    if (indexes.includes(one.index)) return { ok: false, message: `--index names #${one.index} twice: name each entry once (${JSON.stringify(text)})` };
+    if (!one.ok || one.index === undefined) {
+      return { ok: false, message: `--index must be entry numbers shown by --list, separated by commas (176,175,31), each from 1 to ${POLICY_HARD_MAX_ENTRIES_PER_LIST}, got ${JSON.stringify(text)}` };
+    }
+    if (indexes.includes(one.index)) {
+      return { ok: false, message: `--index names #${one.index} twice: name each entry once (${JSON.stringify(text)})` };
+    }
     indexes.push(one.index);
   }
   return { ok: true, indexes };

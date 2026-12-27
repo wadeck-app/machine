@@ -57,19 +57,37 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
   const [, reference, setId] = rest;
   const here = `${reference ?? '<machine>'} ${setId ?? '<set-id>'}`;
   const bad = (cause: string, fix: string, extra?: string): number => usageFail(ctx, problem(cause, fix, extra === undefined ? DETAIL : `${DETAIL} (${extra})`));
-  if (reference === undefined || setId === undefined) return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, 'a machine and a set id', undefined, DETAIL));
-  if (rest.length > 3) return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, undefined, rest[3] as string, DETAIL));
-  if (!SET_ID.test(setId)) return bad(`"${setId.slice(0, 40)}" is not a set id.`, `machine requests ${reference}`, 'give the first 8 or more characters of the id that `machine requests` prints: 0-9, a-f and -');
+  if (reference === undefined || setId === undefined) {
+    return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, 'a machine and a set id', undefined, DETAIL));
+  }
+  if (rest.length > 3) {
+    return usageFail(ctx, arityProblem('admin allow-set', `${here} --entries <numbers or ids>`, undefined, rest[3] as string, DETAIL));
+  }
+  if (!SET_ID.test(setId)) {
+    return bad(`"${setId.slice(0, 40)}" is not a set id.`, `machine requests ${reference}`, 'give the first 8 or more characters of the id that `machine requests` prints: 0-9, a-f and -');
+  }
   const lifetimeGiven = [args.times, args.for, args.until].some((v) => v !== undefined);
   const chosen = [args.entries !== undefined, args.allEntries === true, args.denySet === true].filter(Boolean).length;
   // `--aliases` alone signs definitions with no entry (an alias is allowable like a command); with --entries or --all-entries it adds to them.
-  if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) return bad('choose what to do with the set: --entries, --all-entries, --aliases or --deny.', `machine admin allow-set ${here} --entries <numbers or ids>`, `--entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries), --deny refuses the whole set; \`machine requests ${reference}\` lists the entries and aliases with their numbers and names`);
-  if (args.denySet === true && args.aliasPicks !== undefined) return bad('--deny signs nothing, so it takes no --aliases.', `machine admin allow-set ${here} --deny`);
+  if (chosen > 1 || (chosen === 0 && args.aliasPicks === undefined)) {
+    return bad('choose what to do with the set: --entries, --all-entries, --aliases or --deny.', `machine admin allow-set ${here} --entries <numbers or ids>`, `--entries <numbers or ids> signs those entries, --all-entries signs every entry that can be signed, --aliases <names> signs proposed command aliases (alone or with the entries), --deny refuses the whole set; \`machine requests ${reference}\` lists the entries and aliases with their numbers and names`);
+  }
+  if (args.denySet === true && args.aliasPicks !== undefined) {
+    return bad('--deny signs nothing, so it takes no --aliases.', `machine admin allow-set ${here} --deny`);
+  }
   const action: Action = args.denySet === true ? { kind: 'deny' } : args.allEntries === true ? { kind: 'all' } : args.entries !== undefined ? { kind: 'entries', text: args.entries } : { kind: 'aliases' };
-  if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) return bad('--deny signs nothing, so it takes no lifetime and no --out.', `machine admin allow-set ${here} --deny`);
-  if (args.reason !== undefined && action.kind !== 'deny') return bad('--reason belongs to --deny.', `machine admin allow-set ${here} --deny --reason "<text>"`, 'the reason is the owner\'s answer to the caller of a denied set');
-  if (args.address !== undefined && !parseAddress(args.address)) return usageFail(ctx, invalidAddressProblem(args.address, `machine admin allow-set ${here}`, args.denySet === true ? '--deny' : '--entries <numbers or ids>'));
-  if (args.out !== undefined && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+  if (action.kind === 'deny' && (lifetimeGiven || args.out !== undefined)) {
+    return bad('--deny signs nothing, so it takes no lifetime and no --out.', `machine admin allow-set ${here} --deny`);
+  }
+  if (args.reason !== undefined && action.kind !== 'deny') {
+    return bad('--reason belongs to --deny.', `machine admin allow-set ${here} --deny --reason "<text>"`, 'the reason is the owner\'s answer to the caller of a denied set');
+  }
+  if (args.address !== undefined && !parseAddress(args.address)) {
+    return usageFail(ctx, invalidAddressProblem(args.address, `machine admin allow-set ${here}`, args.denySet === true ? '--deny' : '--entries <numbers or ids>'));
+  }
+  if (args.out !== undefined && existsSync(args.out) && !args.force) {
+    return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+  }
   const now = epochSeconds;
   const say = args.json ? io.stderr : io.stdout;
 
@@ -87,7 +105,9 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     if (action.kind === 'deny') {
       const sent = toSelf ? await resolveLocal(configDir, { id: setId, deny: true, ...(args.reason !== undefined ? { reason: args.reason } : {}) }) : await resolveSetRemote(configDir, reference, { id: setId, deny: true, ...(args.reason !== undefined ? { reason: args.reason } : {}) }, now(), allowOptions);
       if (!sent.ok) {
-        if (sent.reason === 'bad-resolve' || sent.reason === 'ambiguous') return bad(`${target.name}: ${sent.message.replace(/\.?$/, '.')}`, `machine requests ${target.name}`, 'it lists the sets that wait, with their ids');
+        if (sent.reason === 'bad-resolve' || sent.reason === 'ambiguous') {
+          return bad(`${target.name}: ${sent.message.replace(/\.?$/, '.')}`, `machine requests ${target.name}`, 'it lists the sets that wait, with their ids');
+        }
         return fail(resolveFailure(sent.reason, sent.message, target.name, setId), EXIT.failure);
       }
       emit({ kind: 'denied', machine: target.name, set: sent.ack.id, name: sent.ack.name, state: sent.ack.state, ...(args.reason !== undefined ? { reason: args.reason } : {}) }, `[ok] denied the set "${sent.ack.name}" (${sent.ack.id.slice(0, 8)}) on ${target.name}: its caller reads "denied"${args.reason !== undefined ? ` with your reason (${JSON.stringify(args.reason)})` : ''} and \`machine batch-allow --wait\` exits 5. Nothing was allowed by it\n`);
@@ -109,14 +129,20 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       sets = await localSets(configDir);
     } else {
       const trusted = resolveTrustedPeer(ctx, reference, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.peerOnly);
-      if ('exit' in trusted) return trusted.exit;
+      if ('exit' in trusted) {
+        return trusted.exit;
+      }
       io.stderr(`Reading the sets that wait on ${target.name} (nothing is run or changed): the admin passphrase also signs the policy below.\n`);
       pair = await unlockAdminKeyRetry(configDir, prompt, asLines(io.stderr));
       const asked = await askPeerForRequests(ctx, trusted, pair.privateKeyPkcs8, readMachine(configDir).uuid, 1);
-      if (!asked.ok) return fail(`${target.name}: ${asked.error}`, EXIT.failure);
+      if (!asked.ok) {
+        return fail(`${target.name}: ${asked.error}`, EXIT.failure);
+      }
       // What the peer has just said wins over the record: a machine in mode local refuses the policy, the passphrase of the read above is the only one spent.
       guardAdminTarget({ configDir, target, toSelf, command: 'machine admin allow-set', local: `\`machine policy allow-set ${setId} --entries <numbers> | --all-entries\``, now: now(), warn: io.stderr, fresh: asked.answer.policyMode });
-      if (asked.answer.setsError !== undefined) return fail(`${target.name} cannot read its allow sets: ${asked.answer.setsError}`);
+      if (asked.answer.setsError !== undefined) {
+        return fail(`${target.name} cannot read its allow sets: ${asked.answer.setsError}`);
+      }
       sets = shiftedSets(asked.answer, now());
       // The base of the change is the policy the machine enforces NOW, read with the same unlocked key (it answered the read above, so it is reached); if only that read is impossible
       // (an older build) the person chooses, explicitly, to sign on the last verified copy.
@@ -134,11 +160,15 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // ----- What each entry is, against the policy this machine last signed for the target.
     const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, current, now(), platformOfShell(e.shell), view.aliases));
     const picked = pickSetEntries(action, plan);
-    if (!picked.ok) return bad(`${picked.message}. Nothing was signed.`, `machine admin allow-set ${here} --entries <numbers or ids>`);
+    if (!picked.ok) {
+      return bad(`${picked.message}. Nothing was signed.`, `machine admin allow-set ${here} --entries <numbers or ids>`);
+    }
     // The aliases the owner picks by name: each must be a definition of the set that can be signed (a typo or a conflict refuses the choice).
     const aliasRows = planSetAliases(view.entries, view.aliases, current);
     const aliasPick = args.aliasPicks === undefined ? { ok: true as const, names: [] as string[] } : parseAliasPick(args.aliasPicks, aliasRows);
-    if (!aliasPick.ok) return bad(`${aliasPick.message}. Nothing was signed.`, `machine admin allow-set ${here} --aliases <names>`);
+    if (!aliasPick.ok) {
+      return bad(`${aliasPick.message}. Nothing was signed.`, `machine admin allow-set ${here} --aliases <names>`);
+    }
     const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
     const flags: LifetimeInput = { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) };
     const entries: PolicyEntry[] = [];
@@ -151,13 +181,21 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
     for (const p of chosenPlan) {
       const msys = msysGuard(p.text, { verb: 'allow-set', reference: here, acknowledged: args.allowMsysPaths === true });
-      if (msys.kind === 'refuse') return ctx.out.fail(`entry ${p.index}: ${msys.cause}`, msys.fix, EXIT.usage);
-      if (msys.kind === 'warn') io.stderr(`entry ${p.index}: ${msys.text}`);
+      if (msys.kind === 'refuse') {
+        return ctx.out.fail(`entry ${p.index}: ${msys.cause}`, msys.fix, EXIT.usage);
+      }
+      if (msys.kind === 'warn') {
+        io.stderr(`entry ${p.index}: ${msys.text}`);
+      }
     }
     for (const p of chosenPlan) {
       const life = setEntryLifetime(p, flags);
-      if (!life.ok) return bad(life.message.replace(/\.?$/, '.'), `machine admin allow-set ${here} ${action.kind === 'entries' ? `--entries ${action.text}` : '--all-entries'} --for 1h`);
-      if (life.source === 'hint') fromHint += 1;
+      if (!life.ok) {
+        return bad(life.message.replace(/\.?$/, '.'), `machine admin allow-set ${here} ${action.kind === 'entries' ? `--entries ${action.text}` : '--all-entries'} --for 1h`);
+      }
+      if (life.source === 'hint') {
+        fromHint += 1;
+      }
       const source = view.entries.find((e) => e.index === p.index);
       const built = buildAllowEntry(p.text, p.shell, life.input, now(), source?.stdin, aliases);
       refuseUnsafePathTokens(built, aliases);
@@ -182,14 +220,24 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     for (const e of entries) for (const warning of unsafeTypedWarnings(e, aliases)) say(warning);
     const size = checkPolicySize(body, target.name);
     ctx.out.detail(size.line);
-    if (size.over) throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
-    if (size.warning !== undefined) say(`${size.warning}\n`);
-    if (size.olderBuildsNote !== undefined) say(`${size.olderBuildsNote}\n`);
+    if (size.over) {
+      throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
+    }
+    if (size.warning !== undefined) {
+      say(`${size.warning}\n`);
+    }
+    if (size.olderBuildsNote !== undefined) {
+      say(`${size.olderBuildsNote}\n`);
+    }
     // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
     const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
-    if (needs !== undefined) say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
+    if (needs !== undefined) {
+      say(`[info] ${needs} need a recent build on "${target.name}": if it refuses this policy, run \`machine cli update\` there\n`);
+    }
     for (const n of prepared?.notes ?? []) say(`${n}\n`);
-    if (prepared?.fromNothing !== undefined) say(`${prepared.fromNothing}\n`);
+    if (prepared?.fromNothing !== undefined) {
+      say(`${prepared.fromNothing}\n`);
+    }
     if (edit.peersWithOwnList.includes(view.peer)) {
       say(`[warn] ${view.peerName} has its own list on "${target.name}": the entries signed here do NOT apply to it (they go to the default list). Allow them in its own list with \`machine policy allow --peer\` there\n`);
     } else if (edit.peersWithOwnList.length > 0) {
@@ -204,11 +252,17 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     try {
       answer = await ask(`Allow this on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`no terminal to confirm the policy: run \`machine admin allow-set ${reference} ${setId} ...\` in a terminal window. Nothing was signed`);
     }
-    if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
-    if (pair === undefined) pair = await unlockAdminKeyRetry(configDir, prompt, asLines(say));
+    if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+      throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+    }
+    if (pair === undefined) {
+      pair = await unlockAdminKeyRetry(configDir, prompt, asLines(say));
+    }
     say('Signing...\n');
     const signed = signPolicy(body, pair.privateKeyPkcs8);
 
@@ -229,7 +283,9 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
       install: () => installPolicy(configDir, signed, { now: now() }),
     });
     say(sent.out);
-    if (sent.err !== '') io.stderr(sent.err);
+    if (sent.err !== '') {
+      io.stderr(sent.err);
+    }
     const { delivery, failed } = sent;
     const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
 
@@ -252,7 +308,9 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     emit({ kind: 'signed', uuid: target.uuid, name: target.name, version: body.version, delivery, failed, set: view.id, picked: picked.indices, marked, ...auditWarning, ...(marked ? { declined: left.map((p) => p.index) } : {}) }, '');
     return failed ? EXIT.failure : EXIT.ok;
   } catch (e) {
-    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+    if (e instanceof UnresolvedReferenceError) {
+      return fail(e.message, EXIT.reference);
+    }
     throw e;
   }
 }

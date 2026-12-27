@@ -20,7 +20,9 @@ const unusable = (file: string, why: string): WakeStateError =>
 
 export function readWakeState(configDir: string): WakeState {
   const file = wakeStateFile(configDir);
-  if (!existsSync(file)) return { v: 1, peers: {} };
+  if (!existsSync(file)) {
+    return { v: 1, peers: {} };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -28,11 +30,15 @@ export function readWakeState(configDir: string): WakeState {
     throw unusable(file, 'not valid JSON');
   }
   const o = raw as { v?: unknown; peers?: unknown } | null;
-  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) throw unusable(file, 'unexpected shape');
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) {
+    throw unusable(file, 'unexpected shape');
+  }
   const peers: WakeState['peers'] = {};
   for (const [uuid, value] of Object.entries(o.peers as Record<string, unknown>)) {
     const at = (value as { lastWakeAt?: unknown } | null)?.lastWakeAt;
-    if (!isUuid(uuid) || typeof at !== 'number' || !Number.isFinite(at)) throw unusable(file, `the entry of ${uuid} needs a numeric lastWakeAt`);
+    if (!isUuid(uuid) || typeof at !== 'number' || !Number.isFinite(at)) {
+      throw unusable(file, `the entry of ${uuid} needs a numeric lastWakeAt`);
+    }
     peers[uuid.toLowerCase()] = { lastWakeAt: at };
   }
   return { v: 1, peers };

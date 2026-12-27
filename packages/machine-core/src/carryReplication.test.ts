@@ -22,7 +22,9 @@ class PlannerReplica extends IdSetReplica {
   diff(theirs: Summary): Outgoing {
     const base = super.diff(theirs);
     const p = theirs.payload as IdSetPayload | undefined;
-    if (p === undefined) return base;
+    if (p === undefined) {
+      return base;
+    }
     const local = [...this.store.values()];
     // A tombstone of strategy A is keyed by id only: it covers the local document of that id, whoever the addressee is.
     const peerAcked = local.filter((d) => p.tomb.includes(d.id)).map((d) => ({ to: d.to, id: d.id }));
@@ -101,7 +103,9 @@ describe('planner equals strategy A', () => {
       const cfg = { machines: tl.machines, trust: 'none' as const, initial: tl.initial, aliasTie: 'rank' as const };
       const a = simulate({ ...cfg, strategy: STRATEGIES['id-set']! }, tl.conn, tl.msgs);
       const b = simulate({ ...cfg, strategy: (d: StrategyDeps) => new Mute(d) }, tl.conn, tl.msgs);
-      if (JSON.stringify(view(a)) !== JSON.stringify(view(b))) differing++;
+      if (JSON.stringify(view(a)) !== JSON.stringify(view(b))) {
+        differing++;
+      }
     }
     expect(differing).toBeGreaterThan(10);
   });

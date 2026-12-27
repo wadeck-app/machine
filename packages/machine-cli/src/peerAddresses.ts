@@ -47,8 +47,12 @@ export class AllAddressesFailedError extends PeerAddressError {
 
 /** The cause and the fix of a connection failure of `machine run`, or undefined for any other error (it keeps its own message). */
 export function connectFailureAdvice(e: unknown): { cause: string; fix: string } | undefined {
-  if (e instanceof AllAddressesFailedError) return e.advice;
-  if (e instanceof ConnectError) return { cause: e.message, fix: 'check that the peer is on, on this network, and that the address is right' };
+  if (e instanceof AllAddressesFailedError) {
+    return e.advice;
+  }
+  if (e instanceof ConnectError) {
+    return { cause: e.message, fix: 'check that the peer is on, on this network, and that the address is right' };
+  }
   return undefined;
 }
 
@@ -59,7 +63,9 @@ const corrupt = (file: string, why: string): PeerAddressError =>
 
 export function readPeerRecords(configDir: string): Record<string, RememberedRecord> {
   const file = peerRecordsFile(configDir);
-  if (!existsSync(file)) return {};
+  if (!existsSync(file)) {
+    return {};
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -67,7 +73,9 @@ export function readPeerRecords(configDir: string): Record<string, RememberedRec
     throw corrupt(file, 'not valid JSON');
   }
   const o = raw as { v?: unknown; peers?: unknown } | null;
-  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) throw corrupt(file, 'unexpected shape');
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) {
+    throw corrupt(file, 'unexpected shape');
+  }
   const out: Record<string, RememberedRecord> = {};
   for (const [uuid, value] of Object.entries(o.peers as Record<string, unknown>)) {
     const r = value as Partial<RememberedRecord> | null;
@@ -90,17 +98,23 @@ function writeAll(configDir: string, all: Record<string, RememberedRecord>): voi
  * kept, and a record never replaces one with a higher or equal seq (nothing moves backwards).
  */
 export function commitRecords(configDir: string, entries: Record<string, RememberedRecord>): void {
-  if (Object.keys(entries).length === 0) return;
+  if (Object.keys(entries).length === 0) {
+    return;
+  }
   withFileLock(peerRecordsFile(configDir), () => {
     const all = readPeerRecords(configDir);
     let changed = false;
     for (const [uuid, entry] of Object.entries(entries)) {
       const known = all[uuid];
-      if (known !== undefined && known.seq >= entry.seq) continue;
+      if (known !== undefined && known.seq >= entry.seq) {
+        continue;
+      }
       all[uuid] = entry;
       changed = true;
     }
-    if (changed) writeAll(configDir, all);
+    if (changed) {
+      writeAll(configDir, all);
+    }
   });
 }
 
@@ -108,7 +122,9 @@ export function commitRecords(configDir: string, entries: Record<string, Remembe
 export function forgetPeerRecord(configDir: string, uuid: string): boolean {
   return withFileLock(peerRecordsFile(configDir), () => {
     const all = readPeerRecords(configDir);
-    if (!(uuid in all)) return false;
+    if (!(uuid in all)) {
+      return false;
+    }
     delete all[uuid];
     writeAll(configDir, all);
     return true;
@@ -133,13 +149,18 @@ type Verified = { ok: true; addresses: AddressEntry[]; refused: string[]; seq: n
 
 /** Splits the addresses of a record into the ones this machine may connect to and the refused ones with the reason (loopback, unspecified, link-local). */
 function usable(addresses: AddressEntry[], options: UseOptions): { addresses: AddressEntry[]; refused: string[] } {
-  if (options.allowLocal === true) return { addresses, refused: [] };
+  if (options.allowLocal === true) {
+    return { addresses, refused: [] };
+  }
   const kept: AddressEntry[] = [];
   const refused: string[] = [];
   for (const address of addresses) {
     const problem = destinationProblem(address.host);
-    if (problem === undefined) kept.push(address);
-    else refused.push(`${describeAddress(address)} refused: ${problem}`);
+    if (problem === undefined) {
+      kept.push(address);
+    } else {
+      refused.push(`${describeAddress(address)} refused: ${problem}`);
+    }
   }
   return { addresses: kept, refused };
 }
@@ -147,7 +168,9 @@ function usable(addresses: AddressEntry[], options: UseOptions): { addresses: Ad
 /** Verifies one record of the relay against the registration of the peer. The caller remembers an accepted one (`commitRecords`). */
 function accept(configDir: string, peer: PeerRef, record: unknown, now: number, known: RememberedRecord | undefined, options: UseOptions): Verified {
   const checked = verifyAddressRecord(record, { uuid: peer.uuid, identityPublicKey: peer.identityPublicKey }, now, lastSeenOf(known));
-  if (!checked.ok) return { ok: false, reason: checked.reason, message: checked.message };
+  if (!checked.ok) {
+    return { ok: false, reason: checked.reason, message: checked.message };
+  }
   const entry: RememberedRecord = { seq: checked.body.seq, signature: checked.signature, addresses: checked.body.addresses, issuedAt: checked.body.issuedAt, seenAt: now };
   return { ok: true, ...usable(checked.body.addresses, options), seq: checked.body.seq, issuedAt: checked.body.issuedAt, entry };
 }
@@ -178,7 +201,9 @@ export async function resolvePeerAddresses(configDir: string, peer: PeerRef, cli
   try {
     entry = await client.getMachine(peer.uuid);
   } catch (e) {
-    if (e instanceof RelayError) throw new RelayUnavailableError(`cannot get the address of "${peer.name}" from the relay: ${e.message}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
+    if (e instanceof RelayError) {
+      throw new RelayUnavailableError(`cannot get the address of "${peer.name}" from the relay: ${e.message}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
+    }
     throw e;
   }
   if (entry === undefined) {
@@ -187,7 +212,9 @@ export async function resolvePeerAddresses(configDir: string, peer: PeerRef, cli
     );
   }
   const verified = accept(configDir, peer, entry.record, now, known, options);
-  if (!verified.ok) throw new PeerAddressError(refusalMessage(peer, verified.reason, verified.message));
+  if (!verified.ok) {
+    throw new PeerAddressError(refusalMessage(peer, verified.reason, verified.message));
+  }
   commitRecords(configDir, { [peer.uuid]: verified.entry });
   if (verified.addresses.length === 0) {
     throw new PeerAddressError(`the record of "${peer.name}" is valid but all ${verified.refused.length} addresses it publishes are refused: ${verified.refused.join('; ')}. A peer is never reached through a local or metadata address; ${BYPASS}`);
@@ -232,9 +259,13 @@ export async function lookupPeerPresence(configDir: string, peers: PeerRef[], cl
     const known = remembered[peer.uuid];
     const lastKnown = (problem: string): PeerPresence => (known === undefined ? { uuid: peer.uuid, name: peer.name, addresses: [], source: 'none', problem } : { uuid: peer.uuid, name: peer.name, addresses: known.addresses, source: 'last-known', seq: known.seq, problem });
     const entry = byUuid.get(peer.uuid);
-    if (entry === undefined) return lastKnown(`${NO_RECORD_PROBLEM}: the relay lists a machine only once its daemon has published its address. ${startDaemonHint(peer.name)}, wait about a minute, then run \`machine list\` again here`);
+    if (entry === undefined) {
+      return lastKnown(`${NO_RECORD_PROBLEM}: the relay lists a machine only once its daemon has published its address. ${startDaemonHint(peer.name)}, wait about a minute, then run \`machine list\` again here`);
+    }
     const verified = accept(configDir, peer, entry.record, now, known, options);
-    if (!verified.ok) return lastKnown(`address record refused: ${verified.message}`);
+    if (!verified.ok) {
+      return lastKnown(`address record refused: ${verified.message}`);
+    }
     toCommit[peer.uuid] = verified.entry;
     return {
       uuid: peer.uuid,
@@ -280,10 +311,18 @@ export async function connectFirst<T>(
 
 /** The short reason of one failed attempt: its kind in two words, else the first words of its own message. */
 function shortReason(attempt: { reason: string; kind: ConnectFailureKind }): string {
-  if (attempt.kind === 'timeout' || /^no answer from /.test(attempt.reason)) return 'no answer';
-  if (attempt.kind === 'refused') return 'refused';
-  if (attempt.kind === 'unreachable') return 'unreachable';
-  if (attempt.kind === 'unresolved') return 'name not found';
+  if (attempt.kind === 'timeout' || /^no answer from /.test(attempt.reason)) {
+    return 'no answer';
+  }
+  if (attempt.kind === 'refused') {
+    return 'refused';
+  }
+  if (attempt.kind === 'unreachable') {
+    return 'unreachable';
+  }
+  if (attempt.kind === 'unresolved') {
+    return 'name not found';
+  }
   return attempt.reason;
 }
 
@@ -307,7 +346,11 @@ function concisedFailure(attempts: Array<{ address: AddressEntry; reason: string
 
 /** The typed failure kinds of whatever a connection attempt threw: one per address for a total failure, one for a single failure, `unknown` for anything else (which never wakes). */
 export function kindsOfConnectFailure(error: unknown): ConnectFailureKind[] {
-  if (error instanceof AllAddressesFailedError) return error.attempts.map((a) => a.kind);
-  if (error instanceof ConnectError) return [error.kind];
+  if (error instanceof AllAddressesFailedError) {
+    return error.attempts.map((a) => a.kind);
+  }
+  if (error instanceof ConnectError) {
+    return [error.kind];
+  }
   return ['unknown'];
 }

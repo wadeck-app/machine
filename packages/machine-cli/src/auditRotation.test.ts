@@ -30,7 +30,9 @@ function allTicks(file: string): number[] {
   const read = (p: string): void => {
     for (const l of lines(p)) {
       const e = (JSON.parse(l) as { entry: { event: string; n?: number } }).entry;
-      if (e.event === 'tick') out.push(e.n as number);
+      if (e.event === 'tick') {
+        out.push(e.n as number);
+      }
     }
   };
   for (const a of listArchives(layout).archives) read(a.path);
@@ -81,7 +83,9 @@ describe('crash at each step of a rotation', () => {
   for (let step = 1; step <= 6; step++) {
     it(`a crash before step ${step} leaves a log that reopens, verifies, and has no entry lost or duplicated`, () => {
       const file = join(dir, 'audit.log');
-      const log = new FileAuditLog(file, { ...SMALL, rotationStepHook: (n) => { if (n === step) throw new Error('simulated crash'); } });
+      const log = new FileAuditLog(file, { ...SMALL, rotationStepHook: (n) => { if (n === step) {
+        throw new Error('simulated crash');
+      } } });
       let crashed = 0;
       for (let i = 0; i < 80 && crashed === 0; i++) {
         try {
@@ -176,7 +180,9 @@ describe('migration of an oversized single log', () => {
   it('a crash after the pieces are renamed and before the active file is replaced is completed at the next open', () => {
     const file = join(dir, 'audit.log');
     bigLog(file, 120);
-    expect(() => new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, migrationStepHook: (n) => { if (n === 5) throw new Error('simulated crash'); } })).toThrow(/simulated crash/);
+    expect(() => new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, migrationStepHook: (n) => { if (n === 5) {
+      throw new Error('simulated crash');
+    } } })).toThrow(/simulated crash/);
     const log = new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, onNotice: () => undefined });
     log.write({ event: 'after' });
     expect(allTicks(file)).toEqual(range(0, 120));
@@ -186,7 +192,9 @@ describe('migration of an oversized single log', () => {
   it('a crash before anything is renamed leaves the original whole', () => {
     const file = join(dir, 'audit.log');
     const original = bigLog(file, 120);
-    expect(() => new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, migrationStepHook: (n) => { if (n === 4) throw new Error('simulated crash'); } })).toThrow(/simulated crash/);
+    expect(() => new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, migrationStepHook: (n) => { if (n === 4) {
+      throw new Error('simulated crash');
+    } } })).toThrow(/simulated crash/);
     expect(readFileSync(file, 'utf8')).toBe(original);
     const log = new FileAuditLog(file, { segmentMaxBytes: 6000, keepTailLines: 5, onNotice: () => undefined });
     expect(allTicks(file)).toEqual(range(0, 120));

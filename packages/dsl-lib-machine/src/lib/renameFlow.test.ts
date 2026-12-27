@@ -78,16 +78,24 @@ function stubApi(answers: { post?: unknown | Error; get?: Record<string, unknown
     async get(path: string) {
       sent.push({ method: 'GET', path });
       const answer = answers.get?.[path] ?? (path === '/admin-key' ? { ok: true, file: keyFile } : undefined);
-      if (answer instanceof Error) throw answer;
-      if (answer === undefined) throw new Error(`no stub for GET ${path}`);
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      if (answer === undefined) {
+        throw new Error(`no stub for GET ${path}`);
+      }
       return answer;
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       const answer = answers.post ?? answerOf();
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       return answer;
     },
   };
@@ -287,7 +295,9 @@ describe('with the signer extension (signOnlyWithExtension ON)', () => {
     let asked = 0;
     const originalSend = fake.send.bind(fake);
     fake.send = (message, options) => {
-      if ((message as { type: string }).type === 'distribute' && ++asked === 1) fake.behavior.popup = 'refuse';
+      if ((message as { type: string }).type === 'distribute' && ++asked === 1) {
+        fake.behavior.popup = 'refuse';
+      }
       return originalSend(message, options);
     };
     await expect(signAndRename(api, context(), 'box', null, NOW)).rejects.toThrow(/Nothing was signed/);

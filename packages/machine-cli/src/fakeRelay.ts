@@ -151,7 +151,9 @@ function decoyCode(not: string): string {
   for (;;) {
     const raw = Array.from(randomBytes(8), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
     const code = `${raw.slice(0, 4)}-${raw.slice(4)}`;
-    if (code !== not) return code;
+    if (code !== not) {
+      return code;
+    }
   }
 }
 function shuffle<T>(items: T[]): T[] {
@@ -201,7 +203,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
   const machineAdminTokens: string[] = [];
   const pendingDevice = (request?: string): FakeDeviceLogin => {
     const entry = [...deviceLogins.values()].find((d) => d.status === 'pending' && (request === undefined || d.label === request));
-    if (!entry) throw new Error(`fake relay: no pending device login${request !== undefined ? ` with the label "${request}"` : ''}`);
+    if (!entry) {
+      throw new Error(`fake relay: no pending device login${request !== undefined ? ` with the label "${request}"` : ''}`);
+    }
     return entry;
   };
 
@@ -211,8 +215,12 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
   const overLimit = (id: string): { limit: number; message: string } | undefined => {
     const entry = candidacies.get(id);
     const poster = postedBy.get(id);
-    if (entry === undefined || typeof entry.uuid !== 'string' || poster === undefined) return undefined;
-    if (owners.get(entry.uuid) === poster) return undefined;
+    if (entry === undefined || typeof entry.uuid !== 'string' || poster === undefined) {
+      return undefined;
+    }
+    if (owners.get(entry.uuid) === poster) {
+      return undefined;
+    }
     if (owners.size >= maxMachinesOnRelay) {
       return { limit: maxMachinesOnRelay, message: `The relay holds ${maxMachinesOnRelay} machines already: no new machine can be approved until some are removed (DELETE /api/machines/<uuid>) or the operator raises the limit.` };
     }
@@ -225,7 +233,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
   const bindAtApproval = (id: string) => {
     const entry = candidacies.get(id);
     const poster = postedBy.get(id);
-    if (entry !== undefined && typeof entry.uuid === 'string' && poster !== undefined) owners.set(entry.uuid, poster);
+    if (entry !== undefined && typeof entry.uuid === 'string' && poster !== undefined) {
+      owners.set(entry.uuid, poster);
+    }
   };
   const presence = (uuid: string) => {
     const seen = lastSeen.get(uuid);
@@ -260,7 +270,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     }
 
     // Public, like the real relay: version and uptime.
-    if (method === 'GET' && path === '/api/version') return send(res, 200, { success: true, version: '2099.01.01-1', serverStartedAt: new Date(Date.now() - 3_600_000).toISOString(), uptimeSeconds: 3600, instanceNonce: 'fake' });
+    if (method === 'GET' && path === '/api/version') {
+      return send(res, 200, { success: true, version: '2099.01.01-1', serverStartedAt: new Date(Date.now() - 3_600_000).toISOString(), uptimeSeconds: 3600, instanceNonce: 'fake' });
+    }
 
     if (method === 'POST' && path === '/api/pairings/claim') {
       const given = String((body as { code?: unknown } | undefined)?.code ?? '').replace(/[\s-]/g, '');
@@ -274,7 +286,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
         machineTokens.set(extra.token, extra.label);
         return send(res, 200, { success: true, serverTime: 1, token: extra.token, label: extra.label, scopes });
       }
-      if (codeUsed || given !== code) return send(res, 401, { success: false, error: 'Invalid or expired code.', serverTime: 1 });
+      if (codeUsed || given !== code) {
+        return send(res, 401, { success: false, error: 'Invalid or expired code.', serverTime: 1 });
+      }
       codeUsed = true;
       return send(res, 200, { success: true, serverTime: 1, token, label: options.label ?? 'machine-pairing', scopes });
     }
@@ -284,11 +298,19 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       const label = (body as { label?: unknown } | undefined)?.label;
       const asked = (body as { access?: unknown } | undefined)?.access;
       // The real relay accepts `label` and `access` ("machine", "machine-admin" or "full") only; an older one knows `label` only.
-      if (Object.keys(body ?? {}).some((k) => k !== 'label' && !(k === 'access' && fullLogin !== 'rejects'))) return err(res, 400, 'invalid_body', 'unexpected field');
-      if (asked !== undefined && asked !== 'machine' && asked !== 'full' && asked !== 'machine-admin') return err(res, 400, 'invalid_body', 'access must be "machine" (default), "machine-admin" or "full"');
+      if (Object.keys(body ?? {}).some((k) => k !== 'label' && !(k === 'access' && fullLogin !== 'rejects'))) {
+        return err(res, 400, 'invalid_body', 'unexpected field');
+      }
+      if (asked !== undefined && asked !== 'machine' && asked !== 'full' && asked !== 'machine-admin') {
+        return err(res, 400, 'invalid_body', 'access must be "machine" (default), "machine-admin" or "full"');
+      }
       // A relay older than the machine-admin scope knows "machine" and "full" only.
-      if (asked === 'machine-admin' && machineAdminLogin === 'rejects') return err(res, 400, 'invalid_body', 'access must be "machine" (default) or "full"');
-      if (typeof label !== 'string' || !/^[A-Za-z0-9 _.-]{1,64}$/.test(label)) return err(res, 400, 'invalid_body', 'label: 1-64 characters, letters, digits, space, _ . -');
+      if (asked === 'machine-admin' && machineAdminLogin === 'rejects') {
+        return err(res, 400, 'invalid_body', 'access must be "machine" (default) or "full"');
+      }
+      if (typeof label !== 'string' || !/^[A-Za-z0-9 _.-]{1,64}$/.test(label)) {
+        return err(res, 400, 'invalid_body', 'label: 1-64 characters, letters, digits, space, _ . -');
+      }
       const deviceCode = randomBytes(32).toString('base64url');
       // "ignores": the field is dropped, a machine login starts and the answer carries no access.
       const dropped = (asked === 'full' && fullLogin === 'ignores') || (asked === 'machine-admin' && machineAdminLogin === 'ignores');
@@ -302,21 +324,35 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     // The console list (full-access token only): the choices of every pending request.
     if (method === 'GET' && path === '/api/device-login') {
       const bearerToken = (authorization ?? '').replace(/^Bearer /, '');
-      if (bearerToken !== adminToken && !machineTokens.has(bearerToken)) return err(res, 401, 'unauthorized', 'invalid token');
-      if (bearerToken !== adminToken || adminScopes !== null) return err(res, 403, 'full_access_required', 'Listing login requests is for full-access tokens (the console).');
+      if (bearerToken !== adminToken && !machineTokens.has(bearerToken)) {
+        return err(res, 401, 'unauthorized', 'invalid token');
+      }
+      if (bearerToken !== adminToken || adminScopes !== null) {
+        return err(res, 403, 'full_access_required', 'Listing login requests is for full-access tokens (the console).');
+      }
       return send(res, 200, { success: true, requests: [...deviceLogins.values()].filter((d) => d.status === 'pending').map((d) => ({ label: d.label, access: d.access, choices: d.choices })) });
     }
     if (method === 'POST' && path === '/api/device-login/poll') {
       const entry = deviceLogins.get(String((body as { deviceCode?: unknown } | undefined)?.deviceCode ?? ''));
       // Unknown, spent or expired: the same answer.
-      if (!entry || entry.status === 'expired') return send(res, 200, { success: true, serverTime: 1, status: 'expired' });
-      if (entry.status === 'denied' && options.deniedPoll === 'conflict') return err(res, 409, 'request_denied', 'The request was denied: a code the machine does not show was picked, or it was denied in the console.');
-      if (entry.status === 'pending' || entry.status === 'denied') return send(res, 200, { success: true, serverTime: 1, status: entry.status });
+      if (!entry || entry.status === 'expired') {
+        return send(res, 200, { success: true, serverTime: 1, status: 'expired' });
+      }
+      if (entry.status === 'denied' && options.deniedPoll === 'conflict') {
+        return err(res, 409, 'request_denied', 'The request was denied: a code the machine does not show was picked, or it was denied in the console.');
+      }
+      if (entry.status === 'pending' || entry.status === 'denied') {
+        return send(res, 200, { success: true, serverTime: 1, status: entry.status });
+      }
       // Approved: delivered once, the next poll says expired.
       entry.status = 'expired';
       const delivered = entry.deliveredLabel ?? entry.label;
-      if (entry.access === 'full' && fullLogin !== 'delivers-machine') return send(res, 200, { success: true, serverTime: 1, status: 'approved', token: adminToken, label: delivered, access: 'full', scopes: null });
-      if (entry.access === 'machine-admin' && machineAdminLogin === 'delivers-full') return send(res, 200, { success: true, serverTime: 1, status: 'approved', token: adminToken, label: delivered, access: 'full', scopes: null });
+      if (entry.access === 'full' && fullLogin !== 'delivers-machine') {
+        return send(res, 200, { success: true, serverTime: 1, status: 'approved', token: adminToken, label: delivered, access: 'full', scopes: null });
+      }
+      if (entry.access === 'machine-admin' && machineAdminLogin === 'delivers-full') {
+        return send(res, 200, { success: true, serverTime: 1, status: 'approved', token: adminToken, label: delivered, access: 'full', scopes: null });
+      }
       if (entry.access === 'machine-admin' && machineAdminLogin !== 'delivers-machine') {
         // One token per login, with the scope machine-admin only: it works as a machine token AND for the admin calls.
         const issued = `madm_${randomBytes(12).toString('hex')}`;
@@ -330,7 +366,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     const isAdminToken = authorization === `Bearer ${adminToken}`;
     const presented = (authorization ?? '').replace(/^Bearer /, '');
     if (path.startsWith('/api/machines') || path === '/api/tokens' || path === '/api/whoami') {
-      if (!machineTokens.has(presented) && !isAdminToken) return err(res, 401, 'unauthorized', 'invalid token');
+      if (!machineTokens.has(presented) && !isAdminToken) {
+        return err(res, 401, 'unauthorized', 'invalid token');
+      }
     }
     // What the token may do: full (scopes null: everything), machine-admin (the machine calls plus the admin calls of the machine network, nothing on
     // tokens, and never another machine's record or heartbeat) or machine.
@@ -339,15 +377,23 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     // The admin calls (list and decide candidacies, write an inbox document, delete a machine, read any inbox): full access or machine-admin.
     const admin = kind !== 'machine';
     const fullAdmin = kind === 'full';
-    if (path === '/api/whoami' && method === 'GET') return send(res, 200, { success: true, scopes: scopesOf });
+    if (path === '/api/whoami' && method === 'GET') {
+      return send(res, 200, { success: true, scopes: scopesOf });
+    }
     if (path === '/api/tokens') {
-      if (!fullAdmin) return err(res, 403, 'full_access_required', 'Token management is for full-access tokens: a machine or machine-admin token cannot list, create or revoke tokens.');
+      if (!fullAdmin) {
+        return err(res, 403, 'full_access_required', 'Token management is for full-access tokens: a machine or machine-admin token cannot list, create or revoke tokens.');
+      }
       return send(res, 200, { success: true, tokens: [] });
     }
-    if (!path.startsWith('/api/machines')) return err(res, 404, 'not_found', 'no such route');
+    if (!path.startsWith('/api/machines')) {
+      return err(res, 404, 'not_found', 'no such route');
+    }
     // A uuid that was never bound by an approval: a machine token cannot use it at all (`privileged`: the token that may skip the binding).
     const notRegistered = (uuid: string, privileged: boolean = admin): boolean => {
-      if (privileged || owners.get(uuid) !== undefined) return false;
+      if (privileged || owners.get(uuid) !== undefined) {
+        return false;
+      }
       // The relay's own text (relay-api.md, deployed details).
       err(res, 403, 'not_registered', 'This machine is not registered on the relay: approve this machine first (the admin approves its candidacy, `machine admin approve`), then retry.');
       return true;
@@ -367,7 +413,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       }
       // The uuid of an identity key never changes: while a candidacy of this key is pending, another uuid is refused.
       const sameKey = [...candidacies.values()].find((c) => c.status === 'pending' && c.identityPublicKey === (body as { identityPublicKey?: unknown }).identityPublicKey && c.uuid !== given);
-      if (sameKey !== undefined) return err(res, 409, 'candidacy_uuid_changed', 'this identity key already has a candidacy with another uuid: it must expire or be rejected first');
+      if (sameKey !== undefined) {
+        return err(res, 409, 'candidacy_uuid_changed', 'this identity key already has a candidacy with another uuid: it must expire or be rejected first');
+      }
       const id = randomBytes(16).toString('base64url');
       const createdAt = Math.floor(Date.now() / 1000);
       postedBy.set(id, presented);
@@ -375,7 +423,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       return send(res, 201, { success: true, id, createdAt: iso(createdAt), expiresAt: iso(createdAt + 900) });
     }
     if (method === 'GET' && path === '/api/machines/candidacies') {
-      if (!admin) return gateDenied(res, method, path);
+      if (!admin) {
+        return gateDenied(res, method, path);
+      }
       return send(res, 200, {
         success: true,
         candidacies: [...candidacies.entries()]
@@ -396,20 +446,34 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     const cand = /^\/api\/machines\/candidacies\/([^/]+)(\/decision)?$/.exec(path);
     if (cand) {
       // The scope gate comes first, as on the real relay (a machine token learns nothing about candidacies that are not its own).
-      if (method === 'PUT' && cand[2] && !admin) return gateDenied(res, method, path);
+      if (method === 'PUT' && cand[2] && !admin) {
+        return gateDenied(res, method, path);
+      }
       const entry = candidacies.get(decodeURIComponent(cand[1] as string));
-      if (!entry) return err(res, 404, 'not_found', 'no such candidacy');
+      if (!entry) {
+        return err(res, 404, 'not_found', 'no such candidacy');
+      }
       // A candidacy is read by the token that posted it, or by the admin; anyone else gets the same 404 as for an unknown one.
       const poster = postedBy.get(decodeURIComponent(cand[1] as string));
-      if (method === 'GET' && !cand[2] && !admin && poster !== undefined && poster !== presented) return err(res, 404, 'not_found', 'no such candidacy');
-      if (method === 'GET' && !cand[2]) return send(res, 200, entry.status === 'approved' ? { status: 'approved', approval: entry.approval } : { status: entry.status });
+      if (method === 'GET' && !cand[2] && !admin && poster !== undefined && poster !== presented) {
+        return err(res, 404, 'not_found', 'no such candidacy');
+      }
+      if (method === 'GET' && !cand[2]) {
+        return send(res, 200, entry.status === 'approved' ? { status: 'approved', approval: entry.approval } : { status: entry.status });
+      }
       if (method === 'PUT' && cand[2]) {
-        if (!admin) return gateDenied(res, method, path);
-        if (entry.status !== 'pending') return err(res, 409, 'not_pending', 'already decided');
+        if (!admin) {
+          return gateDenied(res, method, path);
+        }
+        if (entry.status !== 'pending') {
+          return err(res, 409, 'not_pending', 'already decided');
+        }
         const b = body as { decision?: string; approval?: unknown };
         // The binding is saved in one step with the decision: over the limit, the candidacy stays pending.
         const refusal = b.decision === 'approve' ? overLimit(decodeURIComponent(cand[1] as string)) : undefined;
-        if (refusal !== undefined) return err(res, 429, 'too_many_machines', refusal.message, { limit: refusal.limit });
+        if (refusal !== undefined) {
+          return err(res, 429, 'too_many_machines', refusal.message, { limit: refusal.limit });
+        }
         entry.status = b.decision === 'approve' ? 'approved' : 'rejected';
         if (b.decision === 'approve') {
           entry.approval = b.approval;
@@ -426,40 +490,68 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     if (inboxRoute) {
       const uuid = inboxRoute[1] as string;
       const id = inboxRoute[2] === undefined ? undefined : decodeURIComponent(inboxRoute[2]);
-      if (uuid !== uuid.toLowerCase()) return send(res, 403, { success: false, error: 'forbidden', serverTime: 1 });
+      if (uuid !== uuid.toLowerCase()) {
+        return send(res, 403, { success: false, error: 'forbidden', serverTime: 1 });
+      }
       if (method === 'PUT' && id !== undefined) {
-        if (!admin) return gateDenied(res, method, path);
-        if (!ID_PATTERN.test(id)) return err(res, 400, 'invalid_id', 'id must be 22 characters of base64url');
-        if (inboxKind !== undefined && !INBOX_KIND_PATTERN.test(inboxKind)) return err(res, 400, 'invalid_header', 'X-Inbox-Kind must be 1-32 characters: letters, digits, spaces and "_ . -", or leave the header out.');
+        if (!admin) {
+          return gateDenied(res, method, path);
+        }
+        if (!ID_PATTERN.test(id)) {
+          return err(res, 400, 'invalid_id', 'id must be 22 characters of base64url');
+        }
+        if (inboxKind !== undefined && !INBOX_KIND_PATTERN.test(inboxKind)) {
+          return err(res, 400, 'invalid_header', 'X-Inbox-Kind must be 1-32 characters: letters, digits, spaces and "_ . -", or leave the header out.');
+        }
         const document = body as { body?: { to?: unknown; id?: unknown } } | undefined;
-        if (document?.body?.to !== uuid || document?.body?.id !== id) return err(res, 400, 'invalid_body', 'body.to and body.id must equal the path');
-        if (Buffer.byteLength(raw) > 96 * 1024) return err(res, 413, 'body_too_large', 'a request is at most 96 KiB');
-        if (Buffer.byteLength(raw) > 64 * 1024) return err(res, 400, 'invalid_body', 'a document is at most 64 KiB');
+        if (document?.body?.to !== uuid || document?.body?.id !== id) {
+          return err(res, 400, 'invalid_body', 'body.to and body.id must equal the path');
+        }
+        if (Buffer.byteLength(raw) > 96 * 1024) {
+          return err(res, 413, 'body_too_large', 'a request is at most 96 KiB');
+        }
+        if (Buffer.byteLength(raw) > 64 * 1024) {
+          return err(res, 400, 'invalid_body', 'a document is at most 64 KiB');
+        }
         const box = inboxes.get(uuid) ?? new Map();
         const known = box.get(id);
-        if (known !== undefined) return known.text === raw ? send(res, 204) : err(res, 409, 'id_conflict', 'another document is stored under this id');
-        if (box.size >= perInbox) return err(res, 429, 'too_many_documents', `the inbox of ${uuid} is full: that machine is not draining it`);
-        if (inboxBytes() + raw.length > globalBytes) return err(res, 429, 'relay_inbox_full', 'the relay inboxes are full');
+        if (known !== undefined) {
+          return known.text === raw ? send(res, 204) : err(res, 409, 'id_conflict', 'another document is stored under this id');
+        }
+        if (box.size >= perInbox) {
+          return err(res, 429, 'too_many_documents', `the inbox of ${uuid} is full: that machine is not draining it`);
+        }
+        if (inboxBytes() + raw.length > globalBytes) {
+          return err(res, 429, 'relay_inbox_full', 'the relay inboxes are full');
+        }
         box.set(id, { id, document: body, storedAt: Math.floor(Date.now() / 1000), text: raw });
         inboxes.set(uuid, box);
         return send(res, 204);
       }
       // Reading and deleting: the token that owns the uuid, or a full-access token. No oracle on unknown uuids: 403 for everyone else.
-      if (notRegistered(uuid)) return;
+      if (notRegistered(uuid)) {
+        return;
+      }
       const mayRead = admin || (owners.get(uuid) !== undefined && owners.get(uuid) === bearer);
-      if (!mayRead) return err(res, 403, 'not_owner', 'this token does not own that inbox');
+      if (!mayRead) {
+        return err(res, 403, 'not_owner', 'this token does not own that inbox');
+      }
       if (method === 'GET' && id === undefined) {
         const all = [...(inboxes.get(uuid)?.values() ?? [])];
         const after = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('after');
         const cursorAt = after === null ? -1 : all.findIndex((d) => d.id === after);
-        if (after !== null && cursorAt === -1) return err(res, 400, 'invalid_cursor', 'unknown cursor');
+        if (after !== null && cursorAt === -1) {
+          return err(res, 400, 'invalid_cursor', 'unknown cursor');
+        }
         const start = cursorAt + 1;
         const page = all.slice(start, start + pageSize);
         const more = start + pageSize < all.length;
         return send(res, 200, { success: true, documents: page.map(({ id: docId, document, storedAt }) => ({ id: docId, document, storedAt: iso(storedAt) })), more, next: more ? (page.at(-1) as FakeInboxDocument).id : null });
       }
       if (method === 'DELETE' && id !== undefined) {
-        if (inboxOutcome !== undefined && !INBOX_OUTCOMES.includes(inboxOutcome)) return err(res, 400, 'invalid_header', `X-Inbox-Outcome must be one of: ${INBOX_OUTCOMES.join(', ')}, or leave the header out.`);
+        if (inboxOutcome !== undefined && !INBOX_OUTCOMES.includes(inboxOutcome)) {
+          return err(res, 400, 'invalid_header', `X-Inbox-Outcome must be one of: ${INBOX_OUTCOMES.join(', ')}, or leave the header out.`);
+        }
         inboxes.get(uuid)?.delete(id);
         return send(res, 204);
       }
@@ -467,9 +559,13 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     const machine = /^\/api\/machines\/([^/]+)(\/heartbeat)?$/.exec(path);
     if (machine) {
       const uuid = machine[1] as string;
-      if (uuid !== uuid.toLowerCase()) return send(res, 403, { success: false, error: 'forbidden', serverTime: 1 });
+      if (uuid !== uuid.toLowerCase()) {
+        return send(res, 403, { success: false, error: 'forbidden', serverTime: 1 });
+      }
       if (method === 'DELETE' && !machine[2]) {
-        if (!admin) return gateDenied(res, method, path);
+        if (!admin) {
+          return gateDenied(res, method, path);
+        }
         records.delete(uuid);
         lastSeen.delete(uuid);
         owners.delete(uuid);
@@ -478,10 +574,16 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
       }
       // The count is that of the inbox the caller owns; a token that does not own the uuid sees 0.
       if (method === 'POST' && machine[2]) {
-        if (notRegistered(uuid, fullAdmin)) return;
+        if (notRegistered(uuid, fullAdmin)) {
+          return;
+        }
         // As the real relay: another token's uuid is refused, and a heartbeat before the first address record is a 404 (the record is written first).
-        if (!fullAdmin && owners.get(uuid) !== bearer) return err(res, 403, 'not_owner', 'This machine belongs to another token (the one whose candidacy the admin approved). Use that token, or a full-access one; after a token rotation the machine posts a new candidacy and the admin approves it.');
-        if (!records.has(uuid)) return err(res, 404, 'not_found', 'No address record for this uuid yet: write it first with PUT /api/machines/<uuid>.');
+        if (!fullAdmin && owners.get(uuid) !== bearer) {
+          return err(res, 403, 'not_owner', 'This machine belongs to another token (the one whose candidacy the admin approved). Use that token, or a full-access one; after a token rotation the machine posts a new candidacy and the admin approves it.');
+        }
+        if (!records.has(uuid)) {
+          return err(res, 404, 'not_found', 'No address record for this uuid yet: write it first with PUT /api/machines/<uuid>.');
+        }
         lastSeen.set(uuid, clock());
         return send(res, 200, { success: true, serverTime: 1, inbox: { count: inboxes.get(uuid)?.size ?? 0 } });
       }
@@ -490,19 +592,29 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
         return r ? send(res, 200, { success: true, uuid, record: r.record, ...presence(uuid), etag: String(r.etag) }) : err(res, 404, 'not_found', 'no such machine');
       }
       if (method === 'PUT' && !machine[2]) {
-        if (notRegistered(uuid, fullAdmin)) return;
+        if (notRegistered(uuid, fullAdmin)) {
+          return;
+        }
         const current = records.get(uuid);
         // Only the token bound at approval writes (a full-access token always may).
         const owner = owners.get(uuid);
-        if (owner !== undefined && owner !== bearer && !fullAdmin) return err(res, 403, 'not_owner', 'this token does not own that machine record');
+        if (owner !== undefined && owner !== bearer && !fullAdmin) {
+          return err(res, 403, 'not_owner', 'this token does not own that machine record');
+        }
         const shape = body as { body?: { uuid?: unknown } } | undefined;
         if (typeof body !== 'object' || body === null || Array.isArray(body) || Object.keys(body).sort().join() !== 'body,signature' || typeof shape?.body !== 'object' || shape.body === null) {
           return err(res, 400, 'invalid_body', 'a record is { body, signature } and nothing else');
         }
-        if (shape.body.uuid !== uuid) return err(res, 400, 'invalid_body', 'body.uuid must equal the uuid of the path');
-        if (Buffer.byteLength(raw) > MAX_RECORD_BYTES) return err(res, 400, 'invalid_body', 'a record is at most 2 KiB');
+        if (shape.body.uuid !== uuid) {
+          return err(res, 400, 'invalid_body', 'body.uuid must equal the uuid of the path');
+        }
+        if (Buffer.byteLength(raw) > MAX_RECORD_BYTES) {
+          return err(res, 400, 'invalid_body', 'a record is at most 2 KiB');
+        }
         const ifMatch = req.headers['if-match'];
-        if (ifMatch !== undefined && String(current?.etag) !== ifMatch) return err(res, 412, 'precondition_failed', 'etag mismatch', { currentEtag: String(current?.etag ?? '') });
+        if (ifMatch !== undefined && String(current?.etag) !== ifMatch) {
+          return err(res, 412, 'precondition_failed', 'etag mismatch', { currentEtag: String(current?.etag ?? '') });
+        }
         // The same bytes again only refresh presence.
         const etag = current !== undefined && current.text === raw ? current.etag : (current?.etag ?? 0) + 1;
         records.set(uuid, { record: body, etag, text: raw });
@@ -527,7 +639,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     machineAdminTokens,
     get machineAdminToken() {
       const first = machineAdminTokens[0];
-      if (first === undefined) throw new Error('fake relay: no machine-admin device login was approved and polled yet');
+      if (first === undefined) {
+        throw new Error('fake relay: no machine-admin device login was approved and polled yet');
+      }
       return first;
     },
     requests,
@@ -541,14 +655,20 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     deviceDeny: () => void (pendingDevice().status = 'denied'),
     deviceChoices: (userCode) => {
       const entry = [...deviceLogins.values()].find((d) => d.status === 'pending' && (userCode === undefined ? d.choices.length > 0 : d.userCode === userCode));
-      if (!entry) throw new Error(`fake relay: no pending device login${userCode !== undefined ? ` showing ${userCode}` : ' with choices'}`);
+      if (!entry) {
+        throw new Error(`fake relay: no pending device login${userCode !== undefined ? ` showing ${userCode}` : ' with choices'}`);
+      }
       return [...entry.choices];
     },
     deviceClick: (code) => {
       const all = [...deviceLogins.values()].filter((d) => d.choices.includes(code));
       const entry = all.find((d) => d.status === 'pending') ?? all[0];
-      if (!entry) throw new Error(`fake relay: no device login offers the code ${code}`);
-      if (entry.status !== 'pending') return { status: 409, error: 'not_pending' };
+      if (!entry) {
+        throw new Error(`fake relay: no device login offers the code ${code}`);
+      }
+      if (entry.status !== 'pending') {
+        return { status: 409, error: 'not_pending' };
+      }
       if (code === entry.userCode) {
         entry.status = 'approved';
         entry.deliveredLabel = entry.label;
@@ -561,9 +681,13 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     force: (prefix, status, body, headers = {}, method) => void forced.push({ prefix, status, body, headers, method }),
     approve: (id, approval, options = {}) => {
       const entry = candidacies.get(id);
-      if (!entry || entry.status !== 'pending') throw new Error(`fake relay: no pending candidacy ${id}`);
+      if (!entry || entry.status !== 'pending') {
+        throw new Error(`fake relay: no pending candidacy ${id}`);
+      }
       const refusal = overLimit(id);
-      if (refusal !== undefined) throw new Error(`fake relay: approving ${id} is refused (the real relay answers 429 too_many_machines, limit ${refusal.limit}): ${refusal.message}`);
+      if (refusal !== undefined) {
+        throw new Error(`fake relay: approving ${id} is refused (the real relay answers 429 too_many_machines, limit ${refusal.limit}): ${refusal.message}`);
+      }
       entry.status = 'approved';
       // An approval built by buildApproval is sealed now that the random it answers is known.
       const sealed = completeDraft(approval, typeof (approval as { random?: unknown } | null)?.random === 'string' ? (approval as { random: string }).random : String(entry.random));
@@ -574,7 +698,9 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     },
     reject: (id) => {
       const entry = candidacies.get(id);
-      if (!entry || entry.status !== 'pending') throw new Error(`fake relay: no pending candidacy ${id}`);
+      if (!entry || entry.status !== 'pending') {
+        throw new Error(`fake relay: no pending candidacy ${id}`);
+      }
       entry.status = 'rejected';
     },
     addMachineToken: (label) => {

@@ -287,8 +287,11 @@ describe('runCommand on any platform', () => {
     saved = process.env.SystemRoot;
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.SystemRoot;
-    else process.env.SystemRoot = saved;
+    if (saved === undefined) {
+      delete process.env.SystemRoot;
+    } else {
+      process.env.SystemRoot = saved;
+    }
   });
 
   it('rejects, naming the cause, a command it must never launch', async () => {
@@ -421,7 +424,9 @@ describe.runIf(onUnix)('keep-awake wrapper (T-71, injected fake caffeinate)', ()
   });
 
   it('does not wrap without a wrapper (default off darwin)', async () => {
-    if (process.platform === 'darwin') return;
+    if (process.platform === 'darwin') {
+      return;
+    }
     const r = await runCommand({ shell: 'sh', command: 'echo plain', ...quick });
     expect(lines(r.stdout)).toEqual(['plain']);
     expect(existsSync(log)).toBe(false);

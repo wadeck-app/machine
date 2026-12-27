@@ -35,7 +35,9 @@ async function showSigningWindow(): Promise<void> {
   if (open.length > 0) {
     const windowId = open[0]?.windowId;
     // Bring a window that sits behind the browser to the front; a failure here changes nothing (the window is open).
-    if (typeof windowId === 'number') await api.windows.update(windowId, { focused: true }).catch(() => {});
+    if (typeof windowId === 'number') {
+      await api.windows.update(windowId, { focused: true }).catch(() => {});
+    }
     await api.action.setBadgeText({ text: '' });
     return;
   }
@@ -62,19 +64,25 @@ async function showLockAtStart(): Promise<void> {
   try {
     await ensureOffscreen();
     const view = (await api.runtime.sendMessage({ target: CORE_TARGET, op: 'view' })) as { unlocked?: unknown } | undefined;
-    if (typeof view?.unlocked !== 'boolean') throw new Error(`the key holder answered ${JSON.stringify(view)?.slice(0, 80)} instead of a view`);
+    if (typeof view?.unlocked !== 'boolean') {
+      throw new Error(`the key holder answered ${JSON.stringify(view)?.slice(0, 80)} instead of a view`);
+    }
     unlocked = view.unlocked;
   } catch (e) {
     console.error(`machine signer: cannot read the lock state at start (${(e as Error).message}): showing "locked". Reload the extension at chrome://extensions`);
   }
-  if (lockStateSeen) return;
+  if (lockStateSeen) {
+    return;
+  }
   await showLock(unlocked).catch(() => {});
 }
 
 let creating: Promise<void> | null = null;
 async function ensureOffscreen(): Promise<void> {
   const existing = await api.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'] });
-  if (existing.length > 0) return;
+  if (existing.length > 0) {
+    return;
+  }
   creating ??= api.offscreen
     .createDocument({ url: 'offscreen.html', reasons: ['WORKERS'], justification: 'Holds the unlocked, non-extractable signing key in memory between the pages of the browser.' })
     .finally(() => {
@@ -94,9 +102,13 @@ api.runtime.onMessageExternal.addListener((message, sender, sendResponse) => {
 
 // The offscreen document has no `chrome.storage`: it asks the worker, which accepts only its own extension's pages and only a state that parses.
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (typeof message !== 'object' || message === null) return;
+  if (typeof message !== 'object' || message === null) {
+    return;
+  }
   const m = message as { target?: unknown; op?: unknown; state?: unknown; reason?: unknown; unlocked?: unknown };
-  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET && m.target !== ENSURE_TARGET && m.target !== LOCK_STATE_TARGET) return;
+  if (m.target !== STORAGE_TARGET && m.target !== ATTENTION_TARGET && m.target !== ENSURE_TARGET && m.target !== LOCK_STATE_TARGET) {
+    return;
+  }
   if (!isOwnExtensionPage(sender, api.runtime.id)) {
     sendResponse({ ok: false, message: 'only the pages of this extension may use the worker' });
     return;
@@ -104,7 +116,9 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   void (async () => {
     try {
       if (m.target === LOCK_STATE_TARGET) {
-        if (typeof m.unlocked !== 'boolean') throw new Error('lock state: "unlocked" must be a boolean');
+        if (typeof m.unlocked !== 'boolean') {
+          throw new Error('lock state: "unlocked" must be a boolean');
+        }
         lockStateSeen = true;
         await showLock(m.unlocked);
         sendResponse({ ok: true });
@@ -119,8 +133,11 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await api.storage.local.set({ [STORAGE_KEY]: state });
         sendResponse({ ok: true });
       } else if (m.target === ATTENTION_TARGET) {
-        if (m.op === 'clear') await api.action.setBadgeText({ text: '' });
-        else await showSigningWindow();
+        if (m.op === 'clear') {
+          await api.action.setBadgeText({ text: '' });
+        } else {
+          await showSigningWindow();
+        }
         sendResponse({ ok: true });
       } else {
         sendResponse({ ok: false, message: 'unknown worker operation' });

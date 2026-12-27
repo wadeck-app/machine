@@ -24,20 +24,30 @@ export interface StartupScreen {
 /** What was removed of the staged launchers of an older release, what was kept and why: the `[warn]` lines stay on the screen, the rest is for the log. */
 function prunedLines(pruned: PruneResult | undefined, bin: string): { warns: string[]; details: string[] } {
   const none = { warns: [] as string[], details: [] as string[] };
-  if (pruned === undefined) return none;
+  if (pruned === undefined) {
+    return none;
+  }
   const partial = pruned.partial ?? [];
   const kept = pruned.skipped.filter((s) => !partial.includes(s));
   const warns: string[] = [];
   const details: string[] = [];
-  if (pruned.removed.length > 0) details.push(`startup job: removed the staged launchers of an older release (no longer used): ${pruned.removed.join(', ')}`);
-  if (kept.length > 0) details.push(`startup job: staged launchers of an older release still in use, kept until the next run: ${kept.join(', ')}`);
+  if (pruned.removed.length > 0) {
+    details.push(`startup job: removed the staged launchers of an older release (no longer used): ${pruned.removed.join(', ')}`);
+  }
+  if (kept.length > 0) {
+    details.push(`startup job: staged launchers of an older release still in use, kept until the next run: ${kept.join(', ')}`);
+  }
   if (partial.length > 0) {
     warns.push(
       `[warn] staged launchers of an older release partly removed: some of their files were already removed before the failure, so they may not start (nothing uses them now); the rest is removed by the next \`machine startup enable\`: ${partial.join(', ')}`,
     );
   }
-  if (pruned.foreign !== undefined) details.push(`startup job: left alone in ${bin} (not a staged launcher folder of machine, delete it yourself if it is not yours to keep): ${pruned.foreign.join(', ')}`);
-  if (pruned.problem !== undefined) warns.push(`[warn] ${pruned.problem}`);
+  if (pruned.foreign !== undefined) {
+    details.push(`startup job: left alone in ${bin} (not a staged launcher folder of machine, delete it yourself if it is not yours to keep): ${pruned.foreign.join(', ')}`);
+  }
+  if (pruned.problem !== undefined) {
+    warns.push(`[warn] ${pruned.problem}`);
+  }
   return { warns, details };
 }
 
@@ -45,8 +55,12 @@ function prunedLines(pruned: PruneResult | undefined, bin: string): { warns: str
 function enableHead(r: EnableResult, start: boolean): string {
   const d = r.daemon;
   const job = `[ok] startup job "${r.id}" ${r.action}`;
-  if (d.running) return `${job}, ${d.started ? `daemon started (peer port ${d.peerPort})` : `daemon already running (peer port ${d.peerPort}, pid ${d.pid})`}\n`;
-  if (!start) return `${job}, daemon not started (--no-start): \`orch restart-job ${r.id}\` starts it\n`;
+  if (d.running) {
+    return `${job}, ${d.started ? `daemon started (peer port ${d.peerPort})` : `daemon already running (peer port ${d.peerPort}, pid ${d.pid})`}\n`;
+  }
+  if (!start) {
+    return `${job}, daemon not started (--no-start): \`orch restart-job ${r.id}\` starts it\n`;
+  }
   // Asked to start it and it is not up: a failure, printed by the caller (cause and fix).
   return `${job}\n`;
 }
@@ -77,7 +91,9 @@ const STALE_HINT =
 
 /** `daemon: running (peer port N, pid P)`, or `daemon: NOT running: <what to do>` plus the problem found with the port file, if any. */
 export function daemonStateText(state: DaemonState, startHint: string): string {
-  if (state.running) return `daemon: running (peer port ${state.peerPort}, pid ${state.pid})\n`;
+  if (state.running) {
+    return `daemon: running (peer port ${state.peerPort}, pid ${state.pid})\n`;
+  }
   const hint = state.stale ? `${STALE_HINT}\n` : '';
   return `daemon: NOT running: ${startHint}\n${state.problem === undefined ? '' : `[warn] ${state.problem}\n`}${hint}`;
 }
@@ -99,8 +115,12 @@ export function startupStatusScreen(s: StatusResult): StartupScreen {
 /** A startup message ends with what to do (after a colon, or on the next lines): the cause and the fix for `[fail]` and `Fix:`. */
 export function startupCauseFix(message: string): { cause: string; fix: string } {
   const lines = message.split('\n').filter((l) => l.trim() !== '');
-  if (lines.length > 1) return { cause: lines[0] as string, fix: lines.slice(1).join(' ') };
+  if (lines.length > 1) {
+    return { cause: lines[0] as string, fix: lines.slice(1).join(' ') };
+  }
   const m = /^(.*): ((?:npm i |run |move |fix |remove ).*)$/.exec(message);
-  if (m !== null) return { cause: m[1] as string, fix: m[2] as string };
+  if (m !== null) {
+    return { cause: m[1] as string, fix: m[2] as string };
+  }
   return { cause: message, fix: 'see `machine startup --help`' };
 }

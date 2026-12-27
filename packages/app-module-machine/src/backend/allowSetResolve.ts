@@ -51,27 +51,47 @@ type Parsed = { ok: true; id: string; machine: string | undefined; declined: num
 
 function parseBody(body: unknown): Parsed {
   const no = (problem: string): Parsed => ({ ok: false, problem });
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return no(EXPECTED);
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return no(EXPECTED);
+  }
   const record: Record<string, unknown> = Object.fromEntries(Object.entries(body));
   const extra = Object.keys(record).find((k) => !['id', 'machine', 'declined', 'deny', 'reason'].includes(k));
-  if (extra !== undefined) return no(`the field "${extra.slice(0, 40)}" is not accepted: resolving a set only restricts, this route never takes a policy, a signature or a passphrase (${EXPECTED})`);
+  if (extra !== undefined) {
+    return no(`the field "${extra.slice(0, 40)}" is not accepted: resolving a set only restricts, this route never takes a policy, a signature or a passphrase (${EXPECTED})`);
+  }
   const { id, machine, declined, deny, reason } = record;
-  if (typeof id !== 'string' || !SET_ID.test(id)) return no(`"id" must be the id of the set, or its first 8 or more characters (0-9, a-f and "-"; the card of the set shows it); ${EXPECTED}`);
-  if (machine !== undefined && (typeof machine !== 'string' || machine.length === 0 || machine.length > 64)) return no(`"machine" must be the name, alias or uuid of the machine that holds the set, 1 to 64 characters; ${EXPECTED}`);
-  if (deny !== undefined && deny !== true) return no(`"deny" can only be true; ${EXPECTED}`);
-  if ((deny === true) === (declined !== undefined)) return no(`say what to resolve: "deny": true ends the whole set, "declined" marks entries the owner did not pick; not both and not neither; ${EXPECTED}`);
+  if (typeof id !== 'string' || !SET_ID.test(id)) {
+    return no(`"id" must be the id of the set, or its first 8 or more characters (0-9, a-f and "-"; the card of the set shows it); ${EXPECTED}`);
+  }
+  if (machine !== undefined && (typeof machine !== 'string' || machine.length === 0 || machine.length > 64)) {
+    return no(`"machine" must be the name, alias or uuid of the machine that holds the set, 1 to 64 characters; ${EXPECTED}`);
+  }
+  if (deny !== undefined && deny !== true) {
+    return no(`"deny" can only be true; ${EXPECTED}`);
+  }
+  if ((deny === true) === (declined !== undefined)) {
+    return no(`say what to resolve: "deny": true ends the whole set, "declined" marks entries the owner did not pick; not both and not neither; ${EXPECTED}`);
+  }
   if (declined !== undefined) {
     if (!Array.isArray(declined) || declined.length === 0 || declined.length > MAX_ENTRIES || !declined.every((n) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= MAX_ENTRIES) || new Set(declined).size !== declined.length) {
       return no(`"declined" must be a list of 1 to ${MAX_ENTRIES} different entry numbers, each from 1 to ${MAX_ENTRIES}; ${EXPECTED}`);
     }
-    if (reason !== undefined) return no(`"reason" is the text of a Deny: it needs "deny": true; ${EXPECTED}`);
+    if (reason !== undefined) {
+      return no(`"reason" is the text of a Deny: it needs "deny": true; ${EXPECTED}`);
+    }
     return { ok: true, id, machine, declined: [...(declined as number[])].sort((a, b) => a - b), deny: false, reason: undefined };
   }
-  if (reason === undefined) return { ok: true, id, machine, declined: undefined, deny: true, reason: undefined };
-  if (typeof reason !== 'string') return no(`"reason" must be text; ${EXPECTED}`);
+  if (reason === undefined) {
+    return { ok: true, id, machine, declined: undefined, deny: true, reason: undefined };
+  }
+  if (typeof reason !== 'string') {
+    return no(`"reason" must be text; ${EXPECTED}`);
+  }
   // The ONE whitelist of the CLI, the daemon and the Deny of a held request (machine-core checkDenyReason).
   const checked = checkDenyReason(reason);
-  if (!checked.ok) return no(checked.message);
+  if (!checked.ok) {
+    return no(checked.message);
+  }
   return { ok: true, id, machine, declined: undefined, deny: true, reason: checked.reason };
 }
 
@@ -83,9 +103,13 @@ export function registerAllowSetResolveRoute(ctx: RouteContext, deps: AllowSetRe
     '/allow-sets/resolve',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const parsed = parseBody(isObject(req) ? req['body'] : undefined);
-      if (!parsed.ok) return reply.code(400).send(errorBody(400, 'bad_request', parsed.problem));
+      if (!parsed.ok) {
+        return reply.code(400).send(errorBody(400, 'bad_request', parsed.problem));
+      }
       // Only these fields go to the daemon, re-built here: nothing else of the request can travel with them.
       const rest = { id: parsed.id, ...(parsed.declined !== undefined ? { declined: parsed.declined } : {}), ...(parsed.deny ? { deny: true } : {}), ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}) };
       try {

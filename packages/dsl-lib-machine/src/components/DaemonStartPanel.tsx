@@ -25,7 +25,9 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
     try {
       await startDaemonFromPage(backend, mode);
     } catch (e) {
-      if (mode === 'orch') setOrchFailed(true);
+      if (mode === 'orch') {
+        setOrchFailed(true);
+      }
       setState({ phase: 'failed', mode, message: errorText(e) });
       return;
     }

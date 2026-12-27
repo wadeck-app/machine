@@ -46,7 +46,9 @@ async function candidatePosts(withUuid = true): Promise<{ id: string; code: stri
   // The relay stored the uuid the join sent.
   expect((relay.candidacies.get(id) as Record<string, unknown>).uuid).toBe(readMachine(cand).uuid);
   // An old entry: posted before the join sent the uuid.
-  if (!withUuid) delete (relay.candidacies.get(id) as Record<string, unknown>).uuid;
+  if (!withUuid) {
+    delete (relay.candidacies.get(id) as Record<string, unknown>).uuid;
+  }
   return { id, code: lastCodeLine(joined.out) };
 }
 
@@ -88,7 +90,9 @@ describe('machine admin login', () => {
     expect(stored?.claimedAt).toMatch(/^20\d\d-/);
     noToken(r.out, r.err);
     expect(r.out).toContain('admin-pairing');
-    if (process.platform !== 'win32') expect(statSync(relayAdminFile(adminDir)).mode & 0o077).toBe(0);
+    if (process.platform !== 'win32') {
+      expect(statSync(relayAdminFile(adminDir)).mode & 0o077).toBe(0);
+    }
     // Kept apart from the machine token.
     expect(existsSync(join(adminDir, '_secrets_', 'relay.json'))).toBe(false);
   });

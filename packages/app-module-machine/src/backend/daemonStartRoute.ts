@@ -43,7 +43,9 @@ function runOrch(args: string[]): Promise<{ code: number; stdout: string; stderr
     let child;
     if (process.platform === 'win32') {
       const found = findOnPath('orch', process.env, 'win32');
-      if (found === undefined) return reject(Object.assign(new Error(`orch not found on the PATH (${pathOf(process.env)})`), { code: 'ENOENT' }));
+      if (found === undefined) {
+        return reject(Object.assign(new Error(`orch not found on the PATH (${pathOf(process.env)})`), { code: 'ENOENT' }));
+      }
       // Only constant words reach here (restart-job, the job id, --json): quoting the path is enough for cmd.exe.
       child = /\.exe$/i.test(found) ? spawn(found, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(`"${found}" ${args.join(' ')}`, [], { windowsHide: true, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } else {
@@ -82,7 +84,9 @@ function realDeps(configDir: string): DaemonStartDeps {
       try {
         return readFileSync(path, 'utf8');
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+          return undefined;
+        }
         throw e;
       }
     },
@@ -110,18 +114,24 @@ export function registerDaemonStartRoute(
   let running = false;
   ctx.registerRoute('POST', '/daemon/start', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
     const mode = typeof body === 'object' && body !== null ? (body as { mode?: unknown }).mode : undefined;
     if (mode !== 'orch' && mode !== 'direct') {
       return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"mode": "orch"} or {"mode": "direct"}: the page sends the one pressed, there is no default'));
     }
-    if (running) return reply.code(409).send(errorBody(409, 'in_progress', 'a start is already running (another press or tab): wait for it, then reload the page'));
+    if (running) {
+      return reply.code(409).send(errorBody(409, 'in_progress', 'a start is already running (another press or tab): wait for it, then reload the page'));
+    }
     running = true;
     try {
       return reply.code(200).send(await start(realDeps(configDir()), mode));
     } catch (err) {
-      if (err instanceof DaemonStartError) return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+      if (err instanceof DaemonStartError) {
+        return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+      }
       return reply.code(500).send(errorBody(500, 'internal', `could not start the daemon: ${err instanceof Error ? err.message : String(err)}`));
     } finally {
       running = false;

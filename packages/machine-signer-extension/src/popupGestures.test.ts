@@ -40,7 +40,9 @@ function mount(view: PopupView, over: Partial<PopupActions> = {}, options: { clo
 }
 const q = <T extends HTMLElement>(root: HTMLElement, sel: string): T => {
   const node = root.querySelector<T>(sel);
-  if (node === null) throw new Error(`no element ${sel}`);
+  if (node === null) {
+    throw new Error(`no element ${sel}`);
+  }
   return node;
 };
 const key = (target: HTMLElement, name: string, init: KeyboardEventInit = {}): KeyboardEvent => {

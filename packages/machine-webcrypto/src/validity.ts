@@ -8,8 +8,12 @@ export const MAX_VALID_DAYS = 3650;
 
 /** `validTo` of a registration signed at `validFrom`: with `days` the explicit limit (1 to 3650), without it no expiry. */
 export function registrationValidTo(validFrom: number, days?: number): number {
-  if (days === undefined) return validFrom + NO_EXPIRY_SECONDS;
-  if (!Number.isSafeInteger(days) || days < 1 || days > MAX_VALID_DAYS) throw new Error(`the validity must be 1 to ${MAX_VALID_DAYS} days; omit it for no expiry`);
+  if (days === undefined) {
+    return validFrom + NO_EXPIRY_SECONDS;
+  }
+  if (!Number.isSafeInteger(days) || days < 1 || days > MAX_VALID_DAYS) {
+    throw new Error(`the validity must be 1 to ${MAX_VALID_DAYS} days; omit it for no expiry`);
+  }
   return validFrom + days * 86_400;
 }
 

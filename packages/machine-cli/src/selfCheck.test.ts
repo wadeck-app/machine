@@ -171,7 +171,9 @@ describe('machine cli self-check', () => {
     it('an unreadable nested folder is reported with its path and cause, never silent', async () => {
       const d = deps({
         stat: (p: string) => {
-          if (p.includes('node_modules')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          if (p.includes('node_modules')) {
+            throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+          }
           throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
         },
       });

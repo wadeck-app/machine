@@ -30,26 +30,34 @@ export const REQUESTS_WINDOW_DAYS = 30;
 function readRequestsLines(file: string, now: number, all: boolean): { lines: string[]; start?: { seq: number; prev: string }; coverage?: NonNullable<RequestsView['coverage']> } {
   const active = existsSync(file) ? readLines(file) : [];
   const { archives } = listArchives(auditLayout(file));
-  if (archives.length === 0) return { lines: active };
+  if (archives.length === 0) {
+    return { lines: active };
+  }
   const cutoffMs = (now - REQUESTS_WINDOW_DAYS * 86_400) * 1000;
   let lines = active;
   let read = existsSync(file) ? 1 : 0;
   let from: string | null = null;
   for (let i = archives.length - 1; i >= 0; i--) {
     const archive = archives[i];
-    if (archive === undefined) break;
+    if (archive === undefined) {
+      break;
+    }
     const segment = readLines(archive.path);
     lines = [...segment, ...lines];
     read += 1;
     const ts = parseEdge(segment[0])?.ts;
     from = ts ?? from;
     const firstMs = ts === undefined ? Number.NaN : Date.parse(ts);
-    if (!all && !Number.isNaN(firstMs) && firstMs <= cutoffMs) break;
+    if (!all && !Number.isNaN(firstMs) && firstMs <= cutoffMs) {
+      break;
+    }
   }
   let start: { seq: number; prev: string } | undefined;
   try {
     const p = JSON.parse(lines[0] ?? '') as { seq?: unknown; prev?: unknown };
-    if (typeof p.seq === 'number' && typeof p.prev === 'string') start = { seq: p.seq, prev: p.prev };
+    if (typeof p.seq === 'number' && typeof p.prev === 'string') {
+      start = { seq: p.seq, prev: p.prev };
+    }
   } catch {
     start = undefined;
   }
@@ -104,7 +112,9 @@ export type RequestsAnswer = { initialized: false; message: string } | { initial
  * counts as listed: renewing it is not a new request. No policy: nothing is listed.
  */
 export function isListed(policy: PolicyBody | undefined, peer: string, shell: string, command: string, now: number, mode: PolicyMode): boolean {
-  if (policy === undefined) return false;
+  if (policy === undefined) {
+    return false;
+  }
   // Runs on the target: the platform decides the reserved device names, exactly as when the command arrives.
   const decision = authorize(policy, peer, { shell: shell as never, command }, now, () => 0, mode, undefined, process.platform === 'win32' ? 'windows' : 'posix');
   // An alias that is unknown or malformed is never "listed": nothing can be allowed for it until the alias is defined (the refusal says how).
@@ -136,7 +146,9 @@ export function expandNotices(configDir: string, notices: StoredNotice[], self: 
   const tables = new Map<string, { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string }>();
   const tableOf = (n: StoredNotice): { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string } => {
     const known = tables.get(n.machine);
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      return known;
+    }
     const where = `see machine requests ${n.machineName}`;
     const nothing = (why: string) => ({ table: undefined, undefinedText: (name: string) => `<@${name}> cannot be expanded here: ${why}: ${where}` });
     let found: { table: readonly CommandAlias[] | undefined; undefinedText: (name: string) => string };
@@ -156,7 +168,9 @@ export function expandNotices(configDir: string, notices: StoredNotice[], self: 
     return found;
   };
   return notices.map((n) => {
-    if (!hasAliasMarker(n.command) && (n.renewal === undefined || !hasAliasMarker(n.renewal.entry))) return n;
+    if (!hasAliasMarker(n.command) && (n.renewal === undefined || !hasAliasMarker(n.renewal.entry))) {
+      return n;
+    }
     const { table, undefinedText } = tableOf(n);
     const renewal = n.renewal === undefined ? undefined : readRenewalExpansion(n.renewal.entry, table, undefinedText);
     return { ...n, ...readExpansion(n.command, table, undefinedText), ...(renewal !== undefined ? { renewalExpanded: renewal } : {}) };
@@ -168,7 +182,9 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
   try {
     self = readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return { initialized: false, message: e.message };
+    if (e instanceof NotInitializedError) {
+      return { initialized: false, message: e.message };
+    }
     throw e;
   }
   const network = loadNetwork(configDir, now);
@@ -178,10 +194,15 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
   let peer: string | undefined;
   if (query.peer !== undefined) {
     const resolved = resolveMachineRef(query.peer, [{ uuid: self.uuid, name: self.name }, ...machines], networkAliasMap(configDir));
-    if (resolved.ok) peer = resolved.uuid;
+    if (resolved.ok) {
+      peer = resolved.uuid;
+    }
     // A machine that is not trusted any more (revoked, removed) still has entries in the log: its full uuid is accepted.
-    else if (isUuid(query.peer.toLowerCase())) peer = query.peer.toLowerCase();
-    else return { initialized: true, ok: false, message: `${resolved.message}; \`machine list\` shows the machines this machine knows (a machine that is no longer trusted can be given by its full uuid)` };
+    else if (isUuid(query.peer.toLowerCase())) {
+      peer = query.peer.toLowerCase();
+    } else {
+      return { initialized: true, ok: false, message: `${resolved.message}; \`machine list\` shows the machines this machine knows (a machine that is no longer trusted can be given by its full uuid)` };
+    }
   }
 
   const file = auditLogFile(configDir);
@@ -261,7 +282,9 @@ export function makeRequestsListDeps(configDir: string, now: () => number, log: 
     },
     list: (limit) => {
       const answer = requestsAnswer(configDir, { pendingLimit: limit }, now());
-      if (!answer.initialized || !answer.ok) throw new Error(`cannot list the requests: ${answer.message}`);
+      if (!answer.initialized || !answer.ok) {
+        throw new Error(`cannot list the requests: ${answer.message}`);
+      }
       const { summary } = answer;
       return {
         machine: answer.self,

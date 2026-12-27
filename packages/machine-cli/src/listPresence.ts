@@ -40,9 +40,15 @@ export interface DialPresence {
  * when it answered. Nothing probed yet gives nothing (never an invented state).
  */
 export function derivePresence(relay: PeerRelayInfo | undefined, reach: Reachable | undefined, _now: number): DialPresence | undefined {
-  if (relay?.source === 'relay' && relay.online !== undefined) return undefined;
-  if (reach === undefined || reach.state === 'unknown') return undefined;
-  if (reach.state === 'direct') return { online: true, by: 'dial', checkedAt: reach.checkedAt, ms: reach.ms };
+  if (relay?.source === 'relay' && relay.online !== undefined) {
+    return undefined;
+  }
+  if (reach === undefined || reach.state === 'unknown') {
+    return undefined;
+  }
+  if (reach.state === 'direct') {
+    return { online: true, by: 'dial', checkedAt: reach.checkedAt, ms: reach.ms };
+  }
   return { online: false, by: 'dial', checkedAt: reach.checkedAt, ...(reach.lastSeenAt !== undefined ? { lastSeenAt: reach.lastSeenAt } : {}), ...(reach.cause !== undefined ? { cause: reach.cause } : {}) };
 }
 
@@ -80,11 +86,15 @@ function withRememberedOnly(configDir: string, answer: ListAnswer): ListWithRela
 
 /** Adds the relay view to the answer of the daemon. Never throws: every problem becomes `relayWarning` or a `problem` on one peer. */
 export async function addRelayView(configDir: string, answer: ListAnswer, now: number, injected?: RelayClient, options: UseOptions = {}): Promise<ListWithRelay> {
-  if (answer.peers.length === 0) return answer;
+  if (answer.peers.length === 0) {
+    return answer;
+  }
   let client: RelayClient;
   try {
     const config = readRelayConfig(configDir);
-    if (config === undefined) return withRememberedOnly(configDir, answer);
+    if (config === undefined) {
+      return withRememberedOnly(configDir, answer);
+    }
     client = injected ?? createRelayClient({ baseUrl: config.relayUrl, token: config.token });
   } catch (e) {
     return { ...answer, relayWarning: `the relay information is not shown: ${(e as Error).message}` };
@@ -93,14 +103,18 @@ export async function addRelayView(configDir: string, answer: ListAnswer, now: n
   const refs: PeerRef[] = [];
   for (const p of answer.peers) {
     const found = network.directory.find(p.uuid);
-    if (found) refs.push({ uuid: p.uuid, name: p.name, identityPublicKey: found.identityPublicKey });
+    if (found) {
+      refs.push({ uuid: p.uuid, name: p.name, identityPublicKey: found.identityPublicKey });
+    }
   }
   let rows: PeerPresence[];
   let relayWarning: string | undefined;
   try {
     rows = await lookupPeerPresence(configDir, refs, client, now, options);
   } catch (e) {
-    if (!(e instanceof RelayError) && !(e instanceof PeerAddressError)) throw e;
+    if (!(e instanceof RelayError) && !(e instanceof PeerAddressError)) {
+      throw e;
+    }
     relayWarning = `the relay could not be asked, the addresses shown are the last known ones: ${e.message}`;
     let remembered: ReturnType<typeof readPeerRecords> = {};
     try {

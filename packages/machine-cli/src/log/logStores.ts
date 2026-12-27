@@ -11,7 +11,9 @@ import { withFileLock, writeFileAtomic } from '../fsutil.js';
 export const logDir = (configDir: string): string => join(configDir, 'log');
 
 function readStrict<T>(file: string, what: string, check: (raw: unknown) => T): T | undefined {
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   try {
     return check(JSON.parse(readFileSync(file, 'utf8')));
   } catch (e) {
@@ -35,7 +37,9 @@ export class FileVoterStore implements VoterStore {
   }
   async load(slot: number): Promise<SlotVoterState | undefined> {
     return readStrict(this.file(slot), `the promise and accept of slot ${slot}`, (raw) => {
-      if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['state'])) throw new Error('unexpected shape');
+      if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['state'])) {
+        throw new Error('unexpected shape');
+      }
       return raw['state'] as SlotVoterState;
     });
   }
@@ -52,7 +56,9 @@ export class FileCounterStore implements CounterStore {
   async load(): Promise<number> {
     return (
       readStrict(this.file, 'the ballot counter', (raw) => {
-        if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['counter']) || (raw['counter'] as number) < 0) throw new Error('unexpected shape');
+        if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['counter']) || (raw['counter'] as number) < 0) {
+          throw new Error('unexpected shape');
+        }
         return raw['counter'] as number;
       }) ?? 0
     );
@@ -78,12 +84,16 @@ export class FileDecidedStore implements DecidedStore {
         .map(Number)
         .sort((a, b) => a - b);
       indexes.forEach((index, i) => {
-        if (index !== i + 1) throw new Error(`${this.dir} has a hole: slot ${i + 1} is missing but slot ${index} is present. The decided log is contiguous; restore the missing file from a backup or from another machine's folder, or move the folder aside to fetch the log again`);
+        if (index !== i + 1) {
+          throw new Error(`${this.dir} has a hole: slot ${i + 1} is missing but slot ${index} is present. The decided log is contiguous; restore the missing file from a backup or from another machine's folder, or move the folder aside to fetch the log again`);
+        }
       });
       for (const index of indexes) {
         const entry = this.read(index);
         const id = entry?.value.command.proposalId;
-        if (id !== undefined && !this.proposals.has(id)) this.proposals.set(id, index);
+        if (id !== undefined && !this.proposals.has(id)) {
+          this.proposals.set(id, index);
+        }
         max = index;
       }
     }
@@ -96,7 +106,9 @@ export class FileDecidedStore implements DecidedStore {
 
   private read(index: number): DecidedEntry | undefined {
     return readStrict(this.file(index), `the decided slot ${index} (value and certificate)`, (raw) => {
-      if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['entry']) || !isObject(raw['entry']['value']) || !isObject(raw['entry']['certificate'])) throw new Error('unexpected shape');
+      if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['entry']) || !isObject(raw['entry']['value']) || !isObject(raw['entry']['certificate'])) {
+        throw new Error('unexpected shape');
+      }
       return raw['entry'] as unknown as DecidedEntry;
     });
   }
@@ -108,8 +120,12 @@ export class FileDecidedStore implements DecidedStore {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     writeJson(this.file(index), { v: 1, entry });
     const id = entry.value.command.proposalId;
-    if (!this.proposals.has(id)) this.proposals.set(id, index);
-    if (index > this.cursor) this.cursor = index;
+    if (!this.proposals.has(id)) {
+      this.proposals.set(id, index);
+    }
+    if (index > this.cursor) {
+      this.cursor = index;
+    }
   }
   async last(): Promise<number> {
     return this.cursor;
@@ -156,11 +172,17 @@ export class FileAppliedStore implements AppliedStore {
   read(): AppliedState {
     return (
       readStrict(this.file, 'the applied cursor and the outcome of each command', (raw) => {
-        if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['applied']) || !isObject(raw['results'])) throw new Error('unexpected shape');
+        if (!isObject(raw) || raw['v'] !== 1 || !Number.isSafeInteger(raw['applied']) || !isObject(raw['results'])) {
+          throw new Error('unexpected shape');
+        }
         const started = raw['started'];
-        if (started !== undefined && (!isObject(started) || !Number.isSafeInteger(started['index']) || typeof started['topic'] !== 'string')) throw new Error('unexpected shape of "started"');
+        if (started !== undefined && (!isObject(started) || !Number.isSafeInteger(started['index']) || typeof started['topic'] !== 'string')) {
+          throw new Error('unexpected shape of "started"');
+        }
         const divergent = raw['divergentSince'];
-        if (divergent !== undefined && (!isObject(divergent) || !Number.isSafeInteger(divergent['index']) || typeof divergent['cause'] !== 'string' || typeof divergent['fix'] !== 'string')) throw new Error('unexpected shape of "divergentSince"');
+        if (divergent !== undefined && (!isObject(divergent) || !Number.isSafeInteger(divergent['index']) || typeof divergent['cause'] !== 'string' || typeof divergent['fix'] !== 'string')) {
+          throw new Error('unexpected shape of "divergentSince"');
+        }
         return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}), ...(divergent !== undefined ? { divergentSince: divergent as DivergentSince } : {}) };
       }) ?? { applied: 0, results: {} }
     );
@@ -204,10 +226,16 @@ export class FilePendingStore implements PendingStore {
   read(): PendingRecord[] {
     return (
       readStrict(this.file, 'the proposals submitted here and not yet applied (they are driven again at start)', (raw) => {
-        if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['records'])) throw new Error('unexpected shape');
+        if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['records'])) {
+          throw new Error('unexpected shape');
+        }
         for (const r of raw['records'] as unknown[]) {
-          if (!isObject(r) || typeof r['proposalId'] !== 'string' || !isObject(r['command']) || (r['state'] !== 'pending' && r['state'] !== 'failed') || !Number.isSafeInteger(r['attempts'])) throw new Error('a record is not { proposalId, command, state, attempts }');
-          if (r['failed'] !== undefined && (!isObject(r['failed']) || typeof r['failed']['cause'] !== 'string' || typeof r['failed']['fix'] !== 'string')) throw new Error('a "failed" field is not { cause, fix }');
+          if (!isObject(r) || typeof r['proposalId'] !== 'string' || !isObject(r['command']) || (r['state'] !== 'pending' && r['state'] !== 'failed') || !Number.isSafeInteger(r['attempts'])) {
+            throw new Error('a record is not { proposalId, command, state, attempts }');
+          }
+          if (r['failed'] !== undefined && (!isObject(r['failed']) || typeof r['failed']['cause'] !== 'string' || typeof r['failed']['fix'] !== 'string')) {
+            throw new Error('a "failed" field is not { cause, fix }');
+          }
         }
         return raw['records'] as PendingRecord[];
       }) ?? []

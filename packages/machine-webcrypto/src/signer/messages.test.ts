@@ -91,7 +91,9 @@ describe('parsePageMessage: refusals name the field and the fix', () => {
   ];
   it.each(cases)('%s', (_name, raw, code, field, fix) => {
     const parsed = parsePageMessage(raw);
-    if (parsed.ok) throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    if (parsed.ok) {
+      throw new Error(`expected a refusal, got ${JSON.stringify(parsed)}`);
+    }
     expect(parsed.code).toBe(code);
     expect(parsed.field).toBe(field);
     expect(parsed.message).toContain(field);

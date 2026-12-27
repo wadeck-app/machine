@@ -15,7 +15,9 @@ export type TrackedSay = ((text: string) => void) & { tail: () => string };
 export function trackedSay(say: (text: string) => void): TrackedSay {
   let tail = '';
   const tracked = ((text: string): void => {
-    if (text.length === 0) return;
+    if (text.length === 0) {
+      return;
+    }
     tail = (tail + text).slice(-2);
     say(text);
   }) as TrackedSay;
@@ -49,7 +51,9 @@ export interface Steps {
 export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps {
   const keys = new Set<string>();
   for (const def of plan) {
-    if (keys.has(def.key)) throw new Error(`internal: duplicate step key "${def.key}" in the plan`);
+    if (keys.has(def.key)) {
+      throw new Error(`internal: duplicate step key "${def.key}" in the plan`);
+    }
     keys.add(def.key);
   }
   const total = plan.filter((d) => d.skipped === undefined).length;
@@ -60,13 +64,21 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
     has: (key) => keys.has(key),
     begin: (key) => {
       const index = plan.findIndex((d) => d.key === key);
-      if (index === -1) throw new Error(`internal: unknown step "${key}" (the plan has ${plan.map((d) => d.key).join(', ')})`);
-      if (index < next) throw new Error(`internal: step "${key}" is already passed (steps go forward, in the order of the plan)`);
+      if (index === -1) {
+        throw new Error(`internal: unknown step "${key}" (the plan has ${plan.map((d) => d.key).join(', ')})`);
+      }
+      if (index < next) {
+        throw new Error(`internal: step "${key}" is already passed (steps go forward, in the order of the plan)`);
+      }
       const def = plan[index] as StepDef;
-      if (def.skipped !== undefined) throw new Error(`internal: step "${key}" is marked as already done, it cannot begin`);
+      if (def.skipped !== undefined) {
+        throw new Error(`internal: step "${key}" is marked as already done, it cannot begin`);
+      }
       for (let i = next; i < index; i++) {
         const before = plan[i] as StepDef;
-        if (before.skipped === undefined) throw new Error(`internal: step "${before.key}" was never begun before step "${key}"`);
+        if (before.skipped === undefined) {
+          throw new Error(`internal: step "${before.key}" was never begun before step "${key}"`);
+        }
       }
       next = index + 1;
       shown += 1;
@@ -82,7 +94,11 @@ export function createSteps(say: (text: string) => void, plan: StepDef[]): Steps
 /** The newline(s) that make exactly one blank line before the next block: none after a header or a blank line, and one at the very start or after a raw (untracked) output. */
 export function blankBefore(say: (text: string) => void): string {
   const tail = (say as Partial<TrackedSay>).tail?.();
-  if (tail === undefined || tail === '') return '\n';
-  if (tail.endsWith('\n\n')) return '';
+  if (tail === undefined || tail === '') {
+    return '\n';
+  }
+  if (tail.endsWith('\n\n')) {
+    return '';
+  }
   return tail.endsWith('\n') ? '\n' : '\n\n';
 }

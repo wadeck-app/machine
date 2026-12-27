@@ -5,9 +5,15 @@ import { statusHeadlineOf } from './problemHeadline.js';
 // What the Candidacies table says of a row without a screen: the variant of its status badge and the markdown of its expansion.
 
 export function statusVariant(r: { statusText: string; problems: readonly string[] }): BadgeVariant {
-  if (r.problems.length > 0) return 'danger';
-  if (r.statusText.startsWith('Approved')) return 'success';
-  if (r.statusText.startsWith('Relay status')) return 'default';
+  if (r.problems.length > 0) {
+    return 'danger';
+  }
+  if (r.statusText.startsWith('Approved')) {
+    return 'success';
+  }
+  if (r.statusText.startsWith('Relay status')) {
+    return 'default';
+  }
   return 'warning';
 }
 

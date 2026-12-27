@@ -55,8 +55,11 @@ export interface SendPolicyResult {
 // failed delivery keeps them, the target still refuses those commands. A failure to clean goes to the detail log (the policy is in force, signing did not fail).
 function clearNotices(i: SendPolicyInput): void {
   const cleared = clearCoveredNotices(i.configDir, i.signed.body, i.now());
-  if (!cleared.ok) i.detail?.(cleared.message);
-  else if (cleared.removed > 0) i.detail?.(`${cleared.removed} stored request notice(s) of "${i.target.name}" are now allowed by the policy and were cleared from the Requests page`);
+  if (!cleared.ok) {
+    i.detail?.(cleared.message);
+  } else if (cleared.removed > 0) {
+    i.detail?.(`${cleared.removed} stored request notice(s) of "${i.target.name}" are now allowed by the policy and were cleared from the Requests page`);
+  }
 }
 
 /**
@@ -65,13 +68,17 @@ function clearNotices(i: SendPolicyInput): void {
  */
 export async function sendSignedPolicy(i: SendPolicyInput): Promise<SendPolicyResult> {
   // The signed document is PENDING until the target acknowledges it (never the base of an edit before): written before the delivery so that `machine admin resend --policy` can send it again.
-  if (!i.toSelf) recordPending(i.configDir, i.signed);
+  if (!i.toSelf) {
+    recordPending(i.configDir, i.signed);
+  }
   const { report, ...out } = await deliver(i);
   // No relay access and not this machine: only a file was written, nothing was delivered.
   const distributed: DistributionReport = report ?? { delivered: 0, alreadyThere: 0, failures: [], aborted: false, machines: 1, offline: [{ toUuid: i.target.uuid, toName: i.target.name, kind: 'policy', cause: 'written to a file only, nothing was sent' }] };
   const { delivery, cause } = deliveryFromReport(distributed, { failed: out.failed, toSelf: i.toSelf, errText: out.err });
   // Only an installation here or an acknowledgement by the target makes it the cache (the base of the next edit); queued, offline, handed over or refused stays pending.
-  if (delivery === 'installed' || delivery === 'acknowledged') recordInstalled(i.configDir, i.signed);
+  if (delivery === 'installed' || delivery === 'acknowledged') {
+    recordInstalled(i.configDir, i.signed);
+  }
   const audit = { signed: i.signed, previous: i.previous, target: i.target, delivery, ...(cause !== undefined ? { cause } : {}) };
   // The log line is the one the Activity views show (describePolicySigned), built from the same report as the audit line.
   i.detail?.(describePolicySigned(adminPolicySignedEntry(policySignedReport(audit), new Date(i.now() * 1000).toISOString())));
@@ -106,13 +113,24 @@ async function deliver(i: SendPolicyInput): Promise<SendPolicyResult & { report?
     failed = formatted.failed;
     out += formatted.out;
     const direct = (report.direct ?? []).some((d) => d.kind === 'policy');
-    if (direct) delivery = 'direct';
-    else if ((report.offline ?? []).some((o) => o.kind === 'policy') && !failed) delivery = 'offline';
-    if (failed) err += formatted.err;
+    if (direct) {
+      delivery = 'direct';
+    } else if ((report.offline ?? []).some((o) => o.kind === 'policy') && !failed) {
+      delivery = 'offline';
+    }
+    if (failed) {
+      err += formatted.err;
+    }
     // A document handed over an introduction session is installed only once the human there confirms a code: not confirmed yet, nothing is cleared.
-    if (delivery === 'direct' && !failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) clearNotices(i);
-    if (!failed && delivery !== 'offline') out += then;
-    if (delivery !== 'direct' && i.notInForce !== undefined) out += `${i.notInForce}\n`;
+    if (delivery === 'direct' && !failed && (report.direct ?? []).some((d) => d.kind === 'policy' && d.handedOver !== true)) {
+      clearNotices(i);
+    }
+    if (!failed && delivery !== 'offline') {
+      out += then;
+    }
+    if (delivery !== 'direct' && i.notInForce !== undefined) {
+      out += `${i.notInForce}\n`;
+    }
   }
   return { delivery, failed, out, err, ...(distributed !== undefined ? { report: distributed } : {}) };
 }

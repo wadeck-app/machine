@@ -16,7 +16,9 @@ export function fakePeer(reply: (frame: any) => unknown, online = true): FakePee
     frames: [],
     runner: async (use) => {
       state.sessions += 1;
-      if (!online) return { ok: false, error: 'connect timed out' };
+      if (!online) {
+        return { ok: false, error: 'connect timed out' };
+      }
       let pending: unknown;
       const session = {
         send: (frame: any) => {

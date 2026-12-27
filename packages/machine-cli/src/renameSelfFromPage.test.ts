@@ -68,7 +68,9 @@ const refusing = (uuids: string[]): RelayClient => {
   const real = realClient();
   return {
     putInboxDocument: async (to: string, document: { body: { id: string } }) => {
-      if (uuids.includes(to)) throw new RelayError({ status: 500, message: 'boom' });
+      if (uuids.includes(to)) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.putInboxDocument(to, document);
     },
     deleteMachine: async (uuid: string) => real.deleteMachine(uuid),
@@ -76,16 +78,22 @@ const refusing = (uuids: string[]): RelayClient => {
 };
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const contextOfSelf = (dir = adminDir): RenameContextOk => {
   const context = renameContext(dir, { uuid: readMachine(dir).uuid }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   return context;
 };
 const applied = (answer: RenameApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 const secretOf = (name: string) => loadNetwork(adminDir, nowSeconds()).directory.find(uuidOf(name))?.pairSecret.toString('base64url');
@@ -99,7 +107,9 @@ interface PageRun {
 /** What the page does after one passphrase, with the real builder. `mutate` tampers with the built result before it is posted. */
 async function pageRenamesSelf(newName: string, mutate: (built: BuiltRename) => Promise<BuiltRename> | BuiltRename = (b) => b): Promise<PageRun> {
   const context = contextOfSelf();
-  if (context.self === null) throw new Error('test: the context of the admin machine has no `self`');
+  if (context.self === null) {
+    throw new Error('test: the context of the admin machine has no `self`');
+  }
   const pair = await unlockAdminKey(adminDir, pass);
   const key = await crypto.subtle.importKey('pkcs8', pair.privateKeyPkcs8 as BufferSource, 'Ed25519', false, ['sign']);
   const built = await mutate(
@@ -206,7 +216,9 @@ describe('renameApply of THE ADMIN MACHINE: verify what the page signed, apply i
     expect(view?.name).toBe('main');
     expect(view?.pairSecret.toString('base64url')).toBe(secretOf('laptop'));
     const verified = verifyInboxDocument(inboxOf('laptop').at(-1), { adminPublicKey: admin.adminPublicKey, selfUuid: uuidOf('laptop'), now: nowSeconds(), identityPrivateKeyPkcs8: readMachine(dirOf('laptop')).identity.privateKeyPkcs8 });
-    if (!verified.ok || verified.kind !== 'peer') throw new Error('peer document expected');
+    if (!verified.ok || verified.kind !== 'peer') {
+      throw new Error('peer document expected');
+    }
     expect(openPairSecret(verified, readMachine(dirOf('laptop')).identity.privateKeyPkcs8)).toBe(secretOf('laptop'));
   });
 
@@ -234,7 +246,9 @@ describe('renameApply of THE ADMIN MACHINE: verify what the page signed, apply i
     expect(retainedDelivery(adminDir, uuidOf('desktop'))?.kind).toBe('rename');
     const before = inboxPuts().length;
     const second = await retryDelivery(adminDir, { uuid: uuidOf('desktop') }, nowSeconds());
-    if (!second.ok) throw new Error(second.message);
+    if (!second.ok) {
+      throw new Error(second.message);
+    }
     expect(second.failed).toBe(false);
     expect(inboxPuts().slice(before).every((p) => p.path.includes(uuidOf('server')))).toBe(true);
     expect(retainedDelivery(adminDir, uuidOf('desktop'))).toBeUndefined();

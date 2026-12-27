@@ -59,7 +59,9 @@ export async function fetchVerifiedBase(configDir: string, input: FetchBaseInput
   const archived: string[] = [];
 
   const read = await input.read();
-  if (!read.ok) return failed(read.reason, `could not read the policy of ${target.name} (${read.reason})`, read.message);
+  if (!read.ok) {
+    return failed(read.reason, `could not read the policy of ${target.name} (${read.reason})`, read.message);
+  }
   const { answer } = read;
   // The mode a target reports is remembered, so that the commands that sign for it can refuse a machine in mode local before the passphrase.
   try {
@@ -88,14 +90,18 @@ export async function fetchVerifiedBase(configDir: string, input: FetchBaseInput
   }
 
   const verified = verifyFetchedBase(answer, { adminPublicKey, targetUuid: target.uuid, targetName: target.name, now, ...(cache === undefined ? {} : { cache: { version: cache.body.version } }) });
-  if (!verified.ok) return failed(verified.reason, verified.cause, verified.fix);
+  if (!verified.ok) {
+    return failed(verified.reason, verified.cause, verified.fix);
+  }
   warnings.push(...verified.warnings.map((w) => `[warn] ${w}`));
 
   const { base } = verified;
   let change: CacheChange = 'none';
   let pendingOutcome: { version: number; outcome: 'installed' | 'superseded' } | undefined;
   if (base === undefined) {
-    if (cache !== undefined) change = 'kept';
+    if (cache !== undefined) {
+      change = 'kept';
+    }
   } else {
     const known = cache?.body.version;
     if (known !== undefined && base.body.version < known) {
@@ -103,15 +109,25 @@ export async function fetchVerifiedBase(configDir: string, input: FetchBaseInput
     } else {
       const same = cache !== undefined && cache.signature === base.signature;
       const covered = pending !== undefined && base.body.version >= pending.body.version;
-      if (pending !== undefined && covered) pendingOutcome = { version: pending.body.version, outcome: pending.signature === base.signature ? 'installed' : 'superseded' };
+      if (pending !== undefined && covered) {
+        pendingOutcome = { version: pending.body.version, outcome: pending.signature === base.signature ? 'installed' : 'superseded' };
+      }
       if (!same || covered) {
-        if (damaged !== undefined) archived.push(archive(configDir, target.uuid, policyRecordFile(configDir, target.uuid), 'damaged'));
+        if (damaged !== undefined) {
+          archived.push(archive(configDir, target.uuid, policyRecordFile(configDir, target.uuid), 'damaged'));
+        }
         // Same version, other document: both are kept (the older one is moved aside).
-        else if (cache !== undefined && !same && cache.body.version === base.body.version) archived.push(archive(configDir, target.uuid, policyRecordFile(configDir, target.uuid), `v${cache.body.version}`));
+        else if (cache !== undefined && !same && cache.body.version === base.body.version) {
+          archived.push(archive(configDir, target.uuid, policyRecordFile(configDir, target.uuid), `v${cache.body.version}`));
+        }
         // A pending document that is not the one the target holds is obsolete (it would be refused stale-base): kept aside, not deleted.
-        if (pending !== undefined && covered && pendingOutcome?.outcome === 'superseded') archived.push(archive(configDir, target.uuid, policyPendingFile(configDir, target.uuid), `v${pending.body.version}`));
+        if (pending !== undefined && covered && pendingOutcome?.outcome === 'superseded') {
+          archived.push(archive(configDir, target.uuid, policyPendingFile(configDir, target.uuid), `v${pending.body.version}`));
+        }
         recordInstalled(configDir, base);
-        if (!same) change = cache === undefined ? 'created' : 'replaced';
+        if (!same) {
+          change = cache === undefined ? 'created' : 'replaced';
+        }
       }
     }
   }
@@ -137,6 +153,8 @@ export function copyOfTarget(configDir: string, target: { uuid: string; name: st
   }
   notes.unshift(...takeRecordNotices());
   const pending = pendingNotice(configDir, target.uuid, target.name, adminPublicKey, copy);
-  if (pending !== undefined) notes.push(pending);
+  if (pending !== undefined) {
+    notes.push(pending);
+  }
   return { copy, notes };
 }

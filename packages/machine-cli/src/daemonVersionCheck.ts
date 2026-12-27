@@ -26,7 +26,9 @@ export async function checkDaemonVersion(deps: DaemonVersionDeps): Promise<Daemo
   if (running === undefined) {
     return deps.expectRunning === true ? { state: 'unknown', installed, reason: 'the daemon did not answer the version request on its local port' } : { state: 'not-running', installed };
   }
-  if (typeof running !== 'string' || running.length === 0) return { state: 'unknown', installed, reason: 'the daemon answered without a version' };
+  if (typeof running !== 'string' || running.length === 0) {
+    return { state: 'unknown', installed, reason: 'the daemon answered without a version' };
+  }
   return running === installed ? { state: 'current', installed, running } : { state: 'differs', installed, running };
 }
 

@@ -20,7 +20,9 @@ function manualClock(): HolderClock & { advance(ms: number): void; pending(): nu
       const end = t + ms;
       for (;;) {
         const due = [...timers.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-        if (due === undefined) break;
+        if (due === undefined) {
+          break;
+        }
         timers.delete(due[0]);
         t = due[1].at;
         due[1].fn();

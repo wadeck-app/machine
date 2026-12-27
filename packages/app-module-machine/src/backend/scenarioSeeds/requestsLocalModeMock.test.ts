@@ -12,7 +12,9 @@ const START = 1_800_000_000_000;
 
 function call(routes: ReturnType<typeof requestsRoutes>, route: string, body?: unknown) {
   const handler = routes[route.replace(' ', ` ${P}`)];
-  if (handler === undefined) throw new Error(`no route ${route}`);
+  if (handler === undefined) {
+    throw new Error(`no route ${route}`);
+  }
   return handler({ params: {}, body }) as { status?: number; body: any };
 }
 const routesOf = (name: 'requests-local-peer' | 'requests-local-self') => requestsRoutes(requestsSetsSeed(name, START), () => START);

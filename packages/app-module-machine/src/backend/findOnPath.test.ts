@@ -31,7 +31,9 @@ describe('findOnPath', () => {
   });
 
   it('POSIX: the bare name, and only when the file is executable', () => {
-    if (process.platform === 'win32') return;
+    if (process.platform === 'win32') {
+      return;
+    }
     const dir = mkdtempSync(join(tmpdir(), 'findOnPath-'));
     mkdirSync(join(dir, 'sub'));
     writeFileSync(join(dir, 'machine'), '', { mode: 0o644 });

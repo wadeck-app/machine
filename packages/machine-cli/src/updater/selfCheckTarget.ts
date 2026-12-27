@@ -21,9 +21,13 @@ export function resolveSelfCheckTarget(npmRoot: string, pkgName: string): SelfCh
   } catch (e) {
     return { ok: false, reason: `cannot read ${manifestPath}: ${(e as Error).message}` };
   }
-  if (binRel === undefined) return { ok: false, reason: `${manifestPath} declares no bin.machine entry` };
+  if (binRel === undefined) {
+    return { ok: false, reason: `${manifestPath} declares no bin.machine entry` };
+  }
   const target = join(pkgDir, binRel);
-  if (!existsSync(target)) return { ok: false, reason: `bin.machine points at ${target}, which does not exist` };
+  if (!existsSync(target)) {
+    return { ok: false, reason: `bin.machine points at ${target}, which does not exist` };
+  }
   return { ok: true, target };
 }
 
@@ -45,7 +49,9 @@ export type SelfCheckArming = { command: string; note?: string; abort?: undefine
 export function armSelfCheck(args: { nodeExe: string; resolved: SelfCheckTarget; interrupted: boolean }): SelfCheckArming {
   const { nodeExe, resolved, interrupted } = args;
   // Run through a shell: both paths are quoted, a default Windows install of node sits under "Program Files".
-  if (resolved.ok) return { command: `"${nodeExe}" "${resolved.target}" cli self-check` };
+  if (resolved.ok) {
+    return { command: `"${nodeExe}" "${resolved.target}" cli self-check` };
+  }
   if (interrupted) {
     return {
       command: `"${nodeExe}" -e "process.exit(1)" ${FAILING_SELF_CHECK_MARKER}`,

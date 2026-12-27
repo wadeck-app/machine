@@ -44,7 +44,9 @@ function readJson(file: string): FileRead {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if (errnoCode(e) === 'ENOENT') return { state: 'absent' };
+    if (errnoCode(e) === 'ENOENT') {
+      return { state: 'absent' };
+    }
     return { state: 'bad', why: `cannot read it (${printable((e as Error).message)})` };
   }
   try {
@@ -60,11 +62,15 @@ function checkConfigDir(configDir: string): HealthCheck {
   const name = 'config-dir';
   const advice = 'run `machine setup`';
   try {
-    if (!statSync(configDir).isDirectory()) return fail(name, `${configDir} is not a directory: move it away and ${advice}`);
+    if (!statSync(configDir).isDirectory()) {
+      return fail(name, `${configDir} is not a directory: move it away and ${advice}`);
+    }
     readdirSync(configDir);
     return pass(name, `${configDir} is readable`);
   } catch (e) {
-    if (errnoCode(e) === 'ENOENT') return fail(name, `the machine config folder ${configDir} does not exist: ${advice} (the module itself loaded)`);
+    if (errnoCode(e) === 'ENOENT') {
+      return fail(name, `the machine config folder ${configDir} does not exist: ${advice} (the module itself loaded)`);
+    }
     return fail(name, `cannot read ${configDir} (${printable((e as Error).message)}): fix its permissions or run \`machine setup\``);
   }
 }
@@ -73,10 +79,16 @@ function checkIdentity(configDir: string): HealthCheck {
   const name = 'identity';
   const file = join(configDir, SECRETS_DIRNAME, 'identity.json');
   const read = readJson(file);
-  if (read.state === 'absent') return fail(name, `no machine identity (no ${file}): run \`machine setup\``);
-  if (read.state === 'bad') return fail(name, `${file} is unusable (${read.why}): restore it from a backup; do not delete it, the identity is signed at enrollment`);
+  if (read.state === 'absent') {
+    return fail(name, `no machine identity (no ${file}): run \`machine setup\``);
+  }
+  if (read.state === 'bad') {
+    return fail(name, `${file} is unusable (${read.why}): restore it from a backup; do not delete it, the identity is signed at enrollment`);
+  }
   const machineName = asObject(read.value)?.['name'];
-  if (typeof machineName !== 'string' || machineName.length === 0) return fail(name, `${file} is unusable (no machine name): restore it from a backup; do not delete it, the identity is signed at enrollment`);
+  if (typeof machineName !== 'string' || machineName.length === 0) {
+    return fail(name, `${file} is unusable (no machine name): restore it from a backup; do not delete it, the identity is signed at enrollment`);
+  }
   // Only the name: the file also holds the keys.
   return pass(name, `machine "${printable(machineName)}"`);
 }
@@ -87,9 +99,13 @@ function checkConfigFiles(configDir: string): HealthCheck {
   const files = [...SECRET_JSON_FILES.map((f) => join(configDir, SECRETS_DIRNAME, f)), ...CONFIG_JSON_FILES.map((f) => join(configDir, f))];
   for (const file of files) {
     const read = readJson(file);
-    if (read.state === 'bad') problems.push(`${file} (${read.why})`);
+    if (read.state === 'bad') {
+      problems.push(`${file} (${read.why})`);
+    }
   }
-  if (problems.length > 0) return fail(name, `${problems.join('; ')}: fix the JSON, or move the file away and run \`machine status\` to see what is missing`);
+  if (problems.length > 0) {
+    return fail(name, `${problems.join('; ')}: fix the JSON, or move the file away and run \`machine status\` to see what is missing`);
+  }
   return pass(name, 'the network files that exist are valid JSON');
 }
 
@@ -103,15 +119,25 @@ interface TokenFile {
 /** relay.json and relay-admin.json: `{ relayUrl, token, ... }`. The token stays in this object, never in a detail. */
 function readTokenFile(file: string, fix: string): TokenFile {
   const read = readJson(file);
-  if (read.state === 'absent') return { state: 'absent' };
+  if (read.state === 'absent') {
+    return { state: 'absent' };
+  }
   const bad = (why: string): TokenFile => ({ state: 'bad', detail: `${file} is corrupt or invalid (${why}): delete it and ${fix}` });
-  if (read.state === 'bad') return bad(read.why);
+  if (read.state === 'bad') {
+    return bad(read.why);
+  }
   const o = asObject(read.value);
-  if (o === undefined) return bad('not a JSON object');
+  if (o === undefined) {
+    return bad('not a JSON object');
+  }
   const relayUrl = o['relayUrl'];
   const token = o['token'];
-  if (typeof relayUrl !== 'string' || relayUrl.length === 0) return bad('relayUrl is missing');
-  if (typeof token !== 'string' || token.length === 0) return bad('token is missing');
+  if (typeof relayUrl !== 'string' || relayUrl.length === 0) {
+    return bad('relayUrl is missing');
+  }
+  if (typeof token !== 'string' || token.length === 0) {
+    return bad('token is missing');
+  }
   let url: URL;
   try {
     url = new URL(relayUrl);
@@ -138,7 +164,9 @@ type Whoami =
 
 function causeText(e: unknown): string {
   const err = e as Error & { cause?: { code?: string; message?: string } };
-  if (err.name === 'TimeoutError' || err.name === 'AbortError') return `no answer within ${NETWORK_TIMEOUT_MS / 1000} s`;
+  if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+    return `no answer within ${NETWORK_TIMEOUT_MS / 1000} s`;
+  }
   const inner = err.cause?.code ?? err.cause?.message;
   return printable(inner !== undefined ? `${err.message}: ${inner}` : err.message);
 }
@@ -155,13 +183,25 @@ async function whoami(relayUrl: string, token: string): Promise<Whoami> {
       signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
     });
     const text = await res.text();
-    if (res.status === 401) return { kind: 'refused' };
-    if (res.status === 404) return { kind: 'no-whoami' };
-    if (res.status !== 200) return { kind: 'status', status: res.status };
-    if (text.length > MAX_BYTES) return { kind: 'status', status: res.status };
+    if (res.status === 401) {
+      return { kind: 'refused' };
+    }
+    if (res.status === 404) {
+      return { kind: 'no-whoami' };
+    }
+    if (res.status !== 200) {
+      return { kind: 'status', status: res.status };
+    }
+    if (text.length > MAX_BYTES) {
+      return { kind: 'status', status: res.status };
+    }
     const scopes = asObject(JSON.parse(text))?.['scopes'];
-    if (scopes === null) return { kind: 'ok', scopes: null };
-    if (Array.isArray(scopes) && scopes.every((s) => typeof s === 'string')) return { kind: 'ok', scopes: scopes.map((s) => printable(s as string)) };
+    if (scopes === null) {
+      return { kind: 'ok', scopes: null };
+    }
+    if (Array.isArray(scopes) && scopes.every((s) => typeof s === 'string')) {
+      return { kind: 'ok', scopes: scopes.map((s) => printable(s as string)) };
+    }
     return { kind: 'status', status: res.status };
   } catch (e) {
     return { kind: 'unreachable', cause: causeText(e) };
@@ -188,8 +228,12 @@ async function checkRelay(configDir: string, ask: (u: string, t: string) => Prom
   const name = 'relay';
   const file = join(configDir, SECRETS_DIRNAME, 'relay.json');
   const cfg = readTokenFile(file, 'run `machine join <code>` again with a new code from the admin');
-  if (cfg.state === 'absent') return pass(name, 'not joined to a relay (no relay.json): informational, run `machine join <code>` to join');
-  if (cfg.state === 'bad') return fail(name, cfg.detail as string);
+  if (cfg.state === 'absent') {
+    return pass(name, 'not joined to a relay (no relay.json): informational, run `machine join <code>` to join');
+  }
+  if (cfg.state === 'bad') {
+    return fail(name, cfg.detail as string);
+  }
   const insecure = insecureTlsProblem(env);
   if (insecure !== undefined) {
     return fail(name, `no request sent to the relay: ${insecure}`);
@@ -208,8 +252,12 @@ async function checkAdminToken(configDir: string, ask: (u: string, t: string) =>
   const name = 'admin-token';
   const file = join(configDir, SECRETS_DIRNAME, 'relay-admin.json');
   const cfg = readTokenFile(file, 'run `machine admin login` again (confirm the request in the relay console)');
-  if (cfg.state === 'absent') return pass(name, 'no admin token (no relay-admin.json): informational, `machine admin login` is needed to approve machines');
-  if (cfg.state === 'bad') return fail(name, cfg.detail as string);
+  if (cfg.state === 'absent') {
+    return pass(name, 'no admin token (no relay-admin.json): informational, `machine admin login` is needed to approve machines');
+  }
+  if (cfg.state === 'bad') {
+    return fail(name, cfg.detail as string);
+  }
   const insecure = insecureTlsProblem(env);
   if (insecure !== undefined) {
     return fail(name, `no request sent to the relay: ${insecure}`);

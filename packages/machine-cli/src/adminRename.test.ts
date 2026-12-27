@@ -29,7 +29,9 @@ async function enroll(name: string) {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const result = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (result.code !== 0) throw new Error(`approve ${name} failed: ${result.err}`);
+  if (result.code !== 0) {
+    throw new Error(`approve ${name} failed: ${result.err}`);
+  }
 }
 
 /** Runs `machine admin rename`, recording what was asked and how many times the passphrase was typed. */
@@ -156,14 +158,18 @@ describe('machine admin rename: what is sent', () => {
     const toServer = inboxOf('server').map((d) => verified('server', d.document)).filter((v) => v.ok && v.kind === 'peer' && v.registration.uuid === uuidOf('laptop') && v.registration.name === 'mac-m2');
     expect(toServer).toHaveLength(1);
     const aboutLaptop = toServer[0];
-    if (!aboutLaptop || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') throw new Error('expected a peer document about the renamed machine');
+    if (!aboutLaptop || !aboutLaptop.ok || aboutLaptop.kind !== 'peer') {
+      throw new Error('expected a peer document about the renamed machine');
+    }
     expect(aboutLaptop.registration.serial).toBe(serial + 1);
 
     const toLaptop = inboxOf('laptop').map((d) => verified('laptop', d.document));
     const selfDocuments = toLaptop.filter((v) => v.ok && v.kind === 'self-registration');
     expect(selfDocuments).toHaveLength(1);
     const self = selfDocuments[0];
-    if (!self || !self.ok || self.kind !== 'self-registration') throw new Error('expected a self-registration document');
+    if (!self || !self.ok || self.kind !== 'self-registration') {
+      throw new Error('expected a self-registration document');
+    }
     expect(self.registration).toMatchObject({ uuid: uuidOf('laptop'), name: 'mac-m2', serial: serial + 1 });
     expect(self.registration.identityPublicKey).toBe(exportMachineInfo(dirOf('laptop')).identityPublicKey);
 
@@ -172,7 +178,9 @@ describe('machine admin rename: what is sent', () => {
     const expected = derivePairSecretV2(key.privateKeyPkcs8, { uuid: uuidOf('laptop'), serial: serial + 1 }, { uuid: uuidOf('server'), serial: registeredSerial(adminDir, uuidOf('server')) as number });
     expect(openPairSecret(aboutLaptop, readMachine(dirOf('server')).identity.privateKeyPkcs8)).toBe(expected);
     const newestAboutServer = toLaptop.filter((v) => v.ok && v.kind === 'peer' && v.registration.uuid === uuidOf('server')).at(-1);
-    if (!newestAboutServer || !newestAboutServer.ok || newestAboutServer.kind !== 'peer') throw new Error('expected a peer document about the other machine');
+    if (!newestAboutServer || !newestAboutServer.ok || newestAboutServer.kind !== 'peer') {
+      throw new Error('expected a peer document about the other machine');
+    }
     expect(openPairSecret(newestAboutServer, readMachine(dirOf('laptop')).identity.privateKeyPkcs8)).toBe(expected);
     // Nothing secret in the output.
     expect(r.out + r.err).not.toContain(expected);

@@ -34,9 +34,13 @@ function setup(platform: 'posix' | 'win32' = 'posix') {
 /** An idempotent writer: appends `token` to `items` unless it is already there (the contract of `compute`). */
 function addItem(fs: FakeStoreFs, env: FakeEnv, token: string, options: CommitOptions = OPTS): CommitResult<string> {
   return commitGeneration(fs, env, options, (cur): CommitPlan<string> => {
-    if (cur.state === 'damaged') throw new Error(`damaged: ${cur.message}`);
+    if (cur.state === 'damaged') {
+      throw new Error(`damaged: ${cur.message}`);
+    }
     const items = cur.state === 'ok' ? (cur.record.items as string[]) : [];
-    if (items.includes(token)) return { abort: 'already' };
+    if (items.includes(token)) {
+      return { abort: 'already' };
+    }
     const n = items.length + 1;
     return { write: { version: n, highestSeen: n, items: [...items, token] }, result: 'new' };
   });
@@ -47,7 +51,9 @@ const thrown = (fn: () => unknown): StoreError => {
   try {
     fn();
   } catch (e) {
-    if (e instanceof StoreError) return e;
+    if (e instanceof StoreError) {
+      return e;
+    }
     throw e;
   }
   throw new Error('expected a StoreError, nothing was thrown');
@@ -94,7 +100,9 @@ describe('loader', () => {
     fs.seed(path(1), text);
     const loaded = loadNewestGeneration(fs, env, DIR);
     expect(loaded).toMatchObject({ state: 'damaged', cause });
-    if (cause === 'newer-schema') expect((loaded as { message: string }).message).toContain('update this build');
+    if (cause === 'newer-schema') {
+      expect((loaded as { message: string }).message).toContain('update this build');
+    }
   });
 
   it('GC RACING A LOADER: the file vanishes between the listing and the open, the loader lists again and finds the new top (never store-missing)', () => {

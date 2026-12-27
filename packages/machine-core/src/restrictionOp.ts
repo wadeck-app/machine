@@ -20,7 +20,9 @@ export type RestrictionItems =
  */
 export function restrictionItems(request: RestrictionRequest): RestrictionItems {
   const problem = commandTextProblem(request.command);
-  if (problem !== undefined) return { ok: false, reason: 'invalid', message: `${problem}: nothing was signed` };
+  if (problem !== undefined) {
+    return { ok: false, reason: 'invalid', message: `${problem}: nothing was signed` };
+  }
   if (hasAliasMarker(request.command)) {
     return {
       ok: false,
@@ -28,7 +30,9 @@ export function restrictionItems(request: RestrictionRequest): RestrictionItems 
       message: 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it. It goes as a whole policy built on a read of the machine',
     };
   }
-  if (request.kind === 'block') return { ok: true, items: [{ list: 'deny', shell: request.shell, text: request.command, action: 'put', expanded: request.command }] };
+  if (request.kind === 'block') {
+    return { ok: true, items: [{ list: 'deny', shell: request.shell, text: request.command, action: 'put', expanded: request.command }] };
+  }
   const shells: readonly Shell[] = request.shell === undefined ? SHELLS : [request.shell];
   return { ok: true, items: shells.map((shell) => ({ list: 'defaults', shell, text: request.command, action: 'remove' as const, expanded: request.command })) };
 }
@@ -89,8 +93,12 @@ const REFUSED: Record<string, (name: string) => string> = {
 /** The words for the state the target reported (`op-status`, display only: "reported by the target, not verified"). */
 export function describeOpState(state: string, ctx: OpStateContext): OpStateText {
   const late = ctx.now > ctx.notAfter;
-  if (state === 'admitted') return { label: 'applied', cause: `${ctx.name} reports it applied`, fix: '', final: true };
-  if (state === 'lifted') return { label: 'lifted', cause: `${ctx.name} reports that a later whole policy named it and lifted it`, fix: '', final: true };
+  if (state === 'admitted') {
+    return { label: 'applied', cause: `${ctx.name} reports it applied`, fix: '', final: true };
+  }
+  if (state === 'lifted') {
+    return { label: 'lifted', cause: `${ctx.name} reports that a later whole policy named it and lifted it`, fix: '', final: true };
+  }
   if (state === 'shadowed') {
     return { label: 'shadowed', cause: `${ctx.name} admitted it, but a later write on the same command wins: it is not in force`, fix: 'if the command should be allowed, sign it again (a new op is dated now and wins over the older write); if the later write is the intent, nothing to do', final: true };
   }
@@ -102,8 +110,12 @@ export function describeOpState(state: string, ctx: OpStateContext): OpStateText
   if (state.startsWith('deferred:')) {
     const reason = state.slice('deferred:'.length);
     const known = DEFERRED[reason];
-    if (late) return { label: 'expired', cause: `${ctx.name} held it (${reason}) until it expired`, fix: 'fix the cause, then sign it again (a new op with a new window)', final: true };
-    if (known === undefined) return { label: 'held', cause: `${ctx.name} holds it for a reason this build does not know (${reason})`, fix: UPDATE(ctx.name), final: false };
+    if (late) {
+      return { label: 'expired', cause: `${ctx.name} held it (${reason}) until it expired`, fix: 'fix the cause, then sign it again (a new op with a new window)', final: true };
+    }
+    if (known === undefined) {
+      return { label: 'held', cause: `${ctx.name} holds it for a reason this build does not know (${reason})`, fix: UPDATE(ctx.name), final: false };
+    }
     const [cause, fix] = known(ctx.name);
     return { label: 'held', cause: `${cause} (${reason})`, fix, final: false };
   }

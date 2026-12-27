@@ -16,7 +16,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function logLines(): string[] {
   const folder = join(dir, 'logs');
-  if (!existsSync(folder)) return [];
+  if (!existsSync(folder)) {
+    return [];
+  }
   return readdirSync(folder).flatMap((f) => readFileSync(join(folder, f), 'utf8').split('\n').filter((l) => l.length > 0).map((l) => (JSON.parse(l) as { msg: string }).msg));
 }
 

@@ -81,13 +81,17 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       if (r.ok) {
         line = r.text;
         base.expanded = r.text;
-        if (proposed.length > 0) base.proposed = proposed;
+        if (proposed.length > 0) {
+          base.proposed = proposed;
+        }
       } else {
         unknown = r.alias ?? '<name>';
       }
     }
     const done = (status: SetEntryStatus, pickable: boolean, note?: string): SetEntryPlan => ({ ...base, status, pickable, ...(note === undefined ? {} : { note }) });
-    if (declined.includes(e.index)) return done('declined', false, 'the owner declined it');
+    if (declined.includes(e.index)) {
+      return done('declined', false, 'the owner declined it');
+    }
     if (unknown !== undefined) {
       return done('refused', false, `the command alias <@${unknown}> is not defined in the policy of this machine for the target (${current === undefined ? 'no policy on record' : 'the last one signed here'}): define it first with machine admin cmd-alias set <machine> ${unknown} "<text>", then send the manifest again; nothing can be signed before`);
     }
@@ -98,7 +102,9 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     // An alias that is only proposed is in no policy yet: the entry is matched and checked on the line it stands for.
     const asked = proposed.length > 0 ? line : e.text;
     const unallowable = exact ? unallowableCommand(e.shell, e.text, table) : undefined;
-    if (unallowable !== undefined) return done('refused', false, `this text can never be allowed: ${unallowable.message}`);
+    if (unallowable !== undefined) {
+      return done('refused', false, `this text can never be allowed: ${unallowable.message}`);
+    }
     if (current !== undefined && exact && matchDeny(current, { shell: e.shell, command: asked }, platform) !== undefined) {
       return done('refused', false, 'blocked by the deny list of this machine: allowing it is not enough, remove the block first (machine admin block --remove)');
     }
@@ -111,12 +117,16 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
         const rule = (input: InputDeclaration | undefined): string => (input === undefined ? 'no stdin' : describeInput(input));
         return done('different', true, `this text is allowed on this machine with ${rule(live.input)}, the manifest declares ${rule(e.stdin)}: picking it signs the entry with the input rule the caller declared`);
       }
-      if (live !== undefined) return done('already-allowed', false, 'already allowed on this machine: nothing to sign for it (an entry that is used up is renewed with `machine admin allow <machine> --renew`)');
+      if (live !== undefined) {
+        return done('already-allowed', false, 'already allowed on this machine: nothing to sign for it (an entry that is used up is renewed with `machine admin allow <machine> --renew`)');
+      }
       return done('renew', true, 'an entry for this text exists but it expired: signing it again renews it');
     }
     if (exact) {
       const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === line && x.shell !== e.shell).map((x) => x.shell))];
-      if (shells.length > 0) return done('different', true, `the same command is allowed for the shell ${shells.join(', ')}, not for "${e.shell}": picking it adds an entry for "${e.shell}"`);
+      if (shells.length > 0) {
+        return done('different', true, `the same command is allowed for the shell ${shells.join(', ')}, not for "${e.shell}": picking it adds an entry for "${e.shell}"`);
+      }
     }
     return done('new', true);
   });
@@ -146,8 +156,12 @@ export function planSetAliases(entries: readonly ManifestEntry[], proposals: rea
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     .flatMap((d): AliasPlan[] => {
       const usedBy = entries.filter((e) => e.aliases?.includes(d.name) === true).map((e) => e.index);
-      if (fresh.has(d.name)) return [{ name: d.name, text: d.text, usedBy, status: 'new', pickable: true }];
-      if (!conflicts.has(d.name)) return [];
+      if (fresh.has(d.name)) {
+        return [{ name: d.name, text: d.text, usedBy, status: 'new', pickable: true }];
+      }
+      if (!conflicts.has(d.name)) {
+        return [];
+      }
       return [{ name: d.name, text: d.text, usedBy, status: 'conflict', pickable: false, note: `the policy of this machine for the target defines <@${d.name}> as ${JSON.stringify(conflicts.get(d.name))}: a changed meaning would widen every entry that uses it. Change it first with machine admin cmd-alias set <machine> ${d.name} "<text>" (it shows every use), or ask the caller to fix its manifest` }];
     });
 }
@@ -167,13 +181,21 @@ type AliasPickResult = { ok: true; names: string[] } | { ok: false; message: str
 export function parseAliasPick(text: string, rows: readonly AliasPlan[]): AliasPickResult {
   const no = (message: string): AliasPickResult => ({ ok: false, message });
   const tokens = text.split(',').map((t) => t.trim().replace(/^<@(.*)>$/, '$1'));
-  if (tokens.some((t) => t === '')) return no('--aliases needs alias names separated by commas, for example --aliases flow,sbx (`machine requests <machine>` lists the aliases a set proposes)');
+  if (tokens.some((t) => t === '')) {
+    return no('--aliases needs alias names separated by commas, for example --aliases flow,sbx (`machine requests <machine>` lists the aliases a set proposes)');
+  }
   const names: string[] = [];
   for (const t of tokens) {
     const row = rows.find((r) => r.name === t);
-    if (row === undefined) return no(`the set does not propose <@${t}>${rows.length === 0 ? ' (it proposes no alias that is left to sign)' : `: it proposes ${rows.map((r) => `<@${r.name}>`).join(', ')}`}`);
-    if (!row.pickable) return no(`<@${t}> cannot be picked${row.note === undefined ? '' : ` (${row.note})`}`);
-    if (!names.includes(t)) names.push(t);
+    if (row === undefined) {
+      return no(`the set does not propose <@${t}>${rows.length === 0 ? ' (it proposes no alias that is left to sign)' : `: it proposes ${rows.map((r) => `<@${r.name}>`).join(', ')}`}`);
+    }
+    if (!row.pickable) {
+      return no(`<@${t}> cannot be picked${row.note === undefined ? '' : ` (${row.note})`}`);
+    }
+    if (!names.includes(t)) {
+      names.push(t);
+    }
   }
   return { ok: true, names };
 }
@@ -194,8 +216,12 @@ export function parsePick(text: string, plan: readonly SetEntryPlan[]): PickResu
   const chosen = new Set<number>();
   const add = (n: number, token: string): PickResult | undefined => {
     const item = plan[n - 1];
-    if (item === undefined) return no(`there is no entry ${String(n)} in "${token}": the set has ${count} entries (1 to ${count})`);
-    if (!item.pickable) return no(`entry ${item.index} (${item.id}) cannot be picked: it is ${item.status === 'already-allowed' ? 'already allowed' : item.status}${item.note === undefined ? '' : ` (${item.note})`}`);
+    if (item === undefined) {
+      return no(`there is no entry ${String(n)} in "${token}": the set has ${count} entries (1 to ${count})`);
+    }
+    if (!item.pickable) {
+      return no(`entry ${item.index} (${item.id}) cannot be picked: it is ${item.status === 'already-allowed' ? 'already allowed' : item.status}${item.note === undefined ? '' : ` (${item.note})`}`);
+    }
     chosen.add(n);
     return undefined;
   };
@@ -204,19 +230,29 @@ export function parsePick(text: string, plan: readonly SetEntryPlan[]): PickResu
     if (range !== null) {
       const from = Number(range[1]);
       const to = Number(range[2]);
-      if (from > to) return no(`"${token}" is a range that goes backwards: write it as ${to}-${from}`);
+      if (from > to) {
+        return no(`"${token}" is a range that goes backwards: write it as ${to}-${from}`);
+      }
       for (let n = from; n <= to; n++) {
         const refused = add(n, token);
-        if (refused !== undefined) return refused;
+        if (refused !== undefined) {
+          return refused;
+        }
       }
     } else if (/^\d{1,3}$/.test(token)) {
       const refused = add(Number(token), token);
-      if (refused !== undefined) return refused;
+      if (refused !== undefined) {
+        return refused;
+      }
     } else {
       const found = plan.find((p) => p.id === token);
-      if (found === undefined) return no(`"${token}" is neither an entry number nor an entry id of this set (ids: ${plan.map((p) => p.id).join(', ')})`);
+      if (found === undefined) {
+        return no(`"${token}" is neither an entry number nor an entry id of this set (ids: ${plan.map((p) => p.id).join(', ')})`);
+      }
       const refused = add(found.index, token);
-      if (refused !== undefined) return refused;
+      if (refused !== undefined) {
+        return refused;
+      }
     }
   }
   return { ok: true, indices: [...chosen].sort((a, b) => a - b) };
@@ -227,10 +263,16 @@ export type SetPickAction = { kind: 'entries'; text: string } | { kind: 'all' } 
 
 /** The pick of the action over the plan: `entries` is parsed (and refused with the cause), `all` is every entry that can be signed, `aliases` picks no entry. */
 export function pickSetEntries(action: SetPickAction, plan: readonly SetEntryPlan[]): PickResult {
-  if (action.kind === 'entries') return parsePick(action.text, plan);
-  if (action.kind === 'aliases') return { ok: true, indices: [] };
+  if (action.kind === 'entries') {
+    return parsePick(action.text, plan);
+  }
+  if (action.kind === 'aliases') {
+    return { ok: true, indices: [] };
+  }
   const indices = plan.filter((p) => p.pickable).map((p) => p.index);
-  if (indices.length === 0) return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
+  if (indices.length === 0) {
+    return { ok: false, message: `nothing in this set can be signed: ${plan.map((p) => `${p.index} ${p.status}${p.status === 'refused' && p.note !== undefined ? ` (${p.note})` : ''}`).join(', ')}` };
+  }
   return { ok: true, indices };
 }
 
@@ -244,8 +286,12 @@ export function setEntryLifetime(entry: Pick<SetEntryPlan, 'index' | 'id' | 'tim
   if (flags.times !== undefined || flags.for !== undefined || flags.until !== undefined) {
     return { ok: true, input: { ...(flags.times === undefined ? {} : { times: flags.times }), ...(flags.for === undefined ? {} : { for: flags.for }), ...(flags.until === undefined ? {} : { until: flags.until }) }, source: 'chosen' };
   }
-  if (entry.times !== undefined) return { ok: true, input: { times: String(entry.times) }, source: 'hint' };
-  if (entry.for !== undefined) return { ok: true, input: { for: entry.for }, source: 'hint' };
+  if (entry.times !== undefined) {
+    return { ok: true, input: { times: String(entry.times) }, source: 'hint' };
+  }
+  if (entry.for !== undefined) {
+    return { ok: true, input: { for: entry.for }, source: 'hint' };
+  }
   return { ok: false, message: `entry ${entry.index} (${entry.id}: ${JSON.stringify(entry.text)}) carries no lifetime hint and you chose none: say how long it is allowed with --times <n>, --for <duration> or --until <date> (--for permanent says explicitly that it never expires). Nothing was signed` };
 }
 

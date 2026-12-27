@@ -26,10 +26,15 @@ function oracle(tl: Timeline, issued: SimDoc[]): Map<string, Set<string>> {
       t: e.t,
       i,
       run: () => {
-        if (e.type === 'wake') awake.add(e.node);
-        else if (e.type === 'sleep') awake.delete(e.node);
-        else if (e.type === 'link') links.add(e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`);
-        else links.delete(e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`);
+        if (e.type === 'wake') {
+          awake.add(e.node);
+        } else if (e.type === 'sleep') {
+          awake.delete(e.node);
+        } else if (e.type === 'link') {
+          links.add(e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`);
+        } else {
+          links.delete(e.a < e.b ? `${e.a}|${e.b}` : `${e.b}|${e.a}`);
+        }
       },
     }),
   );
@@ -53,13 +58,19 @@ function oracle(tl: Timeline, issued: SimDoc[]): Map<string, Set<string>> {
     };
     for (const l of links) {
       const [a, b] = l.split('|') as [string, string];
-      if (awake.has(a) && awake.has(b)) parent.set(find(a), find(b));
+      if (awake.has(a) && awake.has(b)) {
+        parent.set(find(a), find(b));
+      }
     }
     for (const d of issued) {
       const h = holders.get(d.id);
-      if (h === undefined || t > d.expiresAt) continue;
+      if (h === undefined || t > d.expiresAt) {
+        continue;
+      }
       const roots = new Set([...h].filter((n) => awake.has(n)).map(find));
-      for (const n of awake) if (roots.has(find(n))) h.add(n);
+      for (const n of awake) if (roots.has(find(n))) {
+        h.add(n);
+      }
     }
   };
   spread(evs[0]?.t ?? 0);
@@ -93,10 +104,14 @@ describe.each(REQUIRED)('%s: properties over random timelines', (name) => {
       const r = run(name, tl);
       const reached = oracle(tl, r.issued);
       for (const d of r.issued) {
-        if (!reached.get(d.id)?.has(d.to)) continue;
+        if (!reached.get(d.id)?.has(d.to)) {
+          continue;
+        }
         reachable++;
         const n = r.nodes[d.to]!;
-        if (n.handled[d.id] === undefined && !n.pendingIds.includes(d.id)) failures.push(`seed ${seed}: ${d.kind} ${d.id} for ${d.to.slice(0, 4)} reachable but not delivered`);
+        if (n.handled[d.id] === undefined && !n.pendingIds.includes(d.id)) {
+          failures.push(`seed ${seed}: ${d.kind} ${d.id} for ${d.to.slice(0, 4)} reachable but not delivered`);
+        }
       }
     }
     expect(failures).toEqual([]);
@@ -114,7 +129,9 @@ describe.each(REQUIRED)('%s: properties over random timelines', (name) => {
       for (const m of tl.machines) {
         const mine = r.issued.filter((d) => d.to === m);
         const expected = JSON.stringify(withoutIds(canonicalState(m, mine, r.issued)));
-        if (JSON.stringify(withoutIds(r.nodes[m]!.installed)) !== expected) failures.push(`seed ${seed}: network state of ${m.slice(0, 4)} differs from the canonical state`);
+        if (JSON.stringify(withoutIds(r.nodes[m]!.installed)) !== expected) {
+          failures.push(`seed ${seed}: network state of ${m.slice(0, 4)} differs from the canonical state`);
+        }
         for (let k = 0; k < 3; k++) {
           const arrivals = mine.flatMap((d) => Array.from({ length: 1 + Math.floor(prng() * 3) }, () => d));
           for (let i = arrivals.length - 1; i > 0; i--) {
@@ -128,7 +145,9 @@ describe.each(REQUIRED)('%s: properties over random timelines', (name) => {
             a.retryPending(now);
           }
           a.mergeRevocations(r.issued.filter((d) => d.kind === 'revocation').flatMap((d) => d.inner.entries ?? []));
-          if (JSON.stringify(withoutIds(a.state())) !== expected) failures.push(`seed ${seed}: permutation ${k} for ${m.slice(0, 4)} differs`);
+          if (JSON.stringify(withoutIds(a.state())) !== expected) {
+            failures.push(`seed ${seed}: permutation ${k} for ${m.slice(0, 4)} differs`);
+          }
         }
       }
     }
@@ -170,22 +189,30 @@ describe.each(REQUIRED)('%s: properties over random timelines', (name) => {
       const conn = [...tl.conn, ...reunion(tl, tl.lastT + 10)];
       const r = run(name, tl, { horizon: tl.lastT + 100 }, conn);
       const prints = new Set(Object.values(r.nodes).map((n) => JSON.stringify(n.held)));
-      if (prints.size !== 1) failures.push(`seed ${seed}: replicas do not converge (${prints.size} different held sets)`);
+      if (prints.size !== 1) {
+        failures.push(`seed ${seed}: replicas do not converge (${prints.size} different held sets)`);
+      }
       for (const m of tl.machines) {
         const mine = r.issued.filter((d) => d.to === m);
         const canon = canonicalState(m, mine, r.issued);
-        if (JSON.stringify(withoutIds(r.nodes[m]!.installed)) !== JSON.stringify(withoutIds(canon))) failures.push(`seed ${seed}: state of ${m.slice(0, 4)} is not the canonical one`);
+        if (JSON.stringify(withoutIds(r.nodes[m]!.installed)) !== JSON.stringify(withoutIds(canon))) {
+          failures.push(`seed ${seed}: state of ${m.slice(0, 4)} is not the canonical one`);
+        }
         // Expected conflicts: documents for this machine sharing (kind, serial) or (policy, baseVersion).
         const groups = new Map<string, Set<string>>();
         for (const d of mine) {
           const key = d.kind === 'policy' ? `policy:${d.inner.baseVersion}` : d.kind === 'peer' || d.kind === 'revocation' ? undefined : `${d.kind}:${d.inner.serial}`;
-          if (key === undefined) continue;
+          if (key === undefined) {
+            continue;
+          }
           groups.set(key, (groups.get(key) ?? new Set()).add(d.id));
         }
         const expected = [...groups.entries()].filter(([, ids]) => ids.size > 1).map(([key, ids]) => `${key}=${[...ids].sort().join(',')}`).sort();
         conflictGroups += expected.length;
         const actual = r.nodes[m]!.conflicts.map((c) => `${c.kind === 'policy' ? 'policy' : c.kind}:${c.key}=${c.ids.join(',')}`).sort();
-        if (JSON.stringify(expected) !== JSON.stringify(actual)) failures.push(`seed ${seed}: conflicts of ${m.slice(0, 4)} expected ${JSON.stringify(expected)} got ${JSON.stringify(actual)}`);
+        if (JSON.stringify(expected) !== JSON.stringify(actual)) {
+          failures.push(`seed ${seed}: conflicts of ${m.slice(0, 4)} expected ${JSON.stringify(expected)} got ${JSON.stringify(actual)}`);
+        }
       }
     }
     expect(failures).toEqual([]);

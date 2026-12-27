@@ -41,7 +41,9 @@ export interface FakeKey {
 export function fakeKey(byte: number): FakeKey {
   const privateKeyPkcs8 = new Uint8Array(Buffer.concat([PKCS8_ED25519_PREFIX, Buffer.alloc(32, byte)]));
   const jwk = createPublicKey(createPrivateKey({ key: Buffer.from(privateKeyPkcs8), format: 'der', type: 'pkcs8' })).export({ format: 'jwk' });
-  if (typeof jwk.x !== 'string') throw new Error('fakeKey: the runtime returned no raw public key');
+  if (typeof jwk.x !== 'string') {
+    throw new Error('fakeKey: the runtime returned no raw public key');
+  }
   return { publicKey: jwk.x, privateKeyPkcs8 };
 }
 
@@ -109,13 +111,19 @@ export async function startReal(options: RealOptions): Promise<Real> {
     writeFileSync(join(configDir, '_secrets_', 'relay-admin.json'), JSON.stringify({ relayUrl: 'https://relay.example.net', token: 'FAKE-ADMIN-TOKEN-NOT-A-SECRET', label: 'console', claimedAt: 'x' }));
     const relay = options.relay;
     vi.stubGlobal('fetch', async (_url: string, init: { method: string }): Promise<Response> => {
-      if (relay.kind === 'unreachable') throw new TypeError('fetch failed');
-      if (init.method === 'GET') return new Response(JSON.stringify({ candidacies: relay.candidacies }), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (relay.kind === 'unreachable') {
+        throw new TypeError('fetch failed');
+      }
+      if (init.method === 'GET') {
+        return new Response(JSON.stringify({ candidacies: relay.candidacies }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
       const status = relay.decisionStatus ?? 204;
       return new Response(status === 204 ? null : '{}', { status });
     });
   }
-  if (options.approvals !== undefined) writeFileSync(join(configDir, 'approval-codes.json'), JSON.stringify({ v: 1, approvals: options.approvals }));
+  if (options.approvals !== undefined) {
+    writeFileSync(join(configDir, 'approval-codes.json'), JSON.stringify({ v: 1, approvals: options.approvals }));
+  }
   if (options.daemon !== undefined) {
     const answers = options.daemon;
     const daemon = createServer((req, res) => {
@@ -139,7 +147,9 @@ export async function startReal(options: RealOptions): Promise<Real> {
   return {
     async call(key, req) {
       const handler = routes.get(key);
-      if (handler === undefined) throw new Error(`route not registered: ${key}`);
+      if (handler === undefined) {
+        throw new Error(`route not registered: ${key}`);
+      }
       let status = 200;
       let sent: unknown;
       const reply = { code(s: number) { status = s; return reply; }, send(b: unknown) { sent = b; return b; } };
@@ -149,8 +159,11 @@ export async function startReal(options: RealOptions): Promise<Real> {
     async close() {
       vi.useRealTimers();
       vi.unstubAllGlobals();
-      if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-      else process.env['MACHINE_CONFIG_DIR'] = previous;
+      if (previous === undefined) {
+        delete process.env['MACHINE_CONFIG_DIR'];
+      } else {
+        process.env['MACHINE_CONFIG_DIR'] = previous;
+      }
       await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
       removeTempDir(configDir);
     },
@@ -170,13 +183,24 @@ export function rawOf(c: RelayCandidacy): Record<string, unknown> {
     identityPublicKey: c.identityPublicKey,
     random: c.random,
   };
-  if (c.uuid !== undefined) raw['uuid'] = c.uuid;
-  if (c.uuidBound !== undefined) raw['uuidBound'] = c.uuidBound;
-  if (c.boundTokenLabel !== undefined) raw['boundTokenLabel'] = c.boundTokenLabel;
-  if (c.boundToCandidateToken !== undefined) raw['boundToCandidateToken'] = c.boundToCandidateToken;
+  if (c.uuid !== undefined) {
+    raw['uuid'] = c.uuid;
+  }
+  if (c.uuidBound !== undefined) {
+    raw['uuidBound'] = c.uuidBound;
+  }
+  if (c.boundTokenLabel !== undefined) {
+    raw['boundTokenLabel'] = c.boundTokenLabel;
+  }
+  if (c.boundToCandidateToken !== undefined) {
+    raw['boundToCandidateToken'] = c.boundToCandidateToken;
+  }
   // What the relay serves back: the declared value, or a made-up unusable one for the seed that tests it.
-  if (c.policyMode !== undefined) raw['policyMode'] = c.policyMode;
-  else if (c.policyModeUnusable === true) raw['policyMode'] = 'root';
+  if (c.policyMode !== undefined) {
+    raw['policyMode'] = c.policyMode;
+  } else if (c.policyModeUnusable === true) {
+    raw['policyMode'] = 'root';
+  }
   return raw;
 }
 
@@ -276,7 +300,9 @@ export function distributionAnswer(plan: DeliveryPlan, subject: { uuid: string; 
       report.noticeDirectNames.push(to.name);
     }
   }
-  if (plan === 'failed') report.aborted = true;
+  if (plan === 'failed') {
+    report.aborted = true;
+  }
   const text = formatDistribution(report, 'the approval', retry);
   return { ok: true, subject, failed: text.failed, report, text: { out: text.out, err: text.err }, machines: deliveryMachines(report, told, retry), retry };
 }

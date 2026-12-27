@@ -105,12 +105,18 @@ export function clearNoticesAfterPolicyAck(configDir: string, target: Recipient,
     return [`the stored request notices of "${target.name}" were not cleaned after the policy (${(e as Error).message})`];
   }
   const may = mayClearWith(policy, recorded);
-  if (!may.ok) return [may.reason];
+  if (!may.ok) {
+    return [may.reason];
+  }
   // The retained document is the pending file of this machine (same version): acknowledged, it becomes the cache.
   const pending = readPendingPolicy(configDir, target.uuid, adminPublicKey);
-  if (pending !== undefined && pending.body.version === policy.version) recordInstalled(configDir, pending);
+  if (pending !== undefined && pending.body.version === policy.version) {
+    recordInstalled(configDir, pending);
+  }
   const cleared = clearCoveredNotices(configDir, policy, now);
-  if (!cleared.ok) warnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
+  if (!cleared.ok) {
+    warnings.push(`${cleared.message}; dismiss them on the Requests page or delete notices.json`);
+  }
   return warnings;
 }
 
@@ -154,7 +160,9 @@ export async function retryDelivery(
 ): Promise<RetryDeliveryAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
   const uuid = p?.['uuid'];
-  if (p === undefined || Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) return fail('bad-payload', BAD_PAYLOAD);
+  if (p === undefined || Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
 
   if (!existsSync(adminKeyFile(configDir))) {
     return fail('no-admin-key', `this machine has no admin key (${adminKeyFile(configDir)} does not exist): the documents can only be delivered by the machine that holds the admin key (\`machine admin init\` creates the key). Nothing was delivered`);
@@ -172,7 +180,9 @@ export async function retryDelivery(
   try {
     self = readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was delivered`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was delivered`);
+    }
     throw e;
   }
   // No admin relay token: the kept documents go straight to the machines that can be dialled (relay-free.md section 10).
@@ -201,13 +211,17 @@ export async function retryDelivery(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored || sent.refused) remaining.push(item);
+    if (!sent.stored || sent.refused) {
+      remaining.push(item);
+    }
   }
   // A retained policy that the target ACKNOWLEDGED over the direct channel (not handed over: that one installs after a security code) is in force: the stored refused notices it
   // now allows are cleared, but only when it is still the latest policy recorded here (`mayClearWith`). The inbox gives no acknowledgement, so it clears nothing.
   const noticeWarnings: string[] = [];
   for (const item of entry.items) {
-    if (item.kind !== 'policy' || !(report.direct ?? []).some((d) => d.kind === 'policy' && d.toUuid === item.to.uuid && d.handedOver !== true)) continue;
+    if (item.kind !== 'policy' || !(report.direct ?? []).some((d) => d.kind === 'policy' && d.toUuid === item.to.uuid && d.handedOver !== true)) {
+      continue;
+    }
     noticeWarnings.push(...clearNoticesAfterPolicyAck(configDir, item.to, item.policy, pin.adminPublicKey, now));
   }
   // The removal of the revoked machine follows the documents, as in the first run: only when the relay is usable.
@@ -215,7 +229,9 @@ export async function retryDelivery(
   if (entry.removal !== undefined) {
     if (go) {
       await removeRevokedFromRelay(access.client, report, entry.removal.uuid, entry.removal.name);
-      if (report.failures.some((f) => f.toUuid === entry.removal?.uuid && f.kind === 'machine')) removal = entry.removal;
+      if (report.failures.some((f) => f.toUuid === entry.removal?.uuid && f.kind === 'machine')) {
+        removal = entry.removal;
+      }
     } else {
       removal = entry.removal;
     }

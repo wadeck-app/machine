@@ -43,7 +43,9 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
 
   const copy = async (text: string, done: string): Promise<void> => {
     try {
-      if (navigator.clipboard === undefined) throw new Error('this browser gives the page no clipboard');
+      if (navigator.clipboard === undefined) {
+        throw new Error('this browser gives the page no clipboard');
+      }
       await navigator.clipboard.writeText(text);
       setCopyNote({ ok: true, text: done });
     } catch (e) {
@@ -52,7 +54,9 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
   };
 
   const retry = async (): Promise<void> => {
-    if (onRefresh === undefined) return;
+    if (onRefresh === undefined) {
+      return;
+    }
     setRetrying(true);
     setRetryProblem(undefined);
     try {

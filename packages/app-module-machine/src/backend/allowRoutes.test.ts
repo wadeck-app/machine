@@ -27,8 +27,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(async () => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
   removeTempDir(configDir);
 });
@@ -41,7 +44,9 @@ function routes(): Map<string, Registered> {
 
 async function call(map: Map<string, Registered>, key: string, req: { headers?: Record<string, string>; params?: Record<string, string>; body?: unknown } = {}): Promise<{ status: number; body: any }> {
   const route = map.get(key);
-  if (route === undefined) throw new Error(`route not registered: ${key}`);
+  if (route === undefined) {
+    throw new Error(`route not registered: ${key}`);
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };
@@ -65,7 +70,9 @@ async function withDaemon(answers: Record<string, unknown>): Promise<Array<{ com
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   writeFileSync(join(configDir, 'daemon.port.json'), JSON.stringify({ pid: process.pid, port: address.port, peerPort: 1 }));
   writeFileSync(join(configDir, 'health_token'), DAEMON_TOKEN);
   return seen;

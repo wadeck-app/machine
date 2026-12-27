@@ -26,7 +26,9 @@ export interface PreparedSign {
  */
 export async function prepareSign(message: SignPageMessage, options: Pick<SummaryOptions, 'now' | 'baseline' | 'noBaselineReason'>): Promise<{ ok: true; prepared: PreparedSign } | MessageRefusal> {
   const parsed = parsePageMessage(message);
-  if (!parsed.ok) return parsed;
+  if (!parsed.ok) {
+    return parsed;
+  }
   if (parsed.message.type !== 'sign') {
     return { ok: false, code: 'unknown-type', field: 'type', message: `prepareSign needs a "sign" message (got "${parsed.message.type}")` };
   }

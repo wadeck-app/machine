@@ -76,11 +76,15 @@ async function enroll(name: string): Promise<void> {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const r = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (r.code !== 0) throw new Error(`approve ${name} failed: ${r.err}`);
+  if (r.code !== 0) {
+    throw new Error(`approve ${name} failed: ${r.err}`);
+  }
   // The list of notice recipients rides every approval (request-notices.md): these tests are about the other documents, the list has its own describe below.
   for (const machine of ['desktop', 'laptop', 'server']) {
     for (const d of relay.inbox(uuidOf(machine))) {
-      if ((d.document as SignedDocument).body.kind === 'notice-recipients') await adminClient().deleteInboxDocument(uuidOf(machine), d.id);
+      if ((d.document as SignedDocument).body.kind === 'notice-recipients') {
+        await adminClient().deleteInboxDocument(uuidOf(machine), d.id);
+      }
     }
   }
 }
@@ -628,7 +632,9 @@ describe('the inbox loop: transient causes are kept, permanent ones are refused'
     }
     for (const d of relay.inbox(uuidOf('laptop'))) {
       // The list of notice recipients rides every distribution (request-notices.md): not a policy.
-      if ((d.document as SignedDocument).body.kind !== 'notice-recipients') docs.push(d.document as SignedDocument);
+      if ((d.document as SignedDocument).body.kind !== 'notice-recipients') {
+        docs.push(d.document as SignedDocument);
+      }
       await createRelayClient({ baseUrl: relay.url, token: relay.token }).deleteInboxDocument(uuidOf('laptop'), d.id);
     }
     return docs;

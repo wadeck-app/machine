@@ -53,7 +53,9 @@ export async function runCarry(ctx: CommandContext): Promise<number> {
   const bad = (cause: string) => usageFail(ctx, problem(cause, FORM));
   try {
     if (args.reset === true) {
-      if (word !== undefined) return bad('--reset stands alone: it deletes the setting.');
+      if (word !== undefined) {
+        return bad('--reset stands alone: it deletes the setting.');
+      }
       const removed = clearCarrySettings(configDir);
       emit({ ...carryDocument(configDir, readCarrySettings(configDir)), removed }, `${removed ? '[ok] the setting was deleted' : '[ok] no setting file'}: the defaults apply (hold documents for other machines: on, nobody excluded)\n`);
       return EXIT.ok;
@@ -62,13 +64,19 @@ export async function runCarry(ctx: CommandContext): Promise<number> {
     if (word === undefined) {
       // show only
     } else if (word === 'on' || word === 'off') {
-      if (ref !== undefined) return bad(`unexpected argument "${ref}" for \`machine carry ${word}\`.`);
+      if (ref !== undefined) {
+        return bad(`unexpected argument "${ref}" for \`machine carry ${word}\`.`);
+      }
       updateCarrySettings(configDir, { hold: word === 'on' });
       changed = true;
     } else if (word === 'exclude' || word === 'include') {
-      if (ref === undefined) return bad(`\`machine carry ${word}\` needs a machine.`);
+      if (ref === undefined) {
+        return bad(`\`machine carry ${word}\` needs a machine.`);
+      }
       const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.peerOnly);
-      if ('exit' in trusted) return trusted.exit;
+      if ('exit' in trusted) {
+        return trusted.exit;
+      }
       updateCarrySettings(configDir, word === 'exclude' ? { addExclude: trusted.peer.peerId } : { removeExclude: trusted.peer.peerId });
       changed = true;
     } else {
@@ -78,7 +86,9 @@ export async function runCarry(ctx: CommandContext): Promise<number> {
     emit(carryDocument(configDir, s), `${changed ? `[ok] saved${s.hold ? '' : ': this machine keeps no document for other machines any more; it still receives its own'}\n` : ''}${showText(configDir, s)}`);
     return EXIT.ok;
   } catch (e) {
-    if (e instanceof CarrySettingsError) return fail(e.message, EXIT.failure);
+    if (e instanceof CarrySettingsError) {
+      return fail(e.message, EXIT.failure);
+    }
     throw e;
   }
 }

@@ -67,7 +67,9 @@ describe('wakePeer (daemon command behind the Wake button)', () => {
     const world = fakeWake(false);
     const r = await makeCommands(a, 'e2e', undefined, undefined, undefined, { wake: world.wake }).wakePeer({ peer: 'laptop' });
     expect(r).toMatchObject({ ok: false, reason: 'no-wake-setup' });
-    if (!r.ok) expect(r.message).toMatch(/machine peer connect laptop --wake-mac/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine peer connect laptop --wake-mac/);
+    }
     expect(world.packets).toEqual([]);
   });
 
@@ -86,7 +88,9 @@ describe('wakePeer (daemon command behind the Wake button)', () => {
     const world = fakeWake(false);
     const r = await makeCommands(a, 'e2e', undefined, undefined, undefined, { wake: world.wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop' });
     expect(r).toMatchObject({ ok: false, reason: 'no-answer' });
-    if (!r.ok) expect(r.message).toMatch(/magic packet|Wake-on-LAN/i);
+    if (!r.ok) {
+      expect(r.message).toMatch(/magic packet|Wake-on-LAN/i);
+    }
     expect(world.packets.length).toBeGreaterThan(0);
   });
 });

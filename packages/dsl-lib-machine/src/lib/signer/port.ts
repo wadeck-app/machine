@@ -78,7 +78,9 @@ export interface ExtensionPort {
 export const STATUS_TIMEOUT_MS = 5_000;
 
 function isStatusReply(value: unknown): value is StatusReply {
-  if (typeof value !== 'object' || value === null) return false;
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
   const r = value as Record<string, unknown>;
   return typeof r['unlocked'] === 'boolean' && (r['extVersion'] === undefined || typeof r['extVersion'] === 'string') && (r['protocols'] === undefined || (Array.isArray(r['protocols']) && r['protocols'].every((p) => typeof p === 'number'))) && (r['domains'] === undefined || (Array.isArray(r['domains']) && r['domains'].every((d) => typeof d === 'string'))) && (r['clockBound'] === undefined || typeof r['clockBound'] === 'boolean') && typeof r['keep'] === 'string';
 }
@@ -104,14 +106,18 @@ export async function detectVia(port: Pick<ExtensionPort, 'send'>): Promise<Dete
     }
     return { state: 'present', code: 'ok', reason: reply.extVersion === undefined ? 'the extension answered (it does not report its version)' : `the extension answered (version ${reply.extVersion.slice(0, 40)})`, status: reply };
   } catch (e) {
-    if (e instanceof PortError) return { state: e.state, code: e.code, reason: e.message };
+    if (e instanceof PortError) {
+      return { state: e.state, code: e.code, reason: e.message };
+    }
     return { state: 'unknown', code: 'chrome-error', reason: `${REASON['chrome-error']}: ${(e as Error).message}` };
   }
 }
 
 /** Rejects with a `timeout` PortError when `promise` is still pending after `ms`. */
 export function withTimeout<T>(promise: Promise<T>, ms: number | undefined): Promise<T> {
-  if (ms === undefined) return promise;
+  if (ms === undefined) {
+    return promise;
+  }
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new PortError('timeout', `${Math.round(ms / 1000)} s`)), ms);
     promise.then(

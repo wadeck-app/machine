@@ -5,7 +5,9 @@
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 function walk(value: unknown, path: string): string {
-  if (value === null) return 'null';
+  if (value === null) {
+    return 'null';
+  }
   switch (typeof value) {
     case 'boolean':
       return value ? 'true' : 'false';

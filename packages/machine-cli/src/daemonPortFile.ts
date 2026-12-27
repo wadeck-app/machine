@@ -28,7 +28,9 @@ export function readDaemonState(configDir: string, isAlive: (pid: number) => boo
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { running: false };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { running: false };
+    }
     return { running: false, problem: `${file} cannot be read (${(e as Error).message}): check its permissions` };
   }
   let info: Partial<DaemonPortInfo> | null;
@@ -41,7 +43,9 @@ export function readDaemonState(configDir: string, isAlive: (pid: number) => boo
     return { running: false, problem: `${file} does not hold the numeric pid, port and peerPort a daemon writes: delete it, then start the daemon again` };
   }
   const { pid, port, peerPort } = info as DaemonPortInfo;
-  if (!isAlive(pid)) return { running: false, stale: true, problem: `${file} names pid ${pid}, which is not running: the file is stale (the daemon ended without removing it; the next start replaces it)` };
+  if (!isAlive(pid)) {
+    return { running: false, stale: true, problem: `${file} names pid ${pid}, which is not running: the file is stale (the daemon ended without removing it; the next start replaces it)` };
+  }
   return { running: true, pid, port, peerPort };
 }
 
@@ -60,7 +64,9 @@ export function removeDaemonPortFile(configDir: string, pid: number): void {
   const file = daemonPortFile(configDir);
   try {
     const current = JSON.parse(readFileSync(file, 'utf8')) as { pid?: unknown };
-    if (current.pid !== pid) return;
+    if (current.pid !== pid) {
+      return;
+    }
     rmSync(file, { force: true });
   } catch {
     // Missing or unreadable: nothing of ours to remove (a file that is not valid JSON was not written by this daemon).

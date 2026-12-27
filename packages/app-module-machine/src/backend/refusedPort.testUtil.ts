@@ -21,7 +21,9 @@ async function reserveEphemeralPort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('refusedPort: the OS gave no port number for 127.0.0.1');
+  if (address === null || typeof address === 'string') {
+    throw new Error('refusedPort: the OS gave no port number for 127.0.0.1');
+  }
   await new Promise<void>((resolve) => server.close(() => resolve()));
   return address.port;
 }
@@ -33,8 +35,11 @@ function connectProbe(port: number): Promise<'refused' | 'answered'> {
     socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve('answered'); });
     socket.once('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      if (e.code === 'ECONNREFUSED') resolve('refused');
-      else reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} failed with ${e.code ?? 'an error'} (${e.message}), not ECONNREFUSED`));
+      if (e.code === 'ECONNREFUSED') {
+        resolve('refused');
+      } else {
+        reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} failed with ${e.code ?? 'an error'} (${e.message}), not ECONNREFUSED`));
+      }
     });
   });
 }
@@ -48,7 +53,9 @@ export async function refusedPort(options: RefusedPortOptions = {}): Promise<num
   for (let i = 0; i < attempts; i++) {
     const port = await reserve();
     tried.push(port);
-    if ((await probe(port)) === 'refused') return port;
+    if ((await probe(port)) === 'refused') {
+      return port;
+    }
   }
   throw new Error(`refusedPort: no refused port after ${attempts} attempts (tried ${tried.join(', ')}): something answers on every candidate port of 127.0.0.1, check what runs on this machine`);
 }

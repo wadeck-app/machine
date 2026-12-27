@@ -152,7 +152,9 @@ describe('nextPolicyBody (copy of machine-core policyEdit.ts)', () => {
         const out: PolicyEntry[] = [];
         for (let n = Math.floor(rand() * 4); n > 0; n--) {
           const e = entry(pick(shells), `cmd${Math.floor(rand() * 5)}`);
-          if (!out.some((x) => x.shell === e.shell && x.command === e.command)) out.push(e);
+          if (!out.some((x) => x.shell === e.shell && x.command === e.command)) {
+            out.push(e);
+          }
         }
         return out;
       };
@@ -228,7 +230,9 @@ describe('sealedPolicyDocument: the inbox document of a policy the page signed (
   it('refuses a policy whose apply window has passed, naming the fix', async () => {
     const admin = newPair();
     const edit = coreNext(undefined, { target: TARGET, adminKeyId: coreKeyId(admin.publicKey), now: NOW }, { kind: 'allow', entry: entry('sh', 'uptime') });
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     const signed = coreSignPolicy(edit.body, admin.privateKeyPkcs8);
     await expect(sealedPolicyDocument(signed, signed.body.notAfter + 1, await webKeyFrom(admin), newPair().publicKey)).rejects.toThrow(/sign it again/);
   });

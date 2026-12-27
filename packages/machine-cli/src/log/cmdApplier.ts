@@ -52,11 +52,19 @@ const refuse = (why: string, fix: string): Error => new Error(`${why}. Fix: ${fi
 
 /** The body of a `cmd` command, or the problem. */
 function readBody(args: unknown): { text: string; stdin?: string } | string {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) return 'it is not an object';
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    return 'it is not an object';
+  }
   const o = args as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin') return `unknown field "${k}"`;
-  if (typeof o['text'] !== 'string' || o['text'].length === 0) return '"text" must be a non-empty string';
-  if (o['stdin'] !== undefined && typeof o['stdin'] !== 'string') return '"stdin" must be a string when present';
+  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin') {
+    return `unknown field "${k}"`;
+  }
+  if (typeof o['text'] !== 'string' || o['text'].length === 0) {
+    return '"text" must be a non-empty string';
+  }
+  if (o['stdin'] !== undefined && typeof o['stdin'] !== 'string') {
+    return '"stdin" must be a string when present';
+  }
   return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }) };
 }
 
@@ -70,7 +78,9 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       return deps.idempotent();
     },
     async apply(cmd: AppliedCommand): Promise<void | ApplyHint> {
-      if (cmd.topic !== CMD_TOPIC) return;
+      if (cmd.topic !== CMD_TOPIC) {
+        return;
+      }
       const body = readBody(cmd.args);
       if (typeof body === 'string') {
         throw refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape');
@@ -81,15 +91,21 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       }
       const policy = deps.policy();
       const mode = deps.policyMode();
-      if (policy === undefined) throw new Error(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`);
+      if (policy === undefined) {
+        throw new Error(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`);
+      }
 
       // The same decision function as a request of a peer: expansion with the signed table of THIS node, deny list, the list of the PROPOSER, limits. The first shell that allows it.
       const judged = authorizeInShells(policy, cmd.proposer, body.text, shells, deps.now(), (key) => deps.usage.count(key), mode, deps.self.name, platform);
       if (!judged.allowed) {
         const r = judged.refusal;
         const fixAllow = mode === 'local' ? `machine policy allow --peer ${proposerName} --shell ${shells[0] as string} -- ${body.text}` : `on the admin machine: machine admin allow ${deps.self.name} --shell ${shells[0] as string} -- ${body.text} (the proposer ${proposerName} must be covered by the list that applies to it on this machine; the same entry is needed on every machine that applies this command)`;
-        if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') throw new Error(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`);
-        if (r.reason === 'invalid-request') throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters');
+        if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') {
+          throw new Error(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`);
+        }
+        if (r.reason === 'invalid-request') {
+          throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters');
+        }
         throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow);
       }
       const { decision, shell } = judged;
@@ -103,14 +119,18 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           throw refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`);
         }
         const refused = inputRefusal(decision.entry, stdin, undefined);
-        if (refused !== undefined) throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`);
+        if (refused !== undefined) {
+          throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`);
+        }
       }
       const settings = readLogSettings(deps.configDir);
 
       // Audit BEFORE the launch (as `machine run` does): the acceptance is recorded, the source is the PROPOSER. A call is counted when accepted.
       const ts = new Date(deps.now() * 1000).toISOString();
       const record: Record<string, Json> = { ts, event: 'accepted', source: cmd.proposer, id: cmd.proposalId, shell, command: body.text, via: 'ordered-log', index: cmd.index };
-      if (decision.template !== undefined) record['template'] = decision.template;
+      if (decision.template !== undefined) {
+        record['template'] = decision.template;
+      }
       if (decision.aliases !== undefined) {
         record['expanded'] = decision.command;
         record['aliases'] = decision.aliases;
@@ -156,18 +176,26 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
         throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');
       }
-      if (r.timedOut) throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
-      if (r.truncated) throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
+      if (r.timedOut) {
+        throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
+      }
+      if (r.truncated) {
+        throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
+      }
       const first = oneLine(r.stderr, STDERR_CHARS);
       if (r.exitCode === 0) {
         // a slow success is told before a slower one is killed (then this machine would become divergent); the alias form is named, never the expansion
         const slow = r.durationMs * 100 > settings.cmdTimeoutMs * settings.cmdSlowPercent
           ? `slow: "${body.text}" took ${r.durationMs} ms (more than ${settings.cmdSlowPercent} % of cmdTimeoutMs ${settings.cmdTimeoutMs}): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent`
           : '';
-        if (slow === '') return first === '' ? undefined : { kind: 'done', note: first };
+        if (slow === '') {
+          return first === '' ? undefined : { kind: 'done', note: first };
+        }
         return { kind: 'done', note: first === '' ? slow : `${slow}; stderr: ${first}` };
       }
-      if (r.exitCode === EXIT_REFUSED) return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
+      if (r.exitCode === EXIT_REFUSED) {
+        return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };
+      }
       if (r.exitCode === EXIT_UNSUPPORTED) {
         return { kind: 'unsupported', reason: `${name} needs a newer version of the tool on this machine (exit ${EXIT_UNSUPPORTED})${first === '' ? '' : `: ${first}`}`, fix: 'update the tool on this machine; the command is not replayed, repair the state of the tool by hand if needed' };
       }

@@ -36,7 +36,9 @@ afterAll(() => {
 
 const bases: [string, string][] = [['os.tmpdir()', tmpdir()]];
 const extra = process.env.MACHINE_STORE_TEST_DIR;
-if (extra !== undefined && extra !== '') bases.push(['MACHINE_STORE_TEST_DIR', extra]);
+if (extra !== undefined && extra !== '') {
+  bases.push(['MACHINE_STORE_TEST_DIR', extra]);
+}
 
 function requireHardLinks(label: string, dir: string, f: StoreFs): void {
   const a = f.join(dir, 'link-a');
@@ -84,7 +86,9 @@ describe.each(bases)('real file system: %s', (label, base) => {
     const add = (token: string) =>
       commitGeneration(fs, env, opts, (cur) => {
         const items = cur.state === 'ok' ? (cur.record.items as string[]) : [];
-        if (items.includes(token)) return { abort: 'already' };
+        if (items.includes(token)) {
+          return { abort: 'already' };
+        }
         return { write: { version: items.length + 1, highestSeen: items.length + 1, items: [...items, token] }, result: 'new' };
       });
     for (const t of ['a', 'b', 'c', 'd', 'e']) expect(add(t)).toMatchObject({ status: 'committed', mirror: { ok: true } });

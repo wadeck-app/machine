@@ -31,7 +31,9 @@ const target = (host = '192.168.1.40', source: PeerTarget['source'] = 'pinned'):
 const MAC = 'aa:bb:cc:dd:ee:01';
 const settings = (wake: Partial<WakeConfig> = {}) => {
   const s = settingsFromConfig('linux-box', { mac: MAC, ...wake });
-  if (!s.ok) throw new Error(s.message);
+  if (!s.ok) {
+    throw new Error(s.message);
+  }
   return s.settings;
 };
 
@@ -68,16 +70,22 @@ function world(options: Options = {}) {
   const timers: Array<{ at: number; resolve: () => void }> = [];
   let draining = false;
   const drain = (): void => {
-    if (draining) return;
+    if (draining) {
+      return;
+    }
     draining = true;
     setImmediate(() => {
       draining = false;
       timers.sort((a, b) => a.at - b.at);
       const next = timers.shift();
-      if (next === undefined) return;
+      if (next === undefined) {
+        return;
+      }
       t = Math.max(t, next.at);
       next.resolve();
-      if (timers.length > 0) drain();
+      if (timers.length > 0) {
+        drain();
+      }
     });
   };
   const sleepVirtual = (ms: number, signal?: AbortSignal): Promise<void> =>
@@ -86,14 +94,18 @@ function world(options: Options = {}) {
       timers.push(timer);
       signal?.addEventListener('abort', () => {
         const i = timers.indexOf(timer);
-        if (i >= 0) timers.splice(i, 1);
+        if (i >= 0) {
+          timers.splice(i, 1);
+        }
         resolve();
       });
       drain();
     });
   const sender: WakeSender = {
     send: async (method, packet, routes): Promise<SendReport> => {
-      if (options.sendFails) throw new Error('could not send the packet: ENETUNREACH');
+      if (options.sendFails) {
+        throw new Error('could not send the packet: ENETUNREACH');
+      }
       expect(packet.length).toBe(102);
       log.sends.push({ method, at: t, routes: [...routes] });
       return { destinations: routes.flatMap((r) => (method === 'unicast' ? r.unicast : [r.broadcast]).map((to) => ({ method, to, from: r.localAddress, ok: true }))) };
@@ -130,7 +142,9 @@ function world(options: Options = {}) {
         return { session, address, failures: [] };
       }
       const kinds = up ? (options.afterUp as ConnectFailureKind[]) : (options.down ?? ['unreachable']);
-      if (log.connects.length > 1) t += options.costMs ?? 0;
+      if (log.connects.length > 1) {
+        t += options.costMs ?? 0;
+      }
       throw new AllAddressesFailedError(
         `cannot connect to the peer: ${address.host}:${address.port} down`,
         kinds.map((kind) => ({ address, reason: `cannot reach ${address.host}:${address.port}: ${kind}`, kind })),
@@ -213,7 +227,9 @@ describe('wakeEnabled: which connections may wake', () => {
       expect(both.fix).toBe('machine ping x --no-wake');
     }
     const run = wakeEnabled({ connection: undefined, wake: true, noWake: true, peerName: 'x', retry: (flag) => `machine run x ${flag} -- <command>` });
-    if (!run.ok) expect(run.fix).toBe('machine run x --no-wake -- <command>');
+    if (!run.ok) {
+      expect(run.fix).toBe('machine run x --no-wake -- <command>');
+    }
   });
 });
 
@@ -229,7 +245,9 @@ describe('settingsFromConfig', () => {
   it('refuses a bad MAC and a configuration that sends nothing, with the fix', () => {
     const bad = settingsFromConfig('box', { mac: 'zz' });
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(bad.fix).toBe('machine peer connect box --wake-mac <aa:bb:cc:dd:ee:ff>');
+    if (!bad.ok) {
+      expect(bad.fix).toBe('machine peer connect box --wake-mac <aa:bb:cc:dd:ee:ff>');
+    }
     const none = settingsFromConfig('box', { mac: MAC, maxUnicast: 0, maxBroadcast: 0 });
     expect(none.ok).toBe(false);
     if (!none.ok) {

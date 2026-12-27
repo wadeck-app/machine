@@ -111,7 +111,9 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
       withSession: o.withSession,
       distributeOp: o.distributeOp,
     });
-    if (attempt.kind === 'signed-op') return attempt;
+    if (attempt.kind === 'signed-op') {
+      return attempt;
+    }
     unreachable = attempt.unreachable;
   }
   // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
@@ -145,9 +147,13 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   o.detail?.(`policy of "${target.name}" (${target.uuid}): version ${body.baseVersion} -> ${body.version} (edited from ${source}), ${(body.deny ?? []).length} block(s), ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   if (entry !== undefined) {
     const summary = typedBlockSummary(entry, aliases);
-    if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
+    if (summary.length > 0) {
+      o.say(`${summary.join('\n')}\n\n`);
+    }
     const overlap = overlapLines(edit.overlap, entry, nameOf, o.now());
-    if (overlap.length > 0) o.say(`${overlap.join('\n')}\n`);
+    if (overlap.length > 0) {
+      o.say(`${overlap.join('\n')}\n`);
+    }
   } else {
     o.say(`${widensLine(quotedName)}\n`);
   }
@@ -156,16 +162,22 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
   // An older build refuses the whole document and keeps its previous list: the delivery lines and the NOT in force line say what matters.
   o.detail?.(`this policy is version ${body.v}: ${quotedName} must run a build that knows the deny list, otherwise it refuses the document and its previous list stays in force: run \`machine cli update\` there first`);
   for (const n of notes) o.say(`${n}\n`);
-  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
+  if (prepared?.fromNothing !== undefined) {
+    o.say(`${prepared.fromNothing}\n`);
+  }
 
   let answer: string;
   try {
     answer = await o.ask(`${o.mode === 'block' ? 'Block' : 'Remove the block of'} this on ${quotedName}: sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the policy: run \`machine admin block ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  }
 
   const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
@@ -190,7 +202,9 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     install: () => installPolicy(configDir, signed, { now: o.now() }),
   });
   o.say(sent.out);
-  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  if (sent.err !== '') {
+    (o.warn ?? o.say)(sent.err);
+  }
   const { delivery, failed } = sent;
   const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;

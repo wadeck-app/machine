@@ -63,12 +63,16 @@ const deletes = () => relay.requests.filter((q) => q.method === 'DELETE').map((q
 const inboxOf = (name: string) => relay.inbox(uuidOf(name)).map((d) => d.document as SignedDocument);
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const contextOf = (name: string, dir = adminDir): RevokeContextOk => {
   const context = revokeContext(dir, { uuid: uuidOf(name) }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   return context;
 };
 
@@ -97,7 +101,9 @@ async function pageRevokes(name: string, dir = adminDir, passphrase = admin.pass
 }
 
 const applied = (answer: RevokeApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 
@@ -141,7 +147,9 @@ describe('revokeApply: verify what the page signed, install it here, tell the pe
       verifyInboxDocument(d, { adminPublicKey: admin.adminPublicKey, selfUuid: uuidOf('server'), now: nowSeconds(), identityPrivateKeyPkcs8: readMachine(dirOf('server')).identity.privateKeyPkcs8 }),
     );
     const revocation = delivered.find((v) => v.ok && v.kind === 'revocation');
-    if (revocation === undefined || !revocation.ok || revocation.kind !== 'revocation') throw new Error('expected a verified revocation document in the inbox of the server');
+    if (revocation === undefined || !revocation.ok || revocation.kind !== 'revocation') {
+      throw new Error('expected a verified revocation document in the inbox of the server');
+    }
     expect(revocation.revocation).toEqual(run.built.signed);
     expect(deletes()).toContain(`/api/machines/${uuidOf('laptop')}`);
     // Only the admin token delivers; no document goes to the revoked machine.

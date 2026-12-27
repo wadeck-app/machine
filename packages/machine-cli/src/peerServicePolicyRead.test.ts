@@ -36,14 +36,18 @@ async function world(over: Over = {}) {
   const body: PolicyBody = { v: 1, target: B, version: 1, baseVersion: 0, adminKeyId: keyId(admin.publicKey), issuedAt: now.value, notBefore: now.value - 10, notAfter: now.value + 100_000, defaults: [{ shell: SHELL as 'cmd', command: 'echo listed' }], peers: {} };
   const signed: SignedPolicy = signPolicy(body, admin.privateKeyPkcs8);
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signed, { adminPublicKey: admin.publicKey, now: now.value, targetUuid: B });
-  if (!applied.ok) throw new Error(applied.message);
+  if (!applied.ok) {
+    throw new Error(applied.message);
+  }
   const auditCountAtRead: number[] = [];
   const writes: string[] = [];
   const policyRead: PolicyReadDeps = {
     adminPublicKey: () => (over.noAdminPin === true ? undefined : admin.publicKey),
     read: () => {
       auditCountAtRead.push(audit.filter((e) => e['event'] === 'policy-read').length);
-      if (over.readThrows === true) throw new Error('policy-deny.json is version 3 but policy-state.json says 5: reinstall the policy');
+      if (over.readThrows === true) {
+        throw new Error('policy-deny.json is version 3 but policy-state.json says 5: reinstall the policy');
+      }
       return { mode: 'admin', version: 1, highestSeen: 1, document: signed, ...over.data };
     },
   };
@@ -54,7 +58,9 @@ async function world(over: Over = {}) {
     usage: { count: () => 0, record: () => undefined },
     audit: {
       write: (e) => {
-        if (over.auditFails === true && e['event'] === 'policy-read') throw new Error('disk full');
+        if (over.auditFails === true && e['event'] === 'policy-read') {
+          throw new Error('disk full');
+        }
         audit.push(e);
         writes.push(String(e['event']));
       },
@@ -183,7 +189,9 @@ describe('policy-read on the peer service', () => {
     const w = await world();
     const result = await readPolicyOnPeer(await w.open(), { adminPrivateKeyPkcs8: w.admin.privateKeyPkcs8, source: A, target: B, now: w.now.value });
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(verifyFetchedBase(result.answer, { adminPublicKey: w.admin.publicKey, targetUuid: B, targetName: 'b', now: w.now.value })).toMatchObject({ ok: true, version: 1, base: { body: { version: 1 } } });
   });
 
@@ -199,7 +207,9 @@ describe('policy-read on the peer service', () => {
     const w = await world({ data: { document: forged } });
     const result = await readPolicyOnPeer(await w.open(), { adminPrivateKeyPkcs8: w.admin.privateKeyPkcs8, source: A, target: B, now: w.now.value });
     expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    if (!result.ok) {
+      return;
+    }
     expect(verifyFetchedBase(result.answer, { adminPublicKey: w.admin.publicKey, targetUuid: B, targetName: 'b', now: w.now.value })).toMatchObject({ ok: false, reason: 'wrong-admin-key' });
   });
 });

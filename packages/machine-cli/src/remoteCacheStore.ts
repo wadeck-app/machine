@@ -11,7 +11,9 @@ export const remoteCacheFile = (configDir: string): string => join(configDir, 'r
 /** Every cached read. No file: none. A damaged file stops the caller (the error names the file and the fix). */
 export function readRemoteCache(configDir: string): RemoteCacheData {
   const file = remoteCacheFile(configDir);
-  if (!existsSync(file)) return { v: 1, peers: {} };
+  if (!existsSync(file)) {
+    return { v: 1, peers: {} };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -26,7 +28,9 @@ export function transactRemoteCache<T>(configDir: string, change: (data: RemoteC
   const file = remoteCacheFile(configDir);
   return withFileLock(file, () => {
     const outcome = change(readRemoteCache(configDir));
-    if (outcome.changed) writeFileAtomic(file, `${JSON.stringify(remoteCacheToJson(outcome.data))}\n`, 0o600);
+    if (outcome.changed) {
+      writeFileAtomic(file, `${JSON.stringify(remoteCacheToJson(outcome.data))}\n`, 0o600);
+    }
     return outcome.result;
   });
 }

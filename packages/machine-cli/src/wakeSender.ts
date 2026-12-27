@@ -68,13 +68,17 @@ export function createWakeSender(options: { socket?: WakeSocketFactory; port?: n
   return {
     async send(method, packet, routes) {
       const plan = routes.flatMap((r) => (method === 'unicast' ? r.unicast : [r.broadcast]).map((to) => ({ route: r, to })));
-      if (plan.length === 0) throw new Error(`no address to unicast to: the routes hold no known IPv4 address of the peer, so nothing was sent by ${method}`);
+      if (plan.length === 0) {
+        throw new Error(`no address to unicast to: the routes hold no known IPv4 address of the peer, so nothing was sent by ${method}`);
+      }
       const destinations: SentDestination[] = [];
       for (const { route, to } of plan) {
         const socket = makeSocket();
         try {
           await socket.bind(0, route.localAddress);
-          if (method === 'broadcast') socket.setBroadcast(true);
+          if (method === 'broadcast') {
+            socket.setBroadcast(true);
+          }
           await socket.send(packet, port, to);
           destinations.push({ method, to, from: route.localAddress, ok: true });
         } catch (e) {

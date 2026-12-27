@@ -41,19 +41,25 @@ export function withPromptTimeout(ask: (label: string) => Promise<string>, limit
     new Promise<string>((resolve, reject) => {
       let settled = false;
       const handle = timer.set(() => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
         reject(new PromptTimeoutError(label, limits.timeoutSeconds));
       }, limits.timeoutSeconds * 1000);
       ask(label).then(
         (value) => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
           settled = true;
           timer.clear(handle);
           resolve(value);
         },
         (error: unknown) => {
-          if (settled) return;
+          if (settled) {
+            return;
+          }
           settled = true;
           timer.clear(handle);
           reject(error);
@@ -106,10 +112,17 @@ export function promptHidden(label: string, streams: PromptStreams = defaultStre
     };
     const onData = (chunk: Buffer | string) => {
       for (const ch of typeof chunk === 'string' ? chunk : decoder.write(chunk)) {
-        if (ch === '\r' || ch === '\n') return finish(() => resolve(value));
-        if (ch === '\u0003') return finish(() => reject(new Error('cancelled: no passphrase was entered')));
-        if (ch === '\u007f' || ch === '\b') value = Array.from(value).slice(0, -1).join('');
-        else if (ch >= ' ') value += ch;
+        if (ch === '\r' || ch === '\n') {
+          return finish(() => resolve(value));
+        }
+        if (ch === '\u0003') {
+          return finish(() => reject(new Error('cancelled: no passphrase was entered')));
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          value = Array.from(value).slice(0, -1).join('');
+        } else if (ch >= ' ') {
+          value += ch;
+        }
       }
     };
     const onEnd = () => finish(() => reject(new Error('the terminal input ended before Enter was pressed')));
@@ -122,7 +135,9 @@ export function promptHidden(label: string, streams: PromptStreams = defaultStre
 export function promptLine(label: string, streams: PromptStreams = defaultStreams(), limits: PromptLimits = { timeoutSeconds: DEFAULT_PROMPT_TIMEOUT_SECONDS }): Promise<string> {
   const { input, output } = streams;
   const timer = limits.timer ?? realPromptTimer;
-  if (!input.isTTY) return Promise.reject(new Error('no interactive terminal to ask the question'));
+  if (!input.isTTY) {
+    return Promise.reject(new Error('no interactive terminal to ask the question'));
+  }
   return new Promise((resolve, reject) => {
     output.write(label);
     input.resume();
@@ -139,7 +154,9 @@ export function promptLine(label: string, streams: PromptStreams = defaultStream
     const onData = (chunk: Buffer | string) => {
       value += typeof chunk === 'string' ? chunk : decoder.write(chunk);
       const nl = value.search(/[\r\n]/);
-      if (nl !== -1) finish(() => resolve(value.slice(0, nl)));
+      if (nl !== -1) {
+        finish(() => resolve(value.slice(0, nl)));
+      }
     };
     const onEnd = () => finish(() => reject(new Error('the terminal input ended before Enter was pressed')));
     input.on('data', onData);

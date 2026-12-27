@@ -201,7 +201,9 @@ describe('the editors of the browser keep the deny list and answer as machine-co
         const out: U[] = [];
         for (let n = Math.floor(rand() * max); n > 0; n--) {
           const e = make1();
-          if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) out.push(e);
+          if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) {
+            out.push(e);
+          }
         }
         return out;
       };
@@ -212,7 +214,9 @@ describe('the editors of the browser keep the deny list and answer as machine-co
       const hasTyped = [defaults, ...Object.values(peers), denyList as PolicyEntry[]].some((l) => l.some((e) => e.template !== undefined));
       const candidate: PolicyBody = { ...body(defaults, denyList.length === 0 ? undefined : denyList, { peers, version: 1 + Math.floor(rand() * 9) }), v: denyList.length > 0 ? 4 : hasTyped ? 2 : 1 };
       candidate.baseVersion = candidate.version - 1;
-      if (messageOf(() => coreAssert(candidate)) !== '') continue;
+      if (messageOf(() => coreAssert(candidate)) !== '') {
+        continue;
+      }
       const current = rand() < 0.1 ? undefined : candidate;
       const forPeer = rand() < 0.3 ? { peer: PEER } : {};
       const change: PolicyChange =
@@ -231,7 +235,9 @@ describe('the editors of the browser keep the deny list and answer as machine-co
       const expected = run(coreNext);
       expect(run(nextPolicyBody), JSON.stringify({ current, change })).toEqual(expected);
       compared += 1;
-      if (/deny entry #/.test(JSON.stringify(expected))) refusedByBlock += 1;
+      if (/deny entry #/.test(JSON.stringify(expected))) {
+        refusedByBlock += 1;
+      }
     }
     // The generator must not be vacuous: most policies are valid, and some allows hit a block.
     expect(compared).toBeGreaterThan(150);

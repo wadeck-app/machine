@@ -227,21 +227,31 @@ function envelope(signed: unknown, bodyKeys: string[], optional: string[], what:
   }
   const body = signed.body;
   for (const key of Object.keys(body)) {
-    if (!bodyKeys.includes(key) && !optional.includes(key)) return malformed(`the ${what} has an unknown key "${ascii(key, 40)}"`);
+    if (!bodyKeys.includes(key) && !optional.includes(key)) {
+      return malformed(`the ${what} has an unknown key "${ascii(key, 40)}"`);
+    }
   }
   for (const key of bodyKeys) {
-    if (!(key in body)) return malformed(`the ${what} lacks the key "${key}"`);
+    if (!(key in body)) {
+      return malformed(`the ${what} lacks the key "${key}"`);
+    }
   }
-  if (body.v !== 1) return malformed(`the ${what} is version ${ascii(String(body.v), 10)}, this build reads version 1`);
+  if (body.v !== 1) {
+    return malformed(`the ${what} is version ${ascii(String(body.v), 10)}, this build reads version 1`);
+  }
   for (const key of ['id', 'source', 'target']) {
-    if (typeof body[key] !== 'string' || !isUuid(body[key] as string)) return malformed(`the ${what} has a ${key} that is not a UUID`);
+    if (typeof body[key] !== 'string' || !isUuid(body[key] as string)) {
+      return malformed(`the ${what} has a ${key} that is not a UUID`);
+    }
   }
   try {
     decodeBase64urlStrict(body.nonce, 16, 'nonce');
   } catch {
     return malformed(`the ${what} has a bad nonce`);
   }
-  if (!isEpoch(body.issuedAt) || !isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) return malformed(`the ${what} has bad dates`);
+  if (!isEpoch(body.issuedAt) || !isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) {
+    return malformed(`the ${what} has bad dates`);
+  }
   return { body, signature: signed.signature };
 }
 
@@ -259,11 +269,19 @@ function checkSignatureAndTime(body: Record<string, unknown>, signature: string,
 }
 
 function checkTarget(body: Record<string, unknown>, ctx: VerifyAllowSetContext): Fail | undefined {
-  if (body.target !== ctx.selfUuid) return fail('wrong-target', 'refused: it is addressed to another machine');
-  if ((body.expiresAt as number) - (body.issuedAt as number) > MAX_ALLOW_SET_LIFETIME_SECONDS) return fail('lifetime-too-long', `refused: it is valid for longer than ${MAX_ALLOW_SET_LIFETIME_SECONDS} seconds`);
+  if (body.target !== ctx.selfUuid) {
+    return fail('wrong-target', 'refused: it is addressed to another machine');
+  }
+  if ((body.expiresAt as number) - (body.issuedAt as number) > MAX_ALLOW_SET_LIFETIME_SECONDS) {
+    return fail('lifetime-too-long', `refused: it is valid for longer than ${MAX_ALLOW_SET_LIFETIME_SECONDS} seconds`);
+  }
   const skew = ctx.skewSeconds ?? ALLOW_SET_SKEW_SECONDS;
-  if (ctx.now < (body.issuedAt as number) - skew) return fail('not-yet-valid', 'refused: it is dated in the future; check that the clocks of both machines are correct');
-  if (ctx.now > (body.expiresAt as number) + skew) return fail('expired', 'refused: it has expired; check that the clocks of both machines are correct');
+  if (ctx.now < (body.issuedAt as number) - skew) {
+    return fail('not-yet-valid', 'refused: it is dated in the future; check that the clocks of both machines are correct');
+  }
+  if (ctx.now > (body.expiresAt as number) + skew) {
+    return fail('expired', 'refused: it has expired; check that the clocks of both machines are correct');
+  }
   return undefined;
 }
 
@@ -275,14 +293,26 @@ export type VerifyAllowSetResult = { ok: true; body: AllowSetRequestBody; manife
  */
 export function verifyAllowSetRequest(signed: unknown, ctx: VerifyAllowSetContext): VerifyAllowSetResult {
   const env = envelope(signed, ['v', 'id', 'nonce', 'source', 'target', 'mode', 'ttl', 'manifest', 'issuedAt', 'expiresAt'], ['why'], 'allow-set request');
-  if ('ok' in env) return env;
+  if ('ok' in env) {
+    return env;
+  }
   const { body, signature } = env;
-  if (body.mode !== 'submit' && body.mode !== 'status') return malformed('the allow-set request has an unknown mode');
-  if (!isObject(body.manifest)) return malformed('the allow-set request has a manifest that is not an object');
-  if (typeof body.ttl !== 'number' || !Number.isSafeInteger(body.ttl)) return malformed('the allow-set request has a ttl that is not a whole number');
-  if ('why' in body && typeof body.why !== 'string') return malformed('the allow-set request has a why that is not a text');
+  if (body.mode !== 'submit' && body.mode !== 'status') {
+    return malformed('the allow-set request has an unknown mode');
+  }
+  if (!isObject(body.manifest)) {
+    return malformed('the allow-set request has a manifest that is not an object');
+  }
+  if (typeof body.ttl !== 'number' || !Number.isSafeInteger(body.ttl)) {
+    return malformed('the allow-set request has a ttl that is not a whole number');
+  }
+  if ('why' in body && typeof body.why !== 'string') {
+    return malformed('the allow-set request has a why that is not a text');
+  }
   const bad = checkSignatureAndTime(body, signature, ALLOW_SET_DOMAIN, ctx);
-  if (bad !== undefined) return bad;
+  if (bad !== undefined) {
+    return bad;
+  }
   if (body.ttl < ALLOW_SET_TTL.minSeconds || body.ttl > ALLOW_SET_TTL.maxSeconds) {
     return fail('bad-ttl', `refused: the ttl is ${body.ttl} seconds, this machine keeps a set from ${ALLOW_SET_TTL.minSeconds / 60} minutes to ${ALLOW_SET_TTL.maxSeconds / 86_400} days: use --ttl ${TTL_RANGE}`);
   }
@@ -290,9 +320,13 @@ export function verifyAllowSetRequest(signed: unknown, ctx: VerifyAllowSetContex
     return fail('bad-why', `refused: the why must be 1 to ${MAX_SET_WHY} printable ASCII characters: shorten or simplify --why`);
   }
   const late = checkTarget(body, ctx);
-  if (late !== undefined) return late;
+  if (late !== undefined) {
+    return late;
+  }
   const parsed = manifestOfWire(body.manifest);
-  if (!parsed.ok) return fail('bad-manifest', parsed.message);
+  if (!parsed.ok) {
+    return fail('bad-manifest', parsed.message);
+  }
   return { ok: true, body: body as unknown as AllowSetRequestBody, manifest: parsed.manifest, digest: allowSetDigest(parsed.manifest) };
 }
 
@@ -320,13 +354,21 @@ export type VerifyAllowSetWithdrawResult = { ok: true; body: AllowSetWithdrawBod
 
 export function verifyAllowSetWithdraw(signed: unknown, ctx: VerifyAllowSetContext): VerifyAllowSetWithdrawResult {
   const env = envelope(signed, ['v', 'id', 'nonce', 'source', 'target', 'setId', 'issuedAt', 'expiresAt'], [], 'allow-set withdraw');
-  if ('ok' in env) return env;
+  if ('ok' in env) {
+    return env;
+  }
   const { body, signature } = env;
-  if (typeof body.setId !== 'string' || !/^[0-9a-f][0-9a-f-]{7,35}$/.test(body.setId)) return malformed('the allow-set withdraw names a set that is not an id (8 to 36 characters of 0-9, a-f and -)');
+  if (typeof body.setId !== 'string' || !/^[0-9a-f][0-9a-f-]{7,35}$/.test(body.setId)) {
+    return malformed('the allow-set withdraw names a set that is not an id (8 to 36 characters of 0-9, a-f and -)');
+  }
   const bad = checkSignatureAndTime(body, signature, ALLOW_SET_WITHDRAW_DOMAIN, ctx);
-  if (bad !== undefined) return bad;
+  if (bad !== undefined) {
+    return bad;
+  }
   const late = checkTarget(body, ctx);
-  if (late !== undefined) return late;
+  if (late !== undefined) {
+    return late;
+  }
   return { ok: true, body: body as unknown as AllowSetWithdrawBody };
 }
 
@@ -382,10 +424,14 @@ const ACK_OPTIONAL = ['setId', 'expiresAt', 'reason'];
 
 function keysProblem(o: Record<string, unknown>, required: string[], optional: string[], what: string): string | undefined {
   for (const key of Object.keys(o)) {
-    if (!required.includes(key) && !optional.includes(key)) return `${what}: unknown field "${ascii(key, 40)}"`;
+    if (!required.includes(key) && !optional.includes(key)) {
+      return `${what}: unknown field "${ascii(key, 40)}"`;
+    }
   }
   for (const key of required) {
-    if (!(key in o)) return `${what}: missing field "${key}"`;
+    if (!(key in o)) {
+      return `${what}: missing field "${key}"`;
+    }
   }
   return undefined;
 }
@@ -393,35 +439,73 @@ function keysProblem(o: Record<string, unknown>, required: string[], optional: s
 /** What the caller reads from the target: untrusted, strict, printable. A refusal here means the target runs an incompatible version. */
 export function parseAllowSetAck(message: unknown): { ok: true; ack: AllowSetAck } | { ok: false; message: string } {
   const no = (m: string): { ok: false; message: string } => ({ ok: false, message: m });
-  if (!isObject(message)) return no('allow-set-ack: the frame must be an object');
+  if (!isObject(message)) {
+    return no('allow-set-ack: the frame must be an object');
+  }
   const problem = keysProblem(message, ACK_KEYS, ACK_OPTIONAL, 'allow-set-ack');
-  if (problem !== undefined) return no(problem);
-  if (message.type !== 'allow-set-ack') return no('allow-set-ack: type must be "allow-set-ack"');
-  if (typeof message.id !== 'string' || !isUuid(message.id)) return no('allow-set-ack: id must be a UUID');
-  if (typeof message.digest !== 'string' || !HEX64.test(message.digest)) return no('allow-set-ack: digest must be 64 hex characters');
-  if ('setId' in message && (typeof message.setId !== 'string' || !isUuid(message.setId))) return no('allow-set-ack: setId must be a UUID');
-  if (typeof message.state !== 'string' || !(SET_STATES as readonly string[]).includes(message.state)) return no(`allow-set-ack: state must be one of ${SET_STATES.join(', ')}`);
-  if (typeof message.created !== 'boolean') return no('allow-set-ack: created must be true or false');
-  if ('expiresAt' in message && !isEpoch(message.expiresAt)) return no('allow-set-ack: expiresAt must be epoch seconds');
-  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) return no(`allow-set-ack: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
+  if (problem !== undefined) {
+    return no(problem);
+  }
+  if (message.type !== 'allow-set-ack') {
+    return no('allow-set-ack: type must be "allow-set-ack"');
+  }
+  if (typeof message.id !== 'string' || !isUuid(message.id)) {
+    return no('allow-set-ack: id must be a UUID');
+  }
+  if (typeof message.digest !== 'string' || !HEX64.test(message.digest)) {
+    return no('allow-set-ack: digest must be 64 hex characters');
+  }
+  if ('setId' in message && (typeof message.setId !== 'string' || !isUuid(message.setId))) {
+    return no('allow-set-ack: setId must be a UUID');
+  }
+  if (typeof message.state !== 'string' || !(SET_STATES as readonly string[]).includes(message.state)) {
+    return no(`allow-set-ack: state must be one of ${SET_STATES.join(', ')}`);
+  }
+  if (typeof message.created !== 'boolean') {
+    return no('allow-set-ack: created must be true or false');
+  }
+  if ('expiresAt' in message && !isEpoch(message.expiresAt)) {
+    return no('allow-set-ack: expiresAt must be epoch seconds');
+  }
+  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) {
+    return no(`allow-set-ack: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
+  }
   if ('reason' in message) {
     const checked = typeof message.reason === 'string' ? checkDenyReason(message.reason) : undefined;
-    if (checked === undefined || !checked.ok || checked.reason === undefined) return no('allow-set-ack: reason must be printable ASCII text of at most the length of a Deny reason');
+    if (checked === undefined || !checked.ok || checked.reason === undefined) {
+      return no('allow-set-ack: reason must be printable ASCII text of at most the length of a Deny reason');
+    }
   }
   const entries = message.entries;
-  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MANIFEST_MAX_ENTRIES) return no(`allow-set-ack: entries must hold 1 to ${MANIFEST_MAX_ENTRIES} items`);
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MANIFEST_MAX_ENTRIES) {
+    return no(`allow-set-ack: entries must hold 1 to ${MANIFEST_MAX_ENTRIES} items`);
+  }
   for (const item of entries as unknown[]) {
-    if (!isObject(item)) return no('allow-set-ack: an entry must be an object');
+    if (!isObject(item)) {
+      return no('allow-set-ack: an entry must be an object');
+    }
     const p = keysProblem(item, ['index', 'state'], ['note', 'expanded', 'proposed'], 'allow-set-ack entry');
-    if (p !== undefined) return no(p);
-    if (!Number.isSafeInteger(item.index) || (item.index as number) < 1 || (item.index as number) > MANIFEST_MAX_ENTRIES) return no('allow-set-ack: an entry index is out of range');
-    if (typeof item.state !== 'string' || !(ENTRY_STATES as readonly string[]).includes(item.state)) return no(`allow-set-ack: an entry state must be one of ${ENTRY_STATES.join(', ')}`);
-    if ('expanded' in item && (typeof item.expanded !== 'string' || item.expanded.length === 0 || item.expanded.length > ALIAS_LINE_MAX || !PRINTABLE.test(item.expanded))) return no(`allow-set-ack: an entry expansion must be printable ASCII of 1 to ${ALIAS_LINE_MAX} characters`);
+    if (p !== undefined) {
+      return no(p);
+    }
+    if (!Number.isSafeInteger(item.index) || (item.index as number) < 1 || (item.index as number) > MANIFEST_MAX_ENTRIES) {
+      return no('allow-set-ack: an entry index is out of range');
+    }
+    if (typeof item.state !== 'string' || !(ENTRY_STATES as readonly string[]).includes(item.state)) {
+      return no(`allow-set-ack: an entry state must be one of ${ENTRY_STATES.join(', ')}`);
+    }
+    if ('expanded' in item && (typeof item.expanded !== 'string' || item.expanded.length === 0 || item.expanded.length > ALIAS_LINE_MAX || !PRINTABLE.test(item.expanded))) {
+      return no(`allow-set-ack: an entry expansion must be printable ASCII of 1 to ${ALIAS_LINE_MAX} characters`);
+    }
     if ('proposed' in item) {
       const names = item.proposed;
-      if (!Array.isArray(names) || names.length < 1 || names.length > ALIAS_MAX_USES || names.some((n) => typeof n !== 'string' || aliasNameProblem(n) !== undefined)) return no(`allow-set-ack: an entry proposed must be a list of 1 to ${ALIAS_MAX_USES} alias names`);
+      if (!Array.isArray(names) || names.length < 1 || names.length > ALIAS_MAX_USES || names.some((n) => typeof n !== 'string' || aliasNameProblem(n) !== undefined)) {
+        return no(`allow-set-ack: an entry proposed must be a list of 1 to ${ALIAS_MAX_USES} alias names`);
+      }
     }
-    if ('note' in item && (typeof item.note !== 'string' || item.note.length > MAX_ENTRY_NOTE || (item.note.length > 0 && !PRINTABLE.test(item.note)))) return no(`allow-set-ack: an entry note must be printable ASCII of at most ${MAX_ENTRY_NOTE} characters`);
+    if ('note' in item && (typeof item.note !== 'string' || item.note.length > MAX_ENTRY_NOTE || (item.note.length > 0 && !PRINTABLE.test(item.note)))) {
+      return no(`allow-set-ack: an entry note must be printable ASCII of at most ${MAX_ENTRY_NOTE} characters`);
+    }
   }
   return { ok: true, ack: message as unknown as AllowSetAck };
 }
@@ -447,24 +531,46 @@ export function buildAllowSetNotice(input: { id: string; digest: string; name: s
 
 export function parseAllowSetNotice(message: unknown): { ok: true; notice: AllowSetNotice } | { ok: false; message: string } {
   const no = (m: string): { ok: false; message: string } => ({ ok: false, message: m });
-  if (!isObject(message)) return no('allow-set-notice: the frame must be an object');
+  if (!isObject(message)) {
+    return no('allow-set-notice: the frame must be an object');
+  }
   let size: number;
   try {
     size = Buffer.byteLength(JSON.stringify(message));
   } catch {
     return no('allow-set-notice: the frame cannot be serialized');
   }
-  if (size > MAX_ALLOW_SET_NOTICE_BYTES) return no(`allow-set-notice: ${size} bytes, the limit is ${MAX_ALLOW_SET_NOTICE_BYTES}`);
+  if (size > MAX_ALLOW_SET_NOTICE_BYTES) {
+    return no(`allow-set-notice: ${size} bytes, the limit is ${MAX_ALLOW_SET_NOTICE_BYTES}`);
+  }
   const problem = keysProblem(message, ['type', 'id', 'digest', 'name', 'count', 'peer', 'peerName', 'deadline', 'ts'], [], 'allow-set-notice');
-  if (problem !== undefined) return no(problem);
-  if (message.type !== 'allow-set-notice') return no('allow-set-notice: type must be "allow-set-notice"');
-  if (typeof message.id !== 'string' || !isUuid(message.id)) return no('allow-set-notice: id must be a UUID');
-  if (typeof message.peer !== 'string' || !isUuid(message.peer)) return no('allow-set-notice: peer must be a UUID');
-  if (typeof message.digest !== 'string' || !HEX64.test(message.digest)) return no('allow-set-notice: digest must be 64 hex characters');
-  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) return no(`allow-set-notice: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
-  if (typeof message.peerName !== 'string' || !NAME.test(message.peerName)) return no('allow-set-notice: peerName must be a machine name');
-  if (!Number.isSafeInteger(message.count) || (message.count as number) < 1 || (message.count as number) > MANIFEST_MAX_ENTRIES) return no(`allow-set-notice: count must be 1 to ${MANIFEST_MAX_ENTRIES}`);
-  if (!isEpoch(message.deadline) || !isEpoch(message.ts)) return no('allow-set-notice: deadline and ts must be epoch seconds');
+  if (problem !== undefined) {
+    return no(problem);
+  }
+  if (message.type !== 'allow-set-notice') {
+    return no('allow-set-notice: type must be "allow-set-notice"');
+  }
+  if (typeof message.id !== 'string' || !isUuid(message.id)) {
+    return no('allow-set-notice: id must be a UUID');
+  }
+  if (typeof message.peer !== 'string' || !isUuid(message.peer)) {
+    return no('allow-set-notice: peer must be a UUID');
+  }
+  if (typeof message.digest !== 'string' || !HEX64.test(message.digest)) {
+    return no('allow-set-notice: digest must be 64 hex characters');
+  }
+  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) {
+    return no(`allow-set-notice: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
+  }
+  if (typeof message.peerName !== 'string' || !NAME.test(message.peerName)) {
+    return no('allow-set-notice: peerName must be a machine name');
+  }
+  if (!Number.isSafeInteger(message.count) || (message.count as number) < 1 || (message.count as number) > MANIFEST_MAX_ENTRIES) {
+    return no(`allow-set-notice: count must be 1 to ${MANIFEST_MAX_ENTRIES}`);
+  }
+  if (!isEpoch(message.deadline) || !isEpoch(message.ts)) {
+    return no('allow-set-notice: deadline and ts must be epoch seconds');
+  }
   return { ok: true, notice: message as unknown as AllowSetNotice };
 }
 
@@ -508,40 +614,72 @@ export const unusableAllowSets = unusable;
 
 /** The content of `allow-sets.json`, checked as strictly as a frame (the file is the only thing that survives a restart). Throws with the fix. */
 export function parseAllowSetsData(raw: unknown): AllowSetsData {
-  if (!isObject(raw) || raw.v !== 1 || !Array.isArray(raw.sets)) throw unusable('unexpected content');
-  if (Object.keys(raw).length !== 2) throw unusable('unknown field next to v and sets');
-  if (raw.sets.length > MAX_STORED_SETS) throw unusable(`${raw.sets.length} sets, at most ${MAX_STORED_SETS}`);
+  if (!isObject(raw) || raw.v !== 1 || !Array.isArray(raw.sets)) {
+    throw unusable('unexpected content');
+  }
+  if (Object.keys(raw).length !== 2) {
+    throw unusable('unknown field next to v and sets');
+  }
+  if (raw.sets.length > MAX_STORED_SETS) {
+    throw unusable(`${raw.sets.length} sets, at most ${MAX_STORED_SETS}`);
+  }
   const sets = (raw.sets as unknown[]).map((item, i): StoredAllowSet => {
     const at = `set ${i + 1}`;
-    if (!isObject(item)) throw unusable(`${at} is not an object`);
+    if (!isObject(item)) {
+      throw unusable(`${at} is not an object`);
+    }
     const problem = keysProblem(item, SET_KEYS, SET_OPTIONAL, at);
-    if (problem !== undefined) throw unusable(problem.replace('unknown field', 'unknown field'));
-    if (typeof item.id !== 'string' || !isUuid(item.id) || typeof item.peer !== 'string' || !isUuid(item.peer)) throw unusable(`${at} has an id or a peer that is not a UUID`);
-    if (typeof item.peerName !== 'string' || !NAME.test(item.peerName)) throw unusable(`${at} has a bad peerName`);
-    if (typeof item.digest !== 'string' || !HEX64.test(item.digest)) throw unusable(`${at} has a bad digest`);
-    if (!isEpoch(item.createdAt) || !isEpoch(item.expiresAt)) throw unusable(`${at} has bad dates`);
-    if ('why' in item && (typeof item.why !== 'string' || !parseSetWhy(item.why).ok)) throw unusable(`${at} has a bad why`);
+    if (problem !== undefined) {
+      throw unusable(problem.replace('unknown field', 'unknown field'));
+    }
+    if (typeof item.id !== 'string' || !isUuid(item.id) || typeof item.peer !== 'string' || !isUuid(item.peer)) {
+      throw unusable(`${at} has an id or a peer that is not a UUID`);
+    }
+    if (typeof item.peerName !== 'string' || !NAME.test(item.peerName)) {
+      throw unusable(`${at} has a bad peerName`);
+    }
+    if (typeof item.digest !== 'string' || !HEX64.test(item.digest)) {
+      throw unusable(`${at} has a bad digest`);
+    }
+    if (!isEpoch(item.createdAt) || !isEpoch(item.expiresAt)) {
+      throw unusable(`${at} has bad dates`);
+    }
+    if ('why' in item && (typeof item.why !== 'string' || !parseSetWhy(item.why).ok)) {
+      throw unusable(`${at} has a bad why`);
+    }
     const closed = item.closed;
     if (closed !== undefined) {
       const closedKeys = isObject(closed) ? keysProblem(closed, ['state', 'at'], ['reason'], 'closed') : 'closed is not an object';
       const state = isObject(closed) ? closed.state : undefined;
       const reasonOk = !isObject(closed) || !('reason' in closed) || (state === 'denied' && typeof closed.reason === 'string' && closed.reason.length > 0 && checkDenyReason(closed.reason).ok);
-      if (closedKeys !== undefined || (state !== 'withdrawn' && state !== 'expired' && state !== 'denied') || !isEpoch((closed as { at?: unknown }).at) || !reasonOk) throw unusable(`${at} has a bad closed mark`);
+      if (closedKeys !== undefined || (state !== 'withdrawn' && state !== 'expired' && state !== 'denied') || !isEpoch((closed as { at?: unknown }).at) || !reasonOk) {
+        throw unusable(`${at} has a bad closed mark`);
+      }
     }
     const parsed = manifestOfWire(item.manifest);
-    if (!parsed.ok) throw unusable(`${at}: ${parsed.message}`);
+    if (!parsed.ok) {
+      throw unusable(`${at}: ${parsed.message}`);
+    }
     if ('declined' in item) {
       const list = item.declined;
       const sorted = Array.isArray(list) && list.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= parsed.manifest.entries.length && (k === 0 || (n as number) > (list[k - 1] as number)));
-      if (!sorted) throw unusable(`${at} has a bad declined list (1-based entry numbers of its manifest, ascending, no duplicate)`);
+      if (!sorted) {
+        throw unusable(`${at} has a bad declined list (1-based entry numbers of its manifest, ascending, no duplicate)`);
+      }
     }
     if ('already' in item) {
       const list = item.already;
       const sorted = Array.isArray(list) && list.every((n, k) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= parsed.manifest.entries.length && (k === 0 || (n as number) > (list[k - 1] as number)));
-      if (!sorted) throw unusable(`${at} has a bad already list (1-based entry numbers of its manifest, ascending, no duplicate)`);
+      if (!sorted) {
+        throw unusable(`${at} has a bad already list (1-based entry numbers of its manifest, ascending, no duplicate)`);
+      }
     }
-    if (allowSetDigest(parsed.manifest) !== item.digest) throw unusable(`${at}: its digest does not match its manifest`);
-    if (item.name !== parsed.manifest.name) throw unusable(`${at}: its name does not match its manifest`);
+    if (allowSetDigest(parsed.manifest) !== item.digest) {
+      throw unusable(`${at}: its digest does not match its manifest`);
+    }
+    if (item.name !== parsed.manifest.name) {
+      throw unusable(`${at}: its name does not match its manifest`);
+    }
     return {
       id: item.id,
       peer: item.peer,
@@ -594,7 +732,9 @@ const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ i
 function itemsOfStored(set: StoredAllowSet): Item[] {
   const parsed = manifestOfWire(set.manifest);
   // The file was validated when it was read (parseAllowSetsData): a failure here is a bug or a file edited while the daemon runs, never silent.
-  if (!parsed.ok) throw unusable(`the manifest of set ${set.id} cannot be read again: ${parsed.message}`);
+  if (!parsed.ok) {
+    throw unusable(`the manifest of set ${set.id} cannot be read again: ${parsed.message}`);
+  }
   return itemsOf(parsed.manifest);
 }
 
@@ -618,7 +758,9 @@ type PolicyReading = { state: 'in-force' | 'refused' | 'renew-needed' | 'differe
 
 /** The entry in force governs the input of a run (the first match in force, as `authorize` picks it): the manifest must declare the same rule. */
 function readInput(entry: PolicyEntry, item: Item): PolicyReading {
-  if (inputEqual(entry.input, item.input)) return { state: 'in-force' };
+  if (inputEqual(entry.input, item.input)) {
+    return { state: 'in-force' };
+  }
   const rule = (input: InputDeclaration | undefined): string => (input === undefined ? 'no stdin' : describeInput(input));
   return { state: 'different', note: cut(`this text is allowed on this machine with ${rule(entry.input)}, the manifest declares ${rule(item.input)}: the admin signs the entry with the input rule the caller needs`) };
 }
@@ -642,9 +784,13 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   let proposed: string[] = [];
   if (item.uses !== undefined) {
     const reading = aliasReading(item, current);
-    if (reading.conflict !== undefined) return { state: 'refused', note: cut(conflictNote(reading.conflict)) };
+    if (reading.conflict !== undefined) {
+      return { state: 'refused', note: cut(conflictNote(reading.conflict)) };
+    }
     const r = expandAliases(item.text, reading.table);
-    if (!r.ok) return { state: 'unknown', note: cut(unknownAliasNote(r.alias)) };
+    if (!r.ok) {
+      return { state: 'unknown', note: cut(unknownAliasNote(r.alias)) };
+    }
     line = r.text;
     table = reading.table;
     proposed = reading.proposed;
@@ -652,14 +798,22 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   // A typed text was validated as a template by the manifest parser; the exact-command check applies to an exact text only.
   const exact = item.uses === undefined ? !hasAngleBracket(item.text) : item.kind === 'exact';
   const unallowable = exact ? unallowableCommand(item.shell, item.text, table) : undefined;
-  if (unallowable !== undefined) return { state: 'refused', note: cut(`this text can never be allowed: ${unallowable.message}`) };
+  if (unallowable !== undefined) {
+    return { state: 'refused', note: cut(`this text can never be allowed: ${unallowable.message}`) };
+  }
   // An alias that is only proposed is in no policy: nothing can be in force through it, and `authorize` would refuse it as unknown. The entry waits for the owner.
-  if (proposed.length > 0) return { state: 'unknown', note: cut(proposedNote(proposed)) };
+  if (proposed.length > 0) {
+    return { state: 'unknown', note: cut(proposedNote(proposed)) };
+  }
   const policy = ctx.policy;
-  if (policy === undefined) return { state: 'unknown' };
+  if (policy === undefined) {
+    return { state: 'unknown' };
+  }
   if (exact) {
     const d = authorize(policy, ctx.peer, { shell: item.shell, command: item.text }, ctx.now, ctx.usage, 'admin', undefined, ctx.platform ?? 'windows');
-    if (d.allowed) return readInput(d.entry, item);
+    if (d.allowed) {
+      return readInput(d.entry, item);
+    }
     switch (d.reason) {
       case 'deny-listed':
         return { state: 'refused', note: 'blocked by the deny list of this machine: allowing it is not enough, the owner removes the block first' };
@@ -681,7 +835,9 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   let renew: { what: 'expired' | 'exhausted'; maxCalls?: number } | undefined;
   for (const entry of entries) {
     // Matching on the expansion both ways: the same template written with or without the alias is the same entry.
-    if (entry.shell !== item.shell || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) continue;
+    if (entry.shell !== item.shell || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) {
+      continue;
+    }
     if (entry.limits?.expiresAt !== undefined && ctx.now > entry.limits.expiresAt) {
       renew ??= { what: 'expired' };
       continue;
@@ -692,7 +848,9 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
     }
     return readInput(entry, item);
   }
-  if (renew !== undefined) return { state: 'renew-needed', note: renewNote(renew.what, renew.maxCalls) };
+  if (renew !== undefined) {
+    return { state: 'renew-needed', note: renewNote(renew.what, renew.maxCalls) };
+  }
   return { state: 'unknown' };
 }
 
@@ -714,21 +872,35 @@ function resultsOf(items: Item[], closed: StoredAllowSet['closed'], declined: De
 
 /** #377: an entry that names an alias the target defines carries the FULL line it stands for, from the signed table of the target (the one read, never a text of the caller). */
 function withExpansion(item: Item, ctx: EntryContext, result: AllowSetEntryResult): AllowSetEntryResult {
-  if (item.uses === undefined) return result;
+  if (item.uses === undefined) {
+    return result;
+  }
   const reading = aliasReading(item, ctx.policy?.aliases ?? []);
   const r = expandAliases(item.text, reading.table);
-  if (!r.ok || reading.conflict !== undefined) return result;
+  if (!r.ok || reading.conflict !== undefined) {
+    return result;
+  }
   return { ...result, expanded: ascii(r.text, ALIAS_LINE_MAX), ...(reading.proposed.length === 0 ? {} : { proposed: reading.proposed }) };
 }
 
 function entryResult(item: Item, ctx: EntryContext, closed: StoredAllowSet['closed'], declined: DeclinedKeys, already: AlreadyKeys): AllowSetEntryResult {
   const p = policyState(item, ctx);
-  if (p.state === 'in-force') return { index: item.index, state: already === 'all' || already.has(keyOf(item)) ? 'already-allowed' : 'allowed' };
+  if (p.state === 'in-force') {
+    return { index: item.index, state: already === 'all' || already.has(keyOf(item)) ? 'already-allowed' : 'allowed' };
+  }
   const note = p.note === undefined ? {} : { note: p.note };
-  if (p.state === 'refused') return { index: item.index, state: 'refused', ...note };
-  if (closed !== undefined) return { index: item.index, state: closed.state === 'denied' ? 'declined' : closed.state, ...note };
-  if (declined.has(keyOf(item))) return { index: item.index, state: 'declined' };
-  if (p.state === 'renew-needed' || p.state === 'different') return { index: item.index, state: p.state, ...note };
+  if (p.state === 'refused') {
+    return { index: item.index, state: 'refused', ...note };
+  }
+  if (closed !== undefined) {
+    return { index: item.index, state: closed.state === 'denied' ? 'declined' : closed.state, ...note };
+  }
+  if (declined.has(keyOf(item))) {
+    return { index: item.index, state: 'declined' };
+  }
+  if (p.state === 'renew-needed' || p.state === 'different') {
+    return { index: item.index, state: p.state, ...note };
+  }
   return { index: item.index, state: 'waiting', ...note };
 }
 
@@ -742,10 +914,16 @@ function isDecided(entries: AllowSetEntryResult[]): boolean {
 }
 
 function setStateOf(set: StoredAllowSet | undefined, entries: AllowSetEntryResult[]): SetState {
-  if (set?.closed !== undefined) return set.closed.state;
+  if (set?.closed !== undefined) {
+    return set.closed.state;
+  }
   const allowed = entries.filter((e) => isInForce(e.state)).length;
-  if (allowed === entries.length) return 'granted';
-  if (isDecided(entries)) return allowed > 0 ? 'partial' : 'denied';
+  if (allowed === entries.length) {
+    return 'granted';
+  }
+  if (isDecided(entries)) {
+    return allowed > 0 ? 'partial' : 'denied';
+  }
   return allowed > 0 ? 'partial' : 'open';
 }
 
@@ -835,7 +1013,9 @@ export function decideAllowSetRequest(input: DecideRequestInput): AllowSetDecisi
       return { kind: 'refused', reason: 'alias-conflict', message: `refused: ${conflicts.map((c) => proposalConflictMessage(c)).join(' | ')}. Nothing was stored`, ...base() };
     }
     for (const item of items) {
-      if (item.uses === undefined) continue;
+      if (item.uses === undefined) {
+        continue;
+      }
       const r = expandAliases(item.text, effectiveTable(ctx.policy?.aliases, input.manifest.aliases));
       if (!r.ok) {
         const entry = input.manifest.entries.find((e) => e.index === item.index);
@@ -982,11 +1162,19 @@ export interface ParsedAllowSetResolve {
 
 export function parseAllowSetResolve(message: unknown): { ok: true; resolve: ParsedAllowSetResolve } | { ok: false; message: string } {
   const no = (m: string): { ok: false; message: string } => ({ ok: false, message: `allow-set-resolve: ${m}` });
-  if (!isObject(message)) return no('the frame must be an object');
+  if (!isObject(message)) {
+    return no('the frame must be an object');
+  }
   const problem = keysProblem(message, ['type', 'id'], ['declined', 'deny', 'reason'], 'allow-set-resolve');
-  if (problem !== undefined) return { ok: false, message: problem };
-  if (message.type !== 'allow-set-resolve') return no('type must be "allow-set-resolve"');
-  if (typeof message.id !== 'string' || !SET_ID_PREFIX.test(message.id)) return no('id must be a set id (8 to 36 characters of 0-9, a-f and -)');
+  if (problem !== undefined) {
+    return { ok: false, message: problem };
+  }
+  if (message.type !== 'allow-set-resolve') {
+    return no('type must be "allow-set-resolve"');
+  }
+  if (typeof message.id !== 'string' || !SET_ID_PREFIX.test(message.id)) {
+    return no('id must be a set id (8 to 36 characters of 0-9, a-f and -)');
+  }
   let declined: number[] = [];
   if ('declined' in message) {
     const list = message.declined;
@@ -995,14 +1183,22 @@ export function parseAllowSetResolve(message: unknown): { ok: true; resolve: Par
     }
     declined = [...new Set(list as number[])].sort((a, b) => a - b);
   }
-  if ('deny' in message && message.deny !== true && message.deny !== false) return no('deny must be true or false');
+  if ('deny' in message && message.deny !== true && message.deny !== false) {
+    return no('deny must be true or false');
+  }
   const deny = message.deny === true;
-  if (deny && declined.length > 0) return no('a deny ends the whole set: it cannot also list declined entries');
-  if ('reason' in message && !deny) return no('a reason belongs to a deny');
+  if (deny && declined.length > 0) {
+    return no('a deny ends the whole set: it cannot also list declined entries');
+  }
+  if ('reason' in message && !deny) {
+    return no('a reason belongs to a deny');
+  }
   let reason: string | undefined;
   if ('reason' in message) {
     const checked = typeof message.reason === 'string' ? checkDenyReason(message.reason) : { ok: false as const, message: 'the reason must be text' };
-    if (!checked.ok) return no(checked.message);
+    if (!checked.ok) {
+      return no(checked.message);
+    }
     reason = checked.reason;
   }
   return { ok: true, resolve: { id: message.id, declined, deny, reason } };
@@ -1025,15 +1221,29 @@ export function buildAllowSetResolveAck(input: Omit<AllowSetResolveAck, 'type'>)
 
 export function parseAllowSetResolveAck(message: unknown): { ok: true; ack: AllowSetResolveAck } | { ok: false; message: string } {
   const no = (m: string): { ok: false; message: string } => ({ ok: false, message: m });
-  if (!isObject(message)) return no('allow-set-resolve-ack: the frame must be an object');
+  if (!isObject(message)) {
+    return no('allow-set-resolve-ack: the frame must be an object');
+  }
   const problem = keysProblem(message, ['type', 'id', 'name', 'state', 'declined'], [], 'allow-set-resolve-ack');
-  if (problem !== undefined) return no(problem);
-  if (message.type !== 'allow-set-resolve-ack') return no('allow-set-resolve-ack: type must be "allow-set-resolve-ack"');
-  if (typeof message.id !== 'string' || !isUuid(message.id)) return no('allow-set-resolve-ack: id must be a UUID');
-  if (typeof message.state !== 'string' || !(SET_STATES as readonly string[]).includes(message.state)) return no(`allow-set-resolve-ack: state must be one of ${SET_STATES.join(', ')}`);
-  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) return no(`allow-set-resolve-ack: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
+  if (problem !== undefined) {
+    return no(problem);
+  }
+  if (message.type !== 'allow-set-resolve-ack') {
+    return no('allow-set-resolve-ack: type must be "allow-set-resolve-ack"');
+  }
+  if (typeof message.id !== 'string' || !isUuid(message.id)) {
+    return no('allow-set-resolve-ack: id must be a UUID');
+  }
+  if (typeof message.state !== 'string' || !(SET_STATES as readonly string[]).includes(message.state)) {
+    return no(`allow-set-resolve-ack: state must be one of ${SET_STATES.join(', ')}`);
+  }
+  if (typeof message.name !== 'string' || message.name.length === 0 || message.name.length > MANIFEST_MAX_NAME || !PRINTABLE.test(message.name)) {
+    return no(`allow-set-resolve-ack: name must be 1 to ${MANIFEST_MAX_NAME} printable ASCII characters`);
+  }
   const list = message.declined;
-  if (!Array.isArray(list) || list.length > MANIFEST_MAX_ENTRIES || !list.every((n) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= MANIFEST_MAX_ENTRIES)) return no('allow-set-resolve-ack: declined must be a list of entry numbers');
+  if (!Array.isArray(list) || list.length > MANIFEST_MAX_ENTRIES || !list.every((n) => Number.isSafeInteger(n) && (n as number) >= 1 && (n as number) <= MANIFEST_MAX_ENTRIES)) {
+    return no('allow-set-resolve-ack: declined must be a list of entry numbers');
+  }
   return { ok: true, ack: message as unknown as AllowSetResolveAck };
 }
 

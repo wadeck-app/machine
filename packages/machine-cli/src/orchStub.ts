@@ -29,12 +29,20 @@ export interface OrchStub {
 const STUB_SOURCE = `const fs = require('node:fs');
 const path = require('node:path');
 fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
-if (process.env.ORCH_STUB_WATCH) fs.appendFileSync(path.join(__dirname, 'watch.log'), (fs.existsSync(process.env.ORCH_STUB_WATCH) ? 'exists' : 'missing') + '\\n');
+if (process.env.ORCH_STUB_WATCH) {
+  fs.appendFileSync(path.join(__dirname, 'watch.log'), (fs.existsSync(process.env.ORCH_STUB_WATCH) ? 'exists' : 'missing') + '\\n');
+}
 const script = JSON.parse(fs.readFileSync(path.join(__dirname, 'script.json'), 'utf8'));
 const reply = script[process.argv[2]] || { code: 99, stderr: 'stub: no scripted reply for ' + process.argv[2] };
-if (reply.writeFile) fs.writeFileSync(reply.writeFile.path, reply.writeFile.content);
-if (reply.stdout) process.stdout.write(reply.stdout);
-if (reply.stderr) process.stderr.write(reply.stderr);
+if (reply.writeFile) {
+  fs.writeFileSync(reply.writeFile.path, reply.writeFile.content);
+}
+if (reply.stdout) {
+  process.stdout.write(reply.stdout);
+}
+if (reply.stderr) {
+  process.stderr.write(reply.stderr);
+}
 process.exit(reply.code || 0);
 `;
 

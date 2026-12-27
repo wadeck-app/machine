@@ -29,7 +29,9 @@ const invalid = (why: string): AppMessageAnswerParsed => ({ kind: 'invalid', mes
 
 /** Reads the answer to `appMessageFrame`. The signature of an ack is NOT checked here (the outbox does it with the key registered for the addressee). */
 export function parseAppMessageAnswer(answer: unknown, expectedId: string): AppMessageAnswerParsed {
-  if (!isObject(answer)) return invalid('not an object');
+  if (!isObject(answer)) {
+    return invalid('not an object');
+  }
   if (answer['type'] === 'refused') {
     const reason = typeof answer['reason'] === 'string' ? printable(answer['reason'], 40) : 'refused';
     if (reason === 'unknown-message') {
@@ -37,12 +39,18 @@ export function parseAppMessageAnswer(answer: unknown, expectedId: string): AppM
     }
     return { kind: 'refused', reason, message: text(answer['message'], 'the peer refused the message') };
   }
-  if (answer['type'] !== APP_MESSAGE_ANSWER_TYPE) return invalid(`type ${typeof answer['type'] === 'string' ? printable(answer['type'], 40) : 'missing'}`);
-  if (answer['id'] !== expectedId) return invalid('it answers another message');
+  if (answer['type'] !== APP_MESSAGE_ANSWER_TYPE) {
+    return invalid(`type ${typeof answer['type'] === 'string' ? printable(answer['type'], 40) : 'missing'}`);
+  }
+  if (answer['id'] !== expectedId) {
+    return invalid('it answers another message');
+  }
   const status = answer['status'];
   if (status === 'handled' || status === 'duplicate') {
     const ack = answer['ack'];
-    if (!isObject(ack)) return invalid(`status ${status} without a signed ack`);
+    if (!isObject(ack)) {
+      return invalid(`status ${status} without a signed ack`);
+    }
     return { kind: 'acked', status, ack: ack as unknown as SignedAppMessageAck };
   }
   if (status === 'in-doubt') {

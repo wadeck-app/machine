@@ -34,7 +34,9 @@ describe('nextPolicyBodyMany with definitions to add: the page builds what machi
     const web = nextPolicyBodyMany(current, ctx, texts.map((t) => entryFromText(t, 'sh', undefined, table)), add);
     const core = coreMany(current, ctx, texts.map((t) => coreEntryFromText(t, 'sh', undefined, table)), add);
     expect(web).toEqual(core);
-    if (!web.changed) throw new Error('expected a change');
+    if (!web.changed) {
+      throw new Error('expected a change');
+    }
     expect(web.body.v).toBe(5);
     expect(() => assertPolicyBody(web.body)).not.toThrow();
   });
@@ -64,7 +66,9 @@ describe('nextPolicyBodyMany with definitions to add: the page builds what machi
 
   it('without definitions: unchanged, and addedAliases is empty', () => {
     const edit = nextPolicyBodyMany(policy(), ctx, [entryFromText('uptime', 'sh')]);
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.addedAliases).toEqual([]);
   });
 });
@@ -78,7 +82,9 @@ describe('the page never signs an entry before its alias', () => {
   });
   it('signs it with the definition in the same body, and after the definition', () => {
     const same = nextPolicyBodyMany(policy(), ctx, [entryFromText('<@flow> status', 'sh', undefined, [flow])], [flow]);
-    if (!same.changed) throw new Error('expected a change');
+    if (!same.changed) {
+      throw new Error('expected a change');
+    }
     expect(() => assertPolicyBody(same.body)).not.toThrow();
     const after = nextPolicyBodyMany(policy([], { v: 5, aliases: [flow] }), ctx, [entryFromText('<@flow> status', 'sh', undefined, [flow])]);
     expect(after.changed).toBe(true);

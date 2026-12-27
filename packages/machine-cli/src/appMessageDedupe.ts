@@ -29,7 +29,9 @@ export class AppMessageDedupeStore {
     private readonly file: string,
     private readonly options: AppMessageDedupeOptions,
   ) {
-    if (!existsSync(file)) return;
+    if (!existsSync(file)) {
+      return;
+    }
     try {
       this.state = assertDedupeState(JSON.parse(readFileSync(file, 'utf8')));
     } catch (e) {
@@ -48,14 +50,18 @@ export class AppMessageDedupeStore {
    * A full store (cap of live ids) throws, naming the file: a live id is never forgotten to make room.
    */
   async consume<T>(id: string, notAfter: number, handler: () => T | Promise<T>): Promise<ConsumeOutcome<T>> {
-    if (this.inFlight.has(id)) return { outcome: 'duplicate' };
+    if (this.inFlight.has(id)) {
+      return { outcome: 'duplicate' };
+    }
     const begin = beginConsume(this.state, id, notAfter, this.options.now(), { cap: this.options.cap, skewSeconds: this.options.skewSeconds });
     if (begin.decision === 'full') {
       throw new Error(
         `the handled-id store ${this.file} is full (${begin.live} live ids, limit ${this.options.cap ?? DEDUPE_MAX_ENTRIES}): message ${id} was NOT handled and is not acknowledged, its sender keeps it. Ids leave the store 7 days after handling (or 2 skews after the message expiry); a sender that floods one origin must be revoked or its right removed`,
       );
     }
-    if (begin.decision !== 'run') return { outcome: begin.decision };
+    if (begin.decision !== 'run') {
+      return { outcome: begin.decision };
+    }
     this.state = begin.state;
     this.inFlight.add(id);
     try {

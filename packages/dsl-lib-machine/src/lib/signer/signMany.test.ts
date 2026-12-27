@@ -24,7 +24,9 @@ function api(): AllowApi {
       throw new Error(`unexpected GET ${path}`);
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       // MACH-174: the page reads the policy of another machine first (the read is signed by the extension too).
       if (path === '/policy-read') {
         const machine = (body as { machine: string }).machine;
@@ -79,7 +81,9 @@ describe('Allow with the extension: ONE confirmation for the policy, its sealed 
     const identity = identities.get(PEERS[0] as string) as ReturnType<typeof generateSigningKeyPair>;
     const opened = verifyInboxDocument(body.document, { adminPublicKey: fake.publicKey, selfUuid: PEERS[0] as string, now: NOW, identityPrivateKeyPkcs8: identity.privateKeyPkcs8 });
     expect(opened.ok).toBe(true);
-    if (opened.ok && opened.kind === 'policy') expect(opened.policy).toEqual(body.policy);
+    if (opened.ok && opened.kind === 'policy') {
+      expect(opened.policy).toEqual(body.policy);
+    }
     expect(verifyInboxDocument(body.noticeRecipients.document, { adminPublicKey: fake.publicKey, selfUuid: PEERS[0] as string, now: NOW, identityPrivateKeyPkcs8: identity.privateKeyPkcs8 })).toMatchObject({ ok: true, kind: 'notice-recipients' });
   });
 

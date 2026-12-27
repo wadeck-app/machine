@@ -48,13 +48,25 @@ const REVOKE_STATUS: Record<string, number> = {
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 function parseApply(body: unknown): { uuid: string; signed: Record<string, unknown>; documents: unknown[]; noticeRecipients: unknown } | string {
-  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) return APPLY_RULE;
+  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) {
+    return APPLY_RULE;
+  }
   const { uuid, signed, documents, noticeRecipients } = body;
-  if (typeof uuid !== 'string' || !UUID.test(uuid)) return `"uuid" is not the uuid of the machine to revoke: ${APPLY_RULE}`;
-  if (!isObject(signed)) return `"signed" must be the signed revocation list: ${APPLY_RULE}`;
-  if (!Array.isArray(documents) || !documents.every(isObject)) return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
-  if (noticeRecipients !== null && !isObject(noticeRecipients)) return `"noticeRecipients" must be a signed list or null: ${APPLY_RULE}`;
-  if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) return 'the documents are too large (more than 1 MiB for one revocation): nothing was installed or delivered. Revoke from the terminal instead (`machine admin revoke <machine>`)';
+  if (typeof uuid !== 'string' || !UUID.test(uuid)) {
+    return `"uuid" is not the uuid of the machine to revoke: ${APPLY_RULE}`;
+  }
+  if (!isObject(signed)) {
+    return `"signed" must be the signed revocation list: ${APPLY_RULE}`;
+  }
+  if (!Array.isArray(documents) || !documents.every(isObject)) {
+    return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
+  }
+  if (noticeRecipients !== null && !isObject(noticeRecipients)) {
+    return `"noticeRecipients" must be a signed list or null: ${APPLY_RULE}`;
+  }
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_BODY_BYTES) {
+    return 'the documents are too large (more than 1 MiB for one revocation): nothing was installed or delivered. Revoke from the terminal instead (`machine admin revoke <machine>`)';
+  }
   return { uuid, signed, documents, noticeRecipients };
 }
 
@@ -73,9 +85,13 @@ export function registerRevokeRoutes(ctx: RouteContext, deps: RevokeDeps): void 
 
   ctx.registerRoute('GET', '/revoke-context/:uuid', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const uuid = isObject(req) && isObject(req['params']) ? req['params']['uuid'] : undefined;
-    if (typeof uuid !== 'string' || !UUID.test(uuid)) return reply.code(400).send(errorBody(400, 'bad_request', 'expected the uuid of the machine to revoke in the path: /revoke-context/<uuid>'));
+    if (typeof uuid !== 'string' || !UUID.test(uuid)) {
+      return reply.code(400).send(errorBody(400, 'bad_request', 'expected the uuid of the machine to revoke in the path: /revoke-context/<uuid>'));
+    }
     try {
       const out = await daemon('revokeContext', { uuid });
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);
@@ -89,9 +105,13 @@ export function registerRevokeRoutes(ctx: RouteContext, deps: RevokeDeps): void 
   // them, it hands them to the daemon of the admin machine, which verifies them against the pinned key and the ids it derives itself, installs the list, then delivers.
   ctx.registerRoute('POST', '/revoke', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const parsed = parseApply(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     try {
       const out = await daemon('revokeApply', parsed, APPLY_TIMEOUT_MS);
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);

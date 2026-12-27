@@ -68,9 +68,15 @@ export type IntroductionFailureCause = 'wrong-pin' | 'old-introduction-version' 
 
 /** The cause class of a failed proof as the transport reports it. */
 export function failureCause(code: 'bad-proof' | 'late' | 'oversize' | 'closed-early', detail: string): IntroductionFailureCause {
-  if (code === 'late') return 'timeout';
-  if (code === 'oversize') return 'malformed';
-  if (code === 'closed-early') return 'connection-closed';
+  if (code === 'late') {
+    return 'timeout';
+  }
+  if (code === 'oversize') {
+    return 'malformed';
+  }
+  if (code === 'closed-early') {
+    return 'connection-closed';
+  }
   return /older version/.test(detail) ? 'old-introduction-version' : 'wrong-pin';
 }
 
@@ -209,7 +215,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   const audited = { connected: 0, scanned: 0, refused: 0 };
   const push = (event: Omit<IntroductionEvent, 'seq' | 'atMs'>): void => {
     events.push({ ...event, seq: ++seq, atMs: deps.nowMs() });
-    if (events.length > EVENTS_KEPT) events = events.slice(-EVENTS_KEPT);
+    if (events.length > EVENTS_KEPT) {
+      events = events.slice(-EVENTS_KEPT);
+    }
   };
 
   const write = (entry: Record<string, Json>): void => {
@@ -222,11 +230,17 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
 
   /** Audits the end of the window once, whatever ended it (the clock included), and lets the guest sessions go after their last answer. */
   function noticeClosed(): void {
-    if (window === undefined || closeAudited) return;
+    if (window === undefined || closeAudited) {
+      return;
+    }
     const reason = window.closedBecause();
-    if (reason === undefined) return;
+    if (reason === undefined) {
+      return;
+    }
     closeAudited = true;
-    if (timer !== undefined) clearTimeout(timer);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
     // Review L2: no connection of a closed window keeps waiting for a PIN.
     dropWaiting();
     write({ event: 'introduction-closed', reason });
@@ -237,11 +251,15 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   function noteRefused(address: string, refusal: IntroductionRefusalCause, extra: Record<string, Json> = {}): void {
     push({ kind: 'refused', address, refusal });
     deps.log(`introduction: connection from ${address} refused: ${REFUSAL_TEXT[refusal]}`);
-    if (audited.refused++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-refused', address, reason: refusal, ...extra });
+    if (audited.refused++ < AUDIT_EVENTS_PER_KIND) {
+      write({ event: 'introduction-refused', address, reason: refusal, ...extra });
+    }
   }
 
   function schedule(minutes: number): void {
-    if (timer !== undefined) clearTimeout(timer);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
     // The lazy checks below cover every call; the timer makes the audit line and the end of the sessions happen on time even when nobody asks.
     timer = setTimeout(() => noticeClosed(), minutes * 60_000 + 50);
     timer.unref();
@@ -250,7 +268,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
   const infoOf = (c: Candidate): CandidateInfo => ({ id: c.id, name: c.frame.name, hostname: c.frame.hostname, address: c.address, connected: c.session !== undefined, fingerprint: formatFullKeyFingerprint(keyId(c.frame.identityPublicKey)), status: c.status });
 
   const status = (since = 0): IntroductionStatusAnswer => {
-    if (window === undefined) return { ok: true, open: false };
+    if (window === undefined) {
+      return { ok: true, open: false };
+    }
     const s = window.status();
     noticeClosed();
     return { ok: true, open: s.open, expiresAt: seconds(s.expiresAtMs), ...(s.closedBecause !== undefined ? { closedBecause: s.closedBecause } : {}), failures: s.failures, idleGuests: waiting.size, ...(candidate !== undefined ? { candidate: infoOf(candidate) } : {}), events: events.filter((e) => e.seq > since), lastEvent: seq };
@@ -262,7 +282,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       const limit = deps.candidacyTimeoutMs ?? DEFAULT_CANDIDACY_TIMEOUT_MS;
       let candidacyDone = false;
       const dropTimer = setTimeout(() => {
-        if (!candidacyDone) session.close();
+        if (!candidacyDone) {
+          session.close();
+        }
       }, limit);
       dropTimer.unref();
       try {
@@ -298,9 +320,13 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       } finally {
         clearTimeout(dropTimer);
         sessions.delete(session);
-        if (candidate?.session === session) candidate.session = undefined;
+        if (candidate?.session === session) {
+          candidate.session = undefined;
+        }
         // Gone before any decision (Ctrl-C, the network dropped): the slot is free at once. After an approval or a rejection the window is closed anyway.
-        if (candidate === undefined || candidate.status === 'pending') w.releaseSlot(session.peerPublicKey);
+        if (candidate === undefined || candidate.status === 'pending') {
+          w.releaseSlot(session.peerPublicKey);
+        }
       }
     })();
   }
@@ -317,14 +343,19 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     }
     push({ kind: 'accepted', address, name: frame.name });
     const current = candidate as Candidate;
-    if (current.status === 'rejected') session.send({ type: 'candidacy-result', status: 'rejected' });
-    else session.send({ type: 'candidacy-result', status: 'pending' });
+    if (current.status === 'rejected') {
+      session.send({ type: 'candidacy-result', status: 'rejected' });
+    } else {
+      session.send({ type: 'candidacy-result', status: 'pending' });
+    }
   }
 
   return {
     async open(request) {
       const minutes = introductionMinutes(request.minutes);
-      if (!minutes.ok) return { ok: false, reason: 'bad-minutes', message: minutes.message };
+      if (!minutes.ok) {
+        return { ok: false, reason: 'bad-minutes', message: minutes.message };
+      }
       if (window !== undefined && window.isOpen()) {
         return { ok: false, reason: 'already-open', message: 'an introduction window is already open on this machine: its PIN was shown once and is not kept anywhere. Close it with `machine admin invite --close`, then open a new one' };
       }
@@ -370,9 +401,13 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
     status,
 
     noteScan(address) {
-      if (window === undefined || !window.isOpen()) return;
+      if (window === undefined || !window.isOpen()) {
+        return;
+      }
       push({ kind: 'scan', address });
-      if (audited.scanned++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-scanned', address });
+      if (audited.scanned++ < AUDIT_EVENTS_PER_KIND) {
+        write({ event: 'introduction-scanned', address });
+      }
     },
 
     candidacies() {
@@ -380,7 +415,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         noticeClosed();
         return [];
       }
-      if (candidate.status !== 'pending') return [];
+      if (candidate.status !== 'pending') {
+        return [];
+      }
       const c = candidate;
       return [
         {
@@ -409,10 +446,14 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       if (candidate === undefined || candidate.id !== decision.id) {
         return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(decision.id).slice(0, 40)}": run \`machine admin approve\` to list what is waiting` };
       }
-      if (candidate.status !== 'pending') return { ok: false, reason: 'already-decided', message: 'this candidate was already answered' };
+      if (candidate.status !== 'pending') {
+        return { ok: false, reason: 'already-decided', message: 'this candidate was already answered' };
+      }
       const approve = 'approval' in decision && decision.approval !== undefined;
       const reject = 'reject' in decision && decision.reject === true;
-      if (approve === reject) return { ok: false, reason: 'bad-request', message: 'a decision is either an approval or a rejection, nothing else' };
+      if (approve === reject) {
+        return { ok: false, reason: 'bad-request', message: 'a decision is either an approval or a rejection, nothing else' };
+      }
       if (approve && Buffer.byteLength(JSON.stringify((decision as { approval: unknown }).approval), 'utf8') > APPROVAL_MAX_BYTES) {
         return { ok: false, reason: 'too-large', message: `the approval is larger than ${APPROVAL_MAX_BYTES} bytes: nothing was sent` };
       }
@@ -437,12 +478,20 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
 
     async deliver(id, document) {
       const target = candidate;
-      if (target === undefined || target.id !== id) return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}": nothing was sent` };
-      if (target.status !== 'approved') return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved yet: documents can only follow an approval` };
+      if (target === undefined || target.id !== id) {
+        return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}": nothing was sent` };
+      }
+      if (target.status !== 'approved') {
+        return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved yet: documents can only follow an approval` };
+      }
       const session = target.session;
-      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected (its connection ended): the documents were not delivered, send them again later with \`machine admin resend\`` };
+      if (session === undefined) {
+        return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected (its connection ended): the documents were not delivered, send them again later with \`machine admin resend\`` };
+      }
       const documentId = (document as { body?: { id?: unknown } } | null)?.body?.id;
-      if (typeof documentId !== 'string') return { ok: false, reason: 'bad-request', message: 'a document has a body.id: this one has none, nothing was sent' };
+      if (typeof documentId !== 'string') {
+        return { ok: false, reason: 'bad-request', message: 'a document has a body.id: this one has none, nothing was sent' };
+      }
       const limit = deps.deliverTimeoutMs ?? DEFAULT_DELIVER_TIMEOUT_MS;
       let timer: NodeJS.Timeout | undefined;
       const acknowledged = new Promise<boolean>((resolve) => {
@@ -459,16 +508,24 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       const done = await acknowledged;
       clearTimeout(timer);
       target.waiting.delete(documentId);
-      if (!done) return { ok: false, reason: 'no-answer', message: `"${target.frame.name}" did not acknowledge the document within ${Math.round(limit / 1000)} s (an older build, or the connection broke)` };
+      if (!done) {
+        return { ok: false, reason: 'no-answer', message: `"${target.frame.name}" did not acknowledge the document within ${Math.round(limit / 1000)} s (an older build, or the connection broke)` };
+      }
       return { ok: true };
     },
 
     finish(id) {
       const target = candidate;
-      if (target === undefined || target.id !== id) return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}"` };
-      if (target.status !== 'approved') return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved` };
+      if (target === undefined || target.id !== id) {
+        return { ok: false, reason: 'unknown', message: `no candidate of this window has the id "${String(id).slice(0, 40)}"` };
+      }
+      if (target.status !== 'approved') {
+        return { ok: false, reason: 'not-approved', message: `"${target.frame.name}" is not approved` };
+      }
       const session = target.session;
-      if (session === undefined) return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected` };
+      if (session === undefined) {
+        return { ok: false, reason: 'not-connected', message: `"${target.frame.name}" is no longer connected` };
+      }
       try {
         session.send({ type: 'introduction-end' });
       } catch (e) {
@@ -480,7 +537,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
 
     onRegisteredKnock(info) {
       // Only an open window has a human waiting for this answer; with no window the listener's own refusal line (`connection refused: ...`) is all there is.
-      if (window === undefined || !window.isOpen()) return;
+      if (window === undefined || !window.isOpen()) {
+        return;
+      }
       noteRefused(info.remoteAddress, 'already-registered', { peerId: info.peerId });
     },
 
@@ -497,7 +556,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         return { refused: `introduction window: ${REFUSAL_TEXT[admitted.reason]} (${info.remoteAddress})` };
       }
       push({ kind: 'connected', address: info.remoteAddress });
-      if (audited.connected++ < AUDIT_EVENTS_PER_KIND) write({ event: 'introduction-connected', address: info.remoteAddress });
+      if (audited.connected++ < AUDIT_EVENTS_PER_KIND) {
+        write({ event: 'introduction-connected', address: info.remoteAddress });
+      }
       return {
         pairSecret: w.pairSecret(),
         maxFrameBytes: CANDIDACY_FRAME_MAX_BYTES,
@@ -507,7 +568,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
         // Review L2: checked right before the server proof is written; a window that closed while the human typed gets nothing.
         stillOpen: () => {
           const open = w.isOpen();
-          if (!open) noticeClosed();
+          if (!open) {
+            noticeClosed();
+          }
           return open;
         },
         onWaiting: (handle) => {
@@ -542,7 +605,9 @@ export function createIntroductionService(deps: IntroductionDeps): IntroductionS
       noticeClosed();
       dropWaiting();
       for (const s of sessions) s.close();
-      if (timer !== undefined) clearTimeout(timer);
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
     },
   };
 }

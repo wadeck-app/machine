@@ -64,7 +64,9 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
   const { unlocked: heldHere } = useAdminKey();
   const unlocked = heldHere && !viaExtension;
   useEffect(() => {
-    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+    if (viaExtension && route.detection === null && !route.checking) {
+      void signerRoute.check();
+    }
   }, [viaExtension, route.detection, route.checking]);
 
   // The form opens to be signed: the cursor is in the passphrase field (an Enter on an empty field signs nothing).

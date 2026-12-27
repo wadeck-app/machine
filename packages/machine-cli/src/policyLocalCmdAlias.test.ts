@@ -21,7 +21,9 @@ beforeEach(async () => {
   b = join(root, 'b');
   await provision(root, a, b, [{ shell: SHELL, command: 'echo admin entry' }]);
   const enabled = await cli(b, ['policy', 'local', 'enable'], async () => LOCAL_PASS, { ask: async (l) => (l.includes('Hint') ? '' : 'y') });
-  if (enabled.code !== 0) throw new Error(enabled.err);
+  if (enabled.code !== 0) {
+    throw new Error(enabled.err);
+  }
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });

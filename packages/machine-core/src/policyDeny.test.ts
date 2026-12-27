@@ -216,7 +216,9 @@ describe('deny: matching (DL-6, section 1, step 2 before step 3)', () => {
     const b = body([exact('sh', 'reboot')], [blockExact('sh', 'reboot', 'maintenance window')]);
     const admin = ask(b, 'sh', 'reboot', PEER, () => 0, 'admin');
     expect(admin).toMatchObject({ allowed: false, reason: 'deny-listed', deny: { index: 1, entry: 'reboot', typed: false, reason: 'maintenance window' } });
-    if (admin.allowed || admin.reason !== 'deny-listed') throw new Error('expected deny-listed');
+    if (admin.allowed || admin.reason !== 'deny-listed') {
+      throw new Error('expected deny-listed');
+    }
     expect(admin.message).toContain('sh "reboot"');
     expect(admin.message).toContain('deny list');
     expect(admin.message).toContain('entry: reboot');
@@ -224,14 +226,18 @@ describe('deny: matching (DL-6, section 1, step 2 before step 3)', () => {
     expect(admin.message).toMatch(/admin/);
     expect(admin.message).toMatch(/remove the block/i);
     const local = ask(b, 'sh', 'reboot', PEER, () => 0, 'local');
-    if (local.allowed || local.reason !== 'deny-listed') throw new Error('expected deny-listed');
+    if (local.allowed || local.reason !== 'deny-listed') {
+      throw new Error('expected deny-listed');
+    }
     expect(local.message).toMatch(/machine policy block/);
     expect(local.message).not.toMatch(/machine admin block/);
   });
 
   it('without a reason the message has no reason part', () => {
     const d = ask(body([], [blockExact('sh', 'reboot')]), 'sh', 'reboot');
-    if (d.allowed || d.reason !== 'deny-listed') throw new Error('expected deny-listed');
+    if (d.allowed || d.reason !== 'deny-listed') {
+      throw new Error('expected deny-listed');
+    }
     expect(d.message).not.toMatch(/reason:/);
     expect(d.deny.reason).toBeUndefined();
   });
@@ -323,7 +329,9 @@ describe('deny: adding and removing a block (the signed edit of the deny list)',
   it('block: version + 1, v 4, the deny entry added last, the allow lists untouched', () => {
     const r = nextDenyBody(plain(), ctx, { kind: 'block', entry: blockExact('sh', 'shutdown', 'no') });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body).toMatchObject({ v: 4, version: 4, baseVersion: 3, deny: [blockExact('sh', 'shutdown', 'no')] });
     expect(r.body.defaults).toEqual(plain().defaults);
     expect(() => assertPolicyBody(r.body)).not.toThrow();
@@ -338,14 +346,18 @@ describe('deny: adding and removing a block (the signed edit of the deny list)',
   it('block reports the overlap (DL-8): allow entries it now blocks (exact by text, typed by accepted examples) and the same text allowed under another shell', () => {
     const b = body([exact('sh', 'reboot'), exact('bash', 'reboot'), typed('sh', 'kill <p:int(1,99)>'), exact('sh', 'uptime')], undefined, { peers: { [PEER]: [exact('sh', 'reboot')] } });
     const r = nextDenyBody(b, ctx, { kind: 'block', entry: blockExact('sh', 'reboot') });
-    if (!r.changed) throw new Error('expected a change');
+    if (!r.changed) {
+      throw new Error('expected a change');
+    }
     expect(r.overlap.blockedAllows).toEqual([
       { list: 'defaults', index: 1, entry: exact('sh', 'reboot') },
       { list: PEER, index: 1, entry: exact('sh', 'reboot') },
     ]);
     expect(r.overlap.otherShells).toEqual(['bash']);
     const t = nextDenyBody(b, ctx, { kind: 'block', entry: blockTyped('sh', 'kill <p:int(1,10)>') });
-    if (!t.changed) throw new Error('expected a change');
+    if (!t.changed) {
+      throw new Error('expected a change');
+    }
     // typed deny narrower than the typed allow: the allow is flagged by its accepted examples (a sample)
     expect(t.overlap.blockedAllows.map((o) => o.entry)).toEqual([typed('sh', 'kill <p:int(1,99)>')]);
   });
@@ -363,12 +375,16 @@ describe('deny: adding and removing a block (the signed edit of the deny list)',
   it('unblock by index and by text+shell; removing the last one returns to the lowest version and drops the field', () => {
     const b = body([exact('sh', 'uptime')], [blockExact('sh', 'reboot'), blockExact('sh', 'halt')]);
     const r1 = nextDenyBody(b, ctx, { kind: 'unblock', index: 1 });
-    if (!r1.changed) throw new Error('expected a change');
+    if (!r1.changed) {
+      throw new Error('expected a change');
+    }
     expect(r1.body.deny).toEqual([blockExact('sh', 'halt')]);
     expect(r1.body.v).toBe(4);
     expect(r1.removed).toEqual([blockExact('sh', 'reboot')]);
     const r2 = nextDenyBody(r1.body, ctx, { kind: 'unblock', command: 'halt', shell: 'sh' });
-    if (!r2.changed) throw new Error('expected a change');
+    if (!r2.changed) {
+      throw new Error('expected a change');
+    }
     expect('deny' in r2.body).toBe(false);
     expect(r2.body.v).toBe(1);
     expect(() => assertPolicyBody(r2.body)).not.toThrow();
@@ -464,7 +480,9 @@ describe('deny: property test of DL-10 over generated policies and edits (determ
       const out: U[] = [];
       for (let n = Math.floor(rand() * max) + 1; n > 0; n--) {
         const e = make();
-        if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) out.push(e);
+        if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) {
+          out.push(e);
+        }
       }
       return out;
     };
@@ -513,13 +531,17 @@ describe('deny: property test of DL-10 over generated policies and edits (determ
       } catch (e) {
         // A refusal must be a named one: a blocked allow, or an entry rule of the editors; never a crash that hides a dropped field.
         const message = (e as Error).message;
-        if (/deny entry #/.test(message)) refusedByBlock += 1;
+        if (/deny entry #/.test(message)) {
+          refusedByBlock += 1;
+        }
         expect(message, `case ${i}`).not.toMatch(/undefined|Cannot read/);
         expect(JSON.stringify(start)).toBe(snapshot);
         continue;
       }
       const next = (result as { changed?: boolean; body?: PolicyBody }).changed === false ? undefined : (result as { body: PolicyBody }).body;
-      if (next === undefined) continue;
+      if (next === undefined) {
+        continue;
+      }
       succeeded += 1;
       expect(next.deny, `case ${i}: ${JSON.stringify({ start, kind })}`).toEqual(deny);
       expect(next.v).toBe(4);

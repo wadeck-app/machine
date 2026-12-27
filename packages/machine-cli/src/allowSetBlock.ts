@@ -46,15 +46,26 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
   } else {
     // The status ends the line and must never be cut (a stdin rule and a long status can pass 100 columns): wrap, never slice.
     const first = `${head.trimEnd()}${tail}`;
-    if (first.length <= WIDTH) lines.push(first);
-    else lines.push(...wrapText(`${p.index}. ${p.shell}${tail}`, WIDTH, `${indent}  `));
+    if (first.length <= WIDTH) {
+      lines.push(first);
+    } else {
+      lines.push(...wrapText(`${p.index}. ${p.shell}${tail}`, WIDTH, `${indent}  `));
+    }
     lines.push(...wrapText(text, WIDTH, `${indent}     `));
   }
   // The full line the alias form stands for, read with the table of the policy the owner signs (never cut: what runs is what is signed).
-  if (p.expanded !== undefined) lines.push(...wrapText(`expands to: ${printable(p.expanded, 2048)}`, WIDTH, `${indent}     `));
-  if (p.flag !== undefined) lines.push(`${indent}     ! asked by the caller, not decided by you: ${p.flag}`);
-  if (p.why !== undefined) lines.push(...wrapText(`why: ${printable(p.why, 200)}`, WIDTH, `${indent}     `));
-  if (p.note !== undefined) lines.push(...wrapText(`note: ${printable(p.note, 300)}`, WIDTH, `${indent}     `));
+  if (p.expanded !== undefined) {
+    lines.push(...wrapText(`expands to: ${printable(p.expanded, 2048)}`, WIDTH, `${indent}     `));
+  }
+  if (p.flag !== undefined) {
+    lines.push(`${indent}     ! asked by the caller, not decided by you: ${p.flag}`);
+  }
+  if (p.why !== undefined) {
+    lines.push(...wrapText(`why: ${printable(p.why, 200)}`, WIDTH, `${indent}     `));
+  }
+  if (p.note !== undefined) {
+    lines.push(...wrapText(`note: ${printable(p.note, 300)}`, WIDTH, `${indent}     `));
+  }
   return lines;
 }
 
@@ -66,13 +77,17 @@ export function entryLines(p: SetEntryPlan, indent: string): string[] {
 export function proposalLines(view: AdminSetView, plan: readonly SetEntryPlan[], indent: string, rows?: readonly AliasPlan[]): string[] {
   const done = new Set(plan.filter((p) => p.status === 'already-allowed').map((p) => p.index));
   const used = (rows ?? (view.aliases ?? []).map((a): AliasPlan => ({ ...a, usedBy: plan.filter((p) => p.proposed?.includes(a.name) === true).map((p) => p.index), status: 'new', pickable: true }))).filter((r) => rows !== undefined || r.usedBy.length > 0);
-  if (used.length === 0) return [];
+  if (used.length === 0) {
+    return [];
+  }
   const list = (n: readonly number[]): string => `${n.length === 1 ? 'entry' : 'entries'} ${n.join(', ')}`;
   // The entries already allowed are not listed below: a definition they use says so, with their original numbers.
   const usedBy = (all: readonly number[]): string => {
     const by = all.filter((i) => !done.has(i));
     const left = all.filter((i) => done.has(i));
-    if (all.length === 0) return 'no entry; tick it alone with --aliases';
+    if (all.length === 0) {
+      return 'no entry; tick it alone with --aliases';
+    }
     return left.length === 0 ? list(by) : by.length === 0 ? `${list(left)} (already allowed)` : `${list(by)} (${left.join(', ')} already allowed)`;
   };
   return [
@@ -88,7 +103,9 @@ export const nothingLeft = (plan: readonly SetEntryPlan[], rows: readonly AliasP
 export function setHeaderLines(view: AdminSetView, now: number, indent: string): string[] {
   const out = [`${indent}set ${short(view.id)}  "${printable(view.name, 60)}"${view.tool === undefined ? '' : ` (${printable(view.tool, 60)})`}  from ${printable(view.peerName, 100)}  digest ${shortDigest(view.digest)}`];
   out.push(`${indent}  asked ${relativeText(view.createdAt, now)}, expires ${relativeText(view.expiresAt, now)}, ${view.entries.length} ${view.entries.length === 1 ? 'entry' : 'entries'}`);
-  if (view.why !== undefined) out.push(...wrapText(`why: ${printable(view.why, 200)}`, WIDTH, `${indent}  `));
+  if (view.why !== undefined) {
+    out.push(...wrapText(`why: ${printable(view.why, 200)}`, WIDTH, `${indent}  `));
+  }
   return out;
 }
 
@@ -111,7 +128,9 @@ export function setBlockLines(i: SetBlockInput): string[] {
   const out = [...setHeaderLines(view, i.now, '  '), ...proposalLines(view, i.plan, '    ', i.aliasRows)];
   const left = i.plan.filter((p) => p.status !== 'already-allowed');
   // What is already allowed is not a request: one line, the numbers of the others stay the original ones.
-  if (left.length < i.plan.length) out.push(`    ${i.plan.length - left.length} of ${i.plan.length} entries already allowed, not listed`);
+  if (left.length < i.plan.length) {
+    out.push(`    ${i.plan.length - left.length} of ${i.plan.length} entries already allowed, not listed`);
+  }
   for (const p of left) out.push(...entryLines(p, '    '));
   // MACH-161: no admin command for a machine that manages its own list (`machine admin allow-set` is refused there): say what can be done instead.
   const id = short(view.id);
@@ -119,7 +138,9 @@ export function setBlockLines(i: SetBlockInput): string[] {
   if (i.policyMode === 'local') {
     out.push(...wrapText(`${machine} manages its own allow list (policy mode local): an admin signature would be refused, so this set is decided on ${machine} itself (run these there):`, WIDTH, '    '));
     out.push(`    approve: machine policy allow-set ${id} --entries <numbers or ids> | --all-entries`);
-    if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`             --aliases <names>: also (or only) sign the proposed aliases above`);
+    if (i.aliasRows?.some((r) => r.pickable) === true) {
+      out.push(`             --aliases <names>: also (or only) sign the proposed aliases above`);
+    }
     out.push(`             lifetime: --for <duration> | --times <n> | --until <date>, else the hint of the entry`);
     out.push(`             one review, the local passphrase, one policy signed with the local key`);
     out.push(`    refuse:  machine policy deny-set ${id} [--reason <text>]`);
@@ -128,7 +149,9 @@ export function setBlockLines(i: SetBlockInput): string[] {
     return out;
   }
   out.push(`    sign:   machine admin allow-set ${machine} ${id} --entries <numbers or ids> | --all-entries`);
-  if (i.aliasRows?.some((r) => r.pickable) === true) out.push(`            --aliases <names>: also (or only) sign the proposed aliases above`);
+  if (i.aliasRows?.some((r) => r.pickable) === true) {
+    out.push(`            --aliases <names>: also (or only) sign the proposed aliases above`);
+  }
   out.push(`            lifetime: --for <duration> | --times <n> | --until <date>, else the hint of the entry`);
   out.push(`    refuse: machine admin allow-set ${machine} ${id} --deny [--reason <text>]`);
   out.push(`            no signature and no passphrase: it only refuses`);

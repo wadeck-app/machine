@@ -44,13 +44,17 @@ export interface NameChoice {
 export function chooseMachineName(typed: string | undefined, hostname: () => string = osHostname): NameChoice {
   if (typed !== undefined) {
     const r = normalizeMachineName(typed);
-    if (!r.ok) throw new MachineNameError(r.message);
+    if (!r.ok) {
+      throw new MachineNameError(r.message);
+    }
     return r.changed ? { name: r.name, note: `using the name "${r.name}" (typed: "${typed}"; lowercase letters, digits and hyphens)` } : { name: r.name };
   }
   const raw = hostname();
   const firstLabel = raw.split('.')[0] ?? '';
   const r = normalizeMachineName(firstLabel.length > 0 ? firstLabel : raw);
-  if (!r.ok) throw new MachineNameError(`the computer name ${JSON.stringify(raw)} cannot be turned into a machine name.`, undefined, 'pass one with --name <name> (letters, digits and hyphens, for example --name desktop)');
+  if (!r.ok) {
+    throw new MachineNameError(`the computer name ${JSON.stringify(raw)} cannot be turned into a machine name.`, undefined, 'pass one with --name <name> (letters, digits and hyphens, for example --name desktop)');
+  }
   return {
     name: r.name,
     note: `name "${r.name}" taken from the computer name "${raw}"; --name changes it`,
@@ -68,7 +72,9 @@ export function ensureMachine(configDir: string, options: { name?: string; hostn
   try {
     existing = readMachine(configDir);
   } catch (e) {
-    if (!(e instanceof NotInitializedError)) throw e;
+    if (!(e instanceof NotInitializedError)) {
+      throw e;
+    }
   }
   if (existing !== undefined) {
     if (options.name !== undefined) {
@@ -85,7 +91,9 @@ export function ensureMachine(configDir: string, options: { name?: string; hostn
 /** Create this machine's UUID and identity key. Refuses to overwrite: a second identity would orphan every registration. */
 export function initMachine(configDir: string, name: string): MachineIdentity {
   const problem = machineNameProblem(name);
-  if (problem) throw new Error(`invalid machine name ${JSON.stringify(name)}: ${problem}`);
+  if (problem) {
+    throw new Error(`invalid machine name ${JSON.stringify(name)}: ${problem}`);
+  }
   const identity = generateSigningKeyPair();
   const file: IdentityFile = {
     v: 1,
@@ -121,7 +129,9 @@ export function readMachine(configDir: string): MachineIdentity {
   try {
     text = readFileSync(path, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new NotInitializedError();
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new NotInitializedError();
+    }
     throw new Error(`cannot read ${path}: ${(e as Error).message}`);
   }
   // Reasons never include file content: the file holds the private key.
@@ -133,12 +143,24 @@ export function readMachine(configDir: string): MachineIdentity {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw corrupt('not an identity file');
-  if (raw.v !== 1) throw corrupt('unknown version');
-  if (typeof raw.uuid !== 'string' || !UUID_V4.test(raw.uuid)) throw corrupt('uuid is missing or malformed');
-  if (typeof raw.name !== 'string' || machineNameProblem(raw.name)) throw corrupt('name is missing or invalid');
-  if (typeof raw.createdAt !== 'string') throw corrupt('createdAt is missing');
-  if (typeof raw.publicKey !== 'string' || typeof raw.privateKey !== 'string') throw corrupt('keys are missing');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw corrupt('not an identity file');
+  }
+  if (raw.v !== 1) {
+    throw corrupt('unknown version');
+  }
+  if (typeof raw.uuid !== 'string' || !UUID_V4.test(raw.uuid)) {
+    throw corrupt('uuid is missing or malformed');
+  }
+  if (typeof raw.name !== 'string' || machineNameProblem(raw.name)) {
+    throw corrupt('name is missing or invalid');
+  }
+  if (typeof raw.createdAt !== 'string') {
+    throw corrupt('createdAt is missing');
+  }
+  if (typeof raw.publicKey !== 'string' || typeof raw.privateKey !== 'string') {
+    throw corrupt('keys are missing');
+  }
   let privateKeyPkcs8: Uint8Array;
   try {
     decodeBase64urlStrict(raw.publicKey, PUBLIC_KEY_BYTES, 'public key');
@@ -147,7 +169,9 @@ export function readMachine(configDir: string): MachineIdentity {
     throw corrupt('a key is not valid base64url of the expected length');
   }
   const probe = new TextEncoder().encode('machine identity self-check');
-  if (!verifyBytes(raw.publicKey, probe, signBytes(privateKeyPkcs8, probe))) throw corrupt('the public key does not match the private key');
+  if (!verifyBytes(raw.publicKey, probe, signBytes(privateKeyPkcs8, probe))) {
+    throw corrupt('the public key does not match the private key');
+  }
   return { uuid: raw.uuid, name: raw.name, createdAt: raw.createdAt, identity: { publicKey: raw.publicKey, privateKeyPkcs8 } };
 }
 
@@ -164,7 +188,9 @@ export function readNameSerial(configDir: string): number {
  */
 export function setMachineName(configDir: string, name: string, serial: number, registration?: SignedRegistration): void {
   const problem = machineNameProblem(name);
-  if (problem) throw new Error(`invalid machine name ${JSON.stringify(name)}: ${problem}`);
+  if (problem) {
+    throw new Error(`invalid machine name ${JSON.stringify(name)}: ${problem}`);
+  }
   readMachine(configDir);
   const file = identityFile(configDir);
   const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
@@ -180,7 +206,9 @@ export function setMachineName(configDir: string, name: string, serial: number, 
 export function readSelfRegistration(configDir: string): SignedRegistration | undefined {
   readMachine(configDir);
   const raw = JSON.parse(readFileSync(identityFile(configDir), 'utf8')) as { registration?: unknown };
-  if (raw.registration === undefined) return undefined;
+  if (raw.registration === undefined) {
+    return undefined;
+  }
   const r = raw.registration as { body?: { uuid?: unknown; name?: unknown; serial?: unknown }; signature?: unknown } | null;
   if (typeof r !== 'object' || r === null || typeof r.body !== 'object' || r.body === null || typeof r.signature !== 'string' || typeof r.body.uuid !== 'string' || typeof r.body.name !== 'string' || typeof r.body.serial !== 'number') {
     throw new Error(`${identityFile(configDir)} has a "registration" entry that is not a signed registration: delete that entry (the name and the keys are not affected)`);

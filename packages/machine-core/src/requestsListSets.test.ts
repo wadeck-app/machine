@@ -12,7 +12,9 @@ const ID = '0a4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 function manifestOf(n = 2, name = 'task remote') {
   const entries = Array.from({ length: n }, (_, i) => ({ id: `e-${i + 1}`, shell: 'sh', text: `flow list ${'x'.repeat(i % 3)}${i}`, why: 'list the flows' }));
   const parsed = parseManifest(JSON.stringify({ v: 1, name, tool: 'task 1', entries }), 'sh');
-  if (!parsed.ok) throw new Error(parsed.errors.map((e) => e.message).join(' | '));
+  if (!parsed.ok) {
+    throw new Error(parsed.errors.map((e) => e.message).join(' | '));
+  }
   return parsed.manifest;
 }
 const manifestWire = (n = 2, name = 'task remote'): AllowSetView['manifest'] => manifestToWire(manifestOf(n, name));
@@ -24,7 +26,9 @@ describe('requests-list answer: sets', () => {
   it('carries the open sets and reads them back: the manifest is re-parsed by the strict manifest parser', () => {
     const answer = buildRequestsListAnswer(data({ sets: [view()], setsTotal: 1 }), 1_000_000);
     const parsed = parseRequestsListAnswer(JSON.parse(JSON.stringify(answer)), ID);
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect(parsed.answer.sets).toHaveLength(1);
     expect(parsed.answer.sets?.[0]).toMatchObject({ id: ID, peer: PEER, peerName: 'laptop', name: 'task remote', why: 'agent run', declined: [], digest: allowSetDigest(manifestOf()) });
     expect(parsed.answer.sets?.[0]?.entries.map((e) => `${e.shell} ${e.text}`)).toEqual(['sh flow list 0', 'sh flow list x1']);
@@ -33,7 +37,9 @@ describe('requests-list answer: sets', () => {
 
   it('an answer without sets reads as before: no `sets` key appears', () => {
     const parsed = parseRequestsListAnswer(JSON.parse(JSON.stringify(buildRequestsListAnswer(data(), 1_000_000))), ID);
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect('sets' in parsed.answer).toBe(false);
   });
 
@@ -52,7 +58,9 @@ describe('requests-list answer: sets', () => {
     };
     const bad = (mutate: (set: Record<string, unknown>) => void): string => {
       const r = parseRequestsListAnswer(wire(mutate), ID);
-      if (r.ok) throw new Error('expected a refusal');
+      if (r.ok) {
+        throw new Error('expected a refusal');
+      }
       return r.message;
     };
     expect(bad((s) => { s.manifest = { v: 1, name: 'x', entries: [{ id: 'a', shell: 'sh', text: 'a <t:text>' }] }; })).toMatch(/a set/);
@@ -74,7 +82,9 @@ describe('requests-list answer: sets', () => {
     (raw.sets[0] as Record<string, unknown>).peerName = 'lap\u001b[31mtop‮';
     (raw.sets[0] as Record<string, unknown>).why = 'a'.repeat(500);
     const parsed = parseRequestsListAnswer(raw, ID);
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect(parsed.answer.sets?.[0]?.peerName).toBe('lap?[31mtop?');
     expect((parsed.answer.sets?.[0]?.why ?? '').length).toBeLessThanOrEqual(203);
   });
@@ -95,7 +105,9 @@ describe('requests-list answer: sets', () => {
   it('a target that cannot read its sets file says so: setsError is carried, printable and bounded', () => {
     const answer = buildRequestsListAnswer(data({ setsError: 'allow-sets.json cannot be used (bad)' }), 1_000_000);
     const parsed = parseRequestsListAnswer(JSON.parse(JSON.stringify(answer)), ID);
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect(parsed.answer.setsError).toBe('allow-sets.json cannot be used (bad)');
   });
 });

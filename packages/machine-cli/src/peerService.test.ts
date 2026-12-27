@@ -97,10 +97,14 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
       now: now.value,
       targetUuid: B,
     });
-    if (!applied.ok) throw new Error(applied.message);
+    if (!applied.ok) {
+      throw new Error(applied.message);
+    }
     policy = applied.body;
   };
-  if (!over.noPolicy) setPolicy([{ shell: SHELL, command: 'echo hello' }]);
+  if (!over.noPolicy) {
+    setPolicy([{ shell: SHELL, command: 'echo hello' }]);
+  }
 
   const deps: PeerServiceDeps = {
     self: { uuid: B, name: 'b', createdAt: '', identity: b },
@@ -113,7 +117,9 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
     now: () => now.value,
     run: async (o) => {
       runs.push(o);
-      if (over.realRun) return runCommand(o);
+      if (over.realRun) {
+        return runCommand(o);
+      }
       return over.run ? over.run(o) : okResult();
     },
     ...(over.maxConcurrent !== undefined ? { maxConcurrent: over.maxConcurrent } : {}),
@@ -142,7 +148,9 @@ async function world(over: { run?: (o: RunOptions) => Promise<RunResult>; realRu
 
 async function ask(w: World, command: string, shell: string = SHELL, session?: Awaited<ReturnType<World['connect']>>) {
   const s = session ?? (await w.connect());
-  if (!session) closers.push(() => s.close());
+  if (!session) {
+    closers.push(() => s.close());
+  }
   return runOnPeer(s, { identity: w.a, source: A, target: B, shell: shell as 'cmd', command, now: w.now.value });
 }
 
@@ -367,7 +375,9 @@ describe('peer service resilience', () => {
     const w = await world();
     const original = w.audit.write.bind(w.audit);
     w.audit.write = (entry) => {
-      if (entry.event === 'accepted') throw new Error('audit disk unavailable');
+      if (entry.event === 'accepted') {
+        throw new Error('audit disk unavailable');
+      }
       original(entry);
     };
     const answer = await ask(w, 'echo hello');
@@ -381,7 +391,9 @@ describe('peer service resilience', () => {
     const w = await world({ onProblem: (m) => problems.push(m) });
     const original = w.audit.write.bind(w.audit);
     w.audit.write = (entry) => {
-      if (entry.event === 'completed') throw new Error('audit disk unavailable');
+      if (entry.event === 'completed') {
+        throw new Error('audit disk unavailable');
+      }
       original(entry);
     };
     expect(await ask(w, 'echo hello')).toMatchObject({ type: 'result', exitCode: 0 });

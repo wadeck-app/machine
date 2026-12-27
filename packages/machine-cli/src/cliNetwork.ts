@@ -75,9 +75,13 @@ const epochSeconds = () => Math.floor(Date.now() / 1000);
 
 /** `--days` is an OPTIONAL explicit limit of a registration (decision 130): absent means no expiry. A bad value is a usage error naming the fix. */
 function daysOption(raw: string | undefined, fix: string): { days: number | undefined } | { error: UsageProblem } {
-  if (raw === undefined) return { days: undefined };
+  if (raw === undefined) {
+    return { days: undefined };
+  }
   const days = Number(raw);
-  if (!Number.isInteger(days) || days < 1 || days > 3650) return { error: problem(`--days must be a whole number from 1 to 3650, got "${raw}".`, fix, 'leave --days out for a registration with no expiry') };
+  if (!Number.isInteger(days) || days < 1 || days > 3650) {
+    return { error: problem(`--days must be a whole number from 1 to 3650, got "${raw}".`, fix, 'leave --days out for a registration with no expiry') };
+  }
   return { days };
 }
 
@@ -86,7 +90,9 @@ function readJson(file: string, what: string): unknown {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`${what} ${file} does not exist`);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`${what} ${file} does not exist`);
+    }
     throw new Error(`cannot read ${what} ${file}: ${(e as Error).message}`);
   }
   try {
@@ -113,15 +119,21 @@ export { parseAddress };
  * (a command that was killed has no code at all).
  */
 export function remoteExitCode(code: number | null): number {
-  if (code === null) return EXIT.peer;
-  if (code === 0) return 0;
+  if (code === null) {
+    return EXIT.peer;
+  }
+  if (code === 0) {
+    return 0;
+  }
   const low = code & 0xff;
   return low === 0 || low === 255 ? 254 : low;
 }
 
 /** Writing a secret or a signed document: never over an existing file by accident, never half written. */
 function writeOutput(ctx: CommandContext, file: string, content: string, mode: number): number | undefined {
-  if (existsSync(file) && !ctx.args.force) return ctx.fail(`${file} already exists: choose another file or pass --force to overwrite it`);
+  if (existsSync(file) && !ctx.args.force) {
+    return ctx.fail(`${file} already exists: choose another file or pass --force to overwrite it`);
+  }
   writeFileAtomic(file, content, mode);
   return undefined;
 }
@@ -163,11 +175,15 @@ export async function runNetworkCommand(command: string, ctx: CommandContext): P
     code = await runNetworkCommandAdvised(command, watching);
   } catch (e) {
     const facts = failureOfError(e);
-    if (facts !== undefined) await reportCliFailure(ctx, watched, facts);
+    if (facts !== undefined) {
+      await reportCliFailure(ctx, watched, facts);
+    }
     throw e;
   }
   const facts = code === undefined ? undefined : failureOfExit(code, failed, printed);
-  if (facts !== undefined) await reportCliFailure(ctx, watched, facts);
+  if (facts !== undefined) {
+    await reportCliFailure(ctx, watched, facts);
+  }
   return code;
 }
 
@@ -175,7 +191,9 @@ async function runNetworkCommandAdvised(command: string, ctx: CommandContext): P
   try {
     return await runNetworkCommandBody(command, ctx);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw new Error(promptTimeoutAdvice(e, command, ctx), { cause: e });
+    if (e instanceof PromptTimeoutError) {
+      throw new Error(promptTimeoutAdvice(e, command, ctx), { cause: e });
+    }
     throw e;
   }
 }
@@ -201,8 +219,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === undefined) {
       // `machine admin` alone (decision 66): what waits for approval, read-only. The list of `admin approve`, without any question and without an approval.
-      if (args.reject) return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject', '`machine admin` alone only lists what waits'));
-      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin` alone: it only lists.', `machine admin approve <id> --days ${args.days}`));
+      if (args.reject) {
+        return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject', '`machine admin` alone only lists what waits'));
+      }
+      if (args.days !== undefined) {
+        return bad(problem('--days does not apply to `machine admin` alone: it only lists.', `machine admin approve <id> --days ${args.days}`));
+      }
       const never = (what: string) => async (): Promise<string> => {
         throw new Error(`internal error: \`machine admin\` alone must not ask ${what}`);
       };
@@ -218,16 +240,22 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           say: args.json ? io.stderr : io.stdout,
           now: epochSeconds,
         });
-        if (result.kind !== 'list') throw new Error('internal error: `machine admin` alone must only list');
+        if (result.kind !== 'list') {
+          throw new Error('internal error: `machine admin` alone must only list');
+        }
         emit(result.candidacies, '');
         return result.candidacies.some((c) => c.blockers.some((b) => b.startsWith('the relay sent a verification code'))) ? EXIT.failure : EXIT.ok;
       } catch (e) {
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'init') {
-      if (first !== undefined) return bad(arityProblem('admin init', '', undefined, first));
+      if (first !== undefined) {
+        return bad(arityProblem('admin init', '', undefined, first));
+      }
       // The existing-key check comes before any question, and before the first header.
       assertCanInitAdminKey(configDir);
       const say = trackedSay(args.json ? io.stderr : io.stdout);
@@ -243,18 +271,28 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'allow') {
       const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>[,<n>...]) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>] | machine admin allow <machine> --max-entries <n> [--out <file>]';
-      if (first === undefined) return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
-      if (args.list && args.remove) return bad(problem('--list and --remove cannot be combined.', `machine admin allow ${first} --list`, usage));
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, `machine admin allow ${first}`, '-- <command>'));
+      if (first === undefined) {
+        return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
+      }
+      if (args.list && args.remove) {
+        return bad(problem('--list and --remove cannot be combined.', `machine admin allow ${first} --list`, usage));
+      }
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+        return bad(unknownShellProblem(args.shell, `machine admin allow ${first}`, '-- <command>'));
+      }
       // The command is what follows "--", or the words after the machine; sent byte for byte like `machine run`.
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       // One number is the entry of `machine allowed`; several, separated by commas, leave in ONE signature (MACH-256).
       const many = args.index !== undefined && args.index.includes(',');
       const parsedIndex = many ? ({ ok: true, index: undefined } as const) : parseIndex(args.index);
       const index = parsedIndex.ok ? parsedIndex.index : undefined;
-      if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
+      if (!parsedIndex.ok) {
+        return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
+      }
       const parsedList = many ? parseIndexList(args.index) : undefined;
-      if (parsedList !== undefined && !parsedList.ok) return bad(problem(`${parsedList.message}.`, `machine admin allow ${first} --list`, usage));
+      if (parsedList !== undefined && !parsedList.ok) {
+        return bad(problem(`${parsedList.message}.`, `machine admin allow ${first} --list`, usage));
+      }
       const indexes = parsedList?.ok === true ? parsedList.indexes : undefined;
       if (args.index !== undefined && words.length > 0) {
         return bad(problem('--index replaces the command: give one or the other.', `machine admin allow ${first} --remove --index ${args.index}`, usage));
@@ -268,33 +306,51 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
         maxEntries = Number(args.maxEntries);
         const capProblem = maxEntries === POLICY_DEFAULT_MAX_ENTRIES_PER_LIST ? undefined : maxEntriesCapProblem(maxEntries);
-        if (capProblem !== undefined) return bad(problem(`--max-entries: ${capProblem}.`, fix, usage));
-        if (words.length > 0) return bad(problem('--max-entries takes no command.', fix, usage));
+        if (capProblem !== undefined) {
+          return bad(problem(`--max-entries: ${capProblem}.`, fix, usage));
+        }
+        if (words.length > 0) {
+          return bad(problem('--max-entries takes no command.', fix, usage));
+        }
       }
       // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": signing it is refused before anything is read (and before the quoting check, whose
       // message would hide the cause), unless acknowledged.
       if (!args.list && args.pruneExpired !== true && args.index === undefined && words.length > 0) {
         const msys = msysGuard(words.join(' '), { verb: 'allow', reference: first, acknowledged: args.allowMsysPaths === true });
-        if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
-        if (msys.kind === 'warn') io.stderr(msys.text);
+        if (msys.kind === 'refuse') {
+          return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+        }
+        if (msys.kind === 'warn') {
+          io.stderr(msys.text);
+        }
       }
       if (args.list) {
-        if (words.length > 0) return bad(problem('--list takes no command.', `machine admin allow ${first} --list`, usage));
+        if (words.length > 0) {
+          return bad(problem('--list takes no command.', `machine admin allow ${first} --list`, usage));
+        }
       } else if (args.pruneExpired === true) {
-        if (words.length > 0) return bad(problem('--prune-expired takes no command.', `machine admin allow ${first} --prune-expired`, usage));
+        if (words.length > 0) {
+          return bad(problem('--prune-expired takes no command.', `machine admin allow ${first} --prune-expired`, usage));
+        }
       } else if (args.index === undefined && maxEntries === undefined) {
-        if (words.length === 0) return bad(problem('`machine admin allow` needs a command.', `machine admin allow ${first} -- <command>`, usage));
+        if (words.length === 0) {
+          return bad(problem('`machine admin allow` needs a command.', `machine admin allow ${first} -- <command>`, usage));
+        }
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
           return bad(quotingProblem(`machine admin allow ${first}`, 'allowed'));
         }
       }
-      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      if (args.out && existsSync(args.out) && !args.force) {
+        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      }
       const mode = args.list ? 'list' : args.pruneExpired === true ? 'prune' : maxEntries !== undefined ? 'max-entries' : args.remove ? 'remove' : 'allow';
       let declared: ReturnType<typeof inputOf>;
       try {
         declared = inputOf(args);
       } catch (e) {
-        if (e instanceof InputDeclarationError) return bad(problem(`${e.message}. Nothing was signed.`, `machine admin allow ${first} --stdin text --stdin-chars letters+digits+space -- <command>`));
+        if (e instanceof InputDeclarationError) {
+          return bad(problem(`${e.message}. Nothing was signed.`, `machine admin allow ${first} --stdin text --stdin-chars letters+digits+space -- <command>`));
+        }
         throw e;
       }
       try {
@@ -321,37 +377,65 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         emit(r, '');
         return editExit(r);
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
-    if (sub === 'allow-set') return await runAllowSet(ctx, prompt, askLine);
-    if (sub === 'allow-set-all') return await runAllowSetAll(ctx, prompt, askLine);
+    if (sub === 'allow-set') {
+      return await runAllowSet(ctx, prompt, askLine);
+    }
+    if (sub === 'allow-set-all') {
+      return await runAllowSetAll(ctx, prompt, askLine);
+    }
     if (sub === 'block') {
       const usage = 'usage: machine admin block <machine> [--shell cmd|ps|bash|sh] [--reason <text>] [--out <file>] -- <command...> | machine admin block <machine> --remove [--shell <shell>] (-- <command...> | --index <n>)';
-      if (first === undefined) return bad(problem('`machine admin block` needs a machine.', 'machine admin block <machine> -- <command>', usage));
-      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return bad(unknownShellProblem(args.shell, `machine admin block ${first}`, '-- <command>'));
+      if (first === undefined) {
+        return bad(problem('`machine admin block` needs a machine.', 'machine admin block <machine> -- <command>', usage));
+      }
+      if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+        return bad(unknownShellProblem(args.shell, `machine admin block ${first}`, '-- <command>'));
+      }
       const words = args.passthrough.length > 0 ? args.passthrough : rest.slice(2);
       const parsedIndex = parseIndex(args.index);
-      if (!parsedIndex.ok) return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
+      if (!parsedIndex.ok) {
+        return bad(problem(`${parsedIndex.message}.`, `machine allowed ${first}`, usage));
+      }
       const index = parsedIndex.index;
-      if (index !== undefined && words.length > 0) return bad(problem('--index replaces the command: give one or the other.', `machine admin block ${first} --remove --index ${index}`, usage));
+      if (index !== undefined && words.length > 0) {
+        return bad(problem('--index replaces the command: give one or the other.', `machine admin block ${first} --remove --index ${index}`, usage));
+      }
       // Same guard as `admin allow`: a text that Git Bash rewrote is refused before anything is read or signed (and before the quoting check, whose message would hide the cause), unless acknowledged.
       if (index === undefined && words.length > 0) {
         const msys = msysGuard(words.join(' '), { verb: 'block', reference: first, acknowledged: args.allowMsysPaths === true });
-        if (msys.kind === 'refuse') return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
-        if (msys.kind === 'warn') io.stderr(msys.text);
+        if (msys.kind === 'refuse') {
+          return ctx.out.fail(msys.cause, msys.fix, EXIT.usage);
+        }
+        if (msys.kind === 'warn') {
+          io.stderr(msys.text);
+        }
       }
       if (index === undefined) {
-        if (words.length === 0) return bad(problem('`machine admin block` needs a command.', `machine admin block ${first} -- <command>`, usage));
+        if (words.length === 0) {
+          return bad(problem('`machine admin block` needs a command.', `machine admin block ${first} -- <command>`, usage));
+        }
         if (words.length > 1 && words.some((word) => /[\s"'`]/.test(word))) {
           return bad(quotingProblem(`machine admin block ${first}`, 'blocked'));
         }
       }
-      if (args.remove && args.reason !== undefined) return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', `machine admin block ${first} --reason "<text>" -- <command>`, usage));
-      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      if (args.remove && args.reason !== undefined) {
+        return bad(problem('--reason is the words of a block you add: it cannot be combined with --remove.', `machine admin block ${first} --reason "<text>" -- <command>`, usage));
+      }
+      if (args.out && existsSync(args.out) && !args.force) {
+        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      }
       const mode = args.remove ? 'remove' : 'block';
       try {
         const r = await runBlock(configDir, {
@@ -372,17 +456,27 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         emit(r, '');
         return editExit(r);
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'cmd-alias') {
       // Command aliases <@name> (command-aliases.md section 7): `set <machine> <name> <text>`, `rm <machine> <name>`, `list <machine>`. Not `machine admin alias`: that one names MACHINES.
       const parsed = cmdAliasWords(rest.slice(1), args.passthrough, 'machine admin');
-      if (!parsed.ok) return bad(parsed.problem);
-      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      if (!parsed.ok) {
+        return bad(parsed.problem);
+      }
+      if (args.out && existsSync(args.out) && !args.force) {
+        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      }
       try {
         const r = await runCmdAlias(configDir, {
           reference: parsed.reference as string,
@@ -401,22 +495,34 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         emit(r, '');
         return editExit(r);
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'pin') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('admin pin', '<admin.json>', first === undefined ? 'the admin.json file' : undefined, second));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('admin pin', '<admin.json>', first === undefined ? 'the admin.json file' : undefined, second));
+      }
       const pin = pinAdminKey(configDir, first);
       emit(pin, `[ok] this machine now trusts admin key ${pin.adminKeyId}\n`);
       return EXIT.ok;
     }
     if (sub === 'sign-policy') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('admin sign-policy', '<draft.json>', first === undefined ? 'the draft.json file' : undefined, second, 'usage: machine admin sign-policy <draft.json> [--out <file>]'));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('admin sign-policy', '<draft.json>', first === undefined ? 'the draft.json file' : undefined, second, 'usage: machine admin sign-policy <draft.json> [--out <file>]'));
+      }
       // Fail before the passphrase is typed, not after the key was unlocked.
-      if (args.out && existsSync(args.out) && !args.force) return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      if (args.out && existsSync(args.out) && !args.force) {
+        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      }
       const { signed, privateKeyPkcs8 } = await signPolicyFile(configDir, first, {
         now,
         prompt,
@@ -445,7 +551,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         const audit = { signed, previous, target: { uuid: signed.body.target, name }, delivery, ...(cause !== undefined ? { cause } : {}) };
         ctx.out.detail(describePolicySigned(adminPolicySignedEntry(policySignedReport(audit), new Date(epochSeconds() * 1000).toISOString())));
         const warning = await auditSignedPolicy(audit, policyAuditVia({ configDir }));
-        if (warning !== undefined) io.stderr(`[warn] ${warning}\n`);
+        if (warning !== undefined) {
+          io.stderr(`[warn] ${warning}\n`);
+        }
       };
       const text = `${JSON.stringify(signed, null, 2)}\n`;
       if (args.out) {
@@ -466,10 +574,14 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const access = adminRelayAccess(configDir);
       const report = await distributePolicy(signed, { client: access.client, adminPrivateKeyPkcs8: privateKeyPkcs8, adminUuid: adminMachineUuid(configDir), now: epochSeconds, configDir, direct: directDeliveryFor(configDir, { wake: currentDeliveryWake() }) });
       const formatted = formatForCli(report, 'the signed policy', args.out ? `machine admin resend --policy ${args.out}` : 'machine admin resend --policy <file>', { configDir, detail: ctx.out.detail });
-      if (formatted.out) io.stderr(formatted.out);
+      if (formatted.out) {
+        io.stderr(formatted.out);
+      }
       const outcome = deliveryFromReport(report, { failed: formatted.failed, toSelf: false, errText: formatted.failed ? formatted.err : '' });
       await auditPolicy(outcome.delivery, outcome.cause);
-      if (outcome.delivery === 'acknowledged') recordInstalled(configDir, signed);
+      if (outcome.delivery === 'acknowledged') {
+        recordInstalled(configDir, signed);
+      }
       if (formatted.failed) {
         io.stderr(formatted.err);
         return EXIT.failure;
@@ -479,8 +591,12 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     if (sub === 'resend') {
       if (second !== undefined || (first === undefined) === (args.policy === undefined)) {
         const detail = 'usage: machine admin resend <machine|uuid> | machine admin resend --policy <signed-policy.json>';
-        if (second !== undefined) return bad(arityProblem('admin resend', '<machine|uuid>', undefined, second, detail));
-        if (first === undefined) return bad(problem('`machine admin resend` needs a machine or --policy.', 'machine admin resend <machine|uuid>', detail));
+        if (second !== undefined) {
+          return bad(arityProblem('admin resend', '<machine|uuid>', undefined, second, detail));
+        }
+        if (first === undefined) {
+          return bad(problem('`machine admin resend` needs a machine or --policy.', 'machine admin resend <machine|uuid>', detail));
+        }
         return bad(problem('`machine admin resend` takes a machine or --policy, not both.', `machine admin resend --policy ${args.policy}`, detail));
       }
       try {
@@ -493,16 +609,24 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           now: epochSeconds,
         });
         io.stdout(args.json ? '' : r.formatted.out);
-        if (args.json) io.stdout(`${JSON.stringify({ what: r.what, ...r.report }, null, 2)}\n`);
+        if (args.json) {
+          io.stdout(`${JSON.stringify({ what: r.what, ...r.report }, null, 2)}\n`);
+        }
         if (r.formatted.failed) {
           io.stderr(r.formatted.err);
           return EXIT.failure;
         }
         return EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
@@ -511,7 +635,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const names = rest.slice(1);
       if ((args.list && names.length > 0) || (!args.list && names.length === 0)) {
         const detail = 'usage: machine admin notify-to <machine> [<machine>...] | machine admin notify-to --list';
-        if (args.list) return bad(problem('--list takes no machine.', 'machine admin notify-to --list', detail));
+        if (args.list) {
+          return bad(problem('--list takes no machine.', 'machine admin notify-to --list', detail));
+        }
         return bad(problem('`machine admin notify-to` needs a machine or --list.', 'machine admin notify-to <machine>', detail));
       }
       try {
@@ -540,45 +666,73 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const usage = 'usage: machine admin message-rights --list | allow <topic> <origin> <receiver> | remove <topic> <origin> <receiver> | set --file <manifest.json>';
       const [, verb, p1, p2, p3] = rest;
       let action: MessageRightsAction | undefined;
-      if (args.list && verb === undefined) action = { kind: 'list' };
-      else if ((verb === 'allow' || verb === 'remove') && p1 !== undefined && p2 !== undefined && p3 !== undefined && rest.length === 5) action = { kind: verb, topic: p1, origin: p2, receiver: p3 };
-      else if (verb === 'set' && p1 === undefined && args.file !== undefined) action = { kind: 'set', file: args.file };
-      if (action === undefined) return bad(problem('`machine admin message-rights` needs --list, allow, remove or set --file with all their words.', verb === 'set' ? 'machine admin message-rights set --file manifest.json' : 'machine admin message-rights --list', usage));
+      if (args.list && verb === undefined) {
+        action = { kind: 'list' };
+      } else if ((verb === 'allow' || verb === 'remove') && p1 !== undefined && p2 !== undefined && p3 !== undefined && rest.length === 5) {
+        action = { kind: verb, topic: p1, origin: p2, receiver: p3 };
+      } else if (verb === 'set' && p1 === undefined && args.file !== undefined) {
+        action = { kind: 'set', file: args.file };
+      }
+      if (action === undefined) {
+        return bad(problem('`machine admin message-rights` needs --list, allow, remove or set --file with all their words.', verb === 'set' ? 'machine admin message-rights set --file manifest.json' : 'machine admin message-rights --list', usage));
+      }
       try {
         const r = await runMessageRights(configDir, { action, prompt, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         io.stdout(args.json ? `${JSON.stringify({ text: r.out, ...(r.signed === undefined ? {} : { signed: r.signed }) }, null, 2)}\n` : r.out);
         return EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         // Every other cause is named and has its fix in the message (no K yet, K above the count, bad topic, no admin key).
         return fail((e as Error).message);
       }
     }
     if (sub === 'forget-relay-record') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('admin forget-relay-record', '<machine|uuid>', first === undefined ? 'a machine or uuid' : undefined, second));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('admin forget-relay-record', '<machine|uuid>', first === undefined ? 'a machine or uuid' : undefined, second));
+      }
       try {
         const r = await runForgetRelayRecord(configDir, { reference: first, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         emit({ forgot: r.uuid, ...(r.name !== undefined ? { name: r.name } : {}) }, '');
         return EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'register') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('admin register', '<info.json> --out <bundle.json>', first === undefined ? 'the info.json file' : undefined, second, 'usage: machine admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]'));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('admin register', '<info.json> --out <bundle.json>', first === undefined ? 'the info.json file' : undefined, second, 'usage: machine admin register <info.json> --out <bundle.json> [--days <n>] [--secret-from <bundle.json>]'));
+      }
       // The bundle holds a pair secret: it is only ever written to a file, never to stdout or a log.
-      if (!args.out) return bad(problem('`machine admin register` needs --out <bundle.json>.', `machine admin register ${first} --out bundle.json`, 'the bundle contains a secret and is never printed'));
-      if (existsSync(args.out) && !args.force) return ctx.out.fail(`${args.out} already exists.`, `machine admin register ${first} --out ${args.out} --force (or choose another file)`, EXIT.failure);
+      if (!args.out) {
+        return bad(problem('`machine admin register` needs --out <bundle.json>.', `machine admin register ${first} --out bundle.json`, 'the bundle contains a secret and is never printed'));
+      }
+      if (existsSync(args.out) && !args.force) {
+        return ctx.out.fail(`${args.out} already exists.`, `machine admin register ${first} --out ${args.out} --force (or choose another file)`, EXIT.failure);
+      }
       // Everything that can be checked is checked before the admin is asked to type the passphrase.
       const limit = daysOption(args.days, `machine admin register ${first} --out ${args.out} --days 30`);
-      if ('error' in limit) return bad(limit.error);
+      if ('error' in limit) {
+        return bad(limit.error);
+      }
       const days = limit.days;
       const reused = args.secretFrom ? readObject(args.secretFrom, 'bundle').pairSecret : undefined;
-      if (args.secretFrom && typeof reused !== 'string') return fail(`${args.secretFrom} has no pair secret: pass the bundle produced by \`machine admin register\``);
+      if (args.secretFrom && typeof reused !== 'string') {
+        return fail(`${args.secretFrom} has no pair secret: pass the bundle produced by \`machine admin register\``);
+      }
       const info = readObject(first, 'machine info') as unknown as MachineInfo;
       io.stderr(`Registering "${String(info.name)}" ${days === undefined ? `with ${NO_EXPIRY_TEXT}` : `for ${days} day(s), until ${clockText(epochSeconds() + days * 86_400, epochSeconds())}`}. Enter the admin passphrase to sign, Ctrl-C to cancel.\n`);
       const bundle = await registerMachine(configDir, info, { now: epochSeconds, prompt, ...(days !== undefined ? { validForDays: days } : {}), ...(typeof reused === 'string' ? { pairSecret: reused } : {}) });
@@ -587,14 +741,22 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'login') {
-      if (second !== undefined) return bad(arityProblem('admin login', '', undefined, second, 'usage: machine admin login [<code>] [--relay <url>] [--force] [--full-access]'));
+      if (second !== undefined) {
+        return bad(arityProblem('admin login', '', undefined, second, 'usage: machine admin login [<code>] [--relay <url>] [--force] [--full-access]'));
+      }
       // No default relay: given with --relay, or the one of the saved admin token. Checked before a code is asked for.
       const adminRelay = args.relay ?? readRelayAdminConfig(configDir)?.relayUrl;
-      if (adminRelay === undefined) return bad(problem('`machine admin login` needs the relay.', 'machine admin login --relay relay.example.com', 'the relay is a host or a URL (for example --relay https://relay.example.com); it is named once, then the stored one is reused'));
+      if (adminRelay === undefined) {
+        return bad(problem('`machine admin login` needs the relay.', 'machine admin login --relay relay.example.com', 'the relay is a host or a URL (for example --relay https://relay.example.com); it is named once, then the stored one is reused'));
+      }
       // `warnFull`: the console login already said it (a [warn] line); the pairing code path says it here.
       const finish = (r: { relayUrl: string; label: string; scopes: string[] | null }, warnFull: boolean): number => {
-        if (!existsSync(adminKeyFile(configDir))) io.stderr('[warn] this machine has no admin key yet: run `machine admin init` before `machine admin approve`\n');
-        if (r.scopes === null && warnFull) io.stderr(`${FULL_ACCESS_WARNING}\n`);
+        if (!existsSync(adminKeyFile(configDir))) {
+          io.stderr('[warn] this machine has no admin key yet: run `machine admin init` before `machine admin approve`\n');
+        }
+        if (r.scopes === null && warnFull) {
+          io.stderr(`${FULL_ACCESS_WARNING}\n`);
+        }
         emit({ relayUrl: r.relayUrl, label: r.label, scopes: r.scopes }, `[ok] admin token "${r.label}" saved for ${r.relayUrl}${r.scopes === null ? '' : ' (MACHINE ADMIN: it cannot manage tokens)'}\n` + nextBlock([['machine admin approve', 'lists the pending candidacies']]));
         return EXIT.ok;
       };
@@ -602,13 +764,17 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         if (first !== undefined) {
           // A code: the pairing path, kept for scripts and for relays that predate the confirm-only login.
           const code = first.trim();
-          if (code.length === 0 || code.length > 32) return bad(problem('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${adminRelay}`, 'copy the code again from the relay console'));
+          if (code.length === 0 || code.length > 32) {
+            return bad(problem('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${adminRelay}`, 'copy the code again from the relay console'));
+          }
           return finish(await adminLogin(configDir, { code, relayUrl: adminRelay, force: args.force, fullAccess: args.fullAccess }), true);
         }
         // No code: the admin confirms a request in the relay console (decision 59). Ctrl-C stops the wait cleanly.
         const controller = new AbortController();
         const onSigint = () => controller.abort();
-        if (io.timing === undefined) process.once('SIGINT', onSigint);
+        if (io.timing === undefined) {
+          process.once('SIGINT', onSigint);
+        }
         // One wait (the code, the approval in the console, the result): no step header, like the pairing-code path.
         const say = args.json ? io.stderr : io.stdout;
         try {
@@ -628,21 +794,37 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           process.removeListener('SIGINT', onSigint);
         }
       } catch (e) {
-        if (e instanceof AdminLoginInputError) return bad(problem(e.message, e.fix, e.detail));
-        if (e instanceof RelayError) return fail(e.message);
+        if (e instanceof AdminLoginInputError) {
+          return bad(problem(e.message, e.fix, e.detail));
+        }
+        if (e instanceof RelayError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'approve') {
-      if (second !== undefined) return bad(arityProblem('admin approve', '', undefined, second, 'usage: machine admin approve [<id>] [--relay <url>] [--days <n>] [--reject]'));
+      if (second !== undefined) {
+        return bad(arityProblem('admin approve', '', undefined, second, 'usage: machine admin approve [<id>] [--relay <url>] [--days <n>] [--reject]'));
+      }
       // Options of `join` are refused rather than silently ignored: the comparison of the code is never skippable.
-      if (args.yesFinalCode !== undefined) return bad(problem('`machine admin approve` has no option to skip the comparison of the code.', 'machine admin approve', 'confirm the code at the prompt, in a terminal'));
-      if (args.resume || args.noWait || args.timeout !== undefined) return bad(problem('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`.', 'machine admin approve'));
+      if (args.yesFinalCode !== undefined) {
+        return bad(problem('`machine admin approve` has no option to skip the comparison of the code.', 'machine admin approve', 'confirm the code at the prompt, in a terminal'));
+      }
+      if (args.resume || args.noWait || args.timeout !== undefined) {
+        return bad(problem('--resume, --no-wait and --timeout belong to `machine join`, not to `machine admin approve`.', 'machine admin approve'));
+      }
       const limit = daysOption(args.days, 'machine admin approve --days 30');
-      if ('error' in limit) return bad(limit.error);
+      if ('error' in limit) {
+        return bad(limit.error);
+      }
       const days = limit.days;
-      if (args.reject && first === undefined) return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject'));
-      if (first !== undefined && first.trim().length === 0) return bad(problem('the candidacy id is empty.', 'machine admin approve', 'the id is shown by `machine admin approve` (it lists the pending candidacies)'));
+      if (args.reject && first === undefined) {
+        return bad(problem('--reject needs the id of the candidacy; `machine admin approve` lists them.', 'machine admin approve <id> --reject'));
+      }
+      if (first !== undefined && first.trim().length === 0) {
+        return bad(problem('the candidacy id is empty.', 'machine admin approve', 'the id is shown by `machine admin approve` (it lists the pending candidacies)'));
+      }
       try {
         const result = await runApprove(configDir, {
           introduction: introductionSourceVia(configDir),
@@ -664,54 +846,85 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           // A relay that contradicts itself is a failure, not a warning in a list that exits 0.
           return result.candidacies.some((c) => c.blockers.some((b) => b.startsWith('the relay sent a verification code'))) ? EXIT.failure : EXIT.ok;
         }
-        if (result.kind === 'rejected') emit({ id: result.candidacy.id, decision: 'reject' }, '');
-        else {
+        if (result.kind === 'rejected') {
+          emit({ id: result.candidacy.id, decision: 'reject' }, '');
+        } else {
           emit({ id: result.candidacy.id, decision: 'approve', name: result.candidacy.name, uuid: result.registered.uuid, adminKeyId: result.adminKeyId, finalCode: result.finalCode, distribution: result.distribution.report ?? null }, '');
           // The approval stands whatever happened to the distribution; a failure is loud and exits 1 so that a script notices.
-          if (result.distribution.formatted.err) io.stderr(result.distribution.formatted.err);
-          if (result.distribution.formatted.failed) return EXIT.failure;
+          if (result.distribution.formatted.err) {
+            io.stderr(result.distribution.formatted.err);
+          }
+          if (result.distribution.formatted.failed) {
+            return EXIT.failure;
+          }
         }
         return EXIT.ok;
       } catch (e) {
         if (first !== undefined && args.optionLike.includes(first) && e instanceof Error && e.message.startsWith('no pending candidacy matches')) {
           return bad(problem(`unknown option "${first}": it is not the id of a pending candidacy either.`, 'machine --help', '`machine admin approve` lists the pending candidacies'));
         }
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'revoke') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('admin revoke', '<name|alias|uuid>', first === undefined ? 'a machine, alias or uuid' : undefined, second));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('admin revoke', '<name|alias|uuid>', first === undefined ? 'a machine, alias or uuid' : undefined, second));
+      }
       // A revocation has no validity period: refused rather than silently ignored.
-      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin revoke`: a revocation does not expire.', `machine admin revoke ${first}`, 'a revocation covers the registration serial it names'));
+      if (args.days !== undefined) {
+        return bad(problem('--days does not apply to `machine admin revoke`: a revocation does not expire.', `machine admin revoke ${first}`, 'a revocation covers the registration serial it names'));
+      }
       try {
         const r = await runRevoke(configDir, { reference: first, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds, verbose: args.verbose === true || args.json === true });
         emit({ revoked: r.uuid, name: r.name, serial: r.serial, distribution: r.distribution?.report ?? null }, '');
-        if (r.distribution?.formatted.err) io.stderr(r.distribution.formatted.err);
+        if (r.distribution?.formatted.err) {
+          io.stderr(r.distribution.formatted.err);
+        }
         // The revocation stands; no token (the others were not told) or a distribution failure is loud and exits 1, like rename and alias.
         return r.distribution === undefined || r.distribution.formatted.failed ? EXIT.failure : EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof NotInitializedError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
     if (sub === 'rename') {
       // Decision 114: the admin re-issues the registration of a machine under a new name.
-      if (first === undefined || second === undefined || rest[3] !== undefined) return bad(first === undefined || second === undefined ? problem('`machine admin rename` needs a machine and its new name.', `machine admin rename ${first ?? '<machine>'} <new-name>`) : arityProblem('admin rename', '<machine> <new-name>', undefined, rest[3]));
+      if (first === undefined || second === undefined || rest[3] !== undefined) {
+        return bad(first === undefined || second === undefined ? problem('`machine admin rename` needs a machine and its new name.', `machine admin rename ${first ?? '<machine>'} <new-name>`) : arityProblem('admin rename', '<machine> <new-name>', undefined, rest[3]));
+      }
       // A rename keeps the expiry of the registration: refused rather than silently ignored.
-      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration.', `machine admin rename ${first} ${second}`, '`machine admin approve` renews the registration'));
+      if (args.days !== undefined) {
+        return bad(problem('--days does not apply to `machine admin rename`: a rename keeps the expiry of the registration.', `machine admin rename ${first} ${second}`, '`machine admin approve` renews the registration'));
+      }
       try {
         const r = await runRename(configDir, { reference: first, newName: second, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
         emit({ renamed: r.uuid, oldName: r.oldName, name: r.newName, serial: r.serial, resent: r.resent, distribution: r.distribution?.report ?? null }, '');
-        if (r.distribution === undefined) return EXIT.failure;
-        if (r.distribution.formatted.err) io.stderr(r.distribution.formatted.err);
+        if (r.distribution === undefined) {
+          return EXIT.failure;
+        }
+        if (r.distribution.formatted.err) {
+          io.stderr(r.distribution.formatted.err);
+        }
         // The rename stands; a distribution failure is loud and exits 1.
         return r.distribution.formatted.failed ? EXIT.failure : EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof NotInitializedError) return fail(e.message);
-        if (e instanceof PromptTimeoutError) throw e;
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
+        if (e instanceof PromptTimeoutError) {
+          throw e;
+        }
         return fail((e as Error).message);
       }
     }
@@ -720,47 +933,80 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       const usage = 'usage: machine admin alias set <alias> <machine> | rm <alias> | list | send';
       const extra = rest[3];
       let options: { action: 'set'; alias: string; reference: string } | { action: 'rm'; alias: string } | { action: 'list' } | { action: 'send' };
-      if (first === 'set' && second !== undefined && extra !== undefined && rest[4] === undefined) options = { action: 'set', alias: second, reference: extra };
-      else if (first === 'rm' && second !== undefined && extra === undefined) options = { action: 'rm', alias: second };
-      else if (first === 'list' && second === undefined) options = { action: 'list' };
-      else if (first === 'send' && second === undefined) options = { action: 'send' };
-      else if (first === undefined) return bad(problem('`machine admin alias` needs an action: set, rm, list or send.', 'machine admin alias list', usage));
-      else if (first !== 'set' && first !== 'rm' && first !== 'list' && first !== 'send') return bad(problem(`unknown alias action "${first}".`, 'machine admin alias list', usage));
-      else return bad(problem(`wrong arguments for \`machine admin alias ${first}\`.`, first === 'set' ? 'machine admin alias set <alias> <machine>' : first === 'rm' ? 'machine admin alias rm <alias>' : `machine admin alias ${first}`, usage));
-      if (args.days !== undefined) return bad(problem('--days does not apply to `machine admin alias`: an alias does not expire.', `machine admin alias ${first ?? 'list'}${second === undefined ? '' : ` ${second}`}${extra === undefined ? '' : ` ${extra}`}`));
+      if (first === 'set' && second !== undefined && extra !== undefined && rest[4] === undefined) {
+        options = { action: 'set', alias: second, reference: extra };
+      } else if (first === 'rm' && second !== undefined && extra === undefined) {
+        options = { action: 'rm', alias: second };
+      } else if (first === 'list' && second === undefined) {
+        options = { action: 'list' };
+      } else if (first === 'send' && second === undefined) {
+        options = { action: 'send' };
+      } else if (first === undefined) {
+        return bad(problem('`machine admin alias` needs an action: set, rm, list or send.', 'machine admin alias list', usage));
+      } else if (first !== 'set' && first !== 'rm' && first !== 'list' && first !== 'send') {
+        return bad(problem(`unknown alias action "${first}".`, 'machine admin alias list', usage));
+      } else {
+        return bad(problem(`wrong arguments for \`machine admin alias ${first}\`.`, first === 'set' ? 'machine admin alias set <alias> <machine>' : first === 'rm' ? 'machine admin alias rm <alias>' : `machine admin alias ${first}`, usage));
+      }
+      if (args.days !== undefined) {
+        return bad(problem('--days does not apply to `machine admin alias`: an alias does not expire.', `machine admin alias ${first ?? 'list'}${second === undefined ? '' : ` ${second}`}${extra === undefined ? '' : ` ${extra}`}`));
+      }
       try {
         const r = await runAliasAdmin(configDir, { ...options, prompt, ask: askLine, say: args.json ? io.stderr : io.stdout, detail: ctx.out.detail, now: epochSeconds });
-        if (args.json) io.stdout(`${JSON.stringify({ serial: r.serial ?? null, aliases: r.entries, signed: r.signed, distribution: r.distribution?.report ?? null }, null, 2)}\n`);
-        else io.stdout(r.out);
+        if (args.json) {
+          io.stdout(`${JSON.stringify({ serial: r.serial ?? null, aliases: r.entries, signed: r.signed, distribution: r.distribution?.report ?? null }, null, 2)}\n`);
+        } else {
+          io.stdout(r.out);
+        }
         if (r.distribution?.formatted.failed) {
           io.stderr(r.distribution.formatted.err);
           return EXIT.failure;
         }
         return EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof ShellChoiceError) return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        if (e instanceof RelayError || e instanceof NotInitializedError) return fail(e.message);
-        if (e instanceof PromptTimeoutError) throw e;
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof ShellChoiceError) {
+          return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(e.message);
+        }
+        if (e instanceof PromptTimeoutError) {
+          throw e;
+        }
         return fail((e as Error).message);
       }
     }
-    if (sub === 'invite') return await runAdminInvite(ctx, { prompt, ask: askLine });
-    if (sub === 'key') return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
-    if (sub === 'policy') return rest[1] === 'ops' ? await runPolicyOps(ctx, prompt) : rest[1] === 'reset' ? await runPolicyReset(ctx, prompt, askLine) : await runPolicyRefresh(ctx, prompt);
-    if (sub === 'share-key') return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
+    if (sub === 'invite') {
+      return await runAdminInvite(ctx, { prompt, ask: askLine });
+    }
+    if (sub === 'key') {
+      return await runAdminKeyCommand(ctx, { prompt, ask: askLine, now: epochSeconds });
+    }
+    if (sub === 'policy') {
+      return rest[1] === 'ops' ? await runPolicyOps(ctx, prompt) : rest[1] === 'reset' ? await runPolicyReset(ctx, prompt, askLine) : await runPolicyRefresh(ctx, prompt);
+    }
+    if (sub === 'share-key') {
+      return await runAdminShareKey(ctx, { prompt, ask: askLine, now: epochSeconds });
+    }
     return bad(unknownSubcommandProblem('admin', sub));
   }
 
   if (command === 'peer') {
     const [sub, first, second] = rest;
     if (sub === 'info') {
-      if (first !== undefined) return bad(arityProblem('peer info', '', undefined, first));
+      if (first !== undefined) {
+        return bad(arityProblem('peer info', '', undefined, first));
+      }
       const info = exportMachineInfo(configDir);
       const text = `${JSON.stringify(info, null, 2)}\n`;
       if (args.out) {
         const refused = writeOutput(ctx, args.out, text, 0o644);
-        if (refused !== undefined) return refused;
+        if (refused !== undefined) {
+          return refused;
+        }
         io.stderr(`[ok] machine info written to ${args.out}: give it to the admin\n`);
       } else {
         io.stdout(text);
@@ -768,24 +1014,36 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
       return EXIT.ok;
     }
     if (sub === 'import') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('peer import', '<bundle.json>', first === undefined ? 'the bundle.json file' : undefined, second));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('peer import', '<bundle.json>', first === undefined ? 'the bundle.json file' : undefined, second));
+      }
       const bundle = readObject(first, 'bundle') as unknown as PeerBundle;
-      if (typeof bundle.registration !== 'object' || bundle.registration === null) throw new Error(`bundle ${first} has no registration: pass the file written by \`machine admin register\``);
+      if (typeof bundle.registration !== 'object' || bundle.registration === null) {
+        throw new Error(`bundle ${first} has no registration: pass the file written by \`machine admin register\``);
+      }
       importPeer(configDir, bundle, { now });
       ctx.out.detail(`peer import: ${bundle.registration.body.name} is ${bundle.registration.body.uuid}`);
       emit({ imported: bundle.registration.body.uuid }, `[ok] this machine now trusts "${bundle.registration.body.name}"\n`);
       return EXIT.ok;
     }
-    if (sub === 'connect') return await runPeerConnect(ctx);
+    if (sub === 'connect') {
+      return await runPeerConnect(ctx);
+    }
     if (sub === 'forget-record') {
-      if (first === undefined || second !== undefined) return bad(arityProblem('peer forget-record', '<peer>', first === undefined ? 'a peer' : undefined, second));
+      if (first === undefined || second !== undefined) {
+        return bad(arityProblem('peer forget-record', '<peer>', first === undefined ? 'a peer' : undefined, second));
+      }
       try {
         const r = await runForgetPeerRecord(configDir, { reference: first, ask: askLine, say: args.json ? io.stderr : io.stdout, now: epochSeconds });
         emit({ forgot: r.uuid, ...(r.name !== undefined ? { name: r.name } : {}), hadRecord: r.hadRecord }, '');
         return EXIT.ok;
       } catch (e) {
-        if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-        if (e instanceof NotInitializedError || e instanceof PeerAddressError) return fail(e.message);
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(e.message, EXIT.reference);
+        }
+        if (e instanceof NotInitializedError || e instanceof PeerAddressError) {
+          return fail(e.message);
+        }
         throw e;
       }
     }
@@ -794,9 +1052,15 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'allow-set' || sub === 'deny-set') return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
-    if (sub !== 'install') return bad(unknownSubcommandProblem('policy', sub));
-    if (first === undefined || second !== undefined) return bad(arityProblem('policy install', '<signed-policy.json>', first === undefined ? 'the signed-policy.json file' : undefined, second));
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'allow-set' || sub === 'deny-set') {
+      return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
+    }
+    if (sub !== 'install') {
+      return bad(unknownSubcommandProblem('policy', sub));
+    }
+    if (first === undefined || second !== undefined) {
+      return bad(arityProblem('policy install', '<signed-policy.json>', first === undefined ? 'the signed-policy.json file' : undefined, second));
+    }
     const body = installPolicy(configDir, readObject(first, 'policy') as never, { now });
     emit({ version: body.version }, `[ok] policy version ${body.version} installed (${body.defaults.length} default entries, ${Object.keys(body.peers).length} peer-specific lists)\n${storedWithBlocksNote(configDir, body)}`);
     return EXIT.ok;
@@ -810,16 +1074,24 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     return await runJoinCommand(ctx, { setup: command === 'setup', prompt, pinPrompt, ask: askLine });
   }
 
-  if (command === 'ping') return await runPingCommand(ctx);
+  if (command === 'ping') {
+    return await runPingCommand(ctx);
+  }
 
   // `machine requests <machine>` and `--all` (decision 74); `machine requests` alone is handled by cli.ts (this machine's own log).
-  if (command === 'requests') return await runRemoteRequests(ctx, prompt);
+  if (command === 'requests') {
+    return await runRemoteRequests(ctx, prompt);
+  }
 
-  if (command === 'allowed') return runAllowed(ctx);
+  if (command === 'allowed') {
+    return runAllowed(ctx);
+  }
 
   if (command === 'run') {
     // Offline discovery (allow-set-request.md, phase P1): not a run, so no run log, no connection, no key.
-    if (ctx.args.explainPattern !== undefined) return runExplainPattern(ctx);
+    if (ctx.args.explainPattern !== undefined) {
+      return runExplainPattern(ctx);
+    }
     // Every failure of `run` that is not the remote command's own exit code is 255, usage errors included.
     // With --json every outcome is exactly ONE document on stdout (decision 114, D5): the reporter prints the first and ignores the rest.
     const reporter = createRunReporter(args.json, io.stdout);
@@ -852,8 +1124,12 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   const ref = rest[0];
   if (ref === undefined || rest.length > 1 || args.passthrough.length === 0) {
     const detail = 'usage: machine run <machine> [--address <host:port>] [--shell cmd|ps|bash|sh] [--stdin <file|-> [--stdin-format text|json --stdin-chars <families> [--stdin-max <n>k]]] [--no-wait | --wait <10s..60m> | --on-refusal wait|fail] [--times <n> | --for <duration>|permanent] [--why <text>] -- <command...>';
-    if (ref === undefined) return usageProblemFail(problem('`machine run` needs a machine and a command.', 'machine run <machine> -- <command>', detail));
-    if (rest.length > 1) return usageProblemFail(problem(`unexpected argument "${rest[1]}" for \`machine run\`: the command goes after "--".`, `machine run ${ref} -- <command>`, detail));
+    if (ref === undefined) {
+      return usageProblemFail(problem('`machine run` needs a machine and a command.', 'machine run <machine> -- <command>', detail));
+    }
+    if (rest.length > 1) {
+      return usageProblemFail(problem(`unexpected argument "${rest[1]}" for \`machine run\`: the command goes after "--".`, `machine run ${ref} -- <command>`, detail));
+    }
     return usageProblemFail(problem('`machine run` needs a command after "--".', `machine run ${ref} -- <command>`, detail));
   }
   // What to do when the target does not allow the command yet: flags, then the machine setting, then the built-in default (wait 10m). A bad flag, a contradiction and a damaged setting are refused before anything is read or sent.
@@ -876,7 +1152,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     return usageProblemFail(problem('--times, --for and --why are what you ask the OWNER of the target, who only sees a request that is HELD: this run does not wait (--no-wait, --on-refusal fail or the machine setting `machine run-defaults`), so nobody would read them.', runLine(`--wait 10m ${typed}`), 'remove --times, --for and --why, or run with the wait (the default) or --wait <10s..60m>'));
   }
   // An unknown --shell is refused before anything is read or sent; the shell itself is chosen below, once the connections.json of the peer is read.
-  if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) return usageProblemFail(unknownShellProblem(args.shell, `machine run ${ref}`, '-- <command>'));
+  if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+    return usageProblemFail(unknownShellProblem(args.shell, `machine run ${ref}`, '-- <command>'));
+  }
   if (args.address !== undefined && !parseAddress(args.address)) {
     return usageProblemFail(invalidAddressProblem(args.address, `machine run ${ref}`, '-- <command>'));
   }
@@ -884,7 +1162,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   // holds spaces or quotes: otherwise the user must quote the whole command as one argument.
   // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": said loudly BEFORE the quoting check (its message would hide the cause); the command is still sent (it may be meant).
   const msys = msysGuard(args.passthrough.join(' '), { verb: 'run', reference: ref, acknowledged: false });
-  if (msys.kind === 'warn') io.stderr(msys.text);
+  if (msys.kind === 'warn') {
+    io.stderr(msys.text);
+  }
   if (args.passthrough.length > 1 && args.passthrough.some((word) => /[\s"'`]/.test(word))) {
     return usageProblemFail(quotingProblem(`machine run ${ref}`, 'sent'));
   }
@@ -906,7 +1186,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     try {
       declared = parseInputDeclaration({ format: args.stdinFormat, chars: args.stdinChars, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}) }, '--stdin-format').declaration;
     } catch (e) {
-      if (e instanceof InputDeclarationError) return usageProblemFail(problem(`${e.message}. Nothing was sent.`, `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`));
+      if (e instanceof InputDeclarationError) {
+        return usageProblemFail(problem(`${e.message}. Nothing was sent.`, `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`));
+      }
       throw e;
     }
   }
@@ -924,21 +1206,32 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     payload = read.payload;
   }
   const trusted = resolveTrustedPeer({ ...ctx, fail: (message, code) => (reporter.as(message.startsWith('that is this machine') ? 'usage' : 'unknown-machine'), ctx.fail(message, code)) }, ref, { reference: EXIT.peer, failure: EXIT.peer }, SELF_ADVICE.allow);
-  if ('exit' in trusted) return trusted.exit;
+  if ('exit' in trusted) {
+    return trusted.exit;
+  }
   const { self, peer } = trusted;
   // How this machine reaches the peer (decision 62): pinned addresses win over the relay record, and the type or --wake / --no-wake decides whether a peer that cannot be reached is woken.
   const read = connectionOf(ctx, peer);
-  if (!read.ok) return EXIT.peer;
+  if (!read.ok) {
+    return EXIT.peer;
+  }
   // The shell is part of the exact entry: --shell, else the default of this peer on this machine (`machine peer connect <peer> --shell`), else the shell of the entry signed for the peer (MACH-248),
   // else the platform of this machine, said as an assumption (and repeated if the run is then refused as not-listed).
   const chosen = chooseCallShell(configDir, self.uuid, { uuid: peer.peerId, name: peer.name, reference: ref }, { explicit: args.shell, peerDefault: read.connection?.shell, command }, (w) => io.stderr(`[warn] ${w}\n`));
-  if (!chosen.ok) return usageProblemFail(problem(chosen.cause, chosen.fix, 'nothing was sent: the shell is part of the exact entry'));
+  if (!chosen.ok) {
+    return usageProblemFail(problem(chosen.cause, chosen.fix, 'nothing was sent: the shell is part of the exact entry'));
+  }
   const shell: Shell = chosen.shell;
-  if (chosen.source === 'peer-default') ctx.out.detail(`shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
-  else if (chosen.source !== 'explicit') ctx.out.detail(`shell ${shell}: ${chosen.why}`);
+  if (chosen.source === 'peer-default') {
+    ctx.out.detail(`shell ${shell}: the default of ${peer.name} (machine peer connect ${peer.name} --shell; --shell overrides it)`);
+  } else if (chosen.source !== 'explicit') {
+    ctx.out.detail(`shell ${shell}: ${chosen.why}`);
+  }
   const assumedShell = chosen.source === 'assumed' ? `the shell ${shell} was ${chosen.why}` : undefined;
   const wakeSettings = wakeSettingsFor(ctx, peer, read.connection, (flag) => `machine run ${ref} ${flag} -- <command>`);
-  if (!wakeSettings.ok) return usageProblemFail(problem(wakeSettings.message, wakeSettings.fix));
+  if (!wakeSettings.ok) {
+    return usageProblemFail(problem(wakeSettings.message, wakeSettings.fix));
+  }
   // run-log: from here the run is recorded, whatever its end
   recorder.target({ self: { name: self.name, uuid: self.uuid }, peer: { name: peer.name, uuid: peer.peerId }, shell, command, wait });
   // The same resolution and connection as `machine ping` (peerConnect.ts): the address override, the pinned addresses, or the verified record of the relay.
@@ -967,7 +1260,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     });
     for (const warning of catchUp.warnings) io.stderr(`[warn] ${warning}
 `);
-    if (catchUp.installed) ctx.out.detail(`${peer.name} handed over revocations this machine did not have yet: they are installed`);
+    if (catchUp.installed) {
+      ctx.out.detail(`${peer.name} handed over revocations this machine did not have yet: they are installed`);
+    }
     // The request is dated now, after the connection exists: a slow connection must not age it.
     recorder.sending(); // run-log
     // One line per minute: the tick is every 30 s but the text changes once a minute (a repeated line is not printed).
@@ -989,7 +1284,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
             // stderr only: --json keeps stdout one document.
             progress: { everyMs: io.waitProgressMs ?? PROGRESS_INTERVAL_SECONDS * 1000, onTick: (left: number) => {
               const line = nextProgress(left);
-              if (line !== undefined) ctx.out.progress(line);
+              if (line !== undefined) {
+                ctx.out.progress(line);
+              }
             } },
           }
         : {}),
@@ -1012,7 +1309,9 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
     // What the policy signed HERE allows for this machine (local knowledge: the target never sends its list, T-03).
     const listed = answer.reason === 'not-listed' ? refusalListLine(configDir, { uuid: peer.peerId, name: peer.name }, self.uuid, (w) => io.stderr(`[warn] ${w}\n`)) : undefined;
     // A not-listed refusal under a shell that was only assumed (nothing known of the target): the likely cause, with the exact fix.
-    if (answer.reason === 'not-listed' && assumedShell !== undefined) io.stderr(`[warn] ${assumedShell}\n`);
+    if (answer.reason === 'not-listed' && assumedShell !== undefined) {
+      io.stderr(`[warn] ${assumedShell}\n`);
+    }
     const notHeldText = notHeld ? notHeldWarning(peer.name, wait) : undefined;
     const heldNote = notHeldText !== undefined ? [`[warn] ${notHeldText}`] : [];
     // A target older than the ask refuses the 10-key body as malformed (fail closed): say what to do, not just that it is malformed.
@@ -1048,13 +1347,25 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   if (args.json) {
     reporter.result(answer, peer.name);
   } else {
-    if (answer.stdout) io.stdout(answer.stdout);
-    if (answer.stderr) io.stderr(answer.stderr);
+    if (answer.stdout) {
+      io.stdout(answer.stdout);
+    }
+    if (answer.stderr) {
+      io.stderr(answer.stderr);
+    }
   }
-  if (answer.timedOut) io.stderr(`[warn] ${runStoppedByLimitText(peer.name)}\n`);
-  if (answer.truncated) io.stderr('[warn] the output was cut: it exceeded the output limit of the peer\n');
+  if (answer.timedOut) {
+    io.stderr(`[warn] ${runStoppedByLimitText(peer.name)}\n`);
+  }
+  if (answer.truncated) {
+    io.stderr('[warn] the output was cut: it exceeded the output limit of the peer\n');
+  }
   // A peer older than decision 70 never sends it. The value comes from the peer: only a plain code page name is shown.
-  if (typeof answer.decodedFrom === 'string' && /^cp\d{3,5}$/.test(answer.decodedFrom)) ctx.out.progress(`output decoded from the target's code page ${answer.decodedFrom}`);
-  if (answer.outputNotUtf8) io.stderr('[warn] the output is not valid UTF-8 (probably an OEM code page): accented characters may be wrong\n');
+  if (typeof answer.decodedFrom === 'string' && /^cp\d{3,5}$/.test(answer.decodedFrom)) {
+    ctx.out.progress(`output decoded from the target's code page ${answer.decodedFrom}`);
+  }
+  if (answer.outputNotUtf8) {
+    io.stderr('[warn] the output is not valid UTF-8 (probably an OEM code page): accented characters may be wrong\n');
+  }
   return remoteExitCode(answer.exitCode);
 }

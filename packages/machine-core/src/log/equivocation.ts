@@ -26,7 +26,9 @@ export class EquivocationDetector {
       this.seen.set(key, signed);
       return { kind: 'ok' };
     }
-    if (first.body.valueHash === b.valueHash) return { kind: 'ok' };
+    if (first.body.valueHash === b.valueHash) {
+      return { kind: 'ok' };
+    }
     return {
       kind: 'equivocation',
       voter: b.by,

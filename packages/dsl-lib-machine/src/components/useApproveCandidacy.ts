@@ -30,7 +30,9 @@ export function useApproveCandidacy({ row, api, onProgress, onRunning }: Approve
   const viaExtension = route.enabled;
   const extensionReady = viaExtension && extensionUsableIn(route);
   useEffect(() => {
-    if (viaExtension && route.detection === null && !route.checking) void signerRoute.check();
+    if (viaExtension && route.detection === null && !route.checking) {
+      void signerRoute.check();
+    }
   }, [viaExtension, route.detection, route.checking]);
   const [error, setError] = useState<string | null>(null);
   // An empty field: said by the form itself, before anything is read or signed.

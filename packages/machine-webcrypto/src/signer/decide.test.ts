@@ -47,8 +47,12 @@ describe('decide: the rule data', () => {
     for (const domain of SIGNER_DOMAINS) {
       const rule = DOMAIN_RULES[domain].widening;
       const s = summarize(domain, sample[domain], { now: NOW });
-      if (rule === 'always') expect(s.widens, domain).toBe(true);
-      if (rule === 'never') expect(s.widens, domain).toBe(false);
+      if (rule === 'always') {
+        expect(s.widens, domain).toBe(true);
+      }
+      if (rule === 'never') {
+        expect(s.widens, domain).toBe(false);
+      }
     }
   });
 

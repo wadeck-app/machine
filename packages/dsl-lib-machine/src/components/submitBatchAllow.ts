@@ -66,7 +66,9 @@ export function submitBatchAllow({ api, entries, flags, passphrase, items, sets,
           }
         }
       }
-      if (setOutcomes.length > 0) onSetsDone?.(setOutcomes);
+      if (setOutcomes.length > 0) {
+        onSetsDone?.(setOutcomes);
+      }
     },
     (e: unknown) => {
       passphrase = '';

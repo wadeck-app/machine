@@ -31,8 +31,11 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  if (previousConfigDir === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previousConfigDir;
+  if (previousConfigDir === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previousConfigDir;
+  }
   await Promise.all(servers.map((s) => new Promise<void>((resolve) => { s.closeAllConnections(); s.close(() => resolve()); })));
   removeTempDir(root);
 });
@@ -41,7 +44,9 @@ async function health(): Promise<{ status: number; body: Health }> {
   const map = new Map<string, Handler>();
   register({ registerRoute: (m: string, p: string, h: Handler) => { map.set(`${m} ${p}`, h); } } as never);
   const handler = map.get('GET /health');
-  if (handler === undefined) throw new Error('route not registered: GET /health');
+  if (handler === undefined) {
+    throw new Error('route not registered: GET /health');
+  }
   let status = 200;
   let sent: unknown;
   const reply: Reply = { code(s) { status = s; return reply; }, send(b) { sent = b; return b; } };
@@ -51,21 +56,27 @@ async function health(): Promise<{ status: number; body: Health }> {
 
 const check = (h: Health, name: string): Check => {
   const found = h.checks.find((c) => c.name === name);
-  if (found === undefined) throw new Error(`no check "${name}" in ${JSON.stringify(h)}`);
+  if (found === undefined) {
+    throw new Error(`no check "${name}" in ${JSON.stringify(h)}`);
+  }
   return found;
 };
 
 async function listen(handler: (url: string, auth: string | undefined) => { status: number; body: unknown } | 'hang'): Promise<number> {
   const server = createServer((req, res) => {
     const out = handler(req.url ?? '', req.headers.authorization);
-    if (out === 'hang') return;
+    if (out === 'hang') {
+      return;
+    }
     res.writeHead(out.status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(out.body));
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return address.port;
 }
 
@@ -83,8 +94,11 @@ function listing(dir: string): string[] {
   const walk = (d: string): void => {
     for (const entry of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, entry.name);
-      if (entry.isDirectory()) walk(p);
-      else out.push(`${p}|${statSync(p).size}|${statSync(p).mtimeMs}`);
+      if (entry.isDirectory()) {
+        walk(p);
+      } else {
+        out.push(`${p}|${statSync(p).size}|${statSync(p).mtimeMs}`);
+      }
     }
   };
   walk(dir);

@@ -13,7 +13,9 @@ export function findOnPath(name: string, env: Record<string, string | undefined>
   for (const folder of folders) {
     for (const ext of extensions) {
       const candidate = join(folder, `${name}${ext}`);
-      if (!existsSync(candidate)) continue;
+      if (!existsSync(candidate)) {
+        continue;
+      }
       if (platform !== 'win32') {
         try {
           accessSync(candidate, constants.X_OK);

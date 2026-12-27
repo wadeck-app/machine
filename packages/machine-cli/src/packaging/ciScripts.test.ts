@@ -13,12 +13,18 @@ const posix = (p: string): string => p.replace(/\\/g, '/');
 
 /** On a Windows machine `bash` can be the WSL launcher found before Git's bash: the scripts need Git's (cygpath, MSYS paths). */
 function bashCommand(): string {
-  if (process.platform !== 'win32') return 'bash';
+  if (process.platform !== 'win32') {
+    return 'bash';
+  }
   for (const root of [process.env['ProgramFiles'], process.env['ProgramW6432'], process.env['ProgramFiles(x86)']]) {
-    if (root === undefined || root === '') continue;
+    if (root === undefined || root === '') {
+      continue;
+    }
     for (const rel of [['Git', 'bin', 'bash.exe'], ['Git', 'usr', 'bin', 'bash.exe']]) {
       const candidate = join(root, ...rel);
-      if (existsSync(candidate)) return candidate;
+      if (existsSync(candidate)) {
+        return candidate;
+      }
     }
   }
   return 'bash';

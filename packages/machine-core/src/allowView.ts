@@ -31,11 +31,17 @@ export function authorizeInShells(
   let first: Exclude<Decision, { allowed: true }> | undefined;
   for (const shell of shells) {
     const d = authorize(body, peerUuid, { shell, command }, now, usage, mode, selfName, platform);
-    if (d.allowed) return { allowed: true, decision: d, shell };
+    if (d.allowed) {
+      return { allowed: true, decision: d, shell };
+    }
     first ??= d;
-    if (d.reason === 'deny-listed' || d.reason === 'unknown-alias' || d.reason === 'invalid-alias' || d.reason === 'invalid-request') return { allowed: false, refusal: d };
+    if (d.reason === 'deny-listed' || d.reason === 'unknown-alias' || d.reason === 'invalid-alias' || d.reason === 'invalid-request') {
+      return { allowed: false, refusal: d };
+    }
   }
-  if (first === undefined) throw new Error(`no shell to try (shells: ${SHELLS.join(', ')} are the known ones)`);
+  if (first === undefined) {
+    throw new Error(`no shell to try (shells: ${SHELLS.join(', ')} are the known ones)`);
+  }
   return { allowed: false, refusal: first };
 }
 
@@ -62,7 +68,9 @@ export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: 
     const own = [...new Set(view.defaults.map((e) => e.shell))];
     const tried = [...own, ...shells.filter((s) => !own.includes(s))];
     const judged = authorizeInShells(view, self, command, tried, now, () => 0, 'admin', m.name, 'posix');
-    if (judged.allowed) continue;
+    if (judged.allowed) {
+      continue;
+    }
     const r = judged.refusal;
     const allowable = r.reason === 'not-listed' || r.reason === 'expired' || r.reason === 'exhausted';
     out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix: `machine admin allow ${m.name} --shell ${tried[0] as string} -- ${command}` } : {}) });

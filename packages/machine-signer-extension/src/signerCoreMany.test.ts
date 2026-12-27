@@ -22,7 +22,9 @@ async function setup(options: { unlocked?: boolean } = {}) {
   const attention: string[] = [];
   let n = 0;
   const core = createSignerCore({ clock, storage, unlockKey: kit.unlockKey, requestAttention: r => attention.push(r), extVersion: '0.1.0', newId: () => `req-${++n}` });
-  if (options.unlocked === true) await core.unlock(PASSPHRASE);
+  if (options.unlocked === true) {
+    await core.unlock(PASSPHRASE);
+  }
   const recipient = newPair().publicKey;
   const policyOf = (version: number, base: number, commands: string[]) => {
     const { deny: _deny, ...rest } = policyBody();
@@ -38,7 +40,9 @@ async function setup(options: { unlocked?: boolean } = {}) {
   async function view(): Promise<PopupView> {
     for (let i = 0; i < 200; i++) {
       const v = await core.view();
-      if (v.pending !== null) return v;
+      if (v.pending !== null) {
+        return v;
+      }
       await settle();
     }
     return core.view();

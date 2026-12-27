@@ -92,10 +92,14 @@ function readPortInfo(d: DaemonStartDeps): PortInfo | undefined {
   } catch {
     return undefined;
   }
-  if (text === undefined) return undefined;
+  if (text === undefined) {
+    return undefined;
+  }
   try {
     const o = JSON.parse(text) as { pid?: unknown; port?: unknown } | null;
-    if (o !== null && typeof o === 'object' && Number.isInteger(o.pid) && Number.isInteger(o.port)) return { pid: o.pid as number, port: o.port as number };
+    if (o !== null && typeof o === 'object' && Number.isInteger(o.pid) && Number.isInteger(o.port)) {
+      return { pid: o.pid as number, port: o.port as number };
+    }
   } catch {
     // A corrupt file names no daemon: the new daemon replaces it.
   }
@@ -120,10 +124,16 @@ async function waitUntilUp(d: DaemonStartDeps, before: Before, watch: { failed: 
   for (;;) {
     await d.sleep(d.pollMs);
     const failure = watch.failed();
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+      throw failure;
+    }
     const info = readPortInfo(d);
-    if (info !== undefined && d.isAlive(info.pid) && (before.stale === undefined || info.pid !== before.stale.pid || !before.staleAlive) && (await d.answers(info.port))) return info;
-    if (d.now() >= deadline) throw timeoutError();
+    if (info !== undefined && d.isAlive(info.pid) && (before.stale === undefined || info.pid !== before.stale.pid || !before.staleAlive) && (await d.answers(info.port))) {
+      return info;
+    }
+    if (d.now() >= deadline) {
+      throw timeoutError();
+    }
   }
 }
 
@@ -133,7 +143,9 @@ const seconds = (ms: number): string => `${ms / 1000} s`;
 function orchText(r: { code: number; stdout: string; stderr: string }): string {
   try {
     const json = JSON.parse(r.stdout) as { reason?: unknown } | null;
-    if (json !== null && typeof json === 'object' && typeof json.reason === 'string' && json.reason !== '') return json.reason;
+    if (json !== null && typeof json === 'object' && typeof json.reason === 'string' && json.reason !== '') {
+      return json.reason;
+    }
   } catch {
     // Not JSON: its own output.
   }

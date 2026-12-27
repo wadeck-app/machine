@@ -52,15 +52,21 @@ function expectFramed(text: string, tight = true): void {
   const lines = text.split('\n');
   let seen = 0;
   lines.forEach((line, i) => {
-    if (!/^ {2}Step \d+\/\d+ {3}/.test(line)) return;
+    if (!/^ {2}Step \d+\/\d+ {3}/.test(line)) {
+      return;
+    }
     seen += 1;
-    if (i > 0) expect(lines[i - 1], `blank above "${line}"`).toBe('');
+    if (i > 0) {
+      expect(lines[i - 1], `blank above "${line}"`).toBe('');
+    }
     expect(line).not.toMatch(/=/);
   });
   expect(seen).toBeGreaterThan(0);
   expect(text).not.toMatch(/={10}/);
   // Never two blank lines in a row (the helper adds only the blank line that is missing).
-  if (tight) expect(text).not.toMatch(/\n\n\n/);
+  if (tight) {
+    expect(text).not.toMatch(/\n\n\n/);
+  }
   // Plain ASCII only, in the whole output.
   expect(text).toMatch(/^[\x09\x0a\x0d\x20-\x7e]*$/);
 }

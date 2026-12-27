@@ -85,8 +85,11 @@ export function createUpdateScheduler(deps: {
         deps.manager.scheduleBackgroundUpdate(deps.bundlePath, UPDATER_BUNDLE_NAME, deps.version);
       } finally {
         for (const [name, value] of previous) {
-          if (value === undefined) delete process.env[name];
-          else process.env[name] = value;
+          if (value === undefined) {
+            delete process.env[name];
+          } else {
+            process.env[name] = value;
+          }
         }
       }
       return 'scheduled';

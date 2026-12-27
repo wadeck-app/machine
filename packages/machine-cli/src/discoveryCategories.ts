@@ -15,11 +15,15 @@ const realRun: RunCommand = (file, args) =>
   });
 
 export function createCategoryReader(o: { platform: NodeJS.Platform; run?: RunCommand; now: () => number }): () => Promise<CategoryRead> {
-  if (o.platform !== 'win32') return async () => ({ kind: 'undetectable' });
+  if (o.platform !== 'win32') {
+    return async () => ({ kind: 'undetectable' });
+  }
   const run = o.run ?? realRun;
   let cached: { at: number; value: CategoryRead } | undefined;
   return async () => {
-    if (cached !== undefined && o.now() - cached.at < CACHE_MS) return cached.value;
+    if (cached !== undefined && o.now() - cached.at < CACHE_MS) {
+      return cached.value;
+    }
     let value: CategoryRead;
     try {
       value = { kind: 'known', byAlias: parseConnectionProfiles(await run('powershell', ['-NoProfile', '-NonInteractive', '-Command', COMMAND])) };

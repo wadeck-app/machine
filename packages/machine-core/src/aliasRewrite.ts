@@ -32,13 +32,17 @@ export interface AliasRewriteResult {
 
 export function rewriteAliases(current: PolicyBody | undefined, ctx: EditContext, change: AliasRewrite): AliasRewriteResult {
   const both = change.drop.filter((n) => change.replace.some((r) => r.name === n));
-  if (both.length > 0) throw new Error(`${both.map((n) => `<@${n}>`).join(', ')} is both replaced and dropped: choose one (--replace-alias or --drop-alias). Nothing was signed`);
+  if (both.length > 0) {
+    throw new Error(`${both.map((n) => `<@${n}>`).join(', ')} is both replaced and dropped: choose one (--replace-alias or --drop-alias). Nothing was signed`);
+  }
   let working = current;
   const dropped: DroppedAlias[] = [];
   for (const name of change.drop) {
     const table = working?.aliases ?? [];
     const existing = table.find((a) => a.name === name);
-    if (working === undefined || existing === undefined) continue;
+    if (working === undefined || existing === undefined) {
+      continue;
+    }
     const uses = commandAliasUses(working, name, table);
     const blocks = uses.filter((u) => u.list === 'deny');
     if (blocks.length > 0) {
@@ -52,18 +56,26 @@ export function rewriteAliases(current: PolicyBody | undefined, ctx: EditContext
       emptiedPeerLists = removed.emptiedPeerLists;
     }
     const edit = nextCommandAliasBody(working, ctx, { kind: 'remove', name });
-    if (!edit.changed) throw new Error(`<@${name}> could not be dropped (${edit.reason}). Nothing was signed`);
+    if (!edit.changed) {
+      throw new Error(`<@${name}> could not be dropped (${edit.reason}). Nothing was signed`);
+    }
     working = edit.body;
     dropped.push({ name, text: existing.text, uses, emptiedPeerLists });
   }
   const replaced: AliasRewriteResult['replaced'] = [];
   for (const r of change.replace) {
-    if (working?.aliases?.some((a) => a.name === r.name) !== true) continue;
+    if (working?.aliases?.some((a) => a.name === r.name) !== true) {
+      continue;
+    }
     const edit = nextCommandAliasBody(working, ctx, { kind: 'set', name: r.name, text: r.text });
-    if (!edit.changed) continue;
+    if (!edit.changed) {
+      continue;
+    }
     working = edit.body;
     replaced.push(edit);
   }
-  if (current === undefined || working === current) return { body: current, replaced, dropped };
+  if (current === undefined || working === current) {
+    return { body: current, replaced, dropped };
+  }
   return { body: { ...(working as PolicyBody), version: current.version, baseVersion: current.baseVersion }, replaced, dropped };
 }

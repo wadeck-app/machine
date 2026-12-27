@@ -31,16 +31,22 @@ export class DagReplica extends BaseReplica implements ReplicaStrategy {
     const stack = ids.filter((id) => this.nodes.has(id));
     while (stack.length > 0) {
       const id = stack.pop()!;
-      if (seen.has(id)) continue;
+      if (seen.has(id)) {
+        continue;
+      }
       seen.add(id);
-      for (const p of this.nodes.get(id)!.parents) if (this.nodes.has(p) && !seen.has(p)) stack.push(p);
+      for (const p of this.nodes.get(id)!.parents) if (this.nodes.has(p) && !seen.has(p)) {
+        stack.push(p);
+      }
     }
     return seen;
   }
 
   /** Neither is an ancestor of the other: they were signed without knowing each other (two partitions, or a stale machine). */
   concurrent(a: string, b: string): boolean {
-    if (a === b || !this.nodes.has(a) || !this.nodes.has(b)) return false;
+    if (a === b || !this.nodes.has(a) || !this.nodes.has(b)) {
+      return false;
+    }
     return !this.closure([a]).has(b) && !this.closure([b]).has(a);
   }
 
@@ -49,7 +55,9 @@ export class DagReplica extends BaseReplica implements ReplicaStrategy {
   }
 
   private parentsOf(doc: SimDoc): string[] {
-    if (doc.parents === undefined) throw new Error(`dag strategy: document ${doc.id} has no parents: this strategy needs the signed-format change (parents in the body)`);
+    if (doc.parents === undefined) {
+      throw new Error(`dag strategy: document ${doc.id} has no parents: this strategy needs the signed-format change (parents in the body)`);
+    }
     return doc.parents;
   }
 
@@ -58,7 +66,9 @@ export class DagReplica extends BaseReplica implements ReplicaStrategy {
   }
 
   protected noteAck(ack: Ack): void {
-    if (ack.parents === undefined) throw new Error(`dag strategy: ack of ${ack.id} has no parents: this strategy needs them in the ack frame`);
+    if (ack.parents === undefined) {
+      throw new Error(`dag strategy: ack of ${ack.id} has no parents: this strategy needs them in the ack frame`);
+    }
     const id = ackNodeId(ack);
     this.nodes.set(id, { id, kind: 'ack', parents: ack.parents, exp: ack.exp });
     this.ackNodes.set(id, ack);
@@ -95,18 +105,26 @@ export class DagReplica extends BaseReplica implements ReplicaStrategy {
 
   diff(theirs: Summary): Outgoing {
     const p = theirs.payload as { heads: string[] } | undefined;
-    if (p === undefined) return { docs: [], acks: [] };
+    if (p === undefined) {
+      return { docs: [], acks: [] };
+    }
     const known = this.closure(p.heads);
     const docs: SimDoc[] = [];
     const acks: Ack[] = [];
     for (const n of this.nodes.values()) {
-      if (known.has(n.id)) continue;
+      if (known.has(n.id)) {
+        continue;
+      }
       if (n.kind === 'ack') {
         const a = this.ackNodes.get(n.id);
-        if (a !== undefined) acks.push(a);
+        if (a !== undefined) {
+          acks.push(a);
+        }
       } else {
         const d = this.store.get(n.id);
-        if (d !== undefined) docs.push(d);
+        if (d !== undefined) {
+          docs.push(d);
+        }
       }
     }
     docs.sort((a, b) => a.issuedAt - b.issuedAt || (a.id < b.id ? -1 : 1));
@@ -116,7 +134,9 @@ export class DagReplica extends BaseReplica implements ReplicaStrategy {
 
   knowledgeBytes(): number {
     let n = this.acksBytes();
-    for (const node of this.nodes.values()) if (node.kind === 'doc') n += jsonBytes([node.id, node.parents, node.exp]);
+    for (const node of this.nodes.values()) if (node.kind === 'doc') {
+      n += jsonBytes([node.id, node.parents, node.exp]);
+    }
     return n;
   }
 

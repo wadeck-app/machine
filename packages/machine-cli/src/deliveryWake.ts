@@ -29,7 +29,9 @@ export function deliveryWakeFor(ctx: CommandContext): DeliveryWake {
     try {
       connection = readConnections(ctx.configDir).peers[peer.peerId];
     } catch (e) {
-      if (e instanceof ConnectionsError) return () => Promise.reject(e);
+      if (e instanceof ConnectionsError) {
+        return () => Promise.reject(e);
+      }
       throw e;
     }
     const settings = wakeSettingsFor(ctx, peer, connection);
@@ -41,7 +43,9 @@ export function deliveryWakeFor(ctx: CommandContext): DeliveryWake {
         return Promise.reject(new Error(`${settings.message} Fix: ${settings.fix}`));
       };
     }
-    if (settings.settings === undefined) return undefined;
+    if (settings.settings === undefined) {
+      return undefined;
+    }
     const wake = settings.settings;
     return async () => {
       const env = makeWakeEnv(ctx, { self: readMachine(ctx.configDir), peer }, { requestedBy: 'deliver', sinks, pinned: pinnedOf(connection) });
@@ -50,7 +54,9 @@ export function deliveryWakeFor(ctx: CommandContext): DeliveryWake {
         return (await connectWithWake(env, target, wake)).connected.session;
       } catch (e) {
         // The cause goes to the relay-inbox fallback (command log); the person sees why the wake did not work, once per target.
-        if (e instanceof WakeError) sinks.warn(e.message);
+        if (e instanceof WakeError) {
+          sinks.warn(e.message);
+        }
         throw e;
       }
     };

@@ -79,8 +79,12 @@ export async function buildRename(input: BuildRenameInput): Promise<BuiltRename>
   }
   await assertSignedByAdmin(current, input.adminPublicKey);
   for (const other of input.others) {
-    if (other.body.uuid === current.body.uuid) throw new Error(`the peers to inform include the renamed machine "${other.body.name}" itself: reload the page and rename again. Nothing was signed`);
-    if (other.body.uuid === input.adminUuid) throw new Error(`the peers to inform include the admin machine "${other.body.name}": it installs the registration itself. Reload the page and rename again. Nothing was signed`);
+    if (other.body.uuid === current.body.uuid) {
+      throw new Error(`the peers to inform include the renamed machine "${other.body.name}" itself: reload the page and rename again. Nothing was signed`);
+    }
+    if (other.body.uuid === input.adminUuid) {
+      throw new Error(`the peers to inform include the admin machine "${other.body.name}": it installs the registration itself. Reload the page and rename again. Nothing was signed`);
+    }
     await assertSignedByAdmin(other, input.adminPublicKey);
   }
   const normalized = normalizeMachineName(input.newName);
@@ -146,7 +150,9 @@ export interface BuildRenameSelfInput {
  */
 export async function buildRenameSelf(input: BuildRenameSelfInput): Promise<BuiltRename> {
   for (const other of input.others) {
-    if (other.body.uuid === input.self.uuid) throw new Error(`the peers to inform include the admin machine "${other.body.name}" itself: it applies its own registration. Reload the page and rename again. Nothing was signed`);
+    if (other.body.uuid === input.self.uuid) {
+      throw new Error(`the peers to inform include the admin machine "${other.body.name}" itself: it applies its own registration. Reload the page and rename again. Nothing was signed`);
+    }
     await assertSignedByAdmin(other, input.adminPublicKey);
   }
   const normalized = normalizeMachineName(input.newName);

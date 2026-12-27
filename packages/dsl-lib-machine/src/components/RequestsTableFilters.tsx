@@ -18,7 +18,9 @@ function SelectionHandle({ onReady }: { onReady: (clear: () => void) => void }) 
   const selection = useDataTableSelection();
   const clear = selection?.clearSelection;
   useEffect(() => {
-    if (clear !== undefined) onReady(clear);
+    if (clear !== undefined) {
+      onReady(clear);
+    }
   }, [clear, onReady]);
   return null;
 }

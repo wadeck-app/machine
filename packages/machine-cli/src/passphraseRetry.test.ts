@@ -19,7 +19,9 @@ describe('withPassphraseRetry', () => {
     const r = await withPassphraseRetry(
       async () => {
         calls++;
-        if (calls < 3) throw wrong();
+        if (calls < 3) {
+          throw wrong();
+        }
         return 'key';
       },
       (t) => said.push(t),
@@ -64,7 +66,9 @@ describe('withPassphraseRetry', () => {
     await withPassphraseRetry(
       async () => {
         events.push('try');
-        if (++calls < 2) throw wrong();
+        if (++calls < 2) {
+          throw wrong();
+        }
       },
       (t) => events.push(t),
       () => events.push('forget'),
@@ -85,7 +89,9 @@ describe('unlockAdminKeyRetry', () => {
       async (_dir, prompt) => {
         const answer = await prompt('Admin passphrase: ');
         answers.push(answer);
-        if (answer !== 'good') throw wrong();
+        if (answer !== 'good') {
+          throw wrong();
+        }
         return { privateKeyPkcs8: Buffer.alloc(1), publicKey: 'pk' } as never;
       },
     );

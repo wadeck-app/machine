@@ -71,7 +71,9 @@ async function node(n: number, over: { listen?: boolean; carry?: boolean; apply?
         apply: (d) => {
           const doc = d as SignedDocument;
           const r = me.apply(doc);
-          if (r.status === 'installed' || r.status === 'already-installed') me.applied.push(doc);
+          if (r.status === 'installed' || r.status === 'already-installed') {
+            me.applied.push(doc);
+          }
           return r;
         },
       },
@@ -126,7 +128,9 @@ function clientOf(me: Node, over: Partial<CarrySyncDeps> = {}): CarrySyncDeps & 
     settings: () => ({ hold: me.hold, exclude: [], excludeAll: false }),
     applyOwn: (d: SignedDocument) => {
       const r = me.apply(d);
-      if (r.status === 'installed' || r.status === 'already-installed') me.applied.push(d);
+      if (r.status === 'installed' || r.status === 'already-installed') {
+        me.applied.push(d);
+      }
       return r;
     },
     now: () => NOW,
@@ -238,7 +242,9 @@ describe('round client (WP-9)', () => {
     const b = await node(1, {
       apply: (doc) => {
         const version = Number((doc.body as unknown as { id: string }).id === documentId('e2e:8') ? 7 : 6);
-        if (version === 7 && !seen.includes(6)) return { status: 'waiting', reason: 'waiting-predecessor', kind: doc.body.kind, id: doc.body.id, message: 'v6 first', version: 7, baseVersion: 6 };
+        if (version === 7 && !seen.includes(6)) {
+          return { status: 'waiting', reason: 'waiting-predecessor', kind: doc.body.kind, id: doc.body.id, message: 'v6 first', version: 7, baseVersion: 6 };
+        }
         seen.push(version);
         return { status: 'installed', kind: doc.body.kind, id: doc.body.id };
       },

@@ -16,11 +16,17 @@ export function pendingPolicyLine(
   now: number,
   warn: (text: string) => void,
 ): string | undefined {
-  if (refusal.reason !== 'no-policy' && refusal.reason !== 'not-listed') return undefined;
-  if (!existsSync(policyPendingFile(configDir, peer.uuid))) return undefined;
+  if (refusal.reason !== 'no-policy' && refusal.reason !== 'not-listed') {
+    return undefined;
+  }
+  if (!existsSync(policyPendingFile(configDir, peer.uuid))) {
+    return undefined;
+  }
   try {
     const record = readPendingPolicy(configDir, peer.uuid, readAdminPin(configDir).adminPublicKey);
-    if (record === undefined) return undefined;
+    if (record === undefined) {
+      return undefined;
+    }
     const entries = record.body.peers[refusal.selfUuid] ?? record.body.defaults;
     return pendingPolicyNote({
       reason: refusal.reason,

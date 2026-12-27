@@ -32,7 +32,9 @@ export function recordInstalled(configDir: string, signed: SignedPolicy): void {
   // A late acknowledgement of an older document (a retry) never replaces a newer cache.
   let known = -1;
   try {
-    if (existsSync(policyRecordFile(configDir, uuid))) known = (JSON.parse(readFileSync(policyRecordFile(configDir, uuid), 'utf8')) as SignedPolicy).body.version;
+    if (existsSync(policyRecordFile(configDir, uuid))) {
+      known = (JSON.parse(readFileSync(policyRecordFile(configDir, uuid), 'utf8')) as SignedPolicy).body.version;
+    }
   } catch {
     // An unreadable cache is replaced by a verified acknowledgement.
   }
@@ -49,7 +51,9 @@ export function recordInstalled(configDir: string, signed: SignedPolicy): void {
       // A pending file nobody can read cannot be compared: it is left where it is, and the reader of it says so.
       return;
     }
-    if (version <= signed.body.version) unlinkSync(pending);
+    if (version <= signed.body.version) {
+      unlinkSync(pending);
+    }
   }
 }
 
@@ -80,20 +84,28 @@ export const takeRecordNotices = (): string[] => notices.splice(0, notices.lengt
  */
 export function deliveryConfirmed(configDir: string, uuid: string, version: number): { confirmed: boolean; why: string } {
   const file = join(configDir, 'audit.log');
-  if (!existsSync(file)) return { confirmed: false, why: 'this machine has no audit log, so no delivery of it is known' };
+  if (!existsSync(file)) {
+    return { confirmed: false, why: 'this machine has no audit log, so no delivery of it is known' };
+  }
   let words = '';
   try {
     for (const line of auditLinesNewestFirst(file, () => undefined)) {
-      if (!line.includes('"admin-policy-signed"')) continue;
+      if (!line.includes('"admin-policy-signed"')) {
+        continue;
+      }
       let entry: Record<string, unknown>;
       try {
         entry = auditEntryOf(line);
       } catch {
         continue;
       }
-      if (entry['event'] !== 'admin-policy-signed' || entry['target'] !== uuid || entry['version'] !== version) continue;
+      if (entry['event'] !== 'admin-policy-signed' || entry['target'] !== uuid || entry['version'] !== version) {
+        continue;
+      }
       const delivery = entry['delivery'];
-      if (delivery === 'installed' || delivery === 'acknowledged') return { confirmed: true, why: `the audit log says delivery ${delivery}` };
+      if (delivery === 'installed' || delivery === 'acknowledged') {
+        return { confirmed: true, why: `the audit log says delivery ${delivery}` };
+      }
       words = typeof delivery === 'string' ? delivery : 'unknown';
     }
   } catch (e) {
@@ -105,16 +117,22 @@ export function deliveryConfirmed(configDir: string, uuid: string, version: numb
 /** What the newest `admin-policy-signed` audit line of this target and version says of its delivery: the word (`installed`, `acknowledged`, `inbox`, `offline`, `failed`, `handed-over`) and its cause. Undefined: no such line. Throws when the log cannot be read. */
 export function deliveryOf(configDir: string, uuid: string, version: number): { word: string; cause?: string } | undefined {
   const file = join(configDir, 'audit.log');
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   for (const line of auditLinesNewestFirst(file, () => undefined)) {
-    if (!line.includes('"admin-policy-signed"')) continue;
+    if (!line.includes('"admin-policy-signed"')) {
+      continue;
+    }
     let entry: Record<string, unknown>;
     try {
       entry = auditEntryOf(line);
     } catch {
       continue;
     }
-    if (entry['event'] !== 'admin-policy-signed' || entry['target'] !== uuid || entry['version'] !== version) continue;
+    if (entry['event'] !== 'admin-policy-signed' || entry['target'] !== uuid || entry['version'] !== version) {
+      continue;
+    }
     const word = typeof entry['delivery'] === 'string' ? entry['delivery'] : 'unknown';
     return { word, ...(typeof entry['cause'] === 'string' ? { cause: entry['cause'] } : {}) };
   }
@@ -124,7 +142,9 @@ export function deliveryOf(configDir: string, uuid: string, version: number): { 
 /** The entry of one line of the audit log. A real line is `{ seq, prev, entry, hash }` (appendAudit): the event is inside `entry`. Throws on any other shape (a line without `entry` was not written by the audit log). */
 function auditEntryOf(line: string): Record<string, unknown> {
   const inner = (JSON.parse(line) as { entry?: unknown }).entry;
-  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) throw new Error('not a chained audit line');
+  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) {
+    throw new Error('not a chained audit line');
+  }
   return inner as Record<string, unknown>;
 }
 
@@ -133,7 +153,9 @@ function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): b
   if (existsSync(confirmed)) {
     try {
       const mark = JSON.parse(readFileSync(confirmed, 'utf8')) as { version?: unknown; signature?: unknown };
-      if (mark.version === signed.body.version && mark.signature === signed.signature) return true;
+      if (mark.version === signed.body.version && mark.signature === signed.signature) {
+        return true;
+      }
     } catch {
       // An unreadable mark proves nothing: the audit log decides below.
     }
@@ -147,7 +169,9 @@ function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): b
   const pending = policyPendingFile(configDir, uuid);
   const target = existsSync(pending) ? archivedFile(configDir, uuid, signed.body.version) : pending;
   renameSync(policyRecordFile(configDir, uuid), target);
-  if (existsSync(confirmed)) unlinkSync(confirmed);
+  if (existsSync(confirmed)) {
+    unlinkSync(confirmed);
+  }
   notices.push(`[warn] the policy v${signed.body.version} that this machine recorded for ${uuid} was never confirmed installed there (${why}): it is no longer used as the base of an edit. It was moved, not deleted, to ${target}. This machine now builds on version 0 for that machine, and it tells its real version if it has another one`);
   return false;
 }
@@ -159,7 +183,9 @@ function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): b
  */
 export function readPolicyRecord(configDir: string, uuid: string, adminPublicKey: string): SignedPolicy | undefined {
   const file = policyRecordFile(configDir, uuid);
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   const signed = parseRecord(file, uuid, adminPublicKey, 'policy record');
   return migrateLegacy(configDir, uuid, signed) ? signed : undefined;
 }
@@ -181,7 +207,9 @@ export function pendingNotice(configDir: string, uuid: string, name: string, adm
   } catch (e) {
     return `[warn] ${(e as Error).message}`;
   }
-  if (pending === undefined) return undefined;
+  if (pending === undefined) {
+    return undefined;
+  }
   const base = cache === undefined ? 'version 0 (nothing known)' : `version ${cache.body.version}`;
   return `[warn] a signed policy v${pending.body.version} for ${name} is pending delivery: it is NOT in force (the target never confirmed it). The next edit is built on ${base}, not on it: if the new one installs first, the pending one becomes obsolete. It is never resent by itself; \`machine admin resend --policy ${policyPendingFile(configDir, uuid)}\` sends it`;
 }
@@ -197,14 +225,18 @@ export function noCopyNotice(name: string): string {
  */
 export function dropPendingVersion(configDir: string, uuid: string, version: number): boolean {
   const pending = policyPendingFile(configDir, uuid);
-  if (!existsSync(pending)) return false;
+  if (!existsSync(pending)) {
+    return false;
+  }
   let found: number;
   try {
     found = (JSON.parse(readFileSync(pending, 'utf8')) as SignedPolicy).body.version;
   } catch {
     return false;
   }
-  if (found !== version) return false;
+  if (found !== version) {
+    return false;
+  }
   unlinkSync(pending);
   return true;
 }

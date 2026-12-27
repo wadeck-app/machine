@@ -42,16 +42,26 @@ export function remoteCacheToJson(data: RemoteCacheData): unknown {
 
 /** The content of `remote-requests-cache.json`, read by the same strict parser as an answer of a peer. Throws with the fix. */
 export function parseRemoteCache(raw: unknown): RemoteCacheData {
-  if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['peers'])) throw unusable('unexpected content');
-  if (Object.keys(raw).length !== 2) throw unusable('unknown field next to v and peers');
+  if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['peers'])) {
+    throw unusable('unexpected content');
+  }
+  if (Object.keys(raw).length !== 2) {
+    throw unusable('unknown field next to v and peers');
+  }
   const peers: Record<string, RemoteCacheEntry> = {};
   for (const [peer, item] of Object.entries(raw['peers'])) {
-    if (!isUuid(peer)) throw unusable(`"${peer.slice(0, 40)}" is not the uuid of a machine`);
-    if (!isObject(item) || Object.keys(item).length !== 2 || typeof item['at'] !== 'number' || !Number.isSafeInteger(item['at']) || item['at'] <= 0) throw unusable(`the entry of ${peer} is malformed`);
+    if (!isUuid(peer)) {
+      throw unusable(`"${peer.slice(0, 40)}" is not the uuid of a machine`);
+    }
+    if (!isObject(item) || Object.keys(item).length !== 2 || typeof item['at'] !== 'number' || !Number.isSafeInteger(item['at']) || item['at'] <= 0) {
+      throw unusable(`the entry of ${peer} is malformed`);
+    }
     const answer = item['answer'];
     const id = isObject(answer) && typeof answer['id'] === 'string' ? answer['id'] : '';
     const parsed = parseRequestsListAnswer(answer, id);
-    if (!parsed.ok) throw unusable(`the entry of ${peer}: ${parsed.message}`);
+    if (!parsed.ok) {
+      throw unusable(`the entry of ${peer}: ${parsed.message}`);
+    }
     peers[peer] = { at: item['at'], answer: parsed.answer };
   }
   return { v: 1, peers };

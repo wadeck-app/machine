@@ -34,21 +34,31 @@ type Fail = { ok: false; message: string };
 
 export function parseCarryPut(message: unknown): { ok: true; document: unknown } | Fail {
   const fail = (m: string): Fail => ({ ok: false, message: `carry-put: ${m}` });
-  if (typeof message !== 'object' || message === null || Array.isArray(message)) return fail('the frame must be an object');
+  if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+    return fail('the frame must be an object');
+  }
   const m: Record<string, unknown> = Object.fromEntries(Object.entries(message));
   for (const key of Object.keys(m)) {
-    if (key !== 'type' && key !== 'document') return fail(`unknown field "${key}"`);
+    if (key !== 'type' && key !== 'document') {
+      return fail(`unknown field "${key}"`);
+    }
   }
-  if (m['type'] !== 'carry-put') return fail('type must be "carry-put"');
+  if (m['type'] !== 'carry-put') {
+    return fail('type must be "carry-put"');
+  }
   const document = m['document'];
-  if (typeof document !== 'object' || document === null || Array.isArray(document)) return fail('document must be a signed document ({ body, signature })');
+  if (typeof document !== 'object' || document === null || Array.isArray(document)) {
+    return fail('document must be a signed document ({ body, signature })');
+  }
   let size: number;
   try {
     size = Buffer.byteLength(JSON.stringify(message));
   } catch {
     return fail('the frame cannot be serialized');
   }
-  if (size > CARRY_PUT_FRAME_BYTES) return fail(`the frame is larger than ${CARRY_PUT_FRAME_BYTES} bytes (the document cap of the relay inbox is ${MAX_DOCUMENT_BYTES})`);
+  if (size > CARRY_PUT_FRAME_BYTES) {
+    return fail(`the frame is larger than ${CARRY_PUT_FRAME_BYTES} bytes (the document cap of the relay inbox is ${MAX_DOCUMENT_BYTES})`);
+  }
   return { ok: true, document };
 }
 
@@ -100,7 +110,9 @@ export interface CarryCaps {
 export function checkCarriedDocument(document: unknown, ctx: CarryContext): CarriedCheck {
   const named = (document as { body?: { to?: unknown } } | null)?.body?.to;
   const checked = verifyDocumentEnvelope(document, { adminPublicKey: ctx.adminPublicKey, selfUuid: typeof named === 'string' ? named : '', now: ctx.now });
-  if (!checked.ok) return { ok: false, reason: checked.reason, message: checked.message };
+  if (!checked.ok) {
+    return { ok: false, reason: checked.reason, message: checked.message };
+  }
   const { body } = checked;
   return { ok: true, kind: body.kind, to: body.to, id: body.id, issuedAt: body.issuedAt, expiresAt: body.expiresAt, size: Buffer.byteLength(JSON.stringify(document)) };
 }
@@ -195,7 +207,9 @@ export class CarryStore {
   put(document: unknown, ctx: CarryContext): CarryPutResult {
     const verify: (document: unknown, ctx: CarryContext) => CarryEnvelopeCheck = this.options.verifyEnvelope ?? checkCarriedDocument;
     const checked = verify(document, ctx);
-    if (!checked.ok) return { status: 'refused', reason: checked.reason, message: checked.message };
+    if (!checked.ok) {
+      return { status: 'refused', reason: checked.reason, message: checked.message };
+    }
     const { id, to, kind } = checked;
     if (this.notCarried.has(kind)) {
       return { status: 'refused', reason: 'not-carried', message: `documents of kind "${kind}" are never carried by a peer (carriers.md D-C8): they go from the admin machine to the addressee only` };
@@ -211,7 +225,9 @@ export class CarryStore {
     const fingerprint = canonicalize(signed as unknown as Json);
     const existing = this.held.get(id);
     if (existing) {
-      if (existing.fingerprint === fingerprint) return { status: 'duplicate', id, to, kind };
+      if (existing.fingerprint === fingerprint) {
+        return { status: 'duplicate', id, to, kind };
+      }
       return { status: 'refused', reason: 'id-conflict', message: `document id ${id} is already held with different bytes: one of the two is not what the admin signed, the first copy is kept` };
     }
     if (this.perOrigin !== undefined && checked.origin !== undefined && this.countOfOrigin(checked.origin) >= this.perOrigin) {
@@ -225,11 +241,15 @@ export class CarryStore {
     this.totalBytes += checked.size;
     while (this.countOf(to) > this.perAddressee) {
       const outcome = this.evictOne([...this.held.values()].filter((h) => h.to === to), id);
-      if (outcome !== 'other') return this.quota(id, outcome);
+      if (outcome !== 'other') {
+        return this.quota(id, outcome);
+      }
     }
     while (this.held.size > this.maxDocuments || this.totalBytes > this.maxBytes) {
       const outcome = this.evictOne([...this.held.values()], id, true);
-      if (outcome !== 'other') return this.quota(id, outcome);
+      if (outcome !== 'other') {
+        return this.quota(id, outcome);
+      }
     }
     return { status: 'stored', id, to, kind };
   }
@@ -266,7 +286,9 @@ export class CarryStore {
 
   private remove(id: string): void {
     const h = this.held.get(id);
-    if (!h) return;
+    if (!h) {
+      return;
+    }
     this.held.delete(id);
     this.totalBytes -= h.size;
   }
@@ -276,14 +298,18 @@ export class CarryStore {
     this.evicted.set(id, expiresAt);
     while (this.evicted.size > CARRY_MAX_EVICTED) {
       const oldest = this.evicted.keys().next();
-      if (oldest.done) break;
+      if (oldest.done) {
+        break;
+      }
       this.evicted.delete(oldest.value);
     }
   }
 
   private forgetExpiredEvictions(): void {
     const limit = this.options.now() - DOCUMENT_SKEW_SECONDS;
-    for (const [id, expiresAt] of this.evicted) if (limit > expiresAt) this.evicted.delete(id);
+    for (const [id, expiresAt] of this.evicted) if (limit > expiresAt) {
+      this.evicted.delete(id);
+    }
   }
 
   /** Drops what expired (the same rule as the addressee: expiresAt plus the skew). Nothing else is ever dropped here. */
@@ -297,7 +323,9 @@ export class CarryStore {
       }
     }
     this.forgetExpiredEvictions();
-    for (const [key, ack] of this.acked) if (limit > ack.exp + DOCUMENT_SKEW_SECONDS) this.acked.delete(key);
+    for (const [key, ack] of this.acked) if (limit > ack.exp + DOCUMENT_SKEW_SECONDS) {
+      this.acked.delete(key);
+    }
     return { expired };
   }
 
@@ -308,17 +336,23 @@ export class CarryStore {
    */
   applyAck(ack: unknown, identityKeyOf: (uuid: string) => string | undefined): CarryAckResult {
     const verdict = verifyCarryAck(ack, identityKeyOf);
-    if (verdict.status !== 'verified') return { status: 'ignored', reason: verdict.status, message: verdict.message };
+    if (verdict.status !== 'verified') {
+      return { status: 'ignored', reason: verdict.status, message: verdict.message };
+    }
     const a = verdict.ack;
     const key = ackKey(a.to, a.id);
     if (this.options.now() - DOCUMENT_SKEW_SECONDS > a.exp + DOCUMENT_SKEW_SECONDS) {
       return { status: 'ignored', reason: 'expired', message: `carry-ack for document ${a.id}: the document expired at ${a.exp}, there is nothing left to drop or remember` };
     }
-    if (this.acked.has(key)) return { status: 'ignored', reason: 'duplicate', message: `carry-ack for document ${a.id} is already known` };
+    if (this.acked.has(key)) {
+      return { status: 'ignored', reason: 'duplicate', message: `carry-ack for document ${a.id} is already known` };
+    }
     this.acked.set(key, a);
     while (this.acked.size > CARRY_MAX_ACKS) {
       const oldest = this.acked.keys().next();
-      if (oldest.done) break;
+      if (oldest.done) {
+        break;
+      }
       this.acked.delete(oldest.value);
     }
     const held = this.held.get(a.id);
@@ -370,13 +404,23 @@ export class CarryStore {
    * data is not a snapshot at all (the caller moves the file aside).
    */
   restore(data: unknown, ctx: CarryContext, identityKeyOf: (uuid: string) => string | undefined): CarryRestoreReport {
-    if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new Error('carry store: the saved state must be an object { documents, acks, evicted }');
+    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+      throw new Error('carry store: the saved state must be an object { documents, acks, evicted }');
+    }
     const d = data as Record<string, unknown>;
-    if (!Array.isArray(d['documents'])) throw new Error('carry store: "documents" must be a list');
-    if (!Array.isArray(d['acks'])) throw new Error('carry store: "acks" must be a list');
-    if (!Array.isArray(d['evicted'])) throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+    if (!Array.isArray(d['documents'])) {
+      throw new Error('carry store: "documents" must be a list');
+    }
+    if (!Array.isArray(d['acks'])) {
+      throw new Error('carry store: "acks" must be a list');
+    }
+    if (!Array.isArray(d['evicted'])) {
+      throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+    }
     for (const e of d['evicted']) {
-      if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string' || typeof e[1] !== 'number') throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+      if (!Array.isArray(e) || e.length !== 2 || typeof e[0] !== 'string' || typeof e[1] !== 'number') {
+        throw new Error('carry store: "evicted" must be a list of [id, expiresAt] pairs');
+      }
     }
     const causes = new Map<string, number>();
     const drop = (cause: string): void => {
@@ -389,15 +433,22 @@ export class CarryStore {
         continue;
       }
       const r = this.applyAck(raw, identityKeyOf);
-      if (r.status === 'ignored') drop(`ack ${r.reason}`);
+      if (r.status === 'ignored') {
+        drop(`ack ${r.reason}`);
+      }
     }
     for (const raw of d['documents']) {
       const r = this.put(raw, ctx);
-      if (r.status === 'refused') drop(r.reason);
-      else if (r.status === 'duplicate') drop('duplicate');
+      if (r.status === 'refused') {
+        drop(r.reason);
+      } else if (r.status === 'duplicate') {
+        drop('duplicate');
+      }
     }
     for (const [id, expiresAt] of d['evicted'] as Array<[string, number]>) {
-      if (ctx.now - DOCUMENT_SKEW_SECONDS <= expiresAt && !this.evicted.has(id)) this.rememberEviction(id, expiresAt);
+      if (ctx.now - DOCUMENT_SKEW_SECONDS <= expiresAt && !this.evicted.has(id)) {
+        this.rememberEviction(id, expiresAt);
+      }
     }
     const dropped = [...causes.values()].reduce((a, b) => a + b, 0);
     return { documents: this.held.size, acks: this.acked.size, dropped, causes: [...causes].map(([cause, n]) => `${cause} (${n})`) };
@@ -405,13 +456,17 @@ export class CarryStore {
 
   private countOf(to: string): number {
     let n = 0;
-    for (const h of this.held.values()) if (h.to === to) n += 1;
+    for (const h of this.held.values()) if (h.to === to) {
+      n += 1;
+    }
     return n;
   }
 
   private countOfOrigin(origin: string): number {
     let n = 0;
-    for (const h of this.held.values()) if (h.origin === origin) n += 1;
+    for (const h of this.held.values()) if (h.origin === origin) {
+      n += 1;
+    }
     return n;
   }
 

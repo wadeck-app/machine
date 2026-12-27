@@ -36,15 +36,23 @@ export function createKeyCopyAuditor(deps: { configDir: string; now: () => numbe
   };
   return {
     record(payload) {
-      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, message: 'the audit line of an admin key copy must be an object: it was NOT recorded' };
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+        return { ok: false, message: 'the audit line of an admin key copy must be an object: it was NOT recorded' };
+      }
       const fields = payload as Record<string, unknown>;
       const shape = typeof fields.event === 'string' ? SHAPES[fields.event] : undefined;
-      if (shape === undefined) return { ok: false, message: `unknown audit event ${JSON.stringify(String(fields.event).slice(0, 40))} for an admin key copy: it was NOT recorded` };
+      if (shape === undefined) {
+        return { ok: false, message: `unknown audit event ${JSON.stringify(String(fields.event).slice(0, 40))} for an admin key copy: it was NOT recorded` };
+      }
       for (const key of Object.keys(fields)) {
-        if (key !== 'event' && shape[key] === undefined) return { ok: false, message: `the audit line ${fields.event as string} has no field "${key}": nothing but ids, a key id and a result can be recorded. It was NOT recorded` };
+        if (key !== 'event' && shape[key] === undefined) {
+          return { ok: false, message: `the audit line ${fields.event as string} has no field "${key}": nothing but ids, a key id and a result can be recorded. It was NOT recorded` };
+        }
       }
       for (const [key, valid] of Object.entries(shape)) {
-        if (!valid(fields[key])) return { ok: false, message: `the audit line ${fields.event as string} has a missing or malformed "${key}": it was NOT recorded` };
+        if (!valid(fields[key])) {
+          return { ok: false, message: `the audit line ${fields.event as string} has a missing or malformed "${key}": it was NOT recorded` };
+        }
       }
       try {
         write({ ts: new Date(deps.now() * 1000).toISOString(), ...(fields as Record<string, Json>) });

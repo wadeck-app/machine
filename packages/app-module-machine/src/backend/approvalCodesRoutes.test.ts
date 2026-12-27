@@ -24,8 +24,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(() => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   removeTempDir(configDir);
 });
 
@@ -33,7 +36,9 @@ function route(): { handler: Handler; options: unknown } {
   const map = new Map<string, { handler: Handler; options: unknown }>();
   register({ registerRoute: (method: string, path: string, handler: Handler, options?: unknown) => { map.set(`${method} ${path}`, { handler, options }); } } as never);
   const found = map.get(ROUTE);
-  if (found === undefined) throw new Error(`route not registered: ${ROUTE}`);
+  if (found === undefined) {
+    throw new Error(`route not registered: ${ROUTE}`);
+  }
   return found;
 }
 

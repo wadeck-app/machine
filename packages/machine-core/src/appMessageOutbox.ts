@@ -63,8 +63,11 @@ export function scheduleOutbox(state: OutboxState, now: number): ScheduleResult 
   const send: OutboxEntry[] = [];
   const expired: OutboxEntry[] = [];
   for (const e of Object.values(state.entries).sort((a, b) => a.enqueuedAt - b.enqueuedAt || (a.id < b.id ? -1 : 1))) {
-    if (now > e.notAfter) expired.push(e);
-    else if (e.lastAttemptAt === null || now >= e.lastAttemptAt + retryDelaySeconds(e.attempts)) send.push(e);
+    if (now > e.notAfter) {
+      expired.push(e);
+    } else if (e.lastAttemptAt === null || now >= e.lastAttemptAt + retryDelaySeconds(e.attempts)) {
+      send.push(e);
+    }
   }
   return { send, expired };
 }
@@ -73,7 +76,9 @@ export function markAttempts(state: OutboxState, ids: readonly string[], now: nu
   const entries = { ...state.entries };
   for (const id of ids) {
     const e = entries[id];
-    if (e !== undefined) entries[id] = { ...e, attempts: e.attempts + 1, lastAttemptAt: now };
+    if (e !== undefined) {
+      entries[id] = { ...e, attempts: e.attempts + 1, lastAttemptAt: now };
+    }
   }
   return { v: 1, entries };
 }
@@ -93,11 +98,17 @@ export type AckOutcome = { outcome: 'acked'; state: OutboxState; entry: OutboxEn
 export function applyAck(state: OutboxState, ack: SignedAppMessageAck, resolveKey: (uuid: string) => string | undefined): AckOutcome {
   const id = (ack as { body?: { messageId?: unknown } } | null)?.body?.messageId;
   const entry = typeof id === 'string' ? state.entries[id] : undefined;
-  if (entry === undefined) return { outcome: 'unknown-message', state };
+  if (entry === undefined) {
+    return { outcome: 'unknown-message', state };
+  }
   const key = resolveKey(entry.to);
-  if (key === undefined) return { outcome: 'refused', state, message: `ack for ${entry.id} refused: machine ${entry.to} is not registered here, its signature cannot be checked` };
+  if (key === undefined) {
+    return { outcome: 'refused', state, message: `ack for ${entry.id} refused: machine ${entry.to} is not registered here, its signature cannot be checked` };
+  }
   const checked = verifyAppMessageAck(ack, { addresseePublicKey: key, expectedMessageId: entry.id });
-  if (!checked.ok) return { outcome: 'refused', state, message: checked.message };
+  if (!checked.ok) {
+    return { outcome: 'refused', state, message: checked.message };
+  }
   if (ack.body.by !== entry.to || ack.body.origin !== entry.message.body.origin) {
     return { outcome: 'refused', state, message: `ack for ${entry.id} refused: it names signer ${ack.body.by} and origin ${ack.body.origin}, the message was sent to ${entry.to} by ${entry.message.body.origin}` };
   }
@@ -106,11 +117,15 @@ export function applyAck(state: OutboxState, ack: SignedAppMessageAck, resolveKe
 
 export function assertOutboxState(raw: unknown): OutboxState {
   const o = raw as { v?: unknown; entries?: unknown } | null;
-  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.entries !== 'object' || o.entries === null || Array.isArray(o.entries)) throw new Error('unexpected shape');
+  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.entries !== 'object' || o.entries === null || Array.isArray(o.entries)) {
+    throw new Error('unexpected shape');
+  }
   for (const [id, e] of Object.entries(o.entries)) {
     const x = e as Partial<OutboxEntry> | null;
     const ok = typeof x === 'object' && x !== null && x.id === id && typeof x.to === 'string' && typeof x.topic === 'string' && Number.isSafeInteger(x.notAfter) && Number.isSafeInteger(x.attempts) && typeof x.message === 'object' && x.message !== null && (x.message as SignedAppMessage).body?.id === id;
-    if (!ok) throw new Error(`bad entry for ${id}`);
+    if (!ok) {
+      throw new Error(`bad entry for ${id}`);
+    }
   }
   return o as OutboxState;
 }

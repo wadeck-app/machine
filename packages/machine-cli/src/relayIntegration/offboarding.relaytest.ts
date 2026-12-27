@@ -58,7 +58,9 @@ describe('two machines, then the second leaves', () => {
     const desktop = readMachine(a);
     const laptop = readMachine(b);
     const peer = loadNetwork(b, Math.floor(Date.now() / 1000)).directory.find(desktop.uuid);
-    if (peer === undefined) throw new Error('the laptop does not know the desktop');
+    if (peer === undefined) {
+      throw new Error('the laptop does not know the desktop');
+    }
     const port = desktopPeerPort;
     const session = await connectToPeer({ identity: laptop.identity, host: '127.0.0.1', port, expectedPeerPublicKey: peer.identityPublicKey, pairSecret: peer.pairSecret });
     try {
@@ -128,7 +130,9 @@ describe('two machines, then the second leaves', () => {
     const r = await w.run('laptop', b, ['join', '--resume'], {
       visible: ['y'],
       onWait: async (_n, out) => {
-        if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        if (approved === undefined && /candidacy posted/.test(out)) {
+          approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        }
       },
     });
     // Real behaviour: nothing forbids it. The same token posts a new candidacy, the admin is warned that the machine was revoked here, and approving enrolls it again.
@@ -152,7 +156,9 @@ describe('a candidacy that is rejected, interrupted or cut short', () => {
       onWait: async (_n, _out, err) => {
         // The candidacy id is a fact of the log, mirrored on stderr by --verbose.
         const id = /candidacy (\S+) posted/.exec(err)?.[1];
-        if (rejected === undefined && id !== undefined) rejected = await w.run('desktop', a, ['admin', 'approve', id, '--reject']);
+        if (rejected === undefined && id !== undefined) {
+          rejected = await w.run('desktop', a, ['admin', 'approve', id, '--reject']);
+        }
       },
     });
     expect(rejected?.code, rejected?.err).toBe(0);

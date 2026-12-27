@@ -95,14 +95,18 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
     if (edit.reason === 'in-use') {
       throw new Error(aliasInUseMessage(name, edit.uses, target.name, 'machine admin', nameOf));
     }
-    if (edit.reason === 'not-defined') throw new Error(unchangedAliasMessage(edit, name, quotedName, list).trimEnd());
+    if (edit.reason === 'not-defined') {
+      throw new Error(unchangedAliasMessage(edit, name, quotedName, list).trimEnd());
+    }
     o.say(unchangedAliasMessage(edit, name, quotedName, list));
     return { kind: 'unchanged', reason: edit.reason };
   }
 
   // The safety checks of an Allow, on every typed entry that uses the alias, read after the change: a new text must not slip a program past them (T-143).
   const checks = aliasChecks(edit);
-  if (checks.refusals.length > 0) throw new Error(checks.refusals.join('\n'));
+  if (checks.refusals.length > 0) {
+    throw new Error(checks.refusals.join('\n'));
+  }
 
   // No admin relay token: the policy goes straight to the target when it can be dialled, else it is signed, recorded and named as offline (relay-free.md section 10).
   const access = toSelf ? undefined : adminRelayAccess(configDir, o.client);
@@ -115,16 +119,22 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   size.forEach((line, i) => (i === 0 ? o.detail?.(line) : o.say(`${line}\n`)));
   o.detail?.(`this policy is version ${body.v} (it holds command aliases): ${quotedName} must run a build that knows them, otherwise it refuses the whole document (unknown field "aliases") and keeps its previous list: run \`machine cli update\` there first`);
   for (const n of notes) o.say(`${n}\n`);
-  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
+  if (prepared?.fromNothing !== undefined) {
+    o.say(`${prepared.fromNothing}\n`);
+  }
 
   let answer: string;
   try {
     answer = await o.ask(`${o.mode === 'remove' ? 'Remove' : edit.before === undefined ? 'Define' : 'Change'} <@${name}> on ${quotedName}: sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the policy: run \`machine admin cmd-alias ${o.mode === 'remove' ? 'rm' : 'set'} ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  }
 
   const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
@@ -147,7 +157,9 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
     install: () => installPolicy(configDir, signed, { now: o.now() }),
   });
   o.say(sent.out);
-  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  if (sent.err !== '') {
+    (o.warn ?? o.say)(sent.err);
+  }
   const { delivery, failed } = sent;
   const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;

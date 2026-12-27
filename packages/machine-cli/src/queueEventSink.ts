@@ -67,8 +67,11 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
       o.log(`queue event ${event.name} not delivered (it MAY be recorded: run \`queue history\`): the queue SDK failed unexpectedly: ${message(e)}`);
       return;
     }
-    if (outcome.status === 'dropped') o.log(`queue event ${event.name} not delivered: ${outcome.reason ?? NO_REASON}. The change itself was saved; nothing is replayed automatically`);
-    else if (outcome.status === 'unknown') o.log(`queue event ${event.name} MAY be recorded: ${outcome.reason ?? 'the connection broke or timed out after it was sent'} (check \`queue history\`; it is not sent again)`);
+    if (outcome.status === 'dropped') {
+      o.log(`queue event ${event.name} not delivered: ${outcome.reason ?? NO_REASON}. The change itself was saved; nothing is replayed automatically`);
+    } else if (outcome.status === 'unknown') {
+      o.log(`queue event ${event.name} MAY be recorded: ${outcome.reason ?? 'the connection broke or timed out after it was sent'} (check \`queue history\`; it is not sent again)`);
+    }
   };
 
   const declare = async (): Promise<void> => {
@@ -79,12 +82,18 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
       o.log(`queue event declaration not stored (it MAY be): ${message(e)}`);
       return;
     }
-    if (outcome.status === 'registered') return;
+    if (outcome.status === 'registered') {
+      return;
+    }
     const problems = (outcome.problems ?? []).map((p) => `${p.path}: ${p.message}`).join('; ');
     const detail = problems !== '' ? problems : (outcome.reason ?? NO_REASON);
-    if (outcome.status === 'rejected') o.log(`queue event declaration not stored, the queue refused it (a bug in machine, please report it): ${detail}`);
-    else if (outcome.status === 'unsupported') o.log(`queue event declaration not sent, the queue is too old for the event catalog (update queue-cli): ${detail}`);
-    else o.log(`queue event declaration not stored (${outcome.status}): ${detail}`);
+    if (outcome.status === 'rejected') {
+      o.log(`queue event declaration not stored, the queue refused it (a bug in machine, please report it): ${detail}`);
+    } else if (outcome.status === 'unsupported') {
+      o.log(`queue event declaration not sent, the queue is too old for the event catalog (update queue-cli): ${detail}`);
+    } else {
+      o.log(`queue event declaration not stored (${outcome.status}): ${detail}`);
+    }
   };
 
   return {
@@ -99,7 +108,9 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
     },
     async flush() {
       await Promise.all([...pending]);
-      if (publisher?.flush === undefined) return;
+      if (publisher?.flush === undefined) {
+        return;
+      }
       try {
         await publisher.flush();
       } catch (e) {
@@ -117,7 +128,9 @@ function defaultPublisher(o: QueueEventSinkOptions): (report: (line: string) => 
       ...(o.configDir !== undefined ? { configDir: o.configDir } : {}),
       // A failure of one push or of the declaration is already said by its outcome (deliver, declare): only the others (an option, the environment) are said here.
       onError: (failure) => {
-        if (failure.event === undefined) report(`queue SDK ${failure.kind}: ${failure.message}`);
+        if (failure.event === undefined) {
+          report(`queue SDK ${failure.kind}: ${failure.message}`);
+        }
       },
       onWarning: (warning) => report(`queue SDK: ${warning}`),
     });

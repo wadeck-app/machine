@@ -29,7 +29,9 @@ function fixture(over: { direct?: DirectAttempt | 'absent'; hand?: CarryHandOver
   const carry: CarryFanOut = {
     handOver: async (input) => {
       asked.push(input);
-      if (hand instanceof Error) throw hand;
+      if (hand instanceof Error) {
+        throw hand;
+      }
       return hand === 'absent' ? handed([]) : hand;
     },
   };

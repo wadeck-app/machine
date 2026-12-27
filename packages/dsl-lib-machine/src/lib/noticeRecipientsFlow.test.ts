@@ -81,15 +81,23 @@ function stubApi(answers: { post?: unknown | Error; get?: Record<string, unknown
     async get(path: string) {
       sent.push({ method: 'GET', path });
       const answer = answers.get?.[path] ?? (path === '/admin-key' ? { ok: true, file: keyFile } : undefined);
-      if (answer instanceof Error) throw answer;
-      if (answer === undefined) throw new Error(`no stub for GET ${path}`);
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      if (answer === undefined) {
+        throw new Error(`no stub for GET ${path}`);
+      }
       return answer;
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       const answer = answers.post ?? answerOf();
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       return answer;
     },
   };

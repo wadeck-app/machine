@@ -82,7 +82,9 @@ describe('Ed25519 public key to X25519: same bytes and same refusals as machine-
       const core = messageOf(() => coreToX25519(key));
       const web = messageOf(() => ed25519PublicToX25519(key));
       expect(web, key).toBe(core);
-      if (core !== '') refused++;
+      if (core !== '') {
+        refused++;
+      }
     }
     expect(refused).toBeGreaterThan(14);
     for (const key of smallOrder) expect(messageOf(() => ed25519PublicToX25519(key))).toMatch(/low-order/);

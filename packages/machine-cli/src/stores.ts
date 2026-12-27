@@ -49,7 +49,9 @@ export class FileUsageStore {
   private readonly counts = new Map<string, number>();
 
   constructor(private readonly file: string) {
-    if (!existsSync(file)) return;
+    if (!existsSync(file)) {
+      return;
+    }
     const corrupt = (why: string) => new Error(`${file} is corrupt or invalid (${why}): the call counters cannot be trusted; restore it from a backup or delete it to restart every counter from zero`);
     let raw: { v?: unknown; counts?: unknown };
     try {
@@ -57,10 +59,16 @@ export class FileUsageStore {
     } catch {
       throw corrupt('not valid JSON');
     }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw corrupt('unexpected shape');
-    if (raw.v !== 1 || typeof raw.counts !== 'object' || raw.counts === null || Array.isArray(raw.counts)) throw corrupt('unexpected shape');
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw corrupt('unexpected shape');
+    }
+    if (raw.v !== 1 || typeof raw.counts !== 'object' || raw.counts === null || Array.isArray(raw.counts)) {
+      throw corrupt('unexpected shape');
+    }
     for (const [key, value] of Object.entries(raw.counts)) {
-      if (!Number.isSafeInteger(value) || (value as number) < 0) throw corrupt(`counter ${JSON.stringify(key)} is not a count`);
+      if (!Number.isSafeInteger(value) || (value as number) < 0) {
+        throw corrupt(`counter ${JSON.stringify(key)} is not a count`);
+      }
       this.counts.set(key, value as number);
     }
   }
@@ -152,10 +160,14 @@ const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 function sealedRanges(lines: readonly string[]): { firstSeq: number; lastSeq: number }[] {
   const out: { firstSeq: number; lastSeq: number }[] = [];
   for (const line of lines) {
-    if (!line.includes('"audit-pruned"')) continue;
+    if (!line.includes('"audit-pruned"')) {
+      continue;
+    }
     try {
       const e = (JSON.parse(line) as { entry?: { event?: unknown; firstSeq?: unknown; lastSeq?: unknown } }).entry;
-      if (e?.event === 'audit-pruned' && typeof e.firstSeq === 'number' && typeof e.lastSeq === 'number') out.push({ firstSeq: e.firstSeq, lastSeq: e.lastSeq });
+      if (e?.event === 'audit-pruned' && typeof e.firstSeq === 'number' && typeof e.lastSeq === 'number') {
+        out.push({ firstSeq: e.firstSeq, lastSeq: e.lastSeq });
+      }
     } catch {
       // A damaged line is the business of the verification, not of the sweep.
     }
@@ -169,7 +181,9 @@ function newestEntryMsOf(lines: readonly string[]): number {
     try {
       const ts = (JSON.parse(lines[i] as string) as { entry?: { ts?: unknown } }).entry?.ts;
       const ms = typeof ts === 'string' ? Date.parse(ts) : Number.NaN;
-      if (Number.isFinite(ms)) return ms;
+      if (Number.isFinite(ms)) {
+        return ms;
+      }
     } catch {
       // keep looking further back
     }
@@ -211,7 +225,9 @@ export class FileAuditLog {
     this.rotationHook = options.rotationStepHook ?? (() => undefined);
     const now = options.now ?? (() => new Date());
     this.clock = now;
-    if (options.retention !== undefined) this.retention = options.retention;
+    if (options.retention !== undefined) {
+      this.retention = options.retention;
+    }
     cleanLeftovers(this.layout);
     this.migrateIfNeeded(options, now);
     this.openChain();
@@ -223,12 +239,20 @@ export class FileAuditLog {
   /** ROT-13: a single log above the segment limit and no archive yet is cut into segments, byte for byte, before anything else reads it. */
   private migrateIfNeeded(options: AuditLogOptions, now: () => Date): void {
     const layout = this.layout;
-    if (!existsSync(this.file)) return;
-    if (listArchives(layout).archives.length > 0) return;
+    if (!existsSync(this.file)) {
+      return;
+    }
+    if (listArchives(layout).archives.length > 0) {
+      return;
+    }
     // A record without an archive is a migration that stopped before it renamed anything: the original is whole, the plan is redone.
     const stale = readMigrationRecord(layout);
-    if (stale !== undefined && !stale.completed) rmSync(migrationFile(layout), { force: true });
-    if (statSync(this.file).size <= this.segmentMaxBytes) return;
+    if (stale !== undefined && !stale.completed) {
+      rmSync(migrationFile(layout), { force: true });
+    }
+    if (statSync(this.file).size <= this.segmentMaxBytes) {
+      return;
+    }
     const planned = planMigrationOfFile(layout, { segmentMaxBytes: this.segmentMaxBytes, keepTailLines: this.keepTailLines });
     if (!planned.ok) {
       // Fewer lines than the tail kept in the active file: nothing to cut, the log is opened (and verified) as it is.
@@ -261,13 +285,17 @@ export class FileAuditLog {
     const broken = (message: string): Error => new Error(`${file} is broken: ${message}. The log was edited or damaged; keep a copy for the investigation, then move it away to start a new log`);
 
     if (lines.length === 0) {
-      if (newest !== undefined) headFromNewest();
+      if (newest !== undefined) {
+        headFromNewest();
+      }
       return;
     }
     let first: { seq: number; prev: string } | undefined;
     try {
       const p = JSON.parse(lines[0] as string) as unknown;
-      if (isRecord(p) && typeof p.seq === 'number' && Number.isInteger(p.seq) && p.seq >= 0 && typeof p.prev === 'string') first = { seq: p.seq, prev: p.prev };
+      if (isRecord(p) && typeof p.seq === 'number' && Number.isInteger(p.seq) && p.seq >= 0 && typeof p.prev === 'string') {
+        first = { seq: p.seq, prev: p.prev };
+      }
     } catch {
       first = undefined;
     }
@@ -278,7 +306,9 @@ export class FileAuditLog {
       }
       // A log that never rotated: the whole-chain check of before, with its messages.
       const result = verifyAuditChain(lines);
-      if (!result.ok) throw broken(result.message);
+      if (!result.ok) {
+        throw broken(result.message);
+      }
       this.prev = result.lastHash;
       this.seq = result.entries;
       return;
@@ -305,9 +335,13 @@ export class FileAuditLog {
       first = { seq: newest.lastSeq + 1, prev: last.hash };
     }
     const junction = verifyJunction({ name: newest.name, lastSeq: newest.lastSeq, lastHash: last.hash }, { name: basename(file), firstSeq: first.seq, firstPrev: first.prev });
-    if (junction !== null) throw broken(junction.message);
+    if (junction !== null) {
+      throw broken(junction.message);
+    }
     const result = verifySegment(lines, { startSeq: first.seq, startPrev: first.prev });
-    if (!result.ok) throw broken(result.message);
+    if (!result.ok) {
+      throw broken(result.message);
+    }
     this.prev = result.lastHash;
     this.seq = result.lastSeq + 1;
     this.checkArchives(archives);
@@ -325,17 +359,25 @@ export class FileAuditLog {
         continue;
       }
       const problem = verifyJunction({ name: a.name, lastSeq: end.seq, lastHash: end.hash, firstSeq: a.firstSeq }, { name: b.name, firstSeq: start.seq, firstPrev: start.prev });
-      if (problem !== null) this.warnings.push(`audit: ${problem.message}`);
+      if (problem !== null) {
+        this.warnings.push(`audit: ${problem.message}`);
+      }
     }
     const warning = retentionWarning(archives.length, archives.reduce((s, a) => s + a.bytes, 0));
-    if (warning !== null) this.warnings.push(warning);
+    if (warning !== null) {
+      this.warnings.push(warning);
+    }
   }
 
   /** Step 6 of a migration and its record: the `audit-migrated` entry is written once, whatever step a crash stopped at. */
   private finishMigration(now: () => Date): void {
     const record = readMigrationRecord(this.layout);
-    if (record === undefined || record.completed) return;
-    if (listArchives(this.layout).archives.length === 0) return;
+    if (record === undefined || record.completed) {
+      return;
+    }
+    if (listArchives(this.layout).archives.length === 0) {
+      return;
+    }
     const present = existsSync(this.file) && readLines(this.file).some((l) => {
       try {
         const e = (JSON.parse(l) as { entry?: { event?: unknown; originalSha256?: unknown } }).entry;
@@ -344,7 +386,9 @@ export class FileAuditLog {
         return false;
       }
     });
-    if (!present) this.writeSeal({ event: 'audit-migrated', segments: record.pieces.length, entries: record.originalEntries, originalSha256: record.originalSha256 });
+    if (!present) {
+      this.writeSeal({ event: 'audit-migrated', segments: record.pieces.length, entries: record.originalEntries, originalSha256: record.originalSha256 });
+    }
     writeMigrationRecord(this.layout, { ...record, completed: true, at: record.at || now().toISOString() });
   }
 
@@ -361,14 +405,18 @@ export class FileAuditLog {
     // D-7-6: after the line is durable. A failure of the sweep never reaches the caller: "no audit, no execution" is about the line, not the cleanup.
     if (this.retention !== undefined) {
       const due = rotated || this.lastSweepAt === undefined || this.clock().getTime() - this.lastSweepAt >= (this.retention.intervalMs ?? SWEEP_INTERVAL_MS);
-      if (due) this.sweepFromTrigger(false);
+      if (due) {
+        this.sweepFromTrigger(false);
+      }
     }
   }
 
   /** ROT-1: cut the active segment before the line that would take it above the limit. Under its own lock (the writers outside the daemon already hold `<file>.lock`). Returns whether it rotated. */
   private rotateIfNeeded(incomingBytes: number): boolean {
     const size = existsSync(this.file) ? statSync(this.file).size : 0;
-    if (size + incomingBytes <= this.segmentMaxBytes) return false;
+    if (size + incomingBytes <= this.segmentMaxBytes) {
+      return false;
+    }
     withFileLock(`${this.file}.rotate`, () => {
       const result = rotateFiles(this.layout, readLines(this.file), { keepTailLines: this.keepTailLines, hook: this.rotationHook });
       this.rotationHook(6);
@@ -380,7 +428,9 @@ export class FileAuditLog {
 
   /** A chained seal entry (`audit-rotated`, `audit-pruned`, `audit-migrated`) after the last line written. */
   writeSeal(fields: SealFields): void {
-    if (this.seq === 0) throw new Error(`${this.file} is empty: a seal entry continues a last written line, there is none`);
+    if (this.seq === 0) {
+      throw new Error(`${this.file} is empty: a seal entry continues a last written line, there is none`);
+    }
     const { line, hash } = buildSealLine(fields, { seq: this.seq - 1, hash: this.prev });
     appendFileSync(this.file, `${line}\n`, { mode: 0o600 });
     this.prev = hash;
@@ -391,13 +441,17 @@ export class FileAuditLog {
 
   /** Daemon start (Q-S2: the sweep runs whatever the stop duration, so an unusual plan is applied and told). Call after the usage stats caught up. Never throws. */
   sweepAtStart(): AgeSweepResult | undefined {
-    if (this.retention === undefined) throw new Error(`${this.file} was opened without the \`retention\` option: it deletes nothing. Pass \`retention\` when opening the log of the daemon`);
+    if (this.retention === undefined) {
+      throw new Error(`${this.file} was opened without the \`retention\` option: it deletes nothing. Pass \`retention\` when opening the log of the daemon`);
+    }
     return this.sweepFromTrigger(true);
   }
 
   private warnOnce(text: string): void {
     const day = this.clock().toISOString().slice(0, 10);
-    if (this.warnedOn.get(text) === day) return;
+    if (this.warnedOn.get(text) === day) {
+      return;
+    }
     this.warnedOn.set(text, day);
     this.retention?.warn(text);
   }
@@ -419,8 +473,11 @@ export class FileAuditLog {
         ...(retention.unlink === undefined ? {} : { unlink: retention.unlink }),
       });
       for (const w of result.warnings) this.warnOnce(w);
-      if (result.refused !== undefined) this.warnOnce(result.refused);
-      else if (result.unusual !== null) this.warnOnce(result.unusual);
+      if (result.refused !== undefined) {
+        this.warnOnce(result.refused);
+      } else if (result.unusual !== null) {
+        this.warnOnce(result.unusual);
+      }
     } catch (e) {
       this.warnOnce(`audit: the sweep of the archives older than ${days} days failed (${(e as Error).message}): nothing is deleted until it succeeds and the log itself is not affected. It is retried at the next rotation, the next start and every 24 h; \`machine audit verify\` checks ${this.layout.archiveDir}`);
     }
@@ -452,7 +509,9 @@ export class FileAuditLog {
     const covered = listed.filter((a) => a !== newest && sealed.some((s) => a.firstSeq >= s.firstSeq && a.lastSeq <= s.lastSeq));
     this.deleteArchives(covered, unlink, result, (n) => `finished deleting ${n} archive${n === 1 ? '' : 's'} that an audit-pruned entry already records`);
     this.removeOrphanSidecars(unlink, result);
-    if (result.failed.length > 0) return result;
+    if (result.failed.length > 0) {
+      return result;
+    }
 
     // 2. The plan by age.
     const plan = planAgePrune(pruneCandidates(layout), { nowMs: options.nowMs, newestEntryMs: newestEntryMsOf(active), days, archiveDir: layout.archiveDir, via: options.via ?? 'daemon' });
@@ -461,7 +520,9 @@ export class FileAuditLog {
       return result;
     }
     result.warnings.push(...plan.warnings);
-    if (plan.seal === null) return result;
+    if (plan.seal === null) {
+      return result;
+    }
     const first = plan.delete[0] as PruneCandidate;
     const last = plan.delete[plan.delete.length - 1] as PruneCandidate;
     const range = `${plan.delete.length} archive${plan.delete.length === 1 ? '' : 's'} (#${first.firstSeq + 1}..#${last.lastSeq + 1}, ${first.oldestTs} .. ${last.newestTs}) in ${layout.archiveDir}`;
@@ -487,7 +548,9 @@ export class FileAuditLog {
 
   /** Deletes the archives oldest first with their sidecars. The first archive that cannot be deleted stops the run (the rest stays a suffix); a sidecar that cannot be deleted does not. */
   private deleteArchives(list: readonly { name: string; path: string }[], unlink: (path: string) => void, result: AgeSweepResult, what: (deleted: number) => string): void {
-    if (list.length === 0) return;
+    if (list.length === 0) {
+      return;
+    }
     let deleted = 0;
     const fail = (path: string, e: unknown, note: string): void => {
       const text = `could not delete ${path} (${(e as Error).message}): the audit-pruned entry is already recorded, so nothing is lost and ${note}. If it persists, close what holds the file open (antivirus, backup, indexer, an editor) or delete it by hand, then run \`machine audit verify\``;
@@ -509,7 +572,9 @@ export class FileAuditLog {
       try {
         unlink(side);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') fail(side, e, 'only its counts are left; the next sweep removes it');
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+          fail(side, e, 'only its counts are left; the next sweep removes it');
+        }
       }
     }
     this.notice(`audit: ${what(deleted)}${result.failed.length > 0 ? `; ${result.failed.length} file(s) could not be deleted (see the warning)` : ''}`);
@@ -518,16 +583,24 @@ export class FileAuditLog {
   /** A sidecar whose archive is gone (a delete that stopped between the two files) is removed. */
   private removeOrphanSidecars(unlink: (path: string) => void, result: AgeSweepResult): void {
     const dir = this.layout.archiveDir;
-    if (!existsSync(dir)) return;
+    if (!existsSync(dir)) {
+      return;
+    }
     for (const name of readdirSync(dir)) {
-      if (!name.endsWith('.meta.json')) continue;
+      if (!name.endsWith('.meta.json')) {
+        continue;
+      }
       const base = name.slice(0, -'.meta.json'.length);
-      if (!parseArchiveName(base, this.layout.prefix).ok || existsSync(join(dir, base))) continue;
+      if (!parseArchiveName(base, this.layout.prefix).ok || existsSync(join(dir, base))) {
+        continue;
+      }
       const path = join(dir, name);
       try {
         unlink(path);
       } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+          continue;
+        }
         const text = `could not delete ${path} (${(e as Error).message}): its archive is already gone, only its counts are left; the next sweep retries`;
         result.failed.push(text);
         result.warnings.push(text);

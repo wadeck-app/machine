@@ -30,7 +30,9 @@ export function ExtensionPairPanel({ identity, origin = window.location.origin }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pair = () => {
-    if (identity === undefined) return;
+    if (identity === undefined) {
+      return;
+    }
     setBusy(true);
     setError(null);
     Promise.resolve(typeof identity === 'function' ? identity() : identity)

@@ -38,7 +38,9 @@ function topItems(fs: FakeStoreFs): string[] {
     .filter((m): m is RegExpExecArray => m !== null)
     .map((m) => Number(m[1]));
   const top = Math.max(0, ...gens);
-  if (top === 0) return [];
+  if (top === 0) {
+    return [];
+  }
   return (JSON.parse(fs.read(`${DIR}/policy-store.${String(top).padStart(10, '0')}.json`)) as { items: string[] }).items;
 }
 
@@ -56,15 +58,21 @@ function runSeed(seed: number): { acked: number; crashes: number; busy: number }
 
   const checkTop = (when: string): void => {
     const top = new Set(topItems(fs));
-    for (const t of acked) if (!top.has(t)) throw new Error(`seed ${seed}: acknowledged ${t} is missing from the highest generation (${when}); top = ${[...top].join(',')}`);
+    for (const t of acked) if (!top.has(t)) {
+      throw new Error(`seed ${seed}: acknowledged ${t} is missing from the highest generation (${when}); top = ${[...top].join(',')}`);
+    }
   };
 
   const write = (env: FakeEnv, token: string): void => {
     try {
       commitGeneration(fs, env, OPTS, (cur) => {
-        if (cur.state === 'damaged') throw new Error(`seed ${seed}: the loader found a damaged store: ${cur.message}`);
+        if (cur.state === 'damaged') {
+          throw new Error(`seed ${seed}: the loader found a damaged store: ${cur.message}`);
+        }
         const items = cur.state === 'ok' ? (cur.record.items as string[]) : [];
-        if (items.includes(token)) return { abort: 'already' };
+        if (items.includes(token)) {
+          return { abort: 'already' };
+        }
         const n = items.length + 1;
         return { write: { version: n, highestSeen: n, items: [...items, token] }, result: 'new' };
       });
@@ -88,22 +96,35 @@ function runSeed(seed: number): { acked: number; crashes: number; busy: number }
   const action = (): void => {
     const pick = rng();
     const env = writers[Math.floor(rng() * writers.length)] as FakeEnv;
-    if (pick < 0.4) write(env, `t${++counter}`);
-    else if (pick < 0.6) collectGarbage(fs, env, DIR);
-    else if (pick < 0.75) {
+    if (pick < 0.4) {
+      write(env, `t${++counter}`);
+    } else if (pick < 0.6) {
+      collectGarbage(fs, env, DIR);
+    } else if (pick < 0.75) {
       const loaded = loadNewestGeneration(fs, env, DIR);
-      if (acked.size > 0 && loaded.state !== 'ok') throw new Error(`seed ${seed}: the loader answered ${loaded.state} after commits were acknowledged`);
+      if (acked.size > 0 && loaded.state !== 'ok') {
+        throw new Error(`seed ${seed}: the loader answered ${loaded.state} after commits were acknowledged`);
+      }
     } else if (pick < 0.85) {
       const temps = fs.names(DIR).filter((n) => n.startsWith('policy-store.tmp.'));
       const victim = temps[Math.floor(rng() * temps.length)];
-      if (victim !== undefined) fs.remove(`${DIR}/${victim}`);
-    } else if (pick < 0.95) fs.fail(rng() < 0.5 ? 'link' : 'readFile', 'EBUSY', { times: 1 });
-    else clock.ms += 11 * 60 * 1000;
+      if (victim !== undefined) {
+        fs.remove(`${DIR}/${victim}`);
+      }
+    } else if (pick < 0.95) {
+      fs.fail(rng() < 0.5 ? 'link' : 'readFile', 'EBUSY', { times: 1 });
+    } else {
+      clock.ms += 11 * 60 * 1000;
+    }
   };
 
   fs.onOp = () => {
-    if (quiet || depth >= 3 || rng() >= 0.12) return;
-    if (rng() < 0.02) throw new SimulatedCrash('random power cut');
+    if (quiet || depth >= 3 || rng() >= 0.12) {
+      return;
+    }
+    if (rng() < 0.02) {
+      throw new SimulatedCrash('random power cut');
+    }
     depth++;
     try {
       action();
@@ -117,13 +138,17 @@ function runSeed(seed: number): { acked: number; crashes: number; busy: number }
     try {
       action();
     } catch (e) {
-      if (!(e instanceof SimulatedCrash)) throw e;
+      if (!(e instanceof SimulatedCrash)) {
+        throw e;
+      }
       crashes++;
       fs.crash();
       quiet = true;
       try {
         const health = assessStore(loadNewestGeneration(fs, writers[0] as FakeEnv, DIR), readMirror(fs, MIRROR));
-        if (health.status !== 'ok' && health.status !== 'fresh') throw new Error(`seed ${seed}: after a power cut the store reads ${health.status}: ${JSON.stringify(health)}`);
+        if (health.status !== 'ok' && health.status !== 'fresh') {
+          throw new Error(`seed ${seed}: after a power cut the store reads ${health.status}: ${JSON.stringify(health)}`);
+        }
         checkTop('after a power cut');
       } finally {
         quiet = false;

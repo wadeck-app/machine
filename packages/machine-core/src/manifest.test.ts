@@ -139,8 +139,12 @@ describe('parseManifest: the document as a whole', () => {
   it.each(['__proto__', 'constructor', 'prototype', 'toString', 'hasOwnProperty'])('refuses the key "%s" as an unknown key, at every level, and pollutes nothing', (key) => {
     const at = (where: 'top' | 'entry' | 'stdin'): string => {
       const raw = (body: string): string => body;
-      if (where === 'top') return raw(`{"v":1,"name":"x","entries":[{"id":"a","text":"echo"}],${JSON.stringify(key)}:{"polluted":true}}`);
-      if (where === 'entry') return raw(`{"v":1,"name":"x","entries":[{"id":"a","text":"echo",${JSON.stringify(key)}:{"polluted":true}}]}`);
+      if (where === 'top') {
+        return raw(`{"v":1,"name":"x","entries":[{"id":"a","text":"echo"}],${JSON.stringify(key)}:{"polluted":true}}`);
+      }
+      if (where === 'entry') {
+        return raw(`{"v":1,"name":"x","entries":[{"id":"a","text":"echo",${JSON.stringify(key)}:{"polluted":true}}]}`);
+      }
       return raw(`{"v":1,"name":"x","entries":[{"id":"a","text":"echo","stdin":{"format":"text","chars":["letters"],${JSON.stringify(key)}:1}}]}`);
     };
     for (const where of ['top', 'entry', 'stdin'] as const) {

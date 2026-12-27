@@ -55,7 +55,9 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
     '/extension-refresh',
     async (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+      }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
       const origin = typeof body === 'object' && body !== null ? (body as { origin?: unknown }).origin : undefined;
       try {
@@ -63,7 +65,9 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
         const result = await refreshExtension(configDir(), origin as string, { embedded: deps.embedded, repoRoot: install.repoRoot, ...(deps.runBuild !== undefined ? { runBuild: deps.runBuild } : {}) });
         return reply.code(200).send(result);
       } catch (err) {
-        if (err instanceof ExtensionRefreshError) return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+        if (err instanceof ExtensionRefreshError) {
+          return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+        }
         return reply.code(500).send(errorBody(500, 'internal', `could not refresh the extension: ${err instanceof Error ? err.message : String(err)}`));
       }
     },

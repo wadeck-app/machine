@@ -33,7 +33,9 @@ export function FinalCodeDisplay({ candidatePublicKey, adminPublicKey, random, o
     setSame(false);
     finalCode(candidatePublicKey, adminPublicKey, random).then(
       code => {
-        if (!cancelled) setComputed({ state: 'ready', code });
+        if (!cancelled) {
+          setComputed({ state: 'ready', code });
+        }
       },
       (e: unknown) => {
         if (!cancelled) {

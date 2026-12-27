@@ -12,7 +12,9 @@ const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0
 async function shownView(core: { view(): Promise<import('./signerCore.js').PopupView> }) {
   for (let i = 0; i < 200; i++) {
     const v = await core.view();
-    if (v.pending !== null) return v;
+    if (v.pending !== null) {
+      return v;
+    }
     await settle();
   }
   return core.view();
@@ -314,7 +316,9 @@ describe('a signature: one request, one summary, one click', () => {
     const s = await setup();
     const { pending } = await s.ask(revocation, revocationBody(), { label: 'Revoke old laptop' });
     expect(pending).toMatchObject({ kind: 'sign', origin: ORIGIN, domain: revocation, pageLabel: 'Revoke old laptop' });
-    if (pending?.kind !== 'sign') throw new Error('not a sign request');
+    if (pending?.kind !== 'sign') {
+      throw new Error('not a sign request');
+    }
     expect(pending.summary.text).not.toContain('Revoke old laptop');
     expect(pending.summary.text).toMatch(/11111111-1111-4111-8111-111111111111/);
     expect(s.attention).toEqual(['sign']);

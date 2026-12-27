@@ -44,7 +44,9 @@ afterEach(() => {
 
 const manifestOf = (entries: unknown[] = [{ id: 'flow-status', text: 'flow status' }, { id: 'flow-show', text: 'flow show <flowId:name> --json' }], over: Record<string, unknown> = {}): Manifest => {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', entries, ...over }), SHELL);
-  if (!r.ok) throw new Error(r.errors.map((e) => e.message).join('|'));
+  if (!r.ok) {
+    throw new Error(r.errors.map((e) => e.message).join('|'));
+  }
   return r.manifest;
 };
 
@@ -61,7 +63,9 @@ async function world(over: { allowSets?: boolean; store?: AllowSetStore; notifie
   const now = over.now ?? { value: 1_800_000_000 };
   const body: PolicyBody = { v: (over.defaults ?? []).some((e) => e.template !== undefined || e.limits !== undefined) ? 2 : 1, target: B, version: 1, baseVersion: 0, adminKeyId: keyId(admin.publicKey), issuedAt: now.value, notBefore: now.value - 10, notAfter: now.value + 100_000, defaults: over.defaults ?? [{ shell: SHELL, command: 'echo listed' }], peers: {} };
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(body, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now: now.value, targetUuid: B });
-  if (!applied.ok) throw new Error(applied.message);
+  if (!applied.ok) {
+    throw new Error(applied.message);
+  }
   const policy = applied.body;
   const before = JSON.stringify(policy);
   const store = over.store ?? createMemoryAllowSets();

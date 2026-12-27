@@ -61,9 +61,15 @@ const inShell = (ui: React.ReactElement, enabled = false) => render(<AbExperimen
 beforeEach(() => {
   window.localStorage.clear();
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
-    if (url === 'POST /api/modules/machine/requests/peek') throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
-    if (url === 'POST /api/modules/machine/requests/remote') return (body as { machine: string }).machine === THINK ? thinkPage : laptopPage;
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
+    if (url === 'POST /api/modules/machine/requests/peek') {
+      throw new Error(`${(body as { machine: string }).machine === THINK ? 'thinkcentre' : 'laptop'} does not list you as a recipient of its request notices, so you may not read its requests without the admin key: add this machine with notify-to on the admin machine, or unlock the admin key to list them with a signed request`);
+    }
+    if (url === 'POST /api/modules/machine/requests/remote') {
+      return (body as { machine: string }).machine === THINK ? thinkPage : laptopPage;
+    }
     throw new Error(`unexpected call ${url}`);
   };
   Object.defineProperty(globalThis, '__APP_CORE_SHELL__', { value: { elevate: vi.fn(async () => undefined), fetcher }, configurable: true, writable: true });

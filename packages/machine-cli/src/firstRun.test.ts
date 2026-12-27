@@ -144,7 +144,9 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
     const prompt = async (label: string): Promise<string> => {
       labels.push(label);
       const next = answers.shift();
-      if (next === undefined) throw new Error(`unexpected prompt "${label}"`);
+      if (next === undefined) {
+        throw new Error(`unexpected prompt "${label}"`);
+      }
       return next;
     };
     return { prompt, labels };
@@ -155,7 +157,9 @@ describe('machine admin init chooses a passphrase (decision 51)', () => {
     const ask = async (label: string): Promise<string> => {
       labels.push(label);
       const next = answers.shift();
-      if (next === undefined) throw new Error(`unexpected question "${label}"`);
+      if (next === undefined) {
+        throw new Error(`unexpected question "${label}"`);
+      }
       return next;
     };
     return { ask, labels };
@@ -320,7 +324,9 @@ describe('passphrase hint (decision 57)', () => {
       prompt: async (label: string): Promise<string> => {
         labels.push(label);
         const next = answers.shift();
-        if (next === undefined) throw new Error(`unexpected prompt "${label}"`);
+        if (next === undefined) {
+          throw new Error(`unexpected prompt "${label}"`);
+        }
         return next;
       },
     };
@@ -332,7 +338,9 @@ describe('passphrase hint (decision 57)', () => {
       ask: async (label: string): Promise<string> => {
         labels.push(label);
         const next = answers.shift();
-        if (next === undefined) throw new Error(`unexpected question "${label}"`);
+        if (next === undefined) {
+          throw new Error(`unexpected question "${label}"`);
+        }
         return next;
       },
     };

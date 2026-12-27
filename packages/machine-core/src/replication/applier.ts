@@ -108,7 +108,9 @@ export class Applier {
   /** Grow-only merge, whatever the date of the list. Returns true when something new was learned. */
   mergeRevocations(entries: { uuid: string; serial: number }[]): boolean {
     const changed = this.mergeInner(entries);
-    if (changed) this.revision++;
+    if (changed) {
+      this.revision++;
+    }
     return changed;
   }
 
@@ -147,15 +149,25 @@ export class Applier {
   apply(doc: SimDoc, now: number): ApplyOutcome {
     const before = this.snapshot();
     const outcome = this.applyInner(doc, now);
-    if (this.snapshot() !== before) this.revision++;
+    if (this.snapshot() !== before) {
+      this.revision++;
+    }
     return outcome;
   }
 
   private applyInner(doc: SimDoc, now: number): ApplyOutcome {
-    if (doc.to !== this.self) throw new Error(`applier of ${this.self}: document ${doc.id} is addressed to ${doc.to}: only the addressee decides, route it to its owner`);
-    if (this.handled.has(doc.id)) return 'already-installed';
-    if (this.pending.has(doc.id)) return 'pending';
-    if (now - this.skew > doc.expiresAt) return 'expired';
+    if (doc.to !== this.self) {
+      throw new Error(`applier of ${this.self}: document ${doc.id} is addressed to ${doc.to}: only the addressee decides, route it to its owner`);
+    }
+    if (this.handled.has(doc.id)) {
+      return 'already-installed';
+    }
+    if (this.pending.has(doc.id)) {
+      return 'pending';
+    }
+    if (now - this.skew > doc.expiresAt) {
+      return 'expired';
+    }
     this.noteConflict(doc);
     const outcome = this.decide(doc);
     if (outcome === 'pending') {
@@ -168,14 +180,18 @@ export class Applier {
 
   private record(doc: SimDoc, outcome: Outcome): void {
     this.handled.set(doc.id, outcome);
-    if (outcome === 'installed') this.installCount.set(doc.id, (this.installCount.get(doc.id) ?? 0) + 1);
+    if (outcome === 'installed') {
+      this.installCount.set(doc.id, (this.installCount.get(doc.id) ?? 0) + 1);
+    }
   }
 
   /** Re-examines the pending policies after an install: those whose base is now installed apply, in (version, id) order. */
   retryPending(now: number): { doc: SimDoc; outcome: Outcome }[] {
     const before = this.snapshot();
     const resolved = this.retryInner(now);
-    if (this.snapshot() !== before) this.revision++;
+    if (this.snapshot() !== before) {
+      this.revision++;
+    }
     return resolved;
   }
 
@@ -190,14 +206,18 @@ export class Applier {
           continue;
         }
         const outcome = this.decide(doc);
-        if (outcome === 'pending') continue;
+        if (outcome === 'pending') {
+          continue;
+        }
         this.pending.delete(doc.id);
         this.record(doc, outcome);
         resolved.push({ doc, outcome });
         progress = true;
         break;
       }
-      if (!progress) return resolved;
+      if (!progress) {
+        return resolved;
+      }
     }
   }
 
@@ -214,12 +234,16 @@ export class Applier {
     } else if (doc.kind === 'aliases' || doc.kind === 'notice-recipients' || doc.kind === 'self-registration') {
       kind = doc.kind;
       key = String(doc.inner.serial);
-    } else return;
+    } else {
+      return;
+    }
     const groupKey = `${kind}:${key}`;
     const g = this.groups.get(groupKey) ?? { ids: new Set<string>() };
     g.ids.add(doc.id);
     this.groups.set(groupKey, g);
-    if (g.ids.size < 2) return;
+    if (g.ids.size < 2) {
+      return;
+    }
     const rule =
       kind === 'policy'
         ? this.policyConflict === 'rank-replace'
@@ -260,9 +284,15 @@ export class Applier {
   private decidePeer(doc: SimDoc): Outcome {
     const subject = doc.inner.subject;
     const serial = doc.inner.serial;
-    if (subject === undefined || serial === undefined) throw new Error(`peer document ${doc.id} has no subject or serial: malformed simulation input`);
-    if (subject === this.self) return 'rejected';
-    if ((this.revoked[subject] ?? 0) >= serial) return 'rejected';
+    if (subject === undefined || serial === undefined) {
+      throw new Error(`peer document ${doc.id} has no subject or serial: malformed simulation input`);
+    }
+    if (subject === this.self) {
+      return 'rejected';
+    }
+    if ((this.revoked[subject] ?? 0) >= serial) {
+      return 'rejected';
+    }
     const have = this.peers[subject];
     if (have === undefined || serial > have) {
       this.peers[subject] = serial;
@@ -273,14 +303,20 @@ export class Applier {
 
   private decideSingle(doc: SimDoc, kind: Single): Outcome {
     const serial = doc.inner.serial;
-    if (serial === undefined) throw new Error(`${kind} document ${doc.id} has no serial: malformed simulation input`);
+    if (serial === undefined) {
+      throw new Error(`${kind} document ${doc.id} has no serial: malformed simulation input`);
+    }
     const cur = this.singles[kind];
     if (cur === undefined || serial > cur.serial) {
       this.singles[kind] = { serial, id: doc.id };
       return 'installed';
     }
-    if (serial < cur.serial) return 'superseded';
-    if (cur.id === doc.id) return 'already-installed';
+    if (serial < cur.serial) {
+      return 'superseded';
+    }
+    if (cur.id === doc.id) {
+      return 'already-installed';
+    }
     if (this.aliasTie === 'rank' && doc.id > cur.id) {
       this.singles[kind] = { serial, id: doc.id };
       return 'installed';
@@ -290,7 +326,9 @@ export class Applier {
 
   private decidePolicy(doc: SimDoc): Outcome | 'pending' {
     const { version, baseVersion } = doc.inner;
-    if (version === undefined || baseVersion === undefined) throw new Error(`policy document ${doc.id} has no version or baseVersion: malformed simulation input`);
+    if (version === undefined || baseVersion === undefined) {
+      throw new Error(`policy document ${doc.id} has no version or baseVersion: malformed simulation input`);
+    }
     const cur = this.policy;
     const currentVersion = cur?.version ?? 0;
     const highest = cur?.highestSeen ?? 0;
@@ -305,7 +343,9 @@ export class Applier {
       this.policy = { version, highestSeen: version, id: doc.id, base: baseVersion };
       return 'installed';
     }
-    if (baseVersion > currentVersion) return 'pending';
+    if (baseVersion > currentVersion) {
+      return 'pending';
+    }
     // Edited from an older version than the installed one: compare-and-set refuses it (stale-base).
     return 'superseded';
   }

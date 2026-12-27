@@ -58,24 +58,36 @@ const fixFile = (file: string): string => `move it aside (it is only a copy of w
 
 function load(configDir: string, now: number): { entries: OriginEntry[]; pruned: boolean } {
   const file = originFile(configDir);
-  if (!existsSync(file)) return { entries: [], pruned: false };
+  if (!existsSync(file)) {
+    return { entries: [], pruned: false };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
-    if (e instanceof SyntaxError) throw new Error(`${file} is not valid JSON (${e.message}): ${fixFile(file)}`);
+    if (e instanceof SyntaxError) {
+      throw new Error(`${file} is not valid JSON (${e.message}): ${fixFile(file)}`);
+    }
     throw new Error(`${file} cannot be read (${(e as Error).message}): check its permissions, or ${fixFile(file)}`);
   }
   const data = raw as { v?: unknown; entries?: unknown } | null;
-  if (typeof data !== 'object' || data === null || Array.isArray(data) || typeof data.v !== 'number') throw new Error(`${file} has no "v" version field: ${fixFile(file)}`);
-  if (data.v > ORIGIN_FILE_VERSION) throw new Error(`${file} was written by a newer build (file version ${data.v}, this build reads version ${ORIGIN_FILE_VERSION}): run \`machine cli update\` on this machine; the file is left untouched`);
-  if (!Array.isArray(data.entries) || !data.entries.every(validEntry)) throw new Error(`${file} does not hold a list of documents: ${fixFile(file)}`);
+  if (typeof data !== 'object' || data === null || Array.isArray(data) || typeof data.v !== 'number') {
+    throw new Error(`${file} has no "v" version field: ${fixFile(file)}`);
+  }
+  if (data.v > ORIGIN_FILE_VERSION) {
+    throw new Error(`${file} was written by a newer build (file version ${data.v}, this build reads version ${ORIGIN_FILE_VERSION}): run \`machine cli update\` on this machine; the file is left untouched`);
+  }
+  if (!Array.isArray(data.entries) || !data.entries.every(validEntry)) {
+    throw new Error(`${file} does not hold a list of documents: ${fixFile(file)}`);
+  }
   const entries = (data.entries as OriginEntry[]).filter((e) => now < (e.applied?.at ?? e.meta.expiresAt) + KEEP_AFTER_END_SECONDS);
   return { entries, pruned: entries.length !== data.entries.length };
 }
 
 function validEntry(e: unknown): boolean {
-  if (typeof e !== 'object' || e === null) return false;
+  if (typeof e !== 'object' || e === null) {
+    return false;
+  }
   const { meta, holders } = e as OriginEntry;
   return typeof meta === 'object' && meta !== null && typeof meta.id === 'string' && typeof meta.to === 'string' && typeof meta.toName === 'string' && typeof meta.kind === 'string' && Number.isFinite(meta.issuedAt) && Number.isFinite(meta.expiresAt) && Array.isArray(holders);
 }
@@ -96,20 +108,26 @@ export function recordOriginCopy(configDir: string, input: OriginCopyInput, now:
     const merged = new Map<string, OriginHolder>();
     for (const h of [...(known?.holders ?? []), ...input.holders]) {
       const had = merged.get(h.uuid);
-      if (had === undefined || h.at >= had.at) merged.set(h.uuid, h);
+      if (had === undefined || h.at >= had.at) {
+        merged.set(h.uuid, h);
+      }
     }
     const entry: OriginEntry = known ?? { meta: { id: body.id, to: body.to, toName: input.toName, kind: body.kind, issuedAt: body.issuedAt, expiresAt: body.expiresAt }, holders: [] };
     entry.holders = [...merged.values()];
     if (known === undefined) {
       entry.document = input.document;
-      if (input.sidecar !== undefined) entry.sidecar = input.sidecar;
+      if (input.sidecar !== undefined) {
+        entry.sidecar = input.sidecar;
+      }
       entries.push(entry);
     }
     // Full of live documents: refuse loudly, never drop a copy that is still needed.
     if (entries.length > ORIGIN_MAX_ENTRIES) {
       const room = entries.filter((e) => e.applied !== undefined || now > e.meta.expiresAt).sort((a, b) => a.meta.expiresAt - b.meta.expiresAt);
       while (entries.length > ORIGIN_MAX_ENTRIES && room.length > 0) entries.splice(entries.indexOf(room.shift() as OriginEntry), 1);
-      if (entries.length > ORIGIN_MAX_ENTRIES) throw new Error(`${originFile(configDir)} already holds ${ORIGIN_MAX_ENTRIES} documents that no machine acknowledged: this one was not kept. Fix: \`machine admin resend <machine>\` for the machines that are online, or wait for the older ones to expire`);
+      if (entries.length > ORIGIN_MAX_ENTRIES) {
+        throw new Error(`${originFile(configDir)} already holds ${ORIGIN_MAX_ENTRIES} documents that no machine acknowledged: this one was not kept. Fix: \`machine admin resend <machine>\` for the machines that are online, or wait for the older ones to expire`);
+      }
     }
     save(configDir, entries);
     return entry;
@@ -118,18 +136,24 @@ export function recordOriginCopy(configDir: string, input: OriginCopyInput, now:
 
 /** A verified signed ack arrived for these ids: the copy and the sidecar go, the facts stay for the display. Returns what changed, as it was (the sidecar clears the notices). */
 export function markOriginApplied(configDir: string, ids: string[], at: number): OriginEntry[] {
-  if (ids.length === 0 || !existsSync(originFile(configDir))) return [];
+  if (ids.length === 0 || !existsSync(originFile(configDir))) {
+    return [];
+  }
   return withFileLock(originFile(configDir), () => {
     const { entries } = load(configDir, at);
     const changed: OriginEntry[] = [];
     for (const e of entries) {
-      if (!ids.includes(e.meta.id) || e.applied !== undefined) continue;
+      if (!ids.includes(e.meta.id) || e.applied !== undefined) {
+        continue;
+      }
       changed.push({ ...e, meta: { ...e.meta }, holders: [...e.holders] });
       delete e.document;
       delete e.sidecar;
       e.applied = { at };
     }
-    if (changed.length > 0) save(configDir, entries);
+    if (changed.length > 0) {
+      save(configDir, entries);
+    }
     return changed;
   });
 }
@@ -159,7 +183,9 @@ export function originRows(entries: readonly OriginEntry[], now: number): Origin
     const { meta } = e;
     const heldBy = e.holders.map((h) => h.name);
     const base = { id: meta.id, to: meta.to, toName: meta.toName, kind: meta.kind, heldBy, expiresAt: meta.expiresAt };
-    if (e.applied !== undefined) return { ...base, state: 'applied', text: `${meta.kind} applied (acknowledged with the signature of ${meta.toName})` };
+    if (e.applied !== undefined) {
+      return { ...base, state: 'applied', text: `${meta.kind} applied (acknowledged with the signature of ${meta.toName})` };
+    }
     if (now > meta.expiresAt) {
       return { ...base, state: 'expired', text: `${meta.kind} expired without an acknowledgement`, warn: `${meta.toName}: the ${meta.kind} signed here expired without an acknowledgement, so ${meta.toName} did not apply it. Fix: run \`machine admin resend ${meta.toName}\` (it asks the admin passphrase and signs fresh documents)` };
     }
@@ -167,9 +193,13 @@ export function originRows(entries: readonly OriginEntry[], now: number): Origin
     const text = state === 'held' ? `${meta.kind} held by ${heldBy.join(', ')} (reported by them), not applied yet` : `${meta.kind} signed here, no machine confirmed holding it, not applied yet`;
     const parts: string[] = [];
     if (PROTECTED.includes(meta.kind)) {
-      if (now - meta.issuedAt > DAY) parts.push(`no acknowledgement from ${meta.toName} after 24 h`);
+      if (now - meta.issuedAt > DAY) {
+        parts.push(`no acknowledgement from ${meta.toName} after 24 h`);
+      }
       const left = meta.expiresAt - now;
-      if (left < 10 * DAY) parts.push(`expires in ${Math.max(1, Math.ceil(left / DAY))} day${Math.ceil(left / DAY) === 1 ? '' : 's'}`);
+      if (left < 10 * DAY) {
+        parts.push(`expires in ${Math.max(1, Math.ceil(left / DAY))} day${Math.ceil(left / DAY) === 1 ? '' : 's'}`);
+      }
     }
     return { ...base, state, text, ...(parts.length > 0 ? { warn: `the ${meta.kind} for ${meta.toName}: ${parts.join('; ')}. Fix: bring ${meta.toName} online, or run \`machine admin resend ${meta.toName}\`` } : {}) };
   });
@@ -185,9 +215,15 @@ export function originStatus(configDir: string, now: number): { lines: string[];
   }
   const lines: string[] = [];
   for (const r of rows) {
-    if (r.state === 'applied') continue;
-    if (r.state !== 'expired') lines.push(`carry: for ${r.toName}: ${r.text}`);
-    if (r.warn !== undefined) lines.push(`[warn] ${r.warn}`);
+    if (r.state === 'applied') {
+      continue;
+    }
+    if (r.state !== 'expired') {
+      lines.push(`carry: for ${r.toName}: ${r.text}`);
+    }
+    if (r.warn !== undefined) {
+      lines.push(`[warn] ${r.warn}`);
+    }
   }
   return { lines, rows };
 }
@@ -299,14 +335,20 @@ export function createCarryFanOut(deps: CarryFanOutDeps): CarryFanOut {
         } catch (e) {
           result = { status: 'failed', message: (e as Error).message };
         }
-        if (result.status === 'stored' || result.status === 'duplicate') holders.push(peer);
-        else if (result.status === 'refused') refusals.push({ ...peer, cause: `${result.reason}: ${result.message}` });
-        else {
-          if (result.unreachable === true) unreachable.add(uuid);
+        if (result.status === 'stored' || result.status === 'duplicate') {
+          holders.push(peer);
+        } else if (result.status === 'refused') {
+          refusals.push({ ...peer, cause: `${result.reason}: ${result.message}` });
+        } else {
+          if (result.unreachable === true) {
+            unreachable.add(uuid);
+          }
           refusals.push({ ...peer, cause: result.message });
         }
       }
-      if (holders.length > 0) keep(holders.map((h) => ({ ...h, at: deps.now() })));
+      if (holders.length > 0) {
+        keep(holders.map((h) => ({ ...h, at: deps.now() })));
+      }
       const noPeer = holders.length === 0;
       return {
         carried: true,

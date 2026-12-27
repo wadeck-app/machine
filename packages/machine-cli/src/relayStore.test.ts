@@ -19,7 +19,9 @@ describe('relay store', () => {
     writeRelayConfig(dir, config, false);
     expect(relayFile(dir)).toContain('_secrets_');
     expect(readRelayConfig(dir)).toEqual(config);
-    if (process.platform !== 'win32') expect(statSync(relayFile(dir)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(relayFile(dir)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('refuses to overwrite without replace, and replaces with it', () => {

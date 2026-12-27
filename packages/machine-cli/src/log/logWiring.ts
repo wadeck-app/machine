@@ -37,7 +37,9 @@ export function neverQueuedWire(senderDeps: () => AppMessageSenderDeps & { outbo
     send: async (to, topic, payload, lifetimeSeconds) => {
       const deps = senderDeps();
       const r = await sendAppMessage(deps, { to, topic, payload, lifetimeSeconds });
-      if (r.state === 'acked') return;
+      if (r.state === 'acked') {
+        return;
+      }
       deps.outbox.drop([r.id]);
       throw new Error(`${r.message.replace(/ The message \S+ stays in the outbox.*$/, '')} Nothing was queued: a machine that missed a log message catches up with log-fetch when it is back`);
     },
@@ -74,14 +76,18 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
     const reached = await Promise.all(
       peerIds().map(async (uuid) => {
         const peer = o.network().directory.find(uuid);
-        if (peer === undefined) return undefined;
+        if (peer === undefined) {
+          return undefined;
+        }
         let late = false;
         let timer: NodeJS.Timeout | undefined;
         const connecting = o.connect(peer);
         // a handshake that ends after the limit is closed, never kept
         connecting.then(
           (s) => {
-            if (late) s.close();
+            if (late) {
+              s.close();
+            }
           },
           () => undefined,
         );
@@ -147,9 +153,13 @@ export function logCommands(
     },
     async logAcknowledge() {
       const s = service();
-      if (s === undefined) return starting();
+      if (s === undefined) {
+        return starting();
+      }
       const marker = (await s.status()).divergentSince;
-      if (marker === undefined) return { ok: true };
+      if (marker === undefined) {
+        return { ok: true };
+      }
       try {
         audit({ ts: new Date().toISOString(), event: 'divergent-acknowledged', index: marker.index, cause: marker.cause });
       } catch (e) {
@@ -159,9 +169,13 @@ export function logCommands(
     },
     async logSubmit(payload) {
       const s = service();
-      if (s === undefined) return starting();
+      if (s === undefined) {
+        return starting();
+      }
       const p = typeof payload === 'object' && payload !== null ? (payload as { topic?: unknown; args?: unknown }) : {};
-      if (typeof p.topic !== 'string') return { ok: false, message: 'expected {"topic": "<topic>", "args": <json>}' };
+      if (typeof p.topic !== 'string') {
+        return { ok: false, message: 'expected {"topic": "<topic>", "args": <json>}' };
+      }
       try {
         return { ok: true, id: (await s.submit({ topic: p.topic, args: p.args })).id };
       } catch (e) {
@@ -170,9 +184,13 @@ export function logCommands(
     },
     async logResult(payload) {
       const s = service();
-      if (s === undefined) return starting();
+      if (s === undefined) {
+        return starting();
+      }
       const id = typeof payload === 'object' && payload !== null ? (payload as { id?: unknown }).id : undefined;
-      if (typeof id !== 'string') return { ok: false, message: 'expected {"id": "<proposalId>"}' };
+      if (typeof id !== 'string') {
+        return { ok: false, message: 'expected {"id": "<proposalId>"}' };
+      }
       return { ok: true, result: s.result(id) };
     },
   };

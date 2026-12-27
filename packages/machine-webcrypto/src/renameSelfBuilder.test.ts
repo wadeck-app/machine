@@ -86,7 +86,9 @@ describe('buildRenameSelf: the documents', () => {
       expect(docs).toHaveLength(1);
       const opened = open(s.adminPair.publicKey, other, docs[0]);
       expect(opened, JSON.stringify(opened)).toMatchObject({ ok: true, kind: 'peer' });
-      if (!opened.ok || opened.kind !== 'peer') throw new Error('peer document expected');
+      if (!opened.ok || opened.kind !== 'peer') {
+        throw new Error('peer document expected');
+      }
       expect(opened.registration).toEqual(built.signed.body);
       expect(openPairSecret(opened, other.identity.privateKeyPkcs8)).toBe(Buffer.from(s.secrets.get(other.uuid) as Uint8Array).toString('base64url'));
       const otherReg = s.input.others.find((r) => r.body.uuid === other.uuid) as SignedRegistration;

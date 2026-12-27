@@ -40,8 +40,12 @@ export function watchedAction(command: string, rest: string[], args: { list: boo
     case 'rename':
       return { action: 'rename', ...named };
     case 'alias':
-      if (first === 'set') return { action: 'alias-set', ...(second === undefined ? {} : { targetName: rest[3] ?? second }) };
-      if (first === 'rm') return { action: 'alias-remove', ...(second === undefined ? {} : { targetName: second }) };
+      if (first === 'set') {
+        return { action: 'alias-set', ...(second === undefined ? {} : { targetName: rest[3] ?? second }) };
+      }
+      if (first === 'rm') {
+        return { action: 'alias-remove', ...(second === undefined ? {} : { targetName: second }) };
+      }
       return first === 'send' ? { action: 'alias' } : undefined;
     case 'approve':
       return args.reject ? undefined : { action: 'approve', ...named };
@@ -68,10 +72,18 @@ export function failureOfError(e: unknown): FailureFacts | undefined {
     return undefined;
   }
   const message = e instanceof Error ? e.message : String(e);
-  if (e instanceof PromptTimeoutError || (e instanceof Error && e.cause instanceof PromptTimeoutError)) return { stage: 'sign', reason: 'prompt-timeout', message };
-  if (e instanceof RelayError) return { stage: 'send', reason: 'relay-error', message };
-  if (/wrong passphrase|passphrase.*(wrong|incorrect)|could not decrypt|decrypt/i.test(message)) return { stage: 'sign', reason: 'wrong-passphrase', message };
-  if (/Nothing was signed/i.test(message)) return { stage: 'derive', reason: 'refused-before-signing', message };
+  if (e instanceof PromptTimeoutError || (e instanceof Error && e.cause instanceof PromptTimeoutError)) {
+    return { stage: 'sign', reason: 'prompt-timeout', message };
+  }
+  if (e instanceof RelayError) {
+    return { stage: 'send', reason: 'relay-error', message };
+  }
+  if (/wrong passphrase|passphrase.*(wrong|incorrect)|could not decrypt|decrypt/i.test(message)) {
+    return { stage: 'sign', reason: 'wrong-passphrase', message };
+  }
+  if (/Nothing was signed/i.test(message)) {
+    return { stage: 'derive', reason: 'refused-before-signing', message };
+  }
   // The CLI cannot tell any further from the error alone: said as such, never guessed.
   return { stage: 'unknown', reason: 'failed', message };
 }

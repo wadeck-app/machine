@@ -51,7 +51,9 @@ describe('openActivityLogs over a rotated audit log', () => {
     const total = (): { received: number; notes: string[] } => {
       const logs = openActivityLogs(dir, createCountCache(), auditFile);
       const known = logs.sources.knownRows;
-      if (known === undefined) throw new Error('the sources have no knownRows');
+      if (known === undefined) {
+        throw new Error('the sources have no knownRows');
+      }
       return { received: known().received, notes: logs.notes };
     };
     const first = total();

@@ -32,7 +32,9 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function open(variant: JournalVariant | undefined, retention: Partial<RetentionOptions> = {}): FileAuditLog {
-  if (variant !== undefined) templates.copy(dir, variant);
+  if (variant !== undefined) {
+    templates.copy(dir, variant);
+  }
   return new FileAuditLog(file, {
     ...JOURNAL_OPTIONS,
     onNotice: (t) => notices.push(t),
@@ -153,7 +155,9 @@ describe('the triggers of the daemon sweep', { timeout: 120_000 }, () => {
     let fail = true;
     const log = open('short', {
       unlink: (path) => {
-        if (fail && path.endsWith('.log')) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        if (fail && path.endsWith('.log')) {
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
         rmSync(path);
       },
     });

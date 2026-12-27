@@ -34,7 +34,9 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const peer = (): PeerToReach => {
   const found = loadNetwork(a, now).directory.find(readMachine(b).uuid);
-  if (!found) throw new Error('laptop is not a trusted peer of desktop');
+  if (!found) {
+    throw new Error('laptop is not a trusted peer of desktop');
+  }
   return { peerId: found.peerId, name: found.name, identityPublicKey: found.identityPublicKey, pairSecret: Buffer.alloc(32) };
 };
 const remember = (seq = 1, addresses: AddressEntry[] = ADDRESSES): void => {

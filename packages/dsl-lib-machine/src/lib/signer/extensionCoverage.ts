@@ -44,10 +44,18 @@ export function checkExtensionCoverage(status: StatusReply | undefined, needed: 
   const noMany = status !== undefined && !(status.protocols ?? []).includes(SIGNER_PROTOCOL_VERSION_MANY);
   // Only the extension saying `true` counts: an older build does not send the field, and what it does not say it does not do. Only for an action that signs a dated body.
   const noClock = status !== undefined && status.clockBound !== true && needs.some((d) => (CLOCK_BOUND_DOMAINS as readonly string[]).includes(d));
-  if (missing.length === 0 && !noMany && !noClock) return { kind: 'ok' };
+  if (missing.length === 0 && !noMany && !noClock) {
+    return { kind: 'ok' };
+  }
   const parts: string[] = [];
-  if (missing.length > 0) parts.push(`it cannot sign: ${missing.map(domainWords).join(', ')}`);
-  if (noMany) parts.push('it cannot sign several documents with one confirmation');
-  if (noClock) parts.push('it cannot protect you from a wrong date, so this page will not sign anything dated with it (the machine command line still works)');
+  if (missing.length > 0) {
+    parts.push(`it cannot sign: ${missing.map(domainWords).join(', ')}`);
+  }
+  if (noMany) {
+    parts.push('it cannot sign several documents with one confirmation');
+  }
+  if (noClock) {
+    parts.push('it cannot protect you from a wrong date, so this page will not sign anything dated with it (the machine command line still works)');
+  }
   return { kind: 'outdated', actual: status?.extVersion, needed, missing, detail: `This build is older than the page: ${parts.join('; ')}.` };
 }

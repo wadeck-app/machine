@@ -66,16 +66,32 @@ export interface Parsed {
 
 /** The body of an approval, `{ approval, adminImport }` and nothing else (shared with the approval of a machine of the introduction window). */
 export function parseBody(body: unknown): Parsed | string {
-  if (!isObject(body) || Object.keys(body).some((k) => k !== 'approval' && k !== 'adminImport')) return BODY_RULE;
-  if (!isObject(body['approval'])) return `"approval" is missing or not an object: ${BODY_RULE}`;
-  if (!('adminImport' in body)) return `"adminImport" is missing (null when there is nothing to import): ${BODY_RULE}`;
+  if (!isObject(body) || Object.keys(body).some((k) => k !== 'approval' && k !== 'adminImport')) {
+    return BODY_RULE;
+  }
+  if (!isObject(body['approval'])) {
+    return `"approval" is missing or not an object: ${BODY_RULE}`;
+  }
+  if (!('adminImport' in body)) {
+    return `"adminImport" is missing (null when there is nothing to import): ${BODY_RULE}`;
+  }
   const approval = body['approval'];
-  if (Object.keys(approval).some((k) => k !== 'v' && k !== 'random' && k !== 'sealed')) return `"approval" has a field other than v, random and sealed: ${BODY_RULE}`;
-  if (approval['v'] !== 2) return `the approval has envelope version ${String(approval['v'])}, only version 2 (sealed) is accepted: update the page and approve again`;
-  if (typeof approval['random'] !== 'string' || approval['random'].length === 0 || typeof approval['sealed'] !== 'string' || approval['sealed'].length === 0) return `"approval" needs a text "random" and a text "sealed": ${BODY_RULE}`;
-  if (Buffer.byteLength(JSON.stringify(approval)) > MAX_APPROVAL_BYTES) return 'the approval is larger than 16 KiB: the relay refuses it, nothing was sent. It lists too many peers for one approval';
+  if (Object.keys(approval).some((k) => k !== 'v' && k !== 'random' && k !== 'sealed')) {
+    return `"approval" has a field other than v, random and sealed: ${BODY_RULE}`;
+  }
+  if (approval['v'] !== 2) {
+    return `the approval has envelope version ${String(approval['v'])}, only version 2 (sealed) is accepted: update the page and approve again`;
+  }
+  if (typeof approval['random'] !== 'string' || approval['random'].length === 0 || typeof approval['sealed'] !== 'string' || approval['sealed'].length === 0) {
+    return `"approval" needs a text "random" and a text "sealed": ${BODY_RULE}`;
+  }
+  if (Buffer.byteLength(JSON.stringify(approval)) > MAX_APPROVAL_BYTES) {
+    return 'the approval is larger than 16 KiB: the relay refuses it, nothing was sent. It lists too many peers for one approval';
+  }
   const adminImport = body['adminImport'];
-  if (adminImport !== null && !isObject(adminImport)) return `"adminImport" must be an object or null: ${BODY_RULE}`;
+  if (adminImport !== null && !isObject(adminImport)) {
+    return `"adminImport" must be an object or null: ${BODY_RULE}`;
+  }
   return { approval: { v: 2, random: approval['random'], sealed: approval['sealed'] }, adminImport };
 }
 
@@ -84,13 +100,25 @@ const kindOfStatus = (status: number): string => (status === 400 ? 'bad_request'
 function parseDistribute(body: unknown): { candidateUuid: string; documents: unknown[]; noticeRecipients: unknown; introductionId?: string } | string {
   // `introductionId`: the machine was approved through the introduction window of this machine; the daemon hands its documents over that session (relay-free.md section 10).
   const withId = isObject(body) && 'introductionId' in body;
-  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return DISTRIBUTE_RULE;
+  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) {
+    return DISTRIBUTE_RULE;
+  }
   const { candidateUuid, documents, noticeRecipients, introductionId } = body;
-  if (withId && (typeof introductionId !== 'string' || !isCandidacyId(introductionId))) return `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`;
-  if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) return `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`;
-  if (!Array.isArray(documents) || !documents.every(isObject)) return `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`;
-  if (noticeRecipients !== null && !isObject(noticeRecipients)) return `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`;
-  if (Buffer.byteLength(JSON.stringify(body)) > MAX_DISTRIBUTE_BYTES) return 'the documents are too large (more than 1 MiB for one approval): nothing was delivered. Retry from the terminal with the command shown after an approval (`machine admin resend <machine>`)';
+  if (withId && (typeof introductionId !== 'string' || !isCandidacyId(introductionId))) {
+    return `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`;
+  }
+  if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) {
+    return `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`;
+  }
+  if (!Array.isArray(documents) || !documents.every(isObject)) {
+    return `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`;
+  }
+  if (noticeRecipients !== null && !isObject(noticeRecipients)) {
+    return `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`;
+  }
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_DISTRIBUTE_BYTES) {
+    return 'the documents are too large (more than 1 MiB for one approval): nothing was delivered. Retry from the terminal with the command shown after an approval (`machine admin resend <machine>`)';
+  }
   return { candidateUuid, documents, noticeRecipients, ...(withId ? { introductionId: introductionId as string } : {}) };
 }
 
@@ -109,9 +137,13 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
 
   ctx.registerRoute('GET', '/approve-context/:uuid', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const uuid = isObject(req) && isObject(req['params']) ? req['params']['uuid'] : undefined;
-    if (typeof uuid !== 'string' || !UUID.test(uuid)) return reply.code(400).send(errorBody(400, 'bad_request', 'expected the uuid of the candidacy in the path: /approve-context/<uuid>'));
+    if (typeof uuid !== 'string' || !UUID.test(uuid)) {
+      return reply.code(400).send(errorBody(400, 'bad_request', 'expected the uuid of the candidacy in the path: /approve-context/<uuid>'));
+    }
     try {
       const out = await daemon('approveContext', { candidateUuid: uuid });
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);
@@ -126,9 +158,13 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
   // derives itself, then delivers them with the code of `machine admin resend`.
   ctx.registerRoute('POST', '/approve-distribute', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const parsed = parseDistribute(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     try {
       const out = await daemon('approveDistribute', parsed, DISTRIBUTE_TIMEOUT_MS);
       return out.ok ? reply.code(200).send(out.answer) : reply.code(out.failure.status).send(out.failure);
@@ -142,9 +178,13 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
   // approved candidacy: the code cannot be recomputed later). A public value kept as a reminder, no signature and no secret: a plain write route.
   ctx.registerRoute('POST', '/approval-codes', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const parsed = parseApprovalCode(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     try {
       recordApprovalCode(deps.configDir(), parsed, Math.floor(Date.now() / 1000));
       return reply.code(200).send({ ok: true });
@@ -156,13 +196,17 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
 
   ctx.registerRoute('POST', '/candidacies/:id/approve', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const id = isObject(req) && isObject(req['params']) ? req['params']['id'] : undefined;
     if (typeof id !== 'string' || !isCandidacyId(id)) {
       return reply.code(400).send(errorBody(400, 'bad_request', 'the candidacy id must be 1 to 128 letters, digits, "-" or "_" (it is the id the relay listed): reload the page and approve the candidacy of the row again'));
     }
     const parsed = parseBody(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     const { approval, adminImport } = parsed;
 
     let imported = false;
@@ -176,7 +220,9 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
       if (adminImport === null) {
         // Nothing to import is valid only for the first machine of a network approving itself; the daemon says whose machine this is.
         const context = await daemon('approveContext', { candidateUuid: view.uuid });
-        if (!context.ok) return reply.code(context.failure.status).send(context.failure);
+        if (!context.ok) {
+          return reply.code(context.failure.status).send(context.failure);
+        }
         const adminMachine = context.answer['adminMachine'];
         if (!isObject(adminMachine) || adminMachine['uuid'] !== view.uuid) {
           return reply.code(409).send(errorBody(409, 'import_required', 'this approval carries no import for the admin machine, and the candidate is not the admin machine itself: without the import this machine would not trust it. Nothing was approved; reload the page and approve again'));
@@ -188,7 +234,9 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
         }
         // Only these fields go to the daemon, re-built here.
         const out = await daemon('importCandidate', fields, IMPORT_TIMEOUT_MS);
-        if (!out.ok) return reply.code(out.failure.status).send(out.failure);
+        if (!out.ok) {
+          return reply.code(out.failure.status).send(out.failure);
+        }
         imported = true;
         const candidate = out.answer['candidate'];
         importedAs = isObject(candidate) && typeof candidate['uuid'] === 'string' && typeof candidate['name'] === 'string' ? { uuid: candidate['uuid'], name: candidate['name'] } : undefined;

@@ -16,8 +16,12 @@ export const ALLOW_LIST_PROMPT = 'Choice [1]: ';
 /** "1", "network", "admin", "" (Enter) -> admin; "2", "local" -> local; anything else: undefined. */
 export function parseAllowListAnswer(answer: string): AllowListMode | undefined {
   const a = answer.trim().toLowerCase();
-  if (a === '' || a === '1' || a === 'network' || a === 'admin') return 'admin';
-  if (a === '2' || a === 'local') return 'local';
+  if (a === '' || a === '1' || a === 'network' || a === 'admin') {
+    return 'admin';
+  }
+  if (a === '2' || a === 'local') {
+    return 'local';
+  }
   return undefined;
 }
 
@@ -47,13 +51,19 @@ export async function chooseAllowList(o: ChooseOptions): Promise<{ mode: AllowLi
     try {
       answer = await o.ask(ALLOW_LIST_PROMPT);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       o.warn('[warn] no terminal to ask who manages the allow list: the network manages it\nFix: pass --policy local to manage it on this machine, or run `machine policy local enable` later\n');
       return { mode: 'admin', how: 'default-no-terminal' };
     }
     const mode = parseAllowListAnswer(answer);
-    if (mode !== undefined) return { mode, how: 'answer' };
-    if (attempt < MAX_ATTEMPTS) o.warn(`[warn] "${answer.trim().slice(0, 40)}" is not a choice\nFix: type 1 (the network), 2 (this machine) or press Enter for 1 (attempt ${attempt} of ${MAX_ATTEMPTS})\n`);
+    if (mode !== undefined) {
+      return { mode, how: 'answer' };
+    }
+    if (attempt < MAX_ATTEMPTS) {
+      o.warn(`[warn] "${answer.trim().slice(0, 40)}" is not a choice\nFix: type 1 (the network), 2 (this machine) or press Enter for 1 (attempt ${attempt} of ${MAX_ATTEMPTS})\n`);
+    }
   }
   o.warn('[warn] no valid choice after 3 attempts: the network manages the allow list\nFix: run `machine policy local enable` to manage it on this machine\n');
   return { mode: 'admin', how: 'default-unclear' };

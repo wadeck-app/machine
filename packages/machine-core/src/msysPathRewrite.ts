@@ -27,7 +27,9 @@ export function findMsysRewrites(text: string): MsysRewrite[] {
  */
 export function msysRewriteLines(finds: readonly MsysRewrite[], retryCommand: string): string[] {
   const first = finds[0];
-  if (first === undefined) return [];
+  if (first === undefined) {
+    return [];
+  }
   const list = finds.map((f) => `"${f.found}" (you probably typed "${f.original}")`).join(', ');
   return [
     `Git Bash on Windows rewrote an argument of the command before machine received it: ${list}.`,

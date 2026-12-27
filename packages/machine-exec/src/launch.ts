@@ -27,28 +27,38 @@ export function windowsSystemRoot(env: Record<string, string | undefined>): stri
  * receives the string base64-encoded so that no quoting layer exists at all.
  */
 export function launchSpec(shell: Shell, command: string, platform: Platform, env: Record<string, string | undefined>): LaunchSpec {
-  if (!(SHELLS as readonly string[]).includes(shell)) throw new Error(`unknown shell "${String(shell)}": expected one of ${SHELLS.join(', ')}`);
+  if (!(SHELLS as readonly string[]).includes(shell)) {
+    throw new Error(`unknown shell "${String(shell)}": expected one of ${SHELLS.join(', ')}`);
+  }
   const problem = commandTextProblem(command);
-  if (problem) throw new Error(`refusing to launch: ${problem}`);
+  if (problem) {
+    throw new Error(`refusing to launch: ${problem}`);
+  }
 
   if (platform === 'win32') {
     if (shell === 'bash' || shell === 'sh') {
       throw new Error(`shell "${shell}" is not supported on Windows (bash.exe may be WSL, a different machine state): use "cmd" or "ps" in the policy entry`);
     }
     const root = windowsSystemRoot(env);
-    if (!root) throw new Error('SystemRoot is not set in the daemon environment: cannot locate the Windows shells; start the daemon from a normal Windows session');
+    if (!root) {
+      throw new Error('SystemRoot is not set in the daemon environment: cannot locate the Windows shells; start the daemon from a normal Windows session');
+    }
     if (shell === 'cmd') {
       return { file: `${root}\\System32\\cmd.exe`, args: ['/d', '/v:off', '/s', '/c', `"${command}"`], windowsVerbatimArguments: true };
     }
     return { file: `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, args: powershellArgs(command), windowsVerbatimArguments: false };
   }
 
-  if (shell === 'cmd') throw new Error('shell "cmd" only exists on Windows: use "sh", "bash" or "ps" in the policy entry for this machine');
+  if (shell === 'cmd') {
+    throw new Error('shell "cmd" only exists on Windows: use "sh", "bash" or "ps" in the policy entry for this machine');
+  }
   if (shell === 'ps') {
     // Resolved through the daemon's PATH (no fixed install location for PowerShell 7 on Unix).
     return { file: 'pwsh', args: powershellArgs(command), windowsVerbatimArguments: false };
   }
-  if (shell === 'bash') return { file: '/bin/bash', args: ['--noprofile', '--norc', '-c', command], windowsVerbatimArguments: false };
+  if (shell === 'bash') {
+    return { file: '/bin/bash', args: ['--noprofile', '--norc', '-c', command], windowsVerbatimArguments: false };
+  }
   return { file: '/bin/sh', args: ['-c', command], windowsVerbatimArguments: false };
 }
 
@@ -70,12 +80,18 @@ export function scrubEnv(env: Record<string, string | undefined>, platform: Plat
   const windows = platform === 'win32';
   const allowed = new Set([...(windows ? WINDOWS_ENV : UNIX_ENV), ...CALLER_ENV]);
   for (const [name, value] of Object.entries(env)) {
-    if (value === undefined) continue;
+    if (value === undefined) {
+      continue;
+    }
     const lookup = windows ? name.toUpperCase() : name;
-    if (allowed.has(lookup) || (!windows && name.startsWith('LC_'))) out[name] = value;
+    if (allowed.has(lookup) || (!windows && name.startsWith('LC_'))) {
+      out[name] = value;
+    }
   }
   // cmd searches the current folder (the home folder here) before PATH unless told not to: a program planted there must never win.
-  if (windows) out.NoDefaultCurrentDirectoryInExePath = '1';
+  if (windows) {
+    out.NoDefaultCurrentDirectoryInExePath = '1';
+  }
   return out;
 }
 

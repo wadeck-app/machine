@@ -18,13 +18,19 @@ export function SetTickSync({ c }: { c: RequestsTableController }) {
 
   // The row box changed: pass it down to the children.
   useEffect(() => {
-    if (selectedIds === undefined) return;
+    if (selectedIds === undefined) {
+      return;
+    }
     const now = new Set(selectedIds);
     for (const s of sets) {
       const was = wasSelected.current.has(s.id);
       const is = now.has(s.id);
-      if (!was && is) c.setTicks.tickAll(s.item.set);
-      if (was && !is) c.setTicks.untickAll(s.item.set);
+      if (!was && is) {
+        c.setTicks.tickAll(s.item.set);
+      }
+      if (was && !is) {
+        c.setTicks.untickAll(s.item.set);
+      }
     }
     wasSelected.current = now;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -32,12 +38,16 @@ export function SetTickSync({ c }: { c: RequestsTableController }) {
 
   // The children changed to all or to none: the row box follows (only a CHANGE counts, never the state at load).
   useEffect(() => {
-    if (selectedIds === undefined || toggleRow === undefined) return;
+    if (selectedIds === undefined || toggleRow === undefined) {
+      return;
+    }
     for (const s of sets) {
       const state = c.setTicks.stateOf(s.item).state;
       const before = lastState.current[s.id];
       lastState.current[s.id] = state;
-      if (before === undefined || before === state) continue;
+      if (before === undefined || before === state) {
+        continue;
+      }
       const selected = selectedIds.includes(s.id);
       if (state === 'all' && !selected) {
         wasSelected.current = new Set([...wasSelected.current, s.id]);

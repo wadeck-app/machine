@@ -49,7 +49,9 @@ export function verifyAuditChain(lines: readonly string[]): AuditVerification {
     } catch {
       return { ok: false, line, message: `audit log line ${line} holds an entry that cannot be checked: the log was edited` };
     }
-    if (parsed.hash !== expected) return { ok: false, line, message: `audit log line ${line} was modified: its content does not match its hash` };
+    if (parsed.hash !== expected) {
+      return { ok: false, line, message: `audit log line ${line} was modified: its content does not match its hash` };
+    }
     prev = parsed.hash;
   }
   return { ok: true, entries: lines.length, lastHash: prev };

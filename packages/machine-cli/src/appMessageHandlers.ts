@@ -22,8 +22,12 @@ export class AppMessageHandlers {
   private readonly byTopic = new Map<string, AppMessageHandler>();
 
   register(topic: string, handler: AppMessageHandler): void {
-    if (!TOPIC_PATTERN.test(topic)) throw new Error(`app-message handler: topic "${topic}" must match ${TOPIC_PATTERN}`);
-    if (this.byTopic.has(topic)) throw new Error(`app-message handler: the topic "${topic}" already has a handler: a topic has exactly one, change the code that registers the second one`);
+    if (!TOPIC_PATTERN.test(topic)) {
+      throw new Error(`app-message handler: topic "${topic}" must match ${TOPIC_PATTERN}`);
+    }
+    if (this.byTopic.has(topic)) {
+      throw new Error(`app-message handler: the topic "${topic}" already has a handler: a topic has exactly one, change the code that registers the second one`);
+    }
     this.byTopic.set(topic, handler);
   }
 
@@ -60,10 +64,14 @@ export interface AppInbox {
 /** An absent file is an empty inbox; a file that cannot be read stops the caller (it is never replaced by an empty one: the messages in it were acknowledged). */
 export function readAppInbox(configDir: string): AppInbox {
   const file = appInboxFile(configDir);
-  if (!existsSync(file)) return { v: 1, messages: [] };
+  if (!existsSync(file)) {
+    return { v: 1, messages: [] };
+  }
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { v?: unknown; messages?: unknown };
-    if (typeof raw !== 'object' || raw === null || raw.v !== 1 || !Array.isArray(raw.messages)) throw new Error('unexpected shape');
+    if (typeof raw !== 'object' || raw === null || raw.v !== 1 || !Array.isArray(raw.messages)) {
+      throw new Error('unexpected shape');
+    }
     return raw as AppInbox;
   } catch (e) {
     throw new Error(`${file} cannot be read (${(e as Error).message}): it holds the app-messages already acknowledged to their senders. It is NOT replaced by an empty one. Restore it from a backup, or move it aside once you accept to lose them`);
@@ -75,7 +83,9 @@ export function removeFromAppInbox(configDir: string, id: string): boolean {
   return withFileLock(appInboxFile(configDir), () => {
     const inbox = readAppInbox(configDir);
     const kept = inbox.messages.filter((x) => x.id !== id);
-    if (kept.length === inbox.messages.length) return false;
+    if (kept.length === inbox.messages.length) {
+      return false;
+    }
     writeFileAtomic(appInboxFile(configDir), `${JSON.stringify({ ...inbox, messages: kept })}\n`, 0o600);
     return true;
   });
@@ -86,7 +96,9 @@ export function taskInboxHandler(configDir: string, now: () => number, events?: 
   return (m) => {
     const stored = withFileLock(appInboxFile(configDir), () => {
       const inbox = readAppInbox(configDir);
-      if (inbox.messages.some((x) => x.id === m.id)) return false;
+      if (inbox.messages.some((x) => x.id === m.id)) {
+        return false;
+      }
       if (inbox.messages.length >= APP_INBOX_MAX_MESSAGES) {
         throw new Error(`the app inbox ${appInboxFile(configDir)} is full (${APP_INBOX_MAX_MESSAGES} messages): the message was NOT stored and is not acknowledged. Read and clear the inbox, then the sender's retry is accepted`);
       }
@@ -95,7 +107,9 @@ export function taskInboxHandler(configDir: string, now: () => number, events?: 
       return true;
     });
     // After the message is stored (and the lock released), once per id; the body is never part of the event.
-    if (stored) events?.emit({ name: 'machine.inbox.received', payload: { topic: m.topic, id: m.id, from: m.origin, at: isoAt(now()) } });
+    if (stored) {
+      events?.emit({ name: 'machine.inbox.received', payload: { topic: m.topic, id: m.id, from: m.origin, at: isoAt(now()) } });
+    }
   };
 }
 

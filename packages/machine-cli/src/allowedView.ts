@@ -25,7 +25,9 @@ export function refusalAllowedLine(machine: string, version: number, entries: Po
  * (`#3`, what `--remove --index 3` takes), the tag `typed` for a template and its lifetime. `used`: calls already counted, when the counter is known.
  */
 export function allowedByShell(entries: PolicyEntry[], indent: string, now: number, used?: (entry: PolicyEntry) => number | undefined, aliases?: readonly CommandAlias[]): string[] {
-  if (entries.length === 0) return [`${indent}(nothing)`];
+  if (entries.length === 0) {
+    return [`${indent}(nothing)`];
+  }
   const shells = [...new Set(entries.map((e) => e.shell))];
   return shells.flatMap((shell) => [
     `${indent}${shell}`,
@@ -38,7 +40,9 @@ export function allowedByShell(entries: PolicyEntry[], indent: string, now: numb
  * its own fix (readPolicyRecord): never treated as "no policy".
  */
 export function recordedPolicy(configDir: string, uuid: string): SignedPolicy | undefined {
-  if (!existsSync(policyRecordFile(configDir, uuid))) return undefined;
+  if (!existsSync(policyRecordFile(configDir, uuid))) {
+    return undefined;
+  }
   return readPolicyRecord(configDir, uuid, readAdminPin(configDir).adminPublicKey);
 }
 
@@ -50,7 +54,9 @@ export function recordedPolicy(configDir: string, uuid: string): SignedPolicy | 
 export function refusalListLine(configDir: string, peer: { uuid: string; name: string }, selfUuid: string, warn: (text: string) => void): string | undefined {
   try {
     const record = recordedPolicy(configDir, peer.uuid);
-    if (record === undefined) return undefined;
+    if (record === undefined) {
+      return undefined;
+    }
     return refusalAllowedLine(peer.name, record.body.version, effectiveList(record.body, selfUuid).entries);
   } catch (e) {
     warn(`the policy record of ${peer.name} could not be read, so the refusal cannot list what is allowed there: ${(e as Error).message}`);

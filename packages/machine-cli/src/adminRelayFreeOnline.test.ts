@@ -100,10 +100,14 @@ describe('no admin relay token, the target is online', () => {
     const uuid = readMachine(b).uuid;
     // The page: context, then the policy and its sealed inbox document signed with the admin key (same rules as the browser build).
     const context = allowContext(a, { machine: 'laptop' }, nowS());
-    if (!context.ok) throw new Error(context.message);
+    if (!context.ok) {
+      throw new Error(context.message);
+    }
     const pair = await unlockAdminKey(a, async () => passphrase);
     const edit = nextPolicyBody(context.current?.body, { target: uuid, adminKeyId: context.adminKeyId, now: nowS() }, { kind: 'allow', entry: { shell: SHELL as 'cmd', command: 'echo later' } });
-    if (!edit.changed) throw new Error(edit.reason);
+    if (!edit.changed) {
+      throw new Error(edit.reason);
+    }
     const policy = signPolicy(edit.body, pair.privateKeyPkcs8);
     const document = buildDocument(
       { kind: 'policy', to: uuid, id: documentId(`v2:policy:${uuid}:${policy.body.version}:${policy.signature}`), issuedAt: policy.body.issuedAt, expiresAt: Math.min(policy.body.issuedAt + 30 * 86400, policy.body.notAfter), payload: policy as never, recipientIdentityPublicKey: context.target.identityPublicKey },

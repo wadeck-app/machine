@@ -64,7 +64,9 @@ describe('through the voters', () => {
     // m3 signs a command that names m2 as origin
     const forged = await cl.node('m2').voter.handleAccept({ slot: 1, ballot: { counter: 2, proposer: 'm3' }, value: await signed(cl, 'm3', 'm2', 'm1:b') });
     expect(forged.kind === 'refuse' && forged.reason).toBe('invalid-command');
-    if (forged.kind === 'refuse') expect(forged.cause).toContain('m2');
+    if (forged.kind === 'refuse') {
+      expect(forged.cause).toContain('m2');
+    }
   });
 
   it('the signature survives adoption: another proposer decides the value of m1 and every voter validated it unchanged', async () => {
@@ -72,13 +74,17 @@ describe('through the voters', () => {
     const p1 = cl.node('m1');
     const v1 = await signed(cl, 'm1', 'm1', 'm1:first');
     const prep1 = await p1.proposer.prepare(1, cl.transport('m1'), v1);
-    if (prep1.kind !== 'ready') throw new Error('expected ready');
+    if (prep1.kind !== 'ready') {
+      throw new Error('expected ready');
+    }
     // the accept reaches only m1
     await p1.proposer.accept(1, prep1.ballot, prep1.value, cl.transport('m1', ['m1']));
     const p2 = cl.node('m2');
     const own = await signed(cl, 'm2', 'm2', 'm2:second', 'm2');
     const prep2 = await p2.proposer.prepare(1, cl.transport('m2', ['m1', 'm2', 'm3']), own, { seenCounter: prep1.ballot.counter });
-    if (prep2.kind !== 'ready') throw new Error('expected ready');
+    if (prep2.kind !== 'ready') {
+      throw new Error('expected ready');
+    }
     expect(prep2.adopted).toBe(true);
     const acc = await p2.proposer.accept(1, prep2.ballot, prep2.value, cl.transport('m2'));
     expect(acc.kind).toBe('decided');

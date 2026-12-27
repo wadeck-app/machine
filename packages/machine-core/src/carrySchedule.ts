@@ -105,7 +105,9 @@ export class CarryScheduler {
 
   stop(): void {
     this.stopped = true;
-    if (this.checkHandle !== undefined) this.deps.timer.clear(this.checkHandle);
+    if (this.checkHandle !== undefined) {
+      this.deps.timer.clear(this.checkHandle);
+    }
     this.checkHandle = undefined;
     for (const r of this.retries.values()) this.deps.timer.clear(r.handle);
     this.retries.clear();
@@ -129,7 +131,9 @@ export class CarryScheduler {
 
   /** A round of every trusted peer for `reason`. Rounds never overlap: one that arrives meanwhile is merged into one more round. */
   trigger(reason: CarryTrigger): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     if (this.roundActive) {
       this.pending = reason;
       return;
@@ -143,27 +147,37 @@ export class CarryScheduler {
         this.release();
         const next = this.pending;
         this.pending = undefined;
-        if (next !== undefined) this.trigger(next);
+        if (next !== undefined) {
+          this.trigger(next);
+        }
       }
     });
   }
 
   /** A holder stored a document for `to`: that machine is tried once now. */
   documentStored(to: string): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     this.enqueue(async () => {
       const last = this.lastDial.get(to);
-      if (last !== undefined && this.deps.now() - last.at < DOCUMENT_STORED_MIN_MS) return;
+      if (last !== undefined && this.deps.now() - last.at < DOCUMENT_STORED_MIN_MS) {
+        return;
+      }
       await this.dialOne(to, 'stored');
     });
   }
 
   /** One retry per (peer, document): a second call replaces the timer. Used only for typed deferred refusals. */
   armRetry(peer: string, id: string, delayMs: number): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     const key = `${peer}\u0000${id}`;
     const old = this.retries.get(key);
-    if (old) this.deps.timer.clear(old.handle);
+    if (old) {
+      this.deps.timer.clear(old.handle);
+    }
     const at = this.deps.now() + delayMs;
     const handle = this.deps.timer.set(() => {
       this.retries.delete(key);
@@ -182,7 +196,9 @@ export class CarryScheduler {
   cancelRetry(peer: string, id: string): void {
     const key = `${peer}\u0000${id}`;
     const r = this.retries.get(key);
-    if (!r) return;
+    if (!r) {
+      return;
+    }
     this.deps.timer.clear(r.handle);
     this.retries.delete(key);
   }
@@ -190,7 +206,9 @@ export class CarryScheduler {
   private armCheck(): void {
     this.checkHandle = this.deps.timer.set(() => {
       this.checkHandle = undefined;
-      if (this.stopped) return;
+      if (this.stopped) {
+        return;
+      }
       this.check();
       this.armCheck();
     }, CHECK_MS);
@@ -206,7 +224,9 @@ export class CarryScheduler {
       this.deps.log(`[warn] carry: local check failed (${(e as Error).message})`);
     }
     let reason: CarryTrigger | undefined;
-    if (gap > WAKE_GAP_MS) reason = 'wake';
+    if (gap > WAKE_GAP_MS) {
+      reason = 'wake';
+    }
     if (this.deps.networkSignature !== undefined) {
       let next: string | undefined;
       try {
@@ -219,30 +239,40 @@ export class CarryScheduler {
         reason ??= 'network';
       }
     }
-    if (reason !== undefined) this.trigger(reason);
+    if (reason !== undefined) {
+      this.trigger(reason);
+    }
   }
 
   private async round(reason: CarryTrigger): Promise<void> {
     const peers = this.deps.peers().map((p) => p.uuid);
     peers.sort((a, b) => (this.deps.lastReached?.(b) ?? 0) - (this.deps.lastReached?.(a) ?? 0) || (a < b ? -1 : 1));
     for (const uuid of peers) {
-      if (this.stopped) return;
+      if (this.stopped) {
+        return;
+      }
       const last = this.lastDial.get(uuid);
       // A peer that answered is not asked again within 5 minutes; one that did not answer may be tried again after 30 s (a link that appeared).
-      if (last !== undefined && this.deps.now() - last.at < (last.reached ? PEER_MIN_INTERVAL_MS : DOCUMENT_STORED_MIN_MS)) continue;
+      if (last !== undefined && this.deps.now() - last.at < (last.reached ? PEER_MIN_INTERVAL_MS : DOCUMENT_STORED_MIN_MS)) {
+        continue;
+      }
       await this.dialOne(uuid, reason);
     }
   }
 
   private async dialOne(uuid: string, reason: CarryTrigger): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     let dialable = false;
     try {
       dialable = this.deps.isDialable(uuid);
     } catch (e) {
       this.deps.log(`[warn] carry: cannot tell whether ${uuid} is trusted (${(e as Error).message}): it is not dialed`);
     }
-    if (!dialable) return;
+    if (!dialable) {
+      return;
+    }
     this.lastDial.set(uuid, { at: this.deps.now(), reached: false });
     let outcome: CarryDialOutcome;
     try {

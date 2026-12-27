@@ -101,7 +101,9 @@ function generationsIn(names: string[]): number[] {
   const gens: number[] = [];
   for (const name of names) {
     const m = GENERATION_PATTERN.exec(name);
-    if (m) gens.push(Number.parseInt(m[1] as string, 10));
+    if (m) {
+      gens.push(Number.parseInt(m[1] as string, 10));
+    }
   }
   return gens.sort((a, b) => a - b);
 }
@@ -119,8 +121,12 @@ function retryTransient<T>(env: StoreEnv, what: string, file: string, fn: () => 
       return fn();
     } catch (e) {
       const code = codeOf(e);
-      if (!TRANSIENT_CODES.has(code)) throw e;
-      if (attempt >= attempts) throw transientError(what, file, code, attempts);
+      if (!TRANSIENT_CODES.has(code)) {
+        throw e;
+      }
+      if (attempt >= attempts) {
+        throw transientError(what, file, code, attempts);
+      }
       env.sleep(delay);
       delay = Math.min(TRANSIENT_MAX_MS, delay * 2);
     }
@@ -152,19 +158,27 @@ export function loadNewestGeneration(fs: StoreFs, env: StoreEnv, dir: string, op
     try {
       names = fs.list(dir);
     } catch (e) {
-      if (dirMissing(e)) return { state: 'none', highestGen: 0 };
+      if (dirMissing(e)) {
+        return { state: 'none', highestGen: 0 };
+      }
       throw ioError('listing', dir, e);
     }
     const gens = generationsIn(names);
     const top = gens[gens.length - 1];
-    if (top === undefined) return { state: 'none', highestGen: 0 };
+    if (top === undefined) {
+      return { state: 'none', highestGen: 0 };
+    }
     const file = fs.join(dir, generationName(top));
     let text: string;
     try {
       text = retryTransient(env, 'reading the newest generation', file, () => fs.readFile(file), options);
     } catch (e) {
-      if (codeOf(e) === 'ENOENT') continue;
-      if (e instanceof StoreError) throw e;
+      if (codeOf(e) === 'ENOENT') {
+        continue;
+      }
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('reading the newest generation', file, e);
     }
     return parseGeneration(text, top, file);
@@ -192,14 +206,24 @@ function parseGeneration(text: string, gen: number, file: string): LoadedGenerat
   } catch (e) {
     return damaged('unparseable', messageOf(e));
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return damaged('bad-shape', 'the content is not an object');
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return damaged('bad-shape', 'the content is not an object');
+  }
   const rec = parsed as Record<string, unknown>;
-  if (typeof rec.schema === 'number' && rec.schema > GENERATION_SCHEMA) return damaged('newer-schema', `schema ${rec.schema}, this build reads schema ${GENERATION_SCHEMA}`);
-  if (rec.schema !== GENERATION_SCHEMA) return damaged('bad-shape', 'schema is not 1');
-  if (rec.gen !== gen) return damaged('bad-shape', `the file name says generation ${gen}, the content says ${String(rec.gen)}`);
+  if (typeof rec.schema === 'number' && rec.schema > GENERATION_SCHEMA) {
+    return damaged('newer-schema', `schema ${rec.schema}, this build reads schema ${GENERATION_SCHEMA}`);
+  }
+  if (rec.schema !== GENERATION_SCHEMA) {
+    return damaged('bad-shape', 'schema is not 1');
+  }
+  if (rec.gen !== gen) {
+    return damaged('bad-shape', `the file name says generation ${gen}, the content says ${String(rec.gen)}`);
+  }
   for (const key of ['version', 'highestSeen'] as const) {
     const value = rec[key];
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return damaged('bad-shape', `${key} is not a non-negative integer`);
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      return damaged('bad-shape', `${key} is not a non-negative integer`);
+    }
   }
   return { state: 'ok', highestGen: gen, gen, file, digest: fileDigest, record: rec as GenerationRecord };
 }
@@ -223,7 +247,9 @@ export function readMirror(fs: StoreFs, file: string): MirrorValue | null {
   try {
     text = fs.readFile(file);
   } catch (e) {
-    if (codeOf(e) === 'ENOENT') return null;
+    if (codeOf(e) === 'ENOENT') {
+      return null;
+    }
     throw ioError('reading the mirror', file, e);
   }
   let raw: unknown;
@@ -251,7 +277,9 @@ export function writeMirrorMax(fs: StoreFs, env: StoreEnv, file: string, next: {
     highestSeen: Math.max(existing?.highestSeen ?? 0, next.highestSeen),
     gen: Math.max(existing?.gen ?? 0, next.gen),
   };
-  if (existing !== null && existing.version === merged.version && existing.highestSeen === merged.highestSeen && existing.gen === merged.gen) return existing;
+  if (existing !== null && existing.version === merged.version && existing.highestSeen === merged.highestSeen && existing.gen === merged.gen) {
+    return existing;
+  }
   const text = `${JSON.stringify(merged, null, 2)}\n`;
   // The Windows retry set for the atomic write: a scanner can hold the target at the rename (EPERM, EACCES, EBUSY).
   retryTransient(env, 'writing the mirror', file, () => fs.writeFileAtomic(file, text), options);
@@ -278,10 +306,16 @@ export type StoreHealth =
  */
 export function assessStore(loaded: LoadedGeneration, mirror: MirrorValue | null, options: { legacyPresent?: boolean; effectiveVersion?: number } = {}): StoreHealth {
   const floor = Math.max(mirror?.version ?? 0, mirror?.highestSeen ?? 0);
-  if (loaded.state === 'damaged') return { status: 'damaged', message: loaded.message };
+  if (loaded.state === 'damaged') {
+    return { status: 'damaged', message: loaded.message };
+  }
   if (loaded.state === 'none') {
-    if (options.legacyPresent === true) return { status: 'legacy' };
-    if (mirror === null || mirror.version === 0) return { status: 'fresh' };
+    if (options.legacyPresent === true) {
+      return { status: 'legacy' };
+    }
+    if (mirror === null || mirror.version === 0) {
+      return { status: 'fresh' };
+    }
     return {
       status: 'missing',
       floor,
@@ -329,12 +363,18 @@ export function probeHardLinks(fs: StoreFs, env: StoreEnv, dir: string): ProbeRe
     try {
       fs.createFileSynced(a, 'probe');
       fs.link(a, b);
-      if (fs.readFile(b) !== 'probe') return { state: 'unsupported', code: 'EMISMATCH', message: 'the linked file does not hold the data of its source' };
+      if (fs.readFile(b) !== 'probe') {
+        return { state: 'unsupported', code: 'EMISMATCH', message: 'the linked file does not hold the data of its source' };
+      }
       return { state: 'supported' };
     } catch (e) {
       const code = codeOf(e);
-      if (UNSUPPORTED_CODES.has(code) || code === 'EPERM') return { state: 'unsupported', code, message: messageOf(e) };
-      if (code === '') throw e;
+      if (UNSUPPORTED_CODES.has(code) || code === 'EPERM') {
+        return { state: 'unsupported', code, message: messageOf(e) };
+      }
+      if (code === '') {
+        throw e;
+      }
       return { state: 'inconclusive', code, message: messageOf(e) };
     } finally {
       for (const p of [b, a]) {
@@ -347,7 +387,9 @@ export function probeHardLinks(fs: StoreFs, env: StoreEnv, dir: string): ProbeRe
     }
   };
   const first = once();
-  if (first.state !== 'unsupported') return first;
+  if (first.state !== 'unsupported') {
+    return first;
+  }
   env.sleep(PROBE_GAP_MS);
   return once();
 }
@@ -410,12 +452,18 @@ export function commitGeneration<R>(fs: StoreFs, env: StoreEnv, options: CommitO
     const current = loadNewestGeneration(fs, env, dir, options);
     if (current.state === 'none' && !probed) {
       const probe = probeHardLinks(fs, env, dir);
-      if (probe.state === 'unsupported') throw unsupportedError(dir, probe.code, probe.message);
-      if (probe.state === 'inconclusive') throw new StoreError('store-transient', `policy store: could not check hard links in ${dir} (${probe.code}: ${probe.message}): check that the folder is writable and not held by a scanner, then run the command again`);
+      if (probe.state === 'unsupported') {
+        throw unsupportedError(dir, probe.code, probe.message);
+      }
+      if (probe.state === 'inconclusive') {
+        throw new StoreError('store-transient', `policy store: could not check hard links in ${dir} (${probe.code}: ${probe.message}): check that the folder is writable and not held by a scanner, then run the command again`);
+      }
       probed = true;
     }
     const plan = compute(current);
-    if ('abort' in plan) return { status: 'aborted', attempts: attempt, result: plan.abort };
+    if ('abort' in plan) {
+      return { status: 'aborted', attempts: attempt, result: plan.abort };
+    }
 
     const gen = Math.max(current.highestGen + 1, options.minGen ?? 0);
     const record: GenerationRecord = { ...plan.write, schema: GENERATION_SCHEMA, gen };
@@ -426,13 +474,17 @@ export function commitGeneration<R>(fs: StoreFs, env: StoreEnv, options: CommitO
     try {
       retryTransient(env, 'writing a temp file', temp, () => fs.createFileSynced(temp, text), options);
     } catch (e) {
-      if (e instanceof StoreError) throw e;
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('writing a temp file', temp, e);
     }
 
     const linked = linkOrClassify(fs, env, dir, temp, target, options);
     if (linked.kind === 'lost' || linked.kind === 'temp-gone') {
-      if (linked.kind === 'lost') quiet(() => fs.unlink(temp));
+      if (linked.kind === 'lost') {
+        quiet(() => fs.unlink(temp));
+      }
       lastCause = linked.kind === 'lost' ? `generation ${gen} was published by another writer first` : `the temp file ${temp} vanished before the link (a sweep)`;
       continue;
     }
@@ -449,7 +501,9 @@ export function commitGeneration<R>(fs: StoreFs, env: StoreEnv, options: CommitO
         lastCause = `generation ${gen} disappeared right after it was published`;
         continue;
       }
-      if (e instanceof StoreError) throw e;
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('reading back the new generation', target, e);
     }
     if (sha256(onDisk) !== digest) {
@@ -500,9 +554,15 @@ function linkOrClassify(fs: StoreFs, env: StoreEnv, dir: string, temp: string, t
       return { kind: 'linked' };
     } catch (e) {
       const code = codeOf(e);
-      if (code === '') throw e;
-      if (code === 'EEXIST') return { kind: 'lost' };
-      if (code === 'ENOENT') return { kind: 'temp-gone' };
+      if (code === '') {
+        throw e;
+      }
+      if (code === 'EEXIST') {
+        return { kind: 'lost' };
+      }
+      if (code === 'ENOENT') {
+        return { kind: 'temp-gone' };
+      }
       if (UNSUPPORTED_CODES.has(code)) {
         quiet(() => fs.unlink(temp));
         throw unsupportedError(dir, code, messageOf(e));
@@ -550,7 +610,9 @@ export function collectGarbage(fs: StoreFs, env: StoreEnv, dir: string, keep: nu
   try {
     names = fs.list(dir);
   } catch (e) {
-    if (dirMissing(e)) return result;
+    if (dirMissing(e)) {
+      return result;
+    }
     throw ioError('listing', dir, e);
   }
   const gens = generationsIn(names);
@@ -561,19 +623,27 @@ export function collectGarbage(fs: StoreFs, env: StoreEnv, dir: string, keep: nu
       fs.unlink(fs.join(dir, name));
       result.deletedGenerations.push(name);
     } catch (e) {
-      if (codeOf(e) !== 'ENOENT') result.failed.push({ name, code: codeOf(e) });
+      if (codeOf(e) !== 'ENOENT') {
+        result.failed.push({ name, code: codeOf(e) });
+      }
     }
   }
   const now = env.nowMs();
   for (const name of names) {
-    if (!name.startsWith(TEMP_PREFIX) && !name.startsWith(PROBE_PREFIX)) continue;
+    if (!name.startsWith(TEMP_PREFIX) && !name.startsWith(PROBE_PREFIX)) {
+      continue;
+    }
     const path = fs.join(dir, name);
     try {
-      if (now - fs.mtimeMs(path) <= TEMP_MAX_AGE_MS) continue;
+      if (now - fs.mtimeMs(path) <= TEMP_MAX_AGE_MS) {
+        continue;
+      }
       fs.unlink(path);
       result.sweptTemps.push(name);
     } catch (e) {
-      if (codeOf(e) !== 'ENOENT') result.failed.push({ name, code: codeOf(e) });
+      if (codeOf(e) !== 'ENOENT') {
+        result.failed.push({ name, code: codeOf(e) });
+      }
     }
   }
   return result;

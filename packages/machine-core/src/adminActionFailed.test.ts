@@ -6,12 +6,16 @@ const base = { action: 'allow', via: 'page', stage: 'derive', reason: 'not-signa
 
 const ok = (raw: unknown, via: ReadonlyArray<'page' | 'cli' | 'daemon'> = ['page', 'cli']) => {
   const r = parseAdminActionFailed(raw, { via });
-  if (!r.ok) throw new Error(r.message);
+  if (!r.ok) {
+    throw new Error(r.message);
+  }
   return r.value;
 };
 const bad = (raw: unknown, via: ReadonlyArray<'page' | 'cli' | 'daemon'> = ['page', 'cli']) => {
   const r = parseAdminActionFailed(raw, { via });
-  if (r.ok) throw new Error('expected a refusal');
+  if (r.ok) {
+    throw new Error('expected a refusal');
+  }
   return r.message;
 };
 

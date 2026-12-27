@@ -40,7 +40,9 @@ function gatedTiming(): Timing & { step: () => Promise<void>; sleeps: number[] }
       // The loop sleeps first: wait until it is asleep, then wake it.
       for (let i = 0; i < 200 && gates.length === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
       const gate = gates.shift();
-      if (gate === undefined) throw new Error('the login loop never went to sleep');
+      if (gate === undefined) {
+        throw new Error('the login loop never went to sleep');
+      }
       gate();
     },
   };
@@ -58,7 +60,9 @@ afterEach(async () => {
 });
 
 const waiting = (a: AdminLoginAnswer): Extract<AdminLoginAnswer, { state: 'waiting' }> => {
-  if (!a.ok || a.state !== 'waiting') throw new Error(`expected a waiting login, got ${JSON.stringify(a)}`);
+  if (!a.ok || a.state !== 'waiting') {
+    throw new Error(`expected a waiting login, got ${JSON.stringify(a)}`);
+  }
   return a;
 };
 

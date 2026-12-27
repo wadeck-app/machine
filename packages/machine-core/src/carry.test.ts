@@ -99,7 +99,9 @@ describe('checkCarriedDocument (a carrier cannot open the payload: envelope chec
     it(`refuses ${label}`, () => {
       const r = checkCarriedDocument(document, ctx);
       expect(r).toMatchObject({ ok: false, reason });
-      if (!r.ok) expect(r.message.length).toBeGreaterThan(20);
+      if (!r.ok) {
+        expect(r.message.length).toBeGreaterThan(20);
+      }
     });
   }
 });

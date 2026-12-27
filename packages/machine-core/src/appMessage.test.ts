@@ -63,7 +63,9 @@ describe('app-message envelope', () => {
   it('accepts a good message and returns the opened payload, origin, topic and id', () => {
     const r = verifyAppMessage(build(), ctx());
     expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    if (!r.ok) {
+      return;
+    }
     expect(Buffer.from(r.payload).toString()).toBe('hello');
     expect(r).toMatchObject({ origin: ORIGIN, topic: 'task.claimed' });
     expect(r.id.startsWith(`${ORIGIN}:`)).toBe(true);

@@ -46,15 +46,23 @@ export function loginStatus(login: LoginMock, now: number): LoginStep {
   if (login.phase === 'waiting' && now - login.startedAt >= APPROVE_AFTER_SECONDS) {
     return { login: { ...login, phase: 'approved' }, answer: { status: 200, body: { ok: true, state: 'approved', label: 'midgard2 admin', scopes: ['machine-admin'] } }, tokenSaved: true };
   }
-  if (login.phase === 'waiting') return { login, answer: { status: 200, body: waiting(login.startedAt) }, tokenSaved: false };
-  if (login.phase === 'approved') return { login, answer: { status: 200, body: { ok: true, state: 'approved', label: 'midgard2 admin', scopes: ['machine-admin'] } }, tokenSaved: false };
+  if (login.phase === 'waiting') {
+    return { login, answer: { status: 200, body: waiting(login.startedAt) }, tokenSaved: false };
+  }
+  if (login.phase === 'approved') {
+    return { login, answer: { status: 200, body: { ok: true, state: 'approved', label: 'midgard2 admin', scopes: ['machine-admin'] } }, tokenSaved: false };
+  }
   return { login, answer: { status: 200, body: { ok: true, state: 'idle' } }, tokenSaved: false };
 }
 
 /** `POST /admin-login`: starts the login, or answers the one already waiting; refuses where a token is already held (`needsToken` false). */
 export function loginStart(login: LoginMock, now: number, needsToken: boolean): LoginStep {
-  if (!needsToken) return { login, answer: { status: 409, body: refusal() }, tokenSaved: false };
-  if (login.phase === 'waiting') return { login, answer: { status: 200, body: waiting(login.startedAt) }, tokenSaved: false };
+  if (!needsToken) {
+    return { login, answer: { status: 409, body: refusal() }, tokenSaved: false };
+  }
+  if (login.phase === 'waiting') {
+    return { login, answer: { status: 200, body: waiting(login.startedAt) }, tokenSaved: false };
+  }
   return { login: { phase: 'waiting', startedAt: now }, answer: { status: 200, body: waiting(now) }, tokenSaved: false };
 }
 

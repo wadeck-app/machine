@@ -59,14 +59,20 @@ export function readLastUse(file: string): LastUseRead {
 function journalLines(auditFile: string, skipThrough: number | null): string[] {
   const out: string[] = [];
   for (const a of listArchives(auditLayout(auditFile)).archives) {
-    if (skipThrough !== null && a.lastSeq <= skipThrough) continue;
+    if (skipThrough !== null && a.lastSeq <= skipThrough) {
+      continue;
+    }
     try {
       out.push(...readLines(a.path));
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`cannot read ${a.path}: ${(e as Error).message}`);
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw new Error(`cannot read ${a.path}: ${(e as Error).message}`);
+      }
     }
   }
-  if (existsSync(auditFile)) out.push(...readLines(auditFile));
+  if (existsSync(auditFile)) {
+    out.push(...readLines(auditFile));
+  }
   return out;
 }
 
@@ -76,7 +82,9 @@ function journalHeadSeq(auditFile: string): number | null {
   if (last !== undefined) {
     try {
       const seq = (JSON.parse(last) as { seq?: unknown }).seq;
-      if (typeof seq === 'number') return seq;
+      if (typeof seq === 'number') {
+        return seq;
+      }
     } catch {
       // A damaged last line: the newest archive says where the log was.
     }
@@ -138,7 +146,9 @@ export class LastUseStore {
         const folded = foldAcceptedUses(journalLines(auditFile, store.through), { afterSeq: store.through, into: store.uses });
         // Every entry between the watermark and the head of the journal is replayed once.
         store.replayed = head - store.through;
-        if (folded.throughSeq !== null) store.through = folded.throughSeq;
+        if (folded.throughSeq !== null) {
+          store.through = folded.throughSeq;
+        }
         store.dirty = true;
       }
       store.flush();
@@ -148,7 +158,9 @@ export class LastUseStore {
     const folded = foldAcceptedUses(journalLines(auditFile, null), { into: store.uses });
     store.through = folded.throughSeq ?? -1;
     store.replayed = folded.scanned - folded.damaged;
-    if (folded.firstSeq !== null && folded.firstSeq > 0) store.incomplete = folded.firstTs ?? 'an unknown date';
+    if (folded.firstSeq !== null && folded.firstSeq > 0) {
+      store.incomplete = folded.firstTs ?? 'an unknown date';
+    }
     store.dirty = true;
     store.flush();
     const incomplete = store.incomplete === null ? 'The audit log still starts at entry #1: nothing is missing.' : `The audit log no longer starts at entry #1: no use before ${store.incomplete} is known, the Allowed page says so.`;
@@ -156,7 +168,9 @@ export class LastUseStore {
     if (read.ok) {
       store.warn(`${file} says it covers audit entry #${read.data.throughSeq + 1} but the audit log ends at entry #${(head ?? -1) + 1} (the log was replaced or restored from a backup): the last uses were ${built}. ${incomplete}`);
     } else if (read.kind === 'missing') {
-      if (folded.scanned > 0) store.warn(`${file} did not exist (first start with the usage stats): the last uses were ${built}, no use is lost. ${incomplete}`);
+      if (folded.scanned > 0) {
+        store.warn(`${file} did not exist (first start with the usage stats): the last uses were ${built}, no use is lost. ${incomplete}`);
+      }
     } else {
       store.warn(`${read.message.replace(/: the daemon rebuilds.*$/, '')}: it was ${built}, no use is lost. ${incomplete} Nothing to do; if it happens again, check the disk of ${dirname(file)}`);
     }
@@ -181,10 +195,14 @@ export class LastUseStore {
   /** An `accepted` audit line was written at `seq`: fold it in memory, flush at most every 60 s. Never throws. */
   recordAccepted(entry: Record<string, unknown>, seq: number): void {
     const use = acceptedUseOf(entry);
-    if (seq > this.through) this.through = seq;
+    if (seq > this.through) {
+      this.through = seq;
+    }
     if (use !== undefined) {
       const known = this.uses.get(use.key);
-      if (known === undefined || use.at > known) this.uses.set(use.key, use.at);
+      if (known === undefined || use.at > known) {
+        this.uses.set(use.key, use.at);
+      }
       this.enforceCap();
     }
     this.dirty = true;
@@ -212,7 +230,9 @@ export class LastUseStore {
   }
 
   private markIncomplete(iso: string): void {
-    if (this.incomplete === null || Date.parse(iso) > Date.parse(this.incomplete) || Number.isNaN(Date.parse(this.incomplete))) this.incomplete = iso;
+    if (this.incomplete === null || Date.parse(iso) > Date.parse(this.incomplete) || Number.isNaN(Date.parse(this.incomplete))) {
+      this.incomplete = iso;
+    }
   }
 
   private schedule(): void {
@@ -235,7 +255,9 @@ export class LastUseStore {
       this.clearTimer(this.timer);
       this.timer = undefined;
     }
-    if (!this.dirty) return true;
+    if (!this.dirty) {
+      return true;
+    }
     const cutoff = this.now() - LAST_USE_MAX_AGE_DAYS * 86_400_000;
     for (const [k, v] of this.uses) {
       if (v * 1000 < cutoff) {

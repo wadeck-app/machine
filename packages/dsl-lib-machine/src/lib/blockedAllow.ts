@@ -13,7 +13,9 @@ const isLocalMode = (nextCommand: string): boolean => nextCommand.startsWith('ma
 
 /** The reason shown ON the row (not a tooltip) next to the disabled Allow. */
 export function blockedReason(i: BlockedInput): string {
-  if (isLocalMode(i.nextCommand)) return `${i.machine} manages its own allow list: approve it on that machine.`;
+  if (isLocalMode(i.nextCommand)) {
+    return `${i.machine} manages its own allow list: approve it on that machine.`;
+  }
   return i.nextWhere !== '' ? i.nextWhere : `This page cannot sign for ${i.machine}: run the command below in a terminal on the admin machine.`;
 }
 

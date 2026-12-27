@@ -36,14 +36,18 @@ async function load(options: { popupOpen?: boolean; openPopup?: 'ok' | 'fail'; c
     windows: {
       create: async (d: unknown) => {
         windows.push(d);
-        if (options.createWindow === 'fail') throw new Error('no window allowed');
+        if (options.createWindow === 'fail') {
+          throw new Error('no window allowed');
+        }
         return { id: 7 };
       },
     },
     action: {
       openPopup: async () => {
         calls.openPopup++;
-        if (options.openPopup === 'fail') throw new Error('Failed to open popup.');
+        if (options.openPopup === 'fail') {
+          throw new Error('Failed to open popup.');
+        }
       },
       setBadgeText: async (d: { text: string }) => {
         badges.push(d.text);

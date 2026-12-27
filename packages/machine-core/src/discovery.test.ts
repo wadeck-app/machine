@@ -82,7 +82,9 @@ describe('codec', () => {
       const b = Buffer.from(good);
       mutate(b);
       const r = decodeDatagram(b);
-      if (r.ok) throw new Error('accepted');
+      if (r.ok) {
+        throw new Error('accepted');
+      }
       return r.problem;
     };
     expect(bad((b) => (b[0] = 0))).toMatch(/magic/);
@@ -115,7 +117,9 @@ describe('codec', () => {
 
   it('encodeDatagram is the inverse of decodeDatagram for announces', () => {
     const decoded = decodeDatagram(announceFromBob(1_700_000_000_000));
-    if (!decoded.ok) throw new Error(decoded.problem);
+    if (!decoded.ok) {
+      throw new Error(decoded.problem);
+    }
     expect(decodeDatagram(encodeDatagram(decoded.datagram))).toEqual(decoded);
   });
 });
@@ -188,7 +192,9 @@ describe('receiver: announces and queries (use A)', () => {
 describe('receiver: scan (use B)', () => {
   it('answers a 64-byte scan with the name, port and key id prefix, smaller than the scan', () => {
     const out = receiver().handle(encodeScan(NONCE), '192.168.1.99');
-    if (out.kind !== 'reply') throw new Error(JSON.stringify(out));
+    if (out.kind !== 'reply') {
+      throw new Error(JSON.stringify(out));
+    }
     expect(out.to).toBe('192.168.1.99');
     expect(out.payload.length).toBeLessThan(SCAN_BYTES);
     expect(decodeDatagram(out.payload)).toMatchObject({ ok: true, datagram: { type: 'scan-answer', name: 'desk', port: 47921, keyIdPrefix: 'abcdef0123456789', nonce: NONCE } });
@@ -246,7 +252,9 @@ describe('hint table', () => {
 describe('collectCandidates (join list)', () => {
   const answer = (name: string, port = 47921) => decodeDatagram(encodeScanAnswer({ nonce: NONCE, port, keyIdPrefix: 'abcdef0123456789', name }));
   const unwrap = (r: ReturnType<typeof answer>) => {
-    if (!r.ok || r.datagram.type !== 'scan-answer') throw new Error('bad');
+    if (!r.ok || r.datagram.type !== 'scan-answer') {
+      throw new Error('bad');
+    }
     return r.datagram;
   };
   const SUB = [{ address: '192.168.1.20', netmask: '255.255.255.0' }];

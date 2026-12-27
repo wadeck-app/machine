@@ -280,7 +280,9 @@ describe('a damaged mode file', () => {
     const svc = createDiscoveryService({
       ...baseDeps(lan, logs),
       mode: () => {
-        if (broken) throw new Error('C:/x/discovery.json cannot be used (not valid JSON): run `machine discovery enable` to write it again');
+        if (broken) {
+          throw new Error('C:/x/discovery.json cannot be used (not valid JSON): run `machine discovery enable` to write it again');
+        }
         return 'on';
       },
     });
@@ -307,7 +309,9 @@ describe('review N3 and N5', () => {
         s.send = async (packet, port, to) => {
           await send(packet, port, to);
           const decoded = decodeDatagram(packet);
-          if (!decoded.ok || decoded.datagram.type !== 'scan') return;
+          if (!decoded.ok || decoded.datagram.type !== 'scan') {
+            return;
+          }
           const nonce = decoded.datagram.nonce;
           const deliver = (s as unknown as { cb: (m: Buffer, a: string, p: number) => void }).cb;
           // 600 answers of another scan first, then 300 right ones from distinct on-link hosts of 3 ranges.

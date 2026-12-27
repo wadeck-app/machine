@@ -10,8 +10,12 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 
 /** Where an entry is, in words: `default list #2`, `own list of laptop #1`, `deny list #3`. */
 export function useWhere(use: Pick<CommandAliasUse, 'list' | 'index'>, nameOf: (uuid: string) => string): string {
-  if (use.list === 'defaults') return `default list #${use.index}`;
-  if (use.list === 'deny') return `deny list #${use.index}`;
+  if (use.list === 'defaults') {
+    return `default list #${use.index}`;
+  }
+  if (use.list === 'deny') {
+    return `deny list #${use.index}`;
+  }
   return `own list of ${nameOf(use.list)} #${use.index}`;
 }
 
@@ -52,8 +56,12 @@ export function aliasApprovalLines(edit: ChangedEdit, machine: string, nameOf: (
  * the WHOLE review for a changed text (every entry that uses it runs other text after it: the silent-widening case).
  */
 export function aliasChangeLines(edit: ChangedEdit, machine: string, nameOf: (uuid: string) => string): string[] {
-  if (edit.after === undefined) return [`- <@${edit.name}> (was: ${edit.before ?? ''})`];
-  if (edit.before === undefined) return [`+ <@${edit.name}> = ${edit.after}`];
+  if (edit.after === undefined) {
+    return [`- <@${edit.name}> (was: ${edit.before ?? ''})`];
+  }
+  if (edit.before === undefined) {
+    return [`+ <@${edit.name}> = ${edit.after}`];
+  }
   return aliasApprovalLines(edit, machine, nameOf);
 }
 
@@ -79,7 +87,9 @@ export function aliasInUseMessage(name: string, uses: readonly CommandAliasUse[]
 
 /** The definitions of a policy for `machine allowed`: the full text and how many entries use each. */
 export function aliasListLines(view: readonly CommandAliasView[], indent: string): string[] {
-  if (view.length === 0) return [`${indent}(no command alias)`];
+  if (view.length === 0) {
+    return [`${indent}(no command alias)`];
+  }
   return view.flatMap((a) => [
     `${indent}<@${a.name}> = ${a.text}  (${a.uses === 0 ? 'not used' : `used by ${plural(a.uses, 'entry', 'entries')}`})`,
     ...(a.warning === undefined ? [] : [`${indent}  [warn] <@${a.name}>: ${a.warning}`]),
@@ -94,11 +104,17 @@ export function aliasChecks(edit: ChangedEdit): { refusals: string[]; warnings: 
   const refusals: string[] = [];
   const warnings: string[] = [];
   for (const use of edit.uses) {
-    if (!use.typed || use.list === 'deny' || use.after === undefined) continue;
+    if (!use.typed || use.list === 'deny' || use.after === undefined) {
+      continue;
+    }
     const entry = { shell: use.shell, template: use.text } as PolicyEntry;
-    if (!isTyped(entry)) continue;
+    if (!isTyped(entry)) {
+      continue;
+    }
     const refusal = pathPrefixRefusal(use.after);
-    if (refusal !== undefined) refusals.push(`refused: ${useWhere(use, (u) => u)} ${JSON.stringify(use.text)} would read ${JSON.stringify(use.after)} after this change, and ${refusal.replace(/^[^,]*, and /, '')} (change <@${edit.name}> or remove that entry). Nothing was signed`);
+    if (refusal !== undefined) {
+      refusals.push(`refused: ${useWhere(use, (u) => u)} ${JSON.stringify(use.text)} would read ${JSON.stringify(use.after)} after this change, and ${refusal.replace(/^[^,]*, and /, '')} (change <@${edit.name}> or remove that entry). Nothing was signed`);
+    }
     for (const warning of unsafeTypedWarnings(entry, edit.body.aliases ?? [])) warnings.push(`${useWhere(use, (u) => u)} ${JSON.stringify(use.text)}: ${warning}`);
   }
   return { refusals, warnings };

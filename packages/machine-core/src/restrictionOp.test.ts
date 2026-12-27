@@ -31,7 +31,9 @@ describe('restrictionItems', () => {
   it('every item is a valid op item', () => {
     for (const request of [{ kind: 'remove', command: 'kill <p:int(1,99)>' }, { kind: 'block', command: 'kill <p:int(1,99)>', shell: 'sh' }] as const) {
       const r = restrictionItems(request);
-      if (!r.ok) throw new Error(r.message);
+      if (!r.ok) {
+        throw new Error(r.message);
+      }
       const body = { v: 1, level: 1, id: 'AAAAAAAAAAAAAAAAAAAAAA', target: TARGET, adminKeyId: KEY, signer: TARGET, issuedAt: NOW, notBefore: NOW, notAfter: NOW + 10, items: r.items };
       expect(() => assertPolicyOpBody(body)).not.toThrow();
     }

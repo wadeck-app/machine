@@ -78,7 +78,9 @@ const refusing = (uuids: string[]): RelayClient => {
   const real = realClient();
   return {
     putInboxDocument: async (to: string, document: { body: { id: string } }) => {
-      if (uuids.includes(to)) throw new RelayError({ status: 500, message: 'boom' });
+      if (uuids.includes(to)) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.putInboxDocument(to, document);
     },
     deleteMachine: async (uuid: string) => real.deleteMachine(uuid),
@@ -86,16 +88,22 @@ const refusing = (uuids: string[]): RelayClient => {
 };
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const contextOf = (dir = adminDir): NoticeRecipientsContextOk => {
   const context = noticeRecipientsContext(dir, {}, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   return context;
 };
 const applied = (answer: NoticeRecipientsApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 const initial = (): string[] => [uuidOf('desktop')];
@@ -241,7 +249,9 @@ describe('noticeRecipientsApply: verify what the page signed, install it here, s
     expect(retainedDelivery(adminDir, NOTICE_RECIPIENTS_SUBJECT_UUID)?.kind).toBe('notice-recipients');
     const before = inboxPuts().length;
     const second = await retryDelivery(adminDir, { uuid: NOTICE_RECIPIENTS_SUBJECT_UUID }, nowSeconds());
-    if (!second.ok) throw new Error(second.message);
+    if (!second.ok) {
+      throw new Error(second.message);
+    }
     expect(second.failed).toBe(false);
     expect(second.retry).toBe(retryOf('server'));
     expect(inboxPuts().slice(before)).toHaveLength(1);

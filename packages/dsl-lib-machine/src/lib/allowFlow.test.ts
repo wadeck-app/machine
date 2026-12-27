@@ -45,7 +45,9 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: unknown; postB
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       if (answers.postByPath?.[path] !== undefined) {
         return answers.postByPath[path];
@@ -460,12 +462,16 @@ describe('signAndSubmitBatch (several requests, ONE unlock, one policy per machi
   const batchApi = (post?: (path: string, body: unknown) => unknown, read: (machine: string) => unknown = () => readAnswer(null)) => {
     const api = stubApi({ get: { '/admin-key': { file: keyFile } } });
     api.post = async (path: string, body: unknown) => {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       api.sent.push({ method: 'POST', path, body });
       // MACH-174 D3: every other machine of a batch is read first (the key signed the read).
       if (path === '/policy-read') {
         const answer = read((body as { machine: string }).machine);
-        if (answer instanceof Error) throw answer;
+        if (answer instanceof Error) {
+          throw answer;
+        }
         return answer;
       }
       const policy = (body as { policy: SignedPolicy }).policy;
@@ -612,7 +618,9 @@ describe('MACH-174 D3: a batch reads every other machine first, in ONE unlock', 
     const a = stubApi({ get: { '/admin-key': { file: keyFile } } });
     a.post = async (path: string, body: unknown) => {
       a.sent.push({ method: 'POST', path, body });
-      if (path === '/policy-read') return read((body as { machine: string }).machine);
+      if (path === '/policy-read') {
+        return read((body as { machine: string }).machine);
+      }
       const target = (body as { policy: SignedPolicy }).policy.body.target;
       return { ok: true, target: { uuid: target, name: target === PEER ? 'laptop' : target === NAS ? 'nas' : 'desktop' }, version: 9, delivery: 'inbox' };
     };

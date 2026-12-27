@@ -25,8 +25,12 @@ export interface PolicyReadBody {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function newPolicyReadBody(input: { source: string; target: string; now: number }): PolicyReadBody {
-  if (!UUID.test(input.source)) throw new Error('policy-read: source must be the uuid of this machine');
-  if (!UUID.test(input.target)) throw new Error('policy-read: target must be the uuid of the machine to read');
+  if (!UUID.test(input.source)) {
+    throw new Error('policy-read: source must be the uuid of this machine');
+  }
+  if (!UUID.test(input.target)) {
+    throw new Error('policy-read: target must be the uuid of the machine to read');
+  }
   const nonce = new Uint8Array(16);
   crypto.getRandomValues(nonce);
   return { v: 1, id: crypto.randomUUID(), nonce: encodeBase64url(nonce), source: input.source, target: input.target, issuedAt: input.now, expiresAt: input.now + POLICY_READ_LIFETIME_SECONDS };

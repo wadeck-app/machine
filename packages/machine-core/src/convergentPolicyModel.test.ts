@@ -28,8 +28,12 @@ type Join = (s: State, w: Write) => boolean;
 const rank = (k: Kind): number => (k === 'remove' ? 1 : 0);
 /** Total order of two writes of the same key: (at, restriction first, wid). Positive = a wins. */
 function cmp(a: Write, b: Write): number {
-  if (a.at !== b.at) return a.at - b.at;
-  if (rank(a.kind) !== rank(b.kind)) return rank(a.kind) - rank(b.kind);
+  if (a.at !== b.at) {
+    return a.at - b.at;
+  }
+  if (rank(a.kind) !== rank(b.kind)) {
+    return rank(a.kind) - rank(b.kind);
+  }
   return a.wid < b.wid ? -1 : a.wid > b.wid ? 1 : 0;
 }
 
@@ -38,7 +42,9 @@ const fresh = (): State => ({ winners: new Map(), base: { version: 0, keys: [] }
 /** Last write per key. */
 const lwwJoin: Join = (s, w) => {
   const cur = s.winners.get(w.key);
-  if (cur !== undefined && cmp(w, cur) <= 0) return false;
+  if (cur !== undefined && cmp(w, cur) <= 0) {
+    return false;
+  }
   s.winners.set(w.key, w);
   return true;
 };
@@ -51,7 +57,9 @@ const naiveJoin: Join = (s, w) => {
 function gc(s: State): void {
   for (const [k, w] of [...s.winners]) {
     // A remove over a key still held by the legacy base layer must stay: dropping it would show the base entry again.
-    if (w.kind === 'remove' && w.at < s.floor && !s.base.keys.includes(k)) s.winners.delete(k);
+    if (w.kind === 'remove' && w.at < s.floor && !s.base.keys.includes(k)) {
+      s.winners.delete(k);
+    }
   }
 }
 
@@ -59,10 +67,18 @@ function admit(s: State, d: Doc, now: number, join: Join = lwwJoin): Result {
   const res: Result = { outcome: 'admitted', shadowed: [], ignored: [] };
   const digest = JSON.stringify(d);
   const seen = s.ids.get(d.id);
-  if (seen !== undefined) return { ...res, outcome: seen === digest ? 'duplicate' : 'refused:id-conflict' };
-  if (now > d.notAfter) return { ...res, outcome: 'refused:expired' };
-  if (d.notAfter - d.issuedAt > WMAX) return { ...res, outcome: 'refused:window-too-long' };
-  if (d.issuedAt > now + SKEW || d.writes.some((w) => w.at > now + SKEW)) return { ...res, outcome: 'refused:clock-ahead' };
+  if (seen !== undefined) {
+    return { ...res, outcome: seen === digest ? 'duplicate' : 'refused:id-conflict' };
+  }
+  if (now > d.notAfter) {
+    return { ...res, outcome: 'refused:expired' };
+  }
+  if (d.notAfter - d.issuedAt > WMAX) {
+    return { ...res, outcome: 'refused:window-too-long' };
+  }
+  if (d.issuedAt > now + SKEW || d.writes.some((w) => w.at > now + SKEW)) {
+    return { ...res, outcome: 'refused:clock-ahead' };
+  }
   s.ids.set(d.id, digest);
   s.floor = Math.max(s.floor, now - R);
   let changed = false;
@@ -76,10 +92,15 @@ function admit(s: State, d: Doc, now: number, join: Join = lwwJoin): Result {
       res.ignored.push(w.key);
       continue;
     }
-    if (join(s, w)) changed = true;
-    else if (s.winners.get(w.key) !== w && cmp(w, s.winners.get(w.key)!) !== 0) res.shadowed.push(w.key);
+    if (join(s, w)) {
+      changed = true;
+    } else if (s.winners.get(w.key) !== w && cmp(w, s.winners.get(w.key)!) !== 0) {
+      res.shadowed.push(w.key);
+    }
   }
-  if (changed) s.gen += 1;
+  if (changed) {
+    s.gen += 1;
+  }
   gc(s);
   return res;
 }
@@ -92,7 +113,9 @@ function tick(s: State, now: number): void {
 
 function allowed(s: State, key: string, now: number): boolean {
   const w = s.winners.get(key);
-  if (w !== undefined) return w.kind === 'put' && (w.expires === undefined || now < w.expires);
+  if (w !== undefined) {
+    return w.kind === 'put' && (w.expires === undefined || now < w.expires);
+  }
   return s.base.keys.includes(key);
 }
 
@@ -103,10 +126,14 @@ function oracle(docs: Doc[]): string {
   const best = new Map<string, Write>();
   let base: Base = { version: 0, keys: [] };
   for (const d of docs) {
-    if (d.base !== undefined && d.base.version > base.version) base = d.base;
+    if (d.base !== undefined && d.base.version > base.version) {
+      base = d.base;
+    }
     for (const w of d.writes) {
       const cur = best.get(w.key);
-      if (cur === undefined || cmp(w, cur) > 0) best.set(w.key, w);
+      if (cur === undefined || cmp(w, cur) > 0) {
+        best.set(w.key, w);
+      }
     }
   }
   return JSON.stringify({ b: base, w: [...best.entries()].sort(([x], [y]) => (x < y ? -1 : 1)) });
@@ -263,7 +290,9 @@ describe('convergence: any order, any duplicate, one final state', () => {
       const docs = scenario(seed, 4);
       const finalsNaive = new Set<string>();
       for (const order of permutations(4)) finalsNaive.add(canon(deliver(docs, order, NOW, naiveJoin)));
-      if (finalsNaive.size > 1) diverging++;
+      if (finalsNaive.size > 1) {
+        diverging++;
+      }
     }
     expect(diverging).toBeGreaterThan(5);
   });

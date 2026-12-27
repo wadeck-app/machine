@@ -44,7 +44,9 @@ async function fakeDaemon(answer: (seen: Seen) => { status: number; body: unknow
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return { port: address.port, seen };
 }
 

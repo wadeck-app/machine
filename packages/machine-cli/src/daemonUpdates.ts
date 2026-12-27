@@ -59,20 +59,28 @@ export function startUpdates(configDir: string, version: string, options: Daemon
   if (isReleaseVersion(version)) {
     // Persisted by an updater whose post-update failed: it ran detached with stdio ignored, so nobody saw its output.
     const pending = postUpdatePendingNotice(configDir);
-    if (pending) log(`ERROR ${pending.text}`);
+    if (pending) {
+      log(`ERROR ${pending.text}`);
+    }
     // An update that failed and waits for its retry: the old build keeps running, so the log says why and what to run.
     const blockedUpdate = blockedUpdateNotice(configDir, version, Date.now());
-    if (blockedUpdate) log(`ERROR ${blockedUpdate.text}`);
+    if (blockedUpdate) {
+      log(`ERROR ${blockedUpdate.text}`);
+    }
     // Before the state is consumed: an update done by an older updater left no last-update.json, and a rollback needs its versions.
     try {
       const recorded = recordUpdateFromState(configDir, readUpdateStateReadOnly(configDir));
-      if (recorded.reason !== undefined) log(`ERROR ${recorded.reason}`);
+      if (recorded.reason !== undefined) {
+        log(`ERROR ${recorded.reason}`);
+      }
     } catch (e) {
       log(`ERROR cannot record the last update for \`machine cli rollback\`: ${(e as Error).message}`);
     }
     const state = manager.readAndClearState();
     const notice = updateNotice(state);
-    if (notice) log(`update state: ${notice.text}`);
+    if (notice) {
+      log(`update state: ${notice.text}`);
+    }
     // An update that did not change the version this daemon runs, or updates that restart it again and again, stop the automatic updates.
     suspended = guardUpdates({ version, state, bundlePath, startsFile: join(configDir, UPDATE_STARTS_FILE), now: Date.now(), log });
   }

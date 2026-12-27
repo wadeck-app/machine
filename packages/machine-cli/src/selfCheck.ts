@@ -63,11 +63,17 @@ export async function runSelfCheck(deps: SelfCheckDeps): Promise<SelfCheckResult
   // Files a published install ships next to the bundle. Without the updater the NEXT update could not run (the daemon's spawner returns in silence),
   // without the app-module the admin page is never registered.
   const updater = join(deps.packageRoot, UPDATER_BUNDLE_NAME);
-  if (existsSync(updater)) add('updater-bundle', true);
-  else add('updater-bundle', false, `${updater} does not exist: this install cannot update itself. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
+  if (existsSync(updater)) {
+    add('updater-bundle', true);
+  } else {
+    add('updater-bundle', false, `${updater} does not exist: this install cannot update itself. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
+  }
   const appModule = join(deps.packageRoot, 'app-module', 'manifest.json');
-  if (existsSync(appModule)) add('app-module', true);
-  else add('app-module', false, `${appModule} does not exist: the admin page module would never be registered with app-core. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
+  if (existsSync(appModule)) {
+    add('app-module', true);
+  } else {
+    add('app-module', false, `${appModule} does not exist: the admin page module would never be registered with app-core. Reinstall with \`npm install -g @wadeck-app/machine-cli@latest\``);
+  }
 
   // Whether the admin page module reached app-core: a warning, never a failure (an update must not roll back because app-core is absent). A stale stamp is
   // not reported here: this runs from the NEW install before post-update restarts the daemon, which registers again.

@@ -150,7 +150,9 @@ export async function freshContexts(api: AllowApi, key: { privateKey: AdminSigne
       try {
         return await askRead(api, context, requests[i]);
       } catch (e) {
-        if (e instanceof ReadUnavailableError) return e;
+        if (e instanceof ReadUnavailableError) {
+          return e;
+        }
         throw new Error(`on "${context.target.name}": ${(e as Error).message}`);
       }
     }),

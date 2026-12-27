@@ -28,7 +28,9 @@ export type LifeDetail = { state: Exclude<LifeState, 'not-delivered' | 'failed' 
 /** The full text of a state: `Not delivered: <cause>`, `Failed: <cause>`, `Partly allowed (n of m)`. A state that needs its cause or its count and has none throws (no status without its why). */
 export function lifeLabel(detail: LifeDetail): string {
   if (detail.state === 'not-delivered' || detail.state === 'failed') {
-    if (detail.cause === undefined || detail.cause.trim() === '') throw new Error(`the state "${lifeWord(detail.state)}" needs its cause: a status without a cause is a dead end`);
+    if (detail.cause === undefined || detail.cause.trim() === '') {
+      throw new Error(`the state "${lifeWord(detail.state)}" needs its cause: a status without a cause is a dead end`);
+    }
     return `${lifeWord(detail.state)}: ${detail.cause.trim()}`;
   }
   if (detail.state === 'partly-allowed') {

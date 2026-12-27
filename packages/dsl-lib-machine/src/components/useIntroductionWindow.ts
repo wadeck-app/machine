@@ -52,10 +52,14 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
     const read = (): void => {
       readIntroduction(backend).then(
         (next) => {
-          if (alive) take(next);
+          if (alive) {
+            take(next);
+          }
         },
         (e: unknown) => {
-          if (alive) setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+          if (alive) {
+            setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+          }
         },
       );
     };
@@ -67,15 +71,21 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
   // Then, while it is open, one more read per tick (the tick is 0 until the first interval has passed: the read above already covers it).
   const tick = usePollTick({ active: open, intervalMs: pollMs });
   useEffect(() => {
-    if (!open || tick === 0) return undefined;
+    if (!open || tick === 0) {
+      return undefined;
+    }
     let alive = true;
     setNow(nowSeconds());
     readIntroduction(backend).then(
       (next) => {
-        if (alive) take(next);
+        if (alive) {
+          take(next);
+        }
       },
       (e: unknown) => {
-        if (alive) setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+        if (alive) {
+          setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+        }
       },
     );
     return () => {
@@ -87,7 +97,9 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
 
   // The expiry time is reached: the PIN goes now, without waiting for the daemon to be asked again.
   useEffect(() => {
-    if (!expired) return;
+    if (!expired) {
+      return;
+    }
     setView((v) => ({ status: { open: false, closedBecause: 'timeout' }, opened: undefined, closedBecause: v.closedBecause ?? 'timeout' }));
   }, [expired]);
 

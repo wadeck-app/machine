@@ -60,7 +60,9 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
   const everyone = [...(self !== null ? [{ uuid: self.uuid, name: self.name }] : []), ...network.directory.machines()];
   const resolved = resolveMachineRef(o.reference, everyone, aliases);
   // THIS machine (decision 120): its peers hold one registration of it each, there is none here to re-issue: its own path.
-  if (resolved.ok && self !== null && resolved.uuid === self.uuid) return renameThisMachine(configDir, o, self, network, aliases);
+  if (resolved.ok && self !== null && resolved.uuid === self.uuid) {
+    return renameThisMachine(configDir, o, self, network, aliases);
+  }
   if (!resolved.ok) {
     const gone = resolveRevokedMachine(configDir, o.reference, aliases);
     if (gone.ok) {
@@ -103,26 +105,36 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     o.say('Signing...\n');
   } else {
     const planned = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
-    if (!planned.ok) throw new Error(`${planned.message}. Nothing was signed`);
+    if (!planned.ok) {
+      throw new Error(`${planned.message}. Nothing was signed`);
+    }
     o.say(`"${printable(current.body.name)}" -> "${newName}" (the old name stops working)\n`);
     o.detail?.(`rename ${current.body.uuid}: serial ${current.body.serial} -> ${planned.body.serial}; registration ${registrationExpiryText(current.body.validTo, o.now())} (unchanged: a rename never extends it)`);
     let answer: string;
     try {
       answer = await o.ask(`Rename "${printable(current.body.name)}" to "${newName}"? [y/N] `);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`no terminal to confirm the rename of "${printable(current.body.name)}": run \`machine admin rename ${o.reference} ${newName}\` in a terminal window. Nothing was signed`);
     }
-    if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
+    if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+      throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
+    }
 
     key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
     o.say('Signing...\n');
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the registration.
     const body = buildRenamedRegistration({ uuid: current.body.uuid, current: current.body, newName, machines, networkAliases: aliases, revokedUpTo, now: o.now() });
-    if (!body.ok) throw new Error(`${body.message}. Nothing was signed`);
+    if (!body.ok) {
+      throw new Error(`${body.message}. Nothing was signed`);
+    }
     const replaces: RegistrationBody = body.body;
     const verdict = registrationReplaces(current.body, replaces);
-    if (!verdict.ok) throw new Error(`internal: the renamed registration would not replace the held one (${verdict.message}). Nothing was signed`);
+    if (!verdict.ok) {
+      throw new Error(`internal: the renamed registration would not replace the held one (${verdict.message}). Nothing was signed`);
+    }
     signed = signRegistration(replaces, key.privateKeyPkcs8);
     // Trust it here first, keeping the pair secret this machine already shares with the renamed machine (a rename changes no key and no secret of this pair).
     importPeer(configDir, { registration: signed, pairSecret: peer.pairSecret.toString('base64url') }, { now: o.now() });
@@ -147,7 +159,9 @@ export async function runRename(configDir: string, o: RenameOptions): Promise<Re
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: current.body.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
   const formatted = formatForCli(report, 'the rename', retryRename(newName), { configDir, detail: o.detail });
-  if (formatted.out) o.say(formatted.out);
+  if (formatted.out) {
+    o.say(formatted.out);
+  }
   return { ...outcome(signed.body.serial, resent), distribution: { report, formatted } };
 }
 
@@ -213,23 +227,31 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     o.say('Signing...\n');
   } else {
     const planned = plan(o.now());
-    if (!planned.ok) throw new Error(`${planned.message}. Nothing was signed`);
+    if (!planned.ok) {
+      throw new Error(`${planned.message}. Nothing was signed`);
+    }
     o.say(`"${printable(self.name)}" -> "${newName}" (this machine: its trust is renewed on every peer, ${NO_EXPIRY_TEXT.replace(' (until you revoke it)', '')})\n`);
     o.detail?.(`rename of the admin machine ${self.uuid}: serial ${planned.body.serial} (above every registration of this machine its peers hold); registration ${registrationExpiryText(planned.body.validTo, o.now())}: it replaces every registration its peers hold (each was issued at its own approval, with its own expiry)`);
     let answer: string;
     try {
       answer = await o.ask(`Rename "${printable(self.name)}" to "${newName}" (this also renews its trust on every peer, with ${NO_EXPIRY_TEXT})? [y/N] `);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`no terminal to confirm the rename of "${printable(self.name)}": run \`machine admin rename ${o.reference} ${newName}\` in a terminal window. Nothing was signed`);
     }
-    if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
+    if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+      throw new Error('not renamed: the rename was not confirmed. Nothing was signed');
+    }
 
     key = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
     o.say('Signing...\n');
     // Dated AFTER the passphrase was typed: a slow prompt must not backdate the registration.
     const body = plan(o.now());
-    if (!body.ok) throw new Error(`${body.message}. Nothing was signed`);
+    if (!body.ok) {
+      throw new Error(`${body.message}. Nothing was signed`);
+    }
     signed = signRegistration(body.body, key.privateKeyPkcs8);
     // Applied HERE first, in one atomic write of the identity file (name, serial and the registration): the pair secrets, the keys and the peers are not touched.
     setMachineName(configDir, newName, signed.body.serial, signed);
@@ -254,6 +276,8 @@ async function renameThisMachine(configDir: string, o: RenameOptions, self: { uu
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: self.uuid, toName: newName, kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
   const formatted = formatForCli(report, 'the rename', retryRename(newName), { configDir, detail: o.detail });
-  if (formatted.out) o.say(formatted.out);
+  if (formatted.out) {
+    o.say(formatted.out);
+  }
   return { ...outcome(signed.body.serial, resent), distribution: { report, formatted } };
 }

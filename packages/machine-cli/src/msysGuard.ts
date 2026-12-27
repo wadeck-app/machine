@@ -48,7 +48,9 @@ const NOTHING: Record<Exclude<MsysVerb, 'run'>, string> = {
  */
 export function msysGuard(text: string, o: { verb: MsysVerb; reference: string; acknowledged: boolean }): MsysGuardResult {
   const finds = findMsysRewrites(text);
-  if (finds.length === 0) return { kind: 'ok' };
+  if (finds.length === 0) {
+    return { kind: 'ok' };
+  }
   let original = text;
   for (const f of finds) original = original.split(f.found).join(f.original);
   const typed = typedRetry(o.verb, o.reference, original);

@@ -144,7 +144,9 @@ export function createOnceLog(now: () => number, log: (line: string) => void): {
     say(kind, line) {
       const at = now();
       const before = last.get(kind);
-      if (before !== undefined && at - before < LOG_GAP_MS) return;
+      if (before !== undefined && at - before < LOG_GAP_MS) {
+        return;
+      }
       last.delete(kind);
       last.set(kind, at);
       while (last.size > LOG_KINDS_MAX) last.delete(last.keys().next().value as string);
@@ -192,7 +194,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
   });
 
   const persist = (): void => {
-    if (deps.persist === undefined) return;
+    if (deps.persist === undefined) {
+      return;
+    }
     const now = deps.now();
     try {
       deps.persist(deps.peers().flatMap((p) => hints.get(p.uuid, now).map((h) => ({ uuid: p.uuid, host: h.host, port: h.port, seenAt: h.seenAt }))));
@@ -224,7 +228,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
         record(outcome.peerUuid, outcome.host, outcome.port);
         const peer = deps.peers().find((p) => p.uuid === outcome.peerUuid);
         const iface = plan.active.find((a) => sameSubnet(a.address, outcome.to, a.netmask)) ?? plan.active[0];
-        if (peer === undefined || iface === undefined || socket === undefined) return;
+        if (peer === undefined || iface === undefined || socket === undefined) {
+          return;
+        }
         await safeSend(buildAnnounce({ selfUuid: deps.selfUuid, peers: [peer], address: iface.address, port: deps.peerPort(), nowMs: deps.now(), random }), port, outcome.to, iface.address);
         return;
       }
@@ -232,7 +238,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
         deps.onScanAnswered?.(outcome.to);
         // Jitter: N machines answering one spoofed scan at the same instant would be a reflection burst (T-150).
         await delay(jitter());
-        if (socket !== undefined) await safeSend(outcome.payload, port, outcome.to);
+        if (socket !== undefined) {
+          await safeSend(outcome.payload, port, outcome.to);
+        }
         return;
       case 'dropped':
         return;
@@ -240,9 +248,13 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
   }
 
   async function safeSend(packet: Buffer, port: number, to: string, via?: string): Promise<void> {
-    if (socket === undefined) return;
+    if (socket === undefined) {
+      return;
+    }
     try {
-      if (via !== undefined) socket.setMulticastInterface(via);
+      if (via !== undefined) {
+        socket.setMulticastInterface(via);
+      }
       await socket.send(packet, port, to);
     } catch (e) {
       logOnce(`send:${to}`, `discovery: could not send to ${to}:${port} (${(e as Error).message}): check that a firewall does not block outgoing UDP ${DISCOVERY_PORT} and that the network interface is up`);
@@ -274,7 +286,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
       plan = { active: [], skipped: [] };
       scanPlan = { active: [], skipped: [] };
       signature = '';
-      if (modeError !== (e as Error).message) deps.log(`discovery: ERROR ${(e as Error).message}`);
+      if (modeError !== (e as Error).message) {
+        deps.log(`discovery: ERROR ${(e as Error).message}`);
+      }
       modeError = (e as Error).message;
       return;
     }
@@ -290,11 +304,15 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
     plan = planInterfaces({ mode, platform: deps.platform, interfaces: deps.interfaces(), categories, windowOpen });
     scanPlan = planScanInterfaces({ mode, platform: deps.platform, interfaces: deps.interfaces(), categories, windowOpen });
     const next = JSON.stringify(plan.active);
-    if (next === signature && (socket !== undefined || plan.active.length === 0 || bindError !== undefined)) return;
+    if (next === signature && (socket !== undefined || plan.active.length === 0 || bindError !== undefined)) {
+      return;
+    }
     signature = next;
     closeSocket();
     bindError = undefined;
-    if (plan.active.length === 0) return;
+    if (plan.active.length === 0) {
+      return;
+    }
     const fresh = deps.socket();
     try {
       await fresh.bind(DISCOVERY_PORT);
@@ -318,7 +336,9 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
   }
 
   async function sendEverywhere(build: (address: string) => Buffer): Promise<void> {
-    if (socket === undefined) return;
+    if (socket === undefined) {
+      return;
+    }
     for (const a of plan.active) {
       const packet = build(a.address);
       await safeSend(packet, DISCOVERY_PORT, DISCOVERY_GROUP, a.address);
@@ -334,17 +354,23 @@ export function createDiscoveryService(deps: DiscoveryServiceDeps): DiscoverySer
     },
     async announce() {
       const peers = deps.peers();
-      if (peers.length === 0) return;
+      if (peers.length === 0) {
+        return;
+      }
       await sendEverywhere((address) => buildAnnounce({ selfUuid: deps.selfUuid, peers, address, port: deps.peerPort(), nowMs: deps.now(), random }));
     },
     async query(peerUuid) {
       const target = deps.peers().find((p) => p.uuid === peerUuid);
-      if (target === undefined) return;
+      if (target === undefined) {
+        return;
+      }
       await sendEverywhere((address) => buildQuery({ selfUuid: deps.selfUuid, target, address, port: deps.peerPort(), nowMs: deps.now(), random }));
     },
     hints: (peerUuid) => hints.get(peerUuid, deps.now()),
     status() {
-      if (modeError !== undefined) return { line: `discovery: ERROR ${modeError}`, mode: 'off' as DiscoveryMode, active: [], skipped: [], windowOpen, heard: 0, peers: deps.peers().length };
+      if (modeError !== undefined) {
+        return { line: `discovery: ERROR ${modeError}`, mode: 'off' as DiscoveryMode, active: [], skipped: [], windowOpen, heard: 0, peers: deps.peers().length };
+      }
       const peers = deps.peers().length;
       const heard = hints.heard(deps.now()).length;
       const input = { mode: deps.mode(), platform: deps.platform, active: plan.active, skipped: plan.skipped, windowOpen, port: DISCOVERY_PORT, bindError, heard, peers, reachableButSilent: heard === 0 ? (deps.reachableButSilent?.() ?? []) : [] };
@@ -399,9 +425,13 @@ export async function scanLan(deps: ScanDeps): Promise<{ candidates: Candidate[]
     socket.setMulticastLoopback(false);
     socket.onMessage((msg, from) => {
       // N3: nothing is kept that the list would drop anyway (another scan, off-link, not a host address, an unusable destination), and no more than 256.
-      if (answers.length >= MAX_SCAN_ANSWERS) return;
+      if (answers.length >= MAX_SCAN_ANSWERS) {
+        return;
+      }
       const decoded = decodeDatagram(msg);
-      if (decoded.ok && decoded.datagram.type === 'scan-answer' && decoded.datagram.nonce.equals(nonce) && isUsableScanSource(from, plan.active)) answers.push({ from, answer: decoded.datagram });
+      if (decoded.ok && decoded.datagram.type === 'scan-answer' && decoded.datagram.nonce.equals(nonce) && isUsableScanSource(from, plan.active)) {
+        answers.push({ from, answer: decoded.datagram });
+      }
     });
     const packet = encodeScan(nonce);
     let at = 0;

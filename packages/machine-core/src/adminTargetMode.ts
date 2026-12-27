@@ -16,9 +16,15 @@ export type AdminTargetModeVerdict = { kind: 'ok' } | { kind: 'warn'; text: stri
 
 function ageText(seenAt: number, now: number): string {
   const s = now - seenAt;
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
-  if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 60) {
+    return 'just now';
+  }
+  if (s < 3600) {
+    return `${Math.floor(s / 60)} min ago`;
+  }
+  if (s < 86_400) {
+    return `${Math.floor(s / 3600)} h ago`;
+  }
   return `${Math.floor(s / 86_400)} days ago`;
 }
 
@@ -34,7 +40,9 @@ export function adminTargetModeVerdict(i: { machine: string; command: string; /*
       text: `[warn] this machine does not know whether ${machine} manages its own allow list (policy mode local): if it does, it refuses a policy signed by the admin key and the signature is wasted. \`machine requests ${machine}\` reads its mode and remembers it\n`,
     };
   }
-  if (known.mode !== 'local') return { kind: 'ok' };
+  if (known.mode !== 'local') {
+    return { kind: 'ok' };
+  }
   return {
     kind: 'refuse',
     cause: `${machine} manages its own allow list (policy mode local, read by \`${known.source}\` ${ageText(known.seenAt, i.now)}): it would refuse a policy signed with the admin key, so \`${i.command}\` signs nothing for it`,

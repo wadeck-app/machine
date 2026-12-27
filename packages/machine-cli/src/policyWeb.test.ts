@@ -66,16 +66,22 @@ async function twoMachines(): Promise<void> {
 /** What the page does after the passphrase: next body from the context, signature, inbox document. Same rules as the browser build. */
 async function browserSigns(machine: string, command: string, opts: { current?: SignedPolicy | null; edit?: 'allow' | 'remove'; shell?: string } = {}): Promise<{ policy: SignedPolicy; document: SignedDocument; body: PolicyBody }> {
   const context = allowContext(a, { machine }, now());
-  if (!context.ok) throw new Error(`context: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`context: ${context.message}`);
+  }
   const pair = await unlockAdminKey(a, async () => passphrase);
   const current = opts.current === undefined ? context.current : opts.current;
   const change = opts.edit === 'remove' ? ({ kind: 'remove', command } as const) : ({ kind: 'allow', entry: { shell: (opts.shell ?? SHELL) as 'cmd', command } } as const);
   const edit = nextPolicyBody(current?.body, { target: context.target.uuid, adminKeyId: context.adminKeyId, now: now() }, change);
-  if (!edit.changed) throw new Error(`no change: ${edit.reason}`);
+  if (!edit.changed) {
+    throw new Error(`no change: ${edit.reason}`);
+  }
   const policy = signPolicy(edit.body, pair.privateKeyPkcs8);
   // Sealed to the identity key of the target that the context gave (decision 78): the daemon cannot open it, the target can.
   const recipient = context.target.identityPublicKey;
-  if (recipient === undefined) throw new Error('context: no identity key for the target');
+  if (recipient === undefined) {
+    throw new Error('context: no identity key for the target');
+  }
   const document = buildDocument(
     { kind: 'policy', to: policy.body.target, id: documentId(`v2:policy:${policy.body.target}:${policy.body.version}:${policy.signature}`), issuedAt: policy.body.issuedAt, expiresAt: Math.min(policy.body.issuedAt + 30 * 86400, policy.body.notAfter), payload: policy as never, recipientIdentityPublicKey: recipient },
     pair.privateKeyPkcs8,
@@ -96,7 +102,9 @@ describe('adminKeyText: the encrypted admin key file for the page', () => {
     await twoMachines();
     const answer = adminKeyText(a);
     expect(answer.ok).toBe(true);
-    if (!answer.ok) return;
+    if (!answer.ok) {
+      return;
+    }
     const onDisk = readFileSync(join(a, '_secrets_', 'admin.key.json'), 'utf8');
     expect(answer.file).toBe(onDisk);
     const parsed = JSON.parse(answer.file) as Record<string, unknown>;

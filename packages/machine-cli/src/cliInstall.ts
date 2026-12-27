@@ -31,7 +31,9 @@ export function installFlagProblem(command: string, rest: string[], args: Parsed
   for (const f of IDLE_FLAGS) {
     const value = f.value(args);
     // `machine admin invite --minutes` is the window of an introduction, not of the install.
-    if (value === undefined || (f.flag === '--minutes' && command === 'admin' && rest[0] === 'invite')) continue;
+    if (value === undefined || (f.flag === '--minutes' && command === 'admin' && rest[0] === 'invite')) {
+      continue;
+    }
     const fix = `machine install idle-suspend ${f.flag} ${f.example}`;
     if (command !== 'install' || rest[0] !== 'idle-suspend') {
       return { cause: `${f.flag} only applies to \`machine install idle-suspend\`.`, fix, detail: `${f.flag}: ${f.what}` };
@@ -144,7 +146,9 @@ export async function runInstallCommand(ctx: CommandContext): Promise<number> {
     // A refusal that names its fix (`\n  fix: ...`): the cause, the Fix and the log on the screen. Any other error keeps its own message.
     const message = e instanceof InstallError ? e.message : '';
     const at = message.lastIndexOf('\n  fix: ');
-    if (at === -1) throw e;
+    if (at === -1) {
+      throw e;
+    }
     const fix = message.slice(at + '\n  fix: '.length);
     return ctx.out.fail(message.slice(0, at), `${fix.charAt(0).toLowerCase()}${fix.slice(1)}`, EXIT.failure);
   }

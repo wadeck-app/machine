@@ -10,7 +10,9 @@ export const scenarios: Scenario[] = [...directScenarios];
 
 const ids = scenarios.map((s) => s.id);
 const duplicate = ids.find((id, i) => ids.indexOf(id) !== i);
-if (duplicate !== undefined) throw new Error(`two simulation scenarios have the id "${duplicate}": ids must be unique (see src/sim/scenario.ts)`);
+if (duplicate !== undefined) {
+  throw new Error(`two simulation scenarios have the id "${duplicate}": ids must be unique (see src/sim/scenario.ts)`);
+}
 
 const EMPTY: Report = { messages: 0, acked: 0, waiting: 0, expired: 0, lost: 0, handlerRuns: 0, duplicates: 0, connectAttempts: 0, connectRefused: 0, framesOut: 0, framesIn: 0, requestsDropped: 0, answersDropped: 0, framesPerMessage: 0 };
 

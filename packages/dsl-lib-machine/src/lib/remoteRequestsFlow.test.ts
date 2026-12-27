@@ -161,7 +161,9 @@ describe('the per-peer posts run concurrently', () => {
       maxRunning = Math.max(maxRunning, running);
       try {
         await new Promise((r) => setTimeout(r, delays[name] ?? 0));
-        if (failing.includes(name)) throw new Error(`cannot reach ${name}`);
+        if (failing.includes(name)) {
+          throw new Error(`cannot reach ${name}`);
+        }
         return page(name);
       } finally {
         running--;
@@ -252,7 +254,9 @@ describe('peekRemoteRequests (requests-peek: no key, no passphrase, nothing sign
 
   it('a peer that refuses is reported with its own message and the others are still loaded', async () => {
     const api = stubApi((_p, body) => {
-      if ((body as { machine: string }).machine === THINK) throw new Error('thinkcentre does not list you as a recipient: add this machine with `machine admin notify-to <machines>`');
+      if ((body as { machine: string }).machine === THINK) {
+        throw new Error('thinkcentre does not list you as a recipient: add this machine with `machine admin notify-to <machines>`');
+      }
       return page('laptop');
     });
     const out = await peekRemoteRequests(api, { peers });

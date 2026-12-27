@@ -29,8 +29,12 @@ export function tickState(set: Ticked, ticked: ReadonlySet<number>, aliasSigned:
 
 // Same rule as machine-core `shellQuote` (that barrel cannot be imported by the page): a text a terminal reads as written.
 function quoted(text: string): string {
-  if (!/["$`\\]/.test(text)) return `"${text}"`;
-  if (!text.includes("'")) return `'${text}'`;
+  if (!/["$`\\]/.test(text)) {
+    return `"${text}"`;
+  }
+  if (!text.includes("'")) {
+    return `'${text}'`;
+  }
   return `"${text.replace(/(["$`\\])/g, '\\$1')}"`;
 }
 

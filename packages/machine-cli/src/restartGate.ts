@@ -36,14 +36,18 @@ export function createRestartGate(deps: RestartGateDeps): { request: (version: s
   let pending: { version: string; since: number; timer: { stop: () => void } } | undefined;
   let quitting = false;
   const quit = (): void => {
-    if (quitting) return;
+    if (quitting) {
+      return;
+    }
     quitting = true;
     pending?.timer.stop();
     deps.quit();
   };
   const minutesLeft = (since: number): number => Math.max(1, Math.ceil((RESTART_DEFER_CAP_MS - (deps.now() - since)) / 60_000));
   const recheck = (): void => {
-    if (pending === undefined || quitting) return;
+    if (pending === undefined || quitting) {
+      return;
+    }
     const { holds, running } = deps.activity();
     if (holds === 0 && running === 0) {
       log(`update ${pending.version} installed, restarting now: no held request and no running command left`);
@@ -56,7 +60,9 @@ export function createRestartGate(deps: RestartGateDeps): { request: (version: s
   return {
     request(version) {
       const { holds, running } = deps.activity();
-      if (pending !== undefined) return { action: 'deferred', holds, running, capMinutes: minutesLeft(pending.since) };
+      if (pending !== undefined) {
+        return { action: 'deferred', holds, running, capMinutes: minutesLeft(pending.since) };
+      }
       if (holds === 0 && running === 0) {
         log(`update ${version} installed, restarting now: no held request, no running command`);
         quit();

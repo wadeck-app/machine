@@ -24,7 +24,9 @@ describe('parseInternalCall: the messages between the popup, the worker and the 
   ])('refuses %j and names the cause', raw => {
     const r = parseInternalCall(raw);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message.length).toBeGreaterThan(10);
+    if (!r.ok) {
+      expect(r.message.length).toBeGreaterThan(10);
+    }
   });
 
   it('a refusal never echoes the passphrase', () => {

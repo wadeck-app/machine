@@ -100,9 +100,13 @@ export class BoundedSet {
 
   /** True when the key was not there. */
   add(key: string): boolean {
-    if (this.items.has(key)) return false;
+    if (this.items.has(key)) {
+      return false;
+    }
     this.items.add(key);
-    if (this.items.size > this.cap) this.items.delete(this.items.values().next().value as string);
+    if (this.items.size > this.cap) {
+      this.items.delete(this.items.values().next().value as string);
+    }
     return true;
   }
 
@@ -155,17 +159,23 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   let lastSummary: { key: string; at: number } | undefined;
 
   const notice = (key: string, line: string): void => {
-    if (noticed.has(key)) return;
+    if (noticed.has(key)) {
+      return;
+    }
     noticed.add(key);
     o.log(line);
   };
   /** Once per key, within the bounded memory of what was said. */
   const sayOnce = (key: string, line: string): void => {
-    if (said.add(key)) o.log(line);
+    if (said.add(key)) {
+      o.log(line);
+    }
   };
   const failed = (message: string): void => {
     failures++;
-    if (errorWarned.add(message)) o.log(`inbox: ${safe(message, 600)}`);
+    if (errorWarned.add(message)) {
+      o.log(`inbox: ${safe(message, 600)}`);
+    }
   };
   const succeeded = (): void => {
     failures = 0;
@@ -200,14 +210,18 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   /** A document that could not be verified (or is not what the relay says it is): deleted, counted, never remembered or audited one by one. */
   const dropUnverified = async (id: string | undefined, reason: string): Promise<void> => {
     unverified.set(reason, (unverified.get(reason) ?? 0) + 1);
-    if (id !== undefined) await acknowledge(id, 'rejected');
+    if (id !== undefined) {
+      await acknowledge(id, 'rejected');
+    }
   };
 
   /** A verified document of the admin that this machine refuses for good: audited (once), deleted, NOT remembered (the admin may send it again). */
   const refuse = async (id: string, kind: string, reason: string, detail: string, outcome: InboxOutcome): Promise<void> => {
     if (said.add(`refused:${id}:${reason}`)) {
       o.log(`inbox: document ${id} (${kind}) REFUSED: ${reason}: ${safe(detail)}`);
-      if (!record({ event: 'document-rejected', kind, id, reason, detail: safe(detail) })) return;
+      if (!record({ event: 'document-rejected', kind, id, reason, detail: safe(detail) })) {
+        return;
+      }
     }
     await acknowledge(id, outcome);
   };
@@ -290,7 +304,9 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
       case 'installed':
       case 'already-installed': {
         const reason = result.status === 'already-installed' ? 'already-installed' : undefined;
-        if (!record({ event: 'document-accepted', kind: result.kind, id: entry.id, ...(reason ? { reason } : {}) })) return 'other';
+        if (!record({ event: 'document-accepted', kind: result.kind, id: entry.id, ...(reason ? { reason } : {}) })) {
+          return 'other';
+        }
         handled.add(entry.id);
         o.log(`inbox: document ${entry.id} (${result.kind}) accepted${reason ? ` (${reason})` : ''}`);
         // Nothing changed because that very content (or a newer serial or version) was already in force: the document was made obsolete, not applied.
@@ -302,12 +318,16 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
 
   /** One line per round for everything that failed verification, and the same line again only after an hour. */
   const summarizeUnverified = (): void => {
-    if (unverified.size === 0) return;
+    if (unverified.size === 0) {
+      return;
+    }
     const reasons = Object.fromEntries([...unverified.entries()].sort(([a], [b]) => (a < b ? -1 : 1)));
     const count = [...unverified.values()].reduce((a, b) => a + b, 0);
     const key = JSON.stringify({ count, reasons });
     const at = o.now();
-    if (lastSummary !== undefined && lastSummary.key === key && at - lastSummary.at < SUMMARY_REPEAT_SECONDS) return;
+    if (lastSummary !== undefined && lastSummary.key === key && at - lastSummary.at < SUMMARY_REPEAT_SECONDS) {
+      return;
+    }
     lastSummary = { key, at };
     o.log(`inbox: ${count} document(s) failed verification and were deleted (${Object.entries(reasons).map(([r, n]) => `${r}: ${n}`).join(', ')}). They were not installed and nothing about them is remembered`);
     record({ event: 'documents-unverified', count, reasons });
@@ -344,8 +364,11 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     const examine = async (entry: InboxEntry, retry: boolean): Promise<void> => {
       try {
         const outcome = await handleEntry(entry);
-        if (outcome === 'installed') installed++;
-        else if (outcome === 'waiting' && !retry) waiting.push(entry);
+        if (outcome === 'installed') {
+          installed++;
+        } else if (outcome === 'waiting' && !retry) {
+          waiting.push(entry);
+        }
       } catch (e) {
         // Local trouble (unreadable network files, disk): the document stays in the inbox for the next round.
         failed(`document ${safe(entry.id)} could not be handled: ${(e as Error).message}`);
@@ -353,11 +376,17 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     };
     try {
       for (const entry of entries) {
-        if (stopped) break;
+        if (stopped) {
+          break;
+        }
         await examine(entry, false);
       }
       // A policy that came before its predecessor in this list gets one more look once something was installed.
-      if (installed > 0) for (const entry of waiting) if (!stopped) await examine(entry, true);
+      if (installed > 0) {
+        for (const entry of waiting) if (!stopped) {
+          await examine(entry, true);
+        }
+      }
     } finally {
       try {
         handled.flush();
@@ -436,7 +465,9 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     first = false;
     if (mustRead && !(await readInbox())) {
       // not_owner is a state and does not count as a failure of the relay.
-      if (notOwner) failures = 0;
+      if (notOwner) {
+        failures = 0;
+      }
       return;
     }
     succeeded();
@@ -455,7 +486,9 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
   };
 
   const schedule = (): void => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     let needsPolicy = false;
     if (o.needsPolicy !== undefined && failures === 0) {
       try {
@@ -499,7 +532,9 @@ export function startInboxLoop(o: InboxLoopOptions): InboxLoop {
     },
     stop: () => {
       stopped = true;
-      if (handle !== undefined) timer.clear(handle);
+      if (handle !== undefined) {
+        timer.clear(handle);
+      }
       handle = undefined;
     },
   };

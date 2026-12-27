@@ -42,11 +42,19 @@ function asContext(raw: unknown): NoticeRecipientsContext {
     throw unexpected(what);
   }
   const current = raw['current'];
-  if (current !== null && !(isObject(current) && isObject(current['body']) && Array.isArray(current['body']['recipients']) && typeof current['signature'] === 'string')) throw unexpected(what);
+  if (current !== null && !(isObject(current) && isObject(current['body']) && Array.isArray(current['body']['recipients']) && typeof current['signature'] === 'string')) {
+    throw unexpected(what);
+  }
   const machines = raw['machines'];
-  if (!Array.isArray(machines) || !machines.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string')) throw unexpected(what);
-  if (!Array.isArray(raw['recipients']) || !raw['recipients'].every(isRegistration)) throw unexpected(`${what} (the machines to inform are missing)`);
-  if (typeof raw['max'] !== 'number') throw unexpected(what);
+  if (!Array.isArray(machines) || !machines.every((m) => isObject(m) && typeof m['uuid'] === 'string' && typeof m['name'] === 'string')) {
+    throw unexpected(what);
+  }
+  if (!Array.isArray(raw['recipients']) || !raw['recipients'].every(isRegistration)) {
+    throw unexpected(`${what} (the machines to inform are missing)`);
+  }
+  if (typeof raw['max'] !== 'number') {
+    throw unexpected(what);
+  }
   return raw as unknown as NoticeRecipientsContext;
 }
 

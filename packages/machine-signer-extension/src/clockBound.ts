@@ -44,10 +44,14 @@ const FIX = "fix the clock of this computer or of the page's machine; the extens
 /** `null` when the body is inside the bounds (or its domain carries no such field), else the typed refusal. `now` is the extension clock, epoch seconds. */
 export function checkBodyClock(domain: string, body: Record<string, Json>, now: number): ClockRefusal | null {
   const fields = BOUNDED_DOMAINS[domain];
-  if (fields === undefined) return null;
+  if (fields === undefined) {
+    return null;
+  }
   for (const field of fields.ahead) {
     const value = body[field];
-    if (typeof value !== 'number') continue;
+    if (typeof value !== 'number') {
+      continue;
+    }
     if (value > now + MAX_ISSUED_AT_AHEAD_SECONDS) {
       return {
         code: 'clock-ahead',
@@ -57,7 +61,9 @@ export function checkBodyClock(domain: string, body: Record<string, Json>, now: 
   }
   for (const field of fields.behind) {
     const value = body[field];
-    if (typeof value !== 'number') continue;
+    if (typeof value !== 'number') {
+      continue;
+    }
     if (value < now - MAX_ISSUED_AT_BEHIND_SECONDS) {
       return {
         code: 'clock-behind',

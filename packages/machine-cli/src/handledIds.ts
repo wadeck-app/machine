@@ -29,7 +29,9 @@ export class HandledIds implements HandledRecorder {
     private readonly file: string,
     private readonly cap: number = MAX_HANDLED_IDS,
   ) {
-    if (!existsSync(file)) return;
+    if (!existsSync(file)) {
+      return;
+    }
     const corrupt = (why: string) =>
       new Error(
         `${file} is corrupt or invalid (${why}): it remembers which documents were already installed (relay inbox, direct and carried deliveries). Delete it to start again; a replayed document is then looked at again (the policy version and registration serial rules still apply)`,
@@ -41,7 +43,9 @@ export class HandledIds implements HandledRecorder {
       throw corrupt('not valid JSON');
     }
     const o = raw as { v?: unknown; ids?: unknown } | null;
-    if (typeof o !== 'object' || o === null || o.v !== 1 || !Array.isArray(o.ids) || !o.ids.every((i) => typeof i === 'string')) throw corrupt('unexpected shape');
+    if (typeof o !== 'object' || o === null || o.v !== 1 || !Array.isArray(o.ids) || !o.ids.every((i) => typeof i === 'string')) {
+      throw corrupt('unexpected shape');
+    }
     this.ids = (o.ids as string[]).slice(-cap);
   }
 
@@ -54,14 +58,20 @@ export class HandledIds implements HandledRecorder {
   }
 
   add(id: string): void {
-    if (this.has(id)) return;
+    if (this.has(id)) {
+      return;
+    }
     this.ids.push(id);
-    if (this.ids.length > this.cap) this.ids.splice(0, this.ids.length - this.cap);
+    if (this.ids.length > this.cap) {
+      this.ids.splice(0, this.ids.length - this.cap);
+    }
     this.dirty = true;
   }
 
   flush(): void {
-    if (!this.dirty) return;
+    if (!this.dirty) {
+      return;
+    }
     writeFileAtomic(this.file, `${JSON.stringify({ v: 1, ids: this.ids })}\n`, 0o644);
     this.dirty = false;
   }

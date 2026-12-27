@@ -39,7 +39,9 @@ describe('applyPolicy (compare-and-set, decision 27)', () => {
     const { admin, body } = setup({ version: 3, baseVersion: 2 });
     const result = applyPolicy({ version: 4, highestSeen: 4 }, signPolicy(body, admin.privateKeyPkcs8), ctx(admin));
     expect(result).toMatchObject({ ok: false, reason: 'stale-base' });
-    if (!result.ok) expect(result.message).toMatch(/policy changed, reload.*version 4.*version 2/);
+    if (!result.ok) {
+      expect(result.message).toMatch(/policy changed, reload.*version 4.*version 2/);
+    }
   });
 
   it('refuses a rollback even when the base matches (the highest version ever seen is kept apart)', () => {
@@ -69,7 +71,9 @@ describe('applyPolicy (compare-and-set, decision 27)', () => {
     const refused = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(over.body, over.admin.privateKeyPkcs8), ctx(over.admin));
     expect(refused).toMatchObject({ ok: false, reason: 'not-yet-valid' });
     // The message says by how much and names the fix, not just "check the clocks".
-    if (!refused.ok) expect(refused.message).toMatch(/2 min 1 s.*time sync/);
+    if (!refused.ok) {
+      expect(refused.message).toMatch(/2 min 1 s.*time sync/);
+    }
   });
 
   it('the leeway does not touch the expiry side, nor the compare-and-set rules', () => {
@@ -132,14 +136,18 @@ describe('authorize', () => {
   it('denies anything not listed, with the exact string and the fix', () => {
     const decision = authorize(policy(), PEER, { shell: 'cmd', command: 'ipconfig /all' }, NOW, unused);
     expect(decision).toMatchObject({ allowed: false, reason: 'not-listed' });
-    if (!decision.allowed) expect(decision.message).toContain('ipconfig /all');
+    if (!decision.allowed) {
+      expect(decision.message).toContain('ipconfig /all');
+    }
   });
 
   it('names the other shell when the SAME command is listed under it (the refusal reveals only what the caller already sent)', () => {
     const p = policy({ defaults: [{ shell: 'sh', command: 'ls' }, { shell: 'bash', command: 'ls' }, { shell: 'sh', command: 'uptime' }] });
     const decision = authorize(p, PEER, { shell: 'cmd', command: 'ls' }, NOW, unused, 'admin', 'thinkcentre');
     expect(decision).toMatchObject({ allowed: false, reason: 'not-listed', allowedShells: ['sh', 'bash'] });
-    if (decision.allowed) throw new Error('expected a refusal');
+    if (decision.allowed) {
+      throw new Error('expected a refusal');
+    }
     expect(decision.message).toBe('"ls" is allowed with shell sh or bash, not with cmd: run machine run thinkcentre --shell sh -- ls (or: machine peer connect thinkcentre --shell sh to make it the default)');
     // Never another command of the list.
     expect(decision.message).not.toContain('uptime');
@@ -148,14 +156,18 @@ describe('authorize', () => {
   it('quotes a command with spaces in the hint, and says <machine> when the name is unknown', () => {
     const p = policy({ defaults: [{ shell: 'sh', command: 'ls -la' }] });
     const decision = authorize(p, PEER, { shell: 'cmd', command: 'ls -la' }, NOW, unused);
-    if (decision.allowed) throw new Error('expected a refusal');
+    if (decision.allowed) {
+      throw new Error('expected a refusal');
+    }
     expect(decision.message).toContain('run machine run <machine> --shell sh -- "ls -la"');
   });
 
   it('gives no hint when the command is listed nowhere, or only in the list another peer uses', () => {
     const p = policy({ defaults: [{ shell: 'sh', command: 'ls' }], peers: { [PEER]: [{ shell: 'sh', command: 'pwd' }] } });
     const none = authorize(p, PEER, { shell: 'cmd', command: 'ls' }, NOW, unused, 'admin', 'thinkcentre');
-    if (none.allowed) throw new Error('expected a refusal');
+    if (none.allowed) {
+      throw new Error('expected a refusal');
+    }
     expect(none).not.toHaveProperty('allowedShells');
     expect(none.message).toContain('must add this exact string to the peer list');
     expect(none.message).not.toContain('is allowed with shell');

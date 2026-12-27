@@ -13,12 +13,16 @@ declare const __EXTENSION_VERSION__: unknown;
 
 async function viaWorker(target: string, payload: Record<string, unknown>): Promise<{ ok: boolean; value?: unknown; message?: string }> {
   const reply = (await api.runtime.sendMessage({ target, ...payload })) as { ok?: boolean; value?: unknown; message?: string } | undefined;
-  if (reply === undefined || reply.ok !== true) throw new Error(reply?.message ?? 'the extension worker did not answer');
+  if (reply === undefined || reply.ok !== true) {
+    throw new Error(reply?.message ?? 'the extension worker did not answer');
+  }
   return reply as { ok: boolean; value?: unknown };
 }
 
 function startCore(): SignerCore {
-  if (typeof __EXTENSION_VERSION__ !== 'string') throw new Error('the build did not give the extension version: rebuild with scripts/build.mjs');
+  if (typeof __EXTENSION_VERSION__ !== 'string') {
+    throw new Error('the build did not give the extension version: rebuild with scripts/build.mjs');
+  }
   return createSignerCore({
     clock: { now: () => Date.now(), setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>) },
     storage: {
@@ -54,7 +58,9 @@ try {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (core === undefined) {
-    if (typeof message !== 'object' || message === null || (message as { target?: unknown }).target !== CORE_TARGET) return;
+    if (typeof message !== 'object' || message === null || (message as { target?: unknown }).target !== CORE_TARGET) {
+      return;
+    }
     sendResponse(
       isOwnExtensionPage(sender, api.runtime.id)
         ? { ok: false, code: 'internal', message: `Key holder failed to start (${startError?.message}). Fix it, then reload the extension at chrome://extensions.` }
@@ -63,7 +69,9 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
   void handleInternalAtOffscreen(core, sender, api.runtime.id, message).then(answer => {
-    if (answer.handled) sendResponse(answer.reply);
+    if (answer.handled) {
+      sendResponse(answer.reply);
+    }
   });
   // Answered asynchronously only for what is ours: a message for another target is left to the other listeners.
   return typeof message === 'object' && message !== null && (message as { target?: unknown }).target === CORE_TARGET;

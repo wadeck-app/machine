@@ -39,10 +39,14 @@ function apiOver(routes: MockRoutes): { api: { elevate(): Promise<void>; get(p: 
       const names: string[] = [];
       const regex = new RegExp(`^${pattern.replace(/:(\w+)/g, (_x, n: string) => { names.push(n); return '([^/]+)'; })}$`);
       const found = regex.exec(path);
-      if (m !== method || found === null) continue;
+      if (m !== method || found === null) {
+        continue;
+      }
       const params = Object.fromEntries(names.map((n, i) => [n, decodeURIComponent(found[i + 1] as string)]));
       const out = handler({ params, body });
-      if ((out.status ?? 200) >= 400) throw new Error((out.body as { error: string }).error);
+      if ((out.status ?? 200) >= 400) {
+        throw new Error((out.body as { error: string }).error);
+      }
       return out.body;
     }
     throw new Error(`the scenario answers no route ${method} ${path}`);
@@ -151,7 +155,9 @@ describe('Revoke, by the real code of the page, with the published passphrase', 
     const rig = apiOver(routes);
     const list = (await rig.api.get('/machines')) as MachinesAnswer;
     const row = list.machines.find((m) => m.name === 'mac-m2') ?? list.machines.find((m) => !m.self);
-    if (row === undefined) throw new Error(`${name}: no peer to revoke`);
+    if (row === undefined) {
+      throw new Error(`${name}: no peer to revoke`);
+    }
     const context = await loadRevokeContext(rig.api as never, row as never);
     return { routes, rig, row, context };
   };
@@ -195,7 +201,9 @@ describe('Rename, by the real code of the page, with the published passphrase', 
     const rig = apiOver(routes);
     const list = (await rig.api.get('/machines')) as MachinesAnswer;
     const row = list.machines.find((m) => m.name === 'mac-m2');
-    if (row === undefined) throw new Error(`${name}: no mac-m2 to rename`);
+    if (row === undefined) {
+      throw new Error(`${name}: no mac-m2 to rename`);
+    }
     const context = await loadRenameContext(rig.api as never, row as never);
     return { routes, rig, row, context };
   };
@@ -247,7 +255,9 @@ describe('Rename of THIS machine, by the real code of the page, with the publish
     const rig = apiOver(routes);
     const list = (await rig.api.get('/machines')) as MachinesAnswer;
     const row = list.machines.find((m) => m.self);
-    if (row === undefined) throw new Error(`${name}: no row for this machine`);
+    if (row === undefined) {
+      throw new Error(`${name}: no row for this machine`);
+    }
     const context = await loadRenameContext(rig.api as never, row as never);
     return { routes, rig, row, context };
   };

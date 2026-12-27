@@ -7,7 +7,9 @@ import { useSignerRoute } from './useSignerRoute.js';
 export function useExtensionReady(): boolean {
   const route = useSignerRoute();
   useEffect(() => {
-    if (route.enabled && route.detection === null && !route.checking) void signerRoute.check();
+    if (route.enabled && route.detection === null && !route.checking) {
+      void signerRoute.check();
+    }
   }, [route.enabled, route.detection, route.checking]);
   return extensionReadyIn(route);
 }

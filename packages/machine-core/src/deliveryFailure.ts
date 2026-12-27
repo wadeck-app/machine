@@ -62,7 +62,9 @@ export function deliveryFailureOf(f: DeliveryFailureFacts): DeliveryFailureView 
   const { machine: m } = f;
   const base = { kind: f.kind, machine: m, version: f.version, cause: printable(f.cause), ...(f.remoteVersion !== undefined ? { remoteVersion: f.remoteVersion } : {}) };
   const needCommand = (): string => {
-    if (f.command === undefined || f.command === '') throw new Error(`a delivery failure of kind ${f.kind} offers Copy command, which needs the command that sends the recorded policy again: none was given`);
+    if (f.command === undefined || f.command === '') {
+      throw new Error(`a delivery failure of kind ${f.kind} offers Copy command, which needs the command that sends the recorded policy again: none was given`);
+    }
     return f.command;
   };
   switch (f.kind) {
@@ -119,7 +121,9 @@ const VERSION = /the policy is signed \(version (\d+)\)/;
 /** Reads back what `deliveryFailureSentence` wrote; undefined for any other text (the caller then shows its own message, never a guess). */
 export function parseDeliveryFailure(message: string): DeliveryFailureView | undefined {
   const v = VERSION.exec(message);
-  if (v === null) return undefined;
+  if (v === null) {
+    return undefined;
+  }
   const version = Number(v[1]);
   const stale = /was refused by "([^"]+)" as stale-base: "[^"]+" is at version (\d+), this one was edited from version (\d+)\./.exec(message);
   if (stale !== null) {

@@ -17,8 +17,11 @@ beforeEach(() => {
   delete process.env.MACHINE_CONFIG_DIR;
 });
 afterEach(() => {
-  if (saved === undefined) delete process.env.MACHINE_CONFIG_DIR;
-  else process.env.MACHINE_CONFIG_DIR = saved;
+  if (saved === undefined) {
+    delete process.env.MACHINE_CONFIG_DIR;
+  } else {
+    process.env.MACHINE_CONFIG_DIR = saved;
+  }
   rmSync(dir, { recursive: true, force: true });
 });
 

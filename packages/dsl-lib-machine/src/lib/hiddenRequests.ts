@@ -27,7 +27,9 @@ export function readHidden(storage: HiddenStorage, machineUuid: string): { hidde
   } catch (e) {
     return { hidden: {}, problem: `the browser storage cannot be read (${(e as Error).message}): the hidden requests are not remembered; ${FIX}` };
   }
-  if (raw === null) return { hidden: {} };
+  if (raw === null) {
+    return { hidden: {} };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -44,8 +46,11 @@ export function readHidden(storage: HiddenStorage, machineUuid: string): { hidde
 /** Undefined when stored (an empty map removes the entry); else the sentence to show. */
 export function writeHidden(storage: HiddenStorage, machineUuid: string, hidden: HiddenMap): string | undefined {
   try {
-    if (Object.keys(hidden).length === 0) storage.removeItem(hiddenRequestsKey(machineUuid));
-    else storage.setItem(hiddenRequestsKey(machineUuid), JSON.stringify(hidden));
+    if (Object.keys(hidden).length === 0) {
+      storage.removeItem(hiddenRequestsKey(machineUuid));
+    } else {
+      storage.setItem(hiddenRequestsKey(machineUuid), JSON.stringify(hidden));
+    }
     return undefined;
   } catch (e) {
     return `the browser storage refused the choice (${(e as Error).message}): the requests stay hidden for this page only; ${FIX}`;
@@ -62,7 +67,9 @@ export function hideRequests(hidden: HiddenMap, requests: Array<{ key: string; l
 /** Hidden until it is asked again: a request seen after the time stored is shown again; one with no known time stays hidden. */
 export function isHiddenRequest(hidden: HiddenMap, key: string, lastSeenAt: number | undefined): boolean {
   const stored = hidden[key];
-  if (stored === undefined) return false;
+  if (stored === undefined) {
+    return false;
+  }
   return lastSeenAt === undefined || lastSeenAt <= stored;
 }
 

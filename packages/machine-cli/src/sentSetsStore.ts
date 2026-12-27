@@ -11,7 +11,9 @@ export const sentSetsFile = (configDir: string): string => join(configDir, 'sent
 /** Every record. No file: none. A damaged file stops the caller (the error names the file and the fix). */
 export function readSentSets(configDir: string): SentSetsData {
   const file = sentSetsFile(configDir);
-  if (!existsSync(file)) return { v: 1, sent: [] };
+  if (!existsSync(file)) {
+    return { v: 1, sent: [] };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -26,7 +28,9 @@ export function transactSentSets<T>(configDir: string, change: (data: SentSetsDa
   const file = sentSetsFile(configDir);
   return withFileLock(file, () => {
     const outcome = change(readSentSets(configDir));
-    if (outcome.changed) writeFileAtomic(file, `${JSON.stringify(parseSentSetsData(outcome.data))}\n`, 0o600);
+    if (outcome.changed) {
+      writeFileAtomic(file, `${JSON.stringify(parseSentSetsData(outcome.data))}\n`, 0o600);
+    }
     return outcome.result;
   });
 }

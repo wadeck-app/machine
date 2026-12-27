@@ -53,7 +53,9 @@ function senderDeps(): AppMessageSenderDeps {
     peer: (uuid) => (keys[uuid] === undefined ? undefined : { name: names[uuid] as string, identityPublicKey: (keys[uuid] as { publicKey: string }).publicKey }),
     connect: async (uuid) => {
       dials.push(uuid);
-      if (!up.has(uuid)) throw new Error('connect ECONNREFUSED');
+      if (!up.has(uuid)) {
+        throw new Error('connect ECONNREFUSED');
+      }
       let sentId = '';
       return {
         send: (f: unknown) => void (sentId = (f as { message: { body: { id: string } } }).message.body.id),
@@ -87,7 +89,9 @@ function make(over: Partial<OutboxFlusherOptions> = {}) {
 /** The newest armed, not cleared timer: what the next tick of the flusher is. */
 const tick = async (f: ReturnType<typeof make>): Promise<void> => {
   const t = [...timers].reverse().find((x) => !x.cleared);
-  if (t === undefined) throw new Error('no timer is armed');
+  if (t === undefined) {
+    throw new Error('no timer is armed');
+  }
   t.cleared = true;
   t.fn();
   await f.idle();

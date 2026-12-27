@@ -41,16 +41,22 @@ export function useSetTicks() {
   const tick = (set: Pick<AllowSet, 'id' | 'entries'>, index: number, on: boolean) =>
     setTicks((prev) => {
       const next = new Set(prev[set.id] ?? defaultTicks(set));
-      if (on) next.add(index);
-      else next.delete(index);
+      if (on) {
+        next.add(index);
+      } else {
+        next.delete(index);
+      }
       return { ...prev, [set.id]: next };
     });
 
   const tickAlias = (set: Pick<AllowSet, 'id' | 'proposedAliases'>, name: string, on: boolean) =>
     setAliases((prev) => {
       const next = new Set(prev[set.id] ?? defaultAliasPicks(set));
-      if (on) next.add(name);
-      else next.delete(name);
+      if (on) {
+        next.add(name);
+      } else {
+        next.delete(name);
+      }
       return { ...prev, [set.id]: next };
     });
 

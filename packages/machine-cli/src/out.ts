@@ -42,7 +42,9 @@ export function createOut(d: OutDeps): Out {
     progress: (line) => d.stderr(`[info] ${line}\n`),
     detail: (text) => {
       d.detail(text);
-      if (d.verbose) d.stderr(`[detail] ${text}\n`);
+      if (d.verbose) {
+        d.stderr(`[detail] ${text}\n`);
+      }
     },
     fail: (cause, fix, exit) => {
       d.stderr(`[fail] ${cause}\nFix: ${fix}\n${d.logPath === undefined ? '' : `Details: ${d.logPath}\n`}`);

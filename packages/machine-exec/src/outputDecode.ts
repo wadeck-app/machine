@@ -28,6 +28,8 @@ export async function decodeOutput(chunks: Buffer[], cut: boolean, oemCodePage: 
     page = undefined;
   }
   const text = page === undefined ? undefined : decodeCodePage(bytes, page);
-  if (text !== undefined) return { text, lossy: false, decodedFrom: `cp${page}` };
+  if (text !== undefined) {
+    return { text, lossy: false, decodedFrom: `cp${page}` };
+  }
   return { text: bytes.toString('utf8'), lossy: true, decodedFrom: undefined };
 }

@@ -36,7 +36,9 @@ export function ExtensionOutdatedBanner({ technical, versionDetail, yieldToFullB
   const full = !hidden && !compact;
   // Only a banner that yields never counts itself (it would see its own count and flip to compact).
   useEffect(() => (full && !yieldToFullBanner ? registerFullBanner() : undefined), [full, yieldToFullBanner]);
-  if (hidden) return null;
+  if (hidden) {
+    return null;
+  }
   const coverage: Extract<Coverage, { kind: 'outdated' }> = found.kind === 'outdated' ? found : { kind: 'outdated', actual: route.detection?.status?.extVersion, needed: route.expectedVersion, missing: [], detail: '' };
   const { extensionFolder, canRefresh, refreshProblem, refreshing, refreshedTo, refreshError, checking } = route;
   const build = coverage.actual ?? 'not reported';

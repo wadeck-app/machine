@@ -27,9 +27,13 @@ export interface FoldedUses {
 export function acceptedUseOf(entry: Record<string, unknown>): { key: string; at: number } | undefined {
   const ms = atMsOf(entry);
   const { source, shell } = entry;
-  if (entry['event'] !== 'accepted' || Number.isNaN(ms) || typeof shell !== 'string' || typeof source !== 'string') return undefined;
+  if (entry['event'] !== 'accepted' || Number.isNaN(ms) || typeof shell !== 'string' || typeof source !== 'string') {
+    return undefined;
+  }
   const text = typeof entry['template'] === 'string' ? entry['template'] : typeof entry['command'] === 'string' ? entry['command'] : undefined;
-  if (text === undefined) return undefined;
+  if (text === undefined) {
+    return undefined;
+  }
   return { key: lastUseKey(source, shell, text), at: ms / 1000 };
 }
 
@@ -53,12 +57,20 @@ export function foldAcceptedUses(lines: Iterable<string>, options: { afterSeq?: 
       firstSeq = parsed.seq;
       firstTs = typeof parsed.entry['ts'] === 'string' ? parsed.entry['ts'] : null;
     }
-    if (after !== null && parsed.seq <= after) continue;
-    if (throughSeq === null || parsed.seq > throughSeq) throughSeq = parsed.seq;
+    if (after !== null && parsed.seq <= after) {
+      continue;
+    }
+    if (throughSeq === null || parsed.seq > throughSeq) {
+      throughSeq = parsed.seq;
+    }
     const use = acceptedUseOf(parsed.entry);
-    if (use === undefined) continue;
+    if (use === undefined) {
+      continue;
+    }
     const known = uses.get(use.key);
-    if (known === undefined || use.at > known) uses.set(use.key, use.at);
+    if (known === undefined || use.at > known) {
+      uses.set(use.key, use.at);
+    }
   }
   return { uses, throughSeq, firstSeq, firstTs, scanned, damaged };
 }
@@ -77,9 +89,13 @@ export function lookupLastUses(uses: ReadonlyMap<string, number>, lists: readonl
       let best: number | undefined;
       for (const source of sources) {
         const when = uses.get(lastUseKey(source, entry.shell, entry.text));
-        if (when !== undefined && (best === undefined || when > best)) best = when;
+        if (when !== undefined && (best === undefined || when > best)) {
+          best = when;
+        }
       }
-      if (best !== undefined) at.set(useKey(list, entry.index), best);
+      if (best !== undefined) {
+        at.set(useKey(list, entry.index), best);
+      }
     }
   }
   return at;

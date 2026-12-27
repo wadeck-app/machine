@@ -43,10 +43,14 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
     let alive = true;
     readAdminLogin(backend).then(
       (state) => {
-        if (alive) setLogin(phaseOf(state));
+        if (alive) {
+          setLogin(phaseOf(state));
+        }
       },
       (e: unknown) => {
-        if (alive) setProblem(`Could not read the state of the login: ${errorText(e)}`);
+        if (alive) {
+          setProblem(`Could not read the state of the login: ${errorText(e)}`);
+        }
       },
     );
     return () => {
@@ -62,16 +66,22 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
   }, [waiting, onWaiting]);
   const tick = usePollTick({ active: waiting, intervalMs: pollMs });
   useEffect(() => {
-    if (!waiting || tick === 0) return undefined;
+    if (!waiting || tick === 0) {
+      return undefined;
+    }
     let alive = true;
     readAdminLogin(backend).then(
       (state) => {
-        if (!alive) return;
+        if (!alive) {
+          return;
+        }
         setProblem(undefined);
         setLogin(phaseOf(state));
       },
       (e: unknown) => {
-        if (alive) setProblem(`Could not read the state of the login: ${errorText(e)}`);
+        if (alive) {
+          setProblem(`Could not read the state of the login: ${errorText(e)}`);
+        }
       },
     );
     return () => {
@@ -83,7 +93,9 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
 
   // The token is saved: the sources are loaded again, once (the failure goes away with them).
   useEffect(() => {
-    if (login.phase !== 'approved' || refreshed.current) return;
+    if (login.phase !== 'approved' || refreshed.current) {
+      return;
+    }
     refreshed.current = true;
     void Promise.resolve(onRefresh?.()).catch((e: unknown) => setProblem(`Could not load ${what} again: ${errorText(e)}`));
   }, [login.phase, onRefresh, what]);

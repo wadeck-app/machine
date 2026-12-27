@@ -71,7 +71,9 @@ function portFailure(e: unknown): SignerError {
     if (e.code === 'timeout') {
       return new SignerError('timeout', `The extension did not answer in time (nobody clicked Sign or Refuse in its window, or the window is hidden behind another one). Open the extension window, or ask again. ${NOTHING_SIGNED}`);
     }
-    if (e.state === 'absent') return new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${e.message}. ${NOTHING_SIGNED}`);
+    if (e.state === 'absent') {
+      return new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${e.message}. ${NOTHING_SIGNED}`);
+    }
     return new SignerError('unreachable', `The Machine signer extension is not reachable: ${e.message}. Check it with Check again, or reload the page. ${NOTHING_SIGNED}`);
   }
   return new SignerError('unreachable', `The Machine signer extension is not reachable: ${(e as Error).message}. ${NOTHING_SIGNED}`);
@@ -122,7 +124,9 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
     case 'unknown-domain': {
       // An extension older than the page does not know a document type the page asks it to sign: the page remembers it (the banner and the disabled Sign follow) and says it in plain words.
       const named = /domain "([^"]{1,80})"/.exec(said)?.[1];
-      if (named !== undefined) signerRoute.reportRefusedDomain(named);
+      if (named !== undefined) {
+        signerRoute.reportRefusedDomain(named);
+      }
       const sign = named === undefined ? 'this kind of document' : domainWords(named);
       return new SignerError('outdated-extension', `Your signer extension is out of date: it cannot sign ${sign}. ${words} ${NOTHING_SIGNED}${technical}`);
     }
@@ -161,14 +165,18 @@ function sendCancellable(port: ExtensionPort, message: Parameters<ExtensionPort[
   return new Promise<unknown>((resolve, reject) => {
     let done = false;
     const cancel = (e: SignerError): void => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       done = true;
       pendingAsks.delete(cancel);
       notifyPending();
       reject(e);
     };
     const finish = (settle: () => void): void => {
-      if (done) return;
+      if (done) {
+        return;
+      }
       done = true;
       pendingAsks.delete(cancel);
       notifyPending();
@@ -189,18 +197,24 @@ async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send'
   try {
     reply = await sendCancellable(port, message, timeoutMs);
   } catch (e) {
-    if (e instanceof SignerError) throw e;
+    if (e instanceof SignerError) {
+      throw e;
+    }
     throw portFailure(e);
   }
   if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
     throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_SIGNED}`);
   }
-  if (!(reply as SignReply).ok) throw refusal(reply as Extract<SignReply, { ok: false }>, what);
+  if (!(reply as SignReply).ok) {
+    throw refusal(reply as Extract<SignReply, { ok: false }>, what);
+  }
   return reply as Record<string, unknown>;
 }
 
 function operationFailure(e: unknown): never {
-  if (e instanceof OperationReplyError) throw new SignerError('bad-reply', e.message);
+  if (e instanceof OperationReplyError) {
+    throw new SignerError('bad-reply', e.message);
+  }
   throw e;
 }
 

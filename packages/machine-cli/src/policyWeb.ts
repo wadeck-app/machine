@@ -72,11 +72,15 @@ export function adminKeyText(configDir: string): { ok: true; file: string } | Fa
   } catch {
     return invalid('it is corrupt or invalid (not valid JSON)');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return invalid('it is not an admin key file');
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return invalid('it is not an admin key file');
+  }
   const envelope = parsed as Record<string, unknown>;
   // Only an encrypted envelope leaves the disk: an unexpected field could be a plain key, so the whole file is refused (the value is never echoed).
   const extra = Object.keys(envelope).find((k) => !KEY_FILE_FIELDS.includes(k));
-  if (extra !== undefined) return invalid(`it has an unexpected field "${extra}", it is not the encrypted format`);
+  if (extra !== undefined) {
+    return invalid(`it has an unexpected field "${extra}", it is not the encrypted format`);
+  }
   const kdf = envelope['kdf'] as { name?: unknown } | undefined;
   const cipher = envelope['cipher'] as { name?: unknown } | undefined;
   if ((envelope['v'] !== 1 && envelope['v'] !== 2) || typeof envelope['publicKey'] !== 'string' || typeof envelope['ciphertext'] !== 'string' || kdf?.name !== 'pbkdf2-sha256' || cipher?.name !== 'aes-256-gcm') {
@@ -133,7 +137,9 @@ function everyone(configDir: string, now: number): Addressee[] {
 function resolveTarget(configDir: string, reference: string, now: number): { ok: true; target: Addressee; toSelf: boolean } | Failure {
   const machines = everyone(configDir, now);
   const resolved = resolveMachineRef(reference, machines, networkAliasMap(configDir));
-  if (!resolved.ok) return fail('unknown-machine', `${resolved.message} (see \`machine list\`)`);
+  if (!resolved.ok) {
+    return fail('unknown-machine', `${resolved.message} (see \`machine list\`)`);
+  }
   const target = machines.find((m) => m.uuid === resolved.uuid) as Addressee;
   return { ok: true, target, toSelf: target.uuid === exportMachineInfo(configDir).uuid };
 }
@@ -144,7 +150,9 @@ function readInstalledPolicy(configDir: string, adminPublicKey: string): SignedP
   const files = policyFiles(configDir, 'admin');
   const found: SignedPolicy[] = [];
   for (const file of [files.denyPolicy, files.policy]) {
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) {
+      continue;
+    }
     let signed: SignedPolicy;
     try {
       signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
@@ -164,7 +172,9 @@ type Base = { ok: true; current: SignedPolicy | undefined; source: AllowContextO
 
 function baseOf(configDir: string, target: { uuid: string; name: string }, toSelf: boolean, adminPublicKey: string): Base {
   try {
-    if (toSelf) return { ok: true, current: readInstalledPolicy(configDir, adminPublicKey), source: 'installed on this machine', notes: [] };
+    if (toSelf) {
+      return { ok: true, current: readInstalledPolicy(configDir, adminPublicKey), source: 'installed on this machine', notes: [] };
+    }
     const current = readPolicyRecord(configDir, target.uuid, adminPublicKey);
     const pending = pendingNotice(configDir, target.uuid, target.name, adminPublicKey, current);
     return { ok: true, current, source: 'the last one signed here', notes: [...takeRecordNotices(), ...(pending === undefined ? [] : [pending]), ...(current === undefined ? [noCopyNotice(target.name)] : [])] };
@@ -178,7 +188,9 @@ function baseOf(configDir: string, target: { uuid: string; name: string }, toSel
  * so a machine that manages its own allow list (mode local) pairs like any other; `allowContext` refuses that machine because it is about signing a policy.
  */
 export function adminIdentity(configDir: string): { ok: true; adminKeyId: string; adminPublicKey: string } | Failure {
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   try {
     const pin = readAdminPin(configDir);
     return { ok: true, adminKeyId: pin.adminKeyId, adminPublicKey: pin.adminPublicKey };
@@ -208,23 +220,37 @@ const notAdminHere = (configDir: string): Failure =>
  */
 /** The relay access of a remote target: set before any delivery (a policy for this machine never reaches a delivery). */
 function relayOf(access: ReturnType<typeof adminRelayAccess> | undefined): ReturnType<typeof adminRelayAccess> {
-  if (access === undefined) throw new Error('internal: no relay access for a remote delivery');
+  if (access === undefined) {
+    throw new Error('internal: no relay access for a remote delivery');
+  }
   return access;
 }
 
 export function allowContext(configDir: string, payload: unknown, now: number): AllowContextOk | Failure {
   const reference = typeof payload === 'object' && payload !== null ? (payload as { machine?: unknown }).machine : undefined;
-  if (typeof reference !== 'string' || reference.length === 0) return fail('bad-payload', 'expected {"machine": "<name, alias or uuid>"}');
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (typeof reference !== 'string' || reference.length === 0) {
+    return fail('bad-payload', 'expected {"machine": "<name, alias or uuid>"}');
+  }
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const pin = readAdminPin(configDir);
   const resolved = resolveTarget(configDir, reference, now);
-  if (!resolved.ok) return resolved;
+  if (!resolved.ok) {
+    return resolved;
+  }
   const { target, toSelf } = resolved;
   const mode = readMode(configDir);
-  if (typeof mode !== 'string') return mode;
-  if (toSelf && mode === 'local') return modeProblem(target);
+  if (typeof mode !== 'string') {
+    return mode;
+  }
+  if (toSelf && mode === 'local') {
+    return modeProblem(target);
+  }
   const base = baseOf(configDir, target, toSelf, pin.adminPublicKey);
-  if (!base.ok) return base;
+  if (!base.ok) {
+    return base;
+  }
   let noticeRecipients: AllowContextOk['noticeRecipients'];
   if (!toSelf) {
     try {
@@ -321,8 +347,12 @@ interface Trace {
 const printableLine = (text: string): string => printable(text.replace(/\s+/g, ' ').trim(), 500);
 
 const deliveryKind = (answer: SubmitAnswer & { ok: true }, trace: Trace): AdminPolicyDelivery => {
-  if (answer.delivery === 'installed') return 'installed';
-  if (answer.delivery === 'direct') return trace.handedOver === true ? 'handed-over' : 'acknowledged';
+  if (answer.delivery === 'installed') {
+    return 'installed';
+  }
+  if (answer.delivery === 'direct') {
+    return trace.handedOver === true ? 'handed-over' : 'acknowledged';
+  }
   return answer.delivery;
 };
 
@@ -341,7 +371,9 @@ function traced(payload: unknown, answer: SubmitAnswer, trace: Trace, now: numbe
     log(`${which} (${answer.reason}): ${quoted(answer.message)}`);
     return answer;
   }
-  if (policy === undefined || target === undefined) return answer;
+  if (policy === undefined || target === undefined) {
+    return answer;
+  }
   if (answer.ok && !trace.recorded) {
     log(`Policy v${policy.body.version} for ${target.name} is already installed on this machine: nothing to record (${target.uuid})`);
     return answer;
@@ -363,7 +395,9 @@ function traced(payload: unknown, answer: SubmitAnswer, trace: Trace, now: numbe
     new Date(now * 1000).toISOString(),
   );
   log(`${describePolicySigned(entry)} (${target.uuid}, edited from v${policy.body.baseVersion})`);
-  if (options.audit === undefined) return answer;
+  if (options.audit === undefined) {
+    return answer;
+  }
   try {
     options.audit(entry);
   } catch (e) {
@@ -378,7 +412,9 @@ function traced(payload: unknown, answer: SubmitAnswer, trace: Trace, now: numbe
 async function deliverPolicy(configDir: string, payload: unknown, now: number, options: SubmitOptions, trace: Trace): Promise<SubmitAnswer> {
   const p = typeof payload === 'object' && payload !== null ? (payload as { policy?: unknown; document?: unknown; noticeRecipients?: unknown }) : {};
   const policy = p.policy as SignedPolicy | undefined;
-  if (typeof policy !== 'object' || policy === null || typeof policy.body !== 'object' || policy.body === null || typeof policy.signature !== 'string') return fail('bad-payload', BAD_PAYLOAD);
+  if (typeof policy !== 'object' || policy === null || typeof policy.body !== 'object' || policy.body === null || typeof policy.signature !== 'string') {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
   try {
     assertPolicyBody(policy.body);
   } catch (e) {
@@ -392,23 +428,33 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     }
     listPayload = { signed: raw['signed'], document: raw['document'] };
   }
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const pin = readAdminPin(configDir);
   if (!verifyDocument(POLICY_DOMAIN, policy.body as unknown as Json, pin.adminPublicKey, policy.signature) || policy.body.adminKeyId !== pin.adminKeyId) {
     return fail('bad-signature', 'the policy is not signed by the admin key pinned on this machine (the page unlocked another key, or the document was altered). Nothing was stored or sent');
   }
   const resolved = resolveTarget(configDir, policy.body.target, now);
-  if (!resolved.ok) return fail('unknown-machine', `the policy is written for ${policy.body.target}, which is not this machine nor a trusted peer of it (see \`machine list\`). Nothing was stored or sent`);
+  if (!resolved.ok) {
+    return fail('unknown-machine', `the policy is written for ${policy.body.target}, which is not this machine nor a trusted peer of it (see \`machine list\`). Nothing was stored or sent`);
+  }
   const { target, toSelf } = resolved;
   trace.policy = policy;
   trace.target = { uuid: target.uuid, name: target.name };
   const mode = readMode(configDir);
-  if (typeof mode !== 'string') return mode;
-  if (toSelf && mode === 'local') return modeProblem(target);
+  if (typeof mode !== 'string') {
+    return mode;
+  }
+  if (toSelf && mode === 'local') {
+    return modeProblem(target);
+  }
 
   // Compare-and-set (decision 27): the page edited the version it read; if the policy moved since, it must read again.
   const base = baseOf(configDir, target, toSelf, pin.adminPublicKey);
-  if (!base.ok) return base;
+  if (!base.ok) {
+    return base;
+  }
   const currentVersion = base.current?.body.version ?? 0;
   // The very policy that is on record: a retry (the relay failed the first time, or the page was clicked twice). It is not a stale edit.
   let pendingNow: SignedPolicy | undefined;
@@ -421,7 +467,9 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
   const isRetry = same(base.current) || same(pendingNow);
   trace.previous = base.current?.body;
   trace.retry = isRetry;
-  if (isRetry && toSelf) return { ok: true, target, version: policy.body.version, delivery: 'installed', alreadyThere: true, deliveryText: installedText(target.name) };
+  if (isRetry && toSelf) {
+    return { ok: true, target, version: policy.body.version, delivery: 'installed', alreadyThere: true, deliveryText: installedText(target.name) };
+  }
   if (!isRetry && policy.body.baseVersion !== currentVersion) {
     return fail('stale-base', `the policy of "${target.name}" is at version ${currentVersion} (${base.source}), and this one was edited from version ${policy.body.baseVersion}: reload the page and allow it again. Nothing was stored or sent`);
   }
@@ -432,8 +480,11 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
   if (!toSelf) {
     access = adminRelayAccess(configDir, options.client);
     const refusal = checkDocument(p.document, policy, pin.adminPublicKey, target.uuid, now);
-    if (typeof refusal !== 'string') document = refusal;
-    else return fail('bad-document', refusal);
+    if (typeof refusal !== 'string') {
+      document = refusal;
+    } else {
+      return fail('bad-document', refusal);
+    }
   }
   let list: CheckedList | undefined;
   if (listPayload !== undefined) {
@@ -466,7 +517,9 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
   if (attempt?.ok === true) {
     trace.handedOver = attempt.handedOver === true;
     // Acknowledged installation (not a hand-over, which installs after a code is confirmed): now the cache, the base of the next edit.
-    if (attempt.handedOver !== true) recordInstalled(configDir, policy);
+    if (attempt.handedOver !== true) {
+      recordInstalled(configDir, policy);
+    }
     const answer = {
       ok: true as const,
       target,
@@ -527,7 +580,9 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
     const answer = { ok: true as const, target, version: policy.body.version, delivery: 'inbox' as const, ...fallback };
     return list === undefined ? answer : { ...answer, ...(await deliverList(configDir, relayOf(access).client, target, list, pin.adminPublicKey, now, options.direct)) };
   } catch (raw) {
-    if (raw instanceof RelayError && raw.code === 'id_conflict') return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
+    if (raw instanceof RelayError && raw.code === 'id_conflict') {
+      return { ok: true, target, version: policy.body.version, delivery: 'inbox', alreadyThere: true, ...fallback };
+    }
     const message = (adminRelayError(raw) as Error).message;
     trace.cause = message;
     return { ...fail('relay-error', deliveryFailureSentence({ kind: 'relay-refused', machine: target.name, version: policy.body.version, cause: message, command: `machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}` })), recorded: true };
@@ -542,14 +597,20 @@ async function deliverPolicy(configDir: string, payload: unknown, now: number, o
  * base version), so a page that sealed another policy gets it refused there, never installed.
  */
 function checkDocument(raw: unknown, policy: SignedPolicy, adminPublicKey: string, targetUuid: string, now: number): SignedDocument | string {
-  if (raw === undefined) return `the inbox document is missing: ${BAD_PAYLOAD}. Nothing was stored or sent`;
+  if (raw === undefined) {
+    return `the inbox document is missing: ${BAD_PAYLOAD}. Nothing was stored or sent`;
+  }
   const checked = verifyDocumentEnvelope(raw, { adminPublicKey, selfUuid: targetUuid, now });
-  if (!checked.ok) return `the inbox document is refused (${checked.reason}): ${checked.message}. Nothing was stored or sent`;
+  if (!checked.ok) {
+    return `the inbox document is refused (${checked.reason}): ${checked.message}. Nothing was stored or sent`;
+  }
   const expectedId = documentId(`v2:policy:${policy.body.target}:${policy.body.version}:${policy.signature}`);
   if (checked.kind !== 'policy' || checked.body.id !== expectedId) {
     return 'the inbox document does not carry the policy that was signed (its kind or id is not the one of this policy): the page and this machine disagree. Nothing was stored or sent';
   }
-  if (checked.body.expiresAt - checked.body.issuedAt > DOCUMENT_RETENTION_SECONDS) return 'the inbox document lives longer than the relay keeps it. Nothing was stored or sent';
+  if (checked.body.expiresAt - checked.body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+    return 'the inbox document lives longer than the relay keeps it. Nothing was stored or sent';
+  }
   return raw as SignedDocument;
 }
 

@@ -29,11 +29,21 @@ const FIELDS = ['v', 'id', 'to', 'outcome', 'exp', 'sig'];
 const isOutcome = (x: unknown): x is CarryAckOutcome => (CARRY_ACK_OUTCOMES as readonly unknown[]).includes(x);
 
 function bodyProblem(b: Partial<Record<keyof CarryAckBody, unknown>>): string | undefined {
-  if (typeof b.id !== 'string' || !ID_PATTERN.test(b.id)) return 'id must be a document id (22 characters of unpadded base64url)';
-  if (typeof b.to !== 'string' || !UUID_V4.test(b.to)) return 'to must be the addressee uuid (lowercase, version 4)';
-  if (b.outcome === 'refused') return 'a refused document is never acknowledged (a tampered copy must not make carriers drop the genuine one)';
-  if (!isOutcome(b.outcome)) return `outcome must be one of ${CARRY_ACK_OUTCOMES.join(', ')}`;
-  if (typeof b.exp !== 'number' || !Number.isSafeInteger(b.exp) || b.exp <= 0) return 'exp must be the document expiry as a positive integer of epoch seconds';
+  if (typeof b.id !== 'string' || !ID_PATTERN.test(b.id)) {
+    return 'id must be a document id (22 characters of unpadded base64url)';
+  }
+  if (typeof b.to !== 'string' || !UUID_V4.test(b.to)) {
+    return 'to must be the addressee uuid (lowercase, version 4)';
+  }
+  if (b.outcome === 'refused') {
+    return 'a refused document is never acknowledged (a tampered copy must not make carriers drop the genuine one)';
+  }
+  if (!isOutcome(b.outcome)) {
+    return `outcome must be one of ${CARRY_ACK_OUTCOMES.join(', ')}`;
+  }
+  if (typeof b.exp !== 'number' || !Number.isSafeInteger(b.exp) || b.exp <= 0) {
+    return 'exp must be the document expiry as a positive integer of epoch seconds';
+  }
   return undefined;
 }
 
@@ -42,7 +52,9 @@ const signedBody = (b: CarryAckBody): Json => ({ v: 1, id: b.id, to: b.to, outco
 /** Builds the ack. Throws (with the cause) on a refusal outcome or a malformed field: the caller has a bug, not the network. */
 export function buildCarryAck(body: CarryAckBody, identityPrivateKeyPkcs8: Uint8Array): CarryAck {
   const problem = bodyProblem(body);
-  if (problem) throw new Error(`carry-ack: cannot build: ${problem}`);
+  if (problem) {
+    throw new Error(`carry-ack: cannot build: ${problem}`);
+  }
   return { v: 1, id: body.id, to: body.to, outcome: body.outcome, exp: body.exp, sig: signDocument(CARRY_ACK_DOMAIN, signedBody(body), identityPrivateKeyPkcs8) };
 }
 
@@ -51,14 +63,26 @@ export type ParsedCarryAck = { ok: true; ack: CarryAck } | { ok: false; message:
 /** Shape only (strict fixed fields); the signature is checked by `verifyCarryAck`. */
 export function parseCarryAck(value: unknown): ParsedCarryAck {
   const fail = (m: string): ParsedCarryAck => ({ ok: false, message: `carry-ack: ${m}` });
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return fail('an ack must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return fail('an ack must be an object');
+  }
   const m: Record<string, unknown> = Object.fromEntries(Object.entries(value));
-  for (const key of Object.keys(m)) if (!FIELDS.includes(key)) return fail(`unknown field "${key}"`);
-  for (const key of FIELDS) if (!(key in m)) return fail(`missing field "${key}"`);
-  if (m['v'] !== 1) return fail('v must be 1');
+  for (const key of Object.keys(m)) if (!FIELDS.includes(key)) {
+    return fail(`unknown field "${key}"`);
+  }
+  for (const key of FIELDS) if (!(key in m)) {
+    return fail(`missing field "${key}"`);
+  }
+  if (m['v'] !== 1) {
+    return fail('v must be 1');
+  }
   const problem = bodyProblem(m);
-  if (problem) return fail(problem);
-  if (typeof m['sig'] !== 'string' || m['sig'].length === 0 || m['sig'].length > 128) return fail('sig must be a base64url string of at most 128 characters');
+  if (problem) {
+    return fail(problem);
+  }
+  if (typeof m['sig'] !== 'string' || m['sig'].length === 0 || m['sig'].length > 128) {
+    return fail('sig must be a base64url string of at most 128 characters');
+  }
   return { ok: true, ack: { v: 1, id: m['id'] as string, to: m['to'] as string, outcome: m['outcome'] as CarryAckOutcome, exp: m['exp'] as number, sig: m['sig'] } };
 }
 
@@ -71,7 +95,9 @@ export type CarryAckVerdict =
 /** `identityKeyOf(uuid)` returns the identity public key of the registration this machine holds for `uuid`, or undefined. */
 export function verifyCarryAck(value: unknown, identityKeyOf: (uuid: string) => string | undefined): CarryAckVerdict {
   const parsed = parseCarryAck(value);
-  if (!parsed.ok) return { status: 'invalid', message: `${parsed.message}: the ack is ignored, the document stays held until it expires` };
+  if (!parsed.ok) {
+    return { status: 'invalid', message: `${parsed.message}: the ack is ignored, the document stays held until it expires` };
+  }
   const { ack } = parsed;
   const key = identityKeyOf(ack.to);
   if (key === undefined) {

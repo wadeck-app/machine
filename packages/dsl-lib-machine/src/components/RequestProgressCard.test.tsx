@@ -278,7 +278,9 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
       post: async (path, body) => {
         sent.push({ path, body });
         const next = queue.shift();
-        if (next instanceof Error) throw next;
+        if (next instanceof Error) {
+          throw next;
+        }
         return next;
       },
     };

@@ -40,7 +40,9 @@ export const DEFAULT_APPLY_WINDOW_SECONDS = 7 * 24 * 3600;
 /** The window of a built policy: the caller one, at most 30 days (a longer one cannot be signed: said at build time, not at the signature). */
 function applyWindow(ctx: { windowSeconds?: number }): number {
   const window = ctx.windowSeconds ?? DEFAULT_APPLY_WINDOW_SECONDS;
-  if (window > POLICY_MAX_WINDOW_SECONDS) throw new Error(`policy: a window of ${Math.ceil(window / 86_400)} days is longer than the maximum of 30 days: use a window of at most 30 days`);
+  if (window > POLICY_MAX_WINDOW_SECONDS) {
+    throw new Error(`policy: a window of ${Math.ceil(window / 86_400)} days is longer than the maximum of 30 days: use a window of at most 30 days`);
+  }
   return window;
 }
 
@@ -96,7 +98,9 @@ export type PolicyEdit =
  */
 function expandOrThrow(text: string, aliases: readonly CommandAlias[]): { text: string; uses: string[] } {
   const r = expandAliases(text, aliases);
-  if (r.ok) return r;
+  if (r.ok) {
+    return r;
+  }
   if (r.kind === 'unknown') {
     const alias = r.alias as string;
     throw new TemplateError(`unknown command alias <@${alias}>: define it first (machine admin cmd-alias set <machine> ${alias} "<text>"; on a machine that manages its own list: machine policy cmd-alias set ${alias} "<text>")`);
@@ -159,7 +163,9 @@ function assertSignable(entry: PolicyEntry, aliases: readonly CommandAlias[] = [
     try {
       parseTemplate(line.text, entry.shell);
     } catch (e) {
-      if (e instanceof TemplateError && line.uses.length > 0) throw new TemplateError(`${e.detail}${from}`);
+      if (e instanceof TemplateError && line.uses.length > 0) {
+        throw new TemplateError(`${e.detail}${from}`);
+      }
       throw e;
     }
     return;
@@ -250,12 +256,16 @@ export function listCapMessage(count: number, cap: number, machineName: string |
  * a value must not let a block be missed.
  */
 function blockerOf(deny: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry: PolicyEntry): { hit: DenyMatch; sample: string } | undefined {
-  if (deny?.deny === undefined || deny.deny.length === 0) return undefined;
+  if (deny?.deny === undefined || deny.deny.length === 0) {
+    return undefined;
+  }
   if (!isTyped(entry)) {
     for (const platform of PLATFORMS) {
       // matchDeny expands the request and the block with the table of the body: an alias cannot hide an entry from its block.
       const hit = matchDeny(deny, { shell: entry.shell, command: entry.command }, platform);
-      if (hit !== undefined) return { hit, sample: entry.command };
+      if (hit !== undefined) {
+        return { hit, sample: entry.command };
+      }
     }
     return undefined;
   }
@@ -263,7 +273,9 @@ function blockerOf(deny: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry
   for (const platform of PLATFORMS) {
     for (const sample of templateExamples(template, platform).accepted) {
       const hit = matchDeny(deny, { shell: entry.shell, command: sample }, platform);
-      if (hit !== undefined) return { hit, sample };
+      if (hit !== undefined) {
+        return { hit, sample };
+      }
     }
   }
   return undefined;
@@ -272,7 +284,9 @@ function blockerOf(deny: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry
 /** Refuses the allow of a command that the deny list blocks (deny-list.md, DL-7): an allow that can never run is a false sense of completion. */
 function assertNotBlocked(current: Pick<PolicyBody, 'deny' | 'aliases'> | undefined, entry: PolicyEntry, machineName: string | undefined): void {
   const found = blockerOf(current, entry);
-  if (found === undefined) return;
+  if (found === undefined) {
+    return;
+  }
   const name = machineName ?? '<machine>';
   const { hit, sample } = found;
   const why = hit.entry.reason === undefined ? '' : ` (reason: ${hit.entry.reason})`;
@@ -333,7 +347,9 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
       next = [...base, change.entry];
     }
   } else {
-    if (change.peer !== undefined && !hasOwn) return { changed: false, reason: 'not-allowed' };
+    if (change.peer !== undefined && !hasOwn) {
+      return { changed: false, reason: 'not-allowed' };
+    }
     if (change.index !== undefined) {
       if (!Number.isInteger(change.index) || change.index < 1 || change.index > edited.length) {
         return { changed: false, reason: 'bad-index' };
@@ -357,7 +373,9 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   let prunedExpired = 0;
   const prunedEntries: PolicyEntry[] = [];
   const pruneList = (list: PolicyEntry[], keep?: ReadonlySet<PolicyEntry>): PolicyEntry[] => {
-    if (change.kind !== 'allow') return list;
+    if (change.kind !== 'allow') {
+      return list;
+    }
     const { kept, dropped } = dropExpired(list, ctx.now, keep);
     prunedExpired += dropped.length;
     prunedEntries.push(...dropped);
@@ -366,9 +384,13 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
   const written = new Set<PolicyEntry>([...added, ...renewed.map((r) => r.after)]);
   const copy = JSON.parse(JSON.stringify(pruneList(next, written))) as PolicyEntry[];
   for (const peerId of Object.keys(peers)) {
-    if (peerId !== change.peer) peers[peerId] = pruneList(peers[peerId] as PolicyEntry[]);
+    if (peerId !== change.peer) {
+      peers[peerId] = pruneList(peers[peerId] as PolicyEntry[]);
+    }
   }
-  if (change.peer !== undefined) peers[change.peer] = copy;
+  if (change.peer !== undefined) {
+    peers[change.peer] = copy;
+  }
   // An allow that makes the edited list pass the cap of its policy is refused here, with the way out, not at the signature with a bare count.
   if (options.skipCapCheck !== true && change.kind === 'allow' && (added.length > 0 || renewed.length > 0) && copy.length > entryCapOf(current ?? {})) {
     throw new Error(listCapMessage(copy.length, entryCapOf(current ?? {}), ctx.machineName));
@@ -409,10 +431,14 @@ function withAddedAliases(current: PolicyBody | undefined, ctx: EditContext, add
     throw new Error(`${conflicts.map((c) => proposalConflictMessage(c, ctx.machineName)).join(' | ')}. Nothing was signed`);
   }
   const added = newProposals(add, current?.aliases);
-  if (added.length === 0) return { start: current, added };
+  if (added.length === 0) {
+    return { start: current, added };
+  }
   const table = effectiveTable(current?.aliases, added);
   const problem = aliasTableProblem(table);
-  if (problem !== undefined) throw new Error(`the command aliases of "${ctx.machineName ?? 'this machine'}" cannot take these definitions: ${problem}. Nothing was signed`);
+  if (problem !== undefined) {
+    throw new Error(`the command aliases of "${ctx.machineName ?? 'this machine'}" cannot take these definitions: ${problem}. Nothing was signed`);
+  }
   const seed: PolicyBody = current ?? { v: 5, target: ctx.target, version: 0, baseVersion: 0, adminKeyId: ctx.adminKeyId, issuedAt: ctx.now, notBefore: ctx.now, notAfter: ctx.now + applyWindow(ctx), defaults: [], peers: {} };
   return { start: { ...seed, v: 5, aliases: table }, added };
 }
@@ -695,10 +721,14 @@ export function nextPolicyBodySetMaxEntries(current: PolicyBody | undefined, ctx
   const machine = ctx.machineName ?? '<machine>';
   if (value !== POLICY_DEFAULT_MAX_ENTRIES_PER_LIST) {
     const problem = maxEntriesCapProblem(value);
-    if (problem !== undefined) throw new Error(`${problem}. Nothing was signed`);
+    if (problem !== undefined) {
+      throw new Error(`${problem}. Nothing was signed`);
+    }
   }
   const from = current === undefined ? POLICY_DEFAULT_MAX_ENTRIES_PER_LIST : entryCapOf(current);
-  if (from === value) return { changed: false, reason: 'same' };
+  if (from === value) {
+    return { changed: false, reason: 'same' };
+  }
   const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
   const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
   const named: Array<[string, PolicyEntry[]]> = [['defaults', defaults], ...Object.entries(peers).map(([peer, list]) => [`the own list of ${peer}`, list] as [string, PolicyEntry[]])];
@@ -768,10 +798,14 @@ function denyOverlap(current: PolicyBody | undefined, entry: DenyEntry): DenyOve
   for (const [list, entries] of lists) {
     entries.forEach((allow, i) => {
       if (allow.shell !== entry.shell) {
-        if (entryText(allow) === text && isTyped(allow) === isTypedDeny(entry)) otherShells.add(allow.shell);
+        if (entryText(allow) === text && isTyped(allow) === isTypedDeny(entry)) {
+          otherShells.add(allow.shell);
+        }
         return;
       }
-      if (blockerOf(alone, allow) !== undefined) blockedAllows.push({ list, index: i + 1, entry: allow });
+      if (blockerOf(alone, allow) !== undefined) {
+        blockedAllows.push({ list, index: i + 1, entry: allow });
+      }
     });
   }
   return { blockedAllows, otherShells: SHELLS.filter((s) => otherShells.has(s)) };
@@ -794,23 +828,33 @@ export function nextDenyBody(current: PolicyBody | undefined, ctx: EditContext, 
     assertSignable(denyAsEntry(change.entry), current?.aliases ?? []);
     if (change.entry.reason !== undefined) {
       const problem = denyReasonProblem(change.entry.reason);
-      if (problem !== undefined) throw new Error(`the block of ${change.entry.shell} "${denyText(change.entry)}" is refused: ${problem}. Nothing was signed`);
+      if (problem !== undefined) {
+        throw new Error(`the block of ${change.entry.shell} "${denyText(change.entry)}" is refused: ${problem}. Nothing was signed`);
+      }
     }
     const wanted = canonicalOf(denyAsEntry(change.entry), current?.aliases ?? []);
-    if (list.some((e) => canonicalOf(denyAsEntry(e), current?.aliases ?? []) === wanted)) return { changed: false, reason: 'already-blocked' };
+    if (list.some((e) => canonicalOf(denyAsEntry(e), current?.aliases ?? []) === wanted)) {
+      return { changed: false, reason: 'already-blocked' };
+    }
     if (list.length >= MAX_DENY_ENTRIES) {
       throw new Error(`the deny list would hold ${list.length + 1} entries and holds at most ${MAX_DENY_ENTRIES}: remove a block first (machine admin block ${name} --remove), or cover several commands with one typed entry. Nothing was signed`);
     }
     added = [change.entry];
     next = [...list, change.entry];
   } else if (change.index !== undefined) {
-    if (!Number.isInteger(change.index) || change.index < 1 || change.index > list.length) return { changed: false, reason: 'bad-index' };
+    if (!Number.isInteger(change.index) || change.index < 1 || change.index > list.length) {
+      return { changed: false, reason: 'bad-index' };
+    }
     removed = [list[change.index - 1] as DenyEntry];
     next = list.filter((_, i) => i !== (change.index as number) - 1);
   } else {
     const found = list.flatMap((entry, i) => (denyText(entry) === change.command && (change.shell === undefined || entry.shell === change.shell) ? [{ index: i + 1, entry }] : []));
-    if (found.length === 0) return { changed: false, reason: 'not-blocked' };
-    if (found.length > 1) return { changed: false, reason: 'ambiguous', candidates: found };
+    if (found.length === 0) {
+      return { changed: false, reason: 'not-blocked' };
+    }
+    if (found.length > 1) {
+      return { changed: false, reason: 'ambiguous', candidates: found };
+    }
     removed = [(found[0] as { entry: DenyEntry }).entry];
     next = list.filter((e) => e !== removed[0]);
   }
@@ -887,7 +931,9 @@ export function commandAliasUses(body: Pick<PolicyBody, 'defaults' | 'peers' | '
   for (const [list, entries] of lists) {
     entries.forEach((entry, i) => {
       const now = entryExpansion(entry, table);
-      if (now === undefined || !now.uses.includes(name)) return;
+      if (now === undefined || !now.uses.includes(name)) {
+        return;
+      }
       const after = next === undefined ? undefined : (entryExpansion(entry, next)?.text ?? '');
       out.push({
         list,
@@ -917,13 +963,21 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
   let next: CommandAlias[];
   if (change.kind === 'set') {
     const problem = aliasNameProblem(change.name) ?? aliasTextProblem(change.text) ?? aliasProgramProblem(change.text);
-    if (problem !== undefined) throw new Error(`the command alias <@${change.name}> is refused: ${problem}. Nothing was signed`);
-    if (existing?.text === change.text) return { changed: false, reason: 'unchanged' };
+    if (problem !== undefined) {
+      throw new Error(`the command alias <@${change.name}> is refused: ${problem}. Nothing was signed`);
+    }
+    if (existing?.text === change.text) {
+      return { changed: false, reason: 'unchanged' };
+    }
     next = [...table.filter((a) => a.name !== change.name), { name: change.name, text: change.text }].sort((a, b) => (a.name < b.name ? -1 : 1));
   } else {
-    if (existing === undefined) return { changed: false, reason: 'not-defined' };
+    if (existing === undefined) {
+      return { changed: false, reason: 'not-defined' };
+    }
     const used = commandAliasUses(current, change.name, table);
-    if (used.length > 0) return { changed: false, reason: 'in-use', uses: used };
+    if (used.length > 0) {
+      return { changed: false, reason: 'in-use', uses: used };
+    }
     next = table.filter((a) => a.name !== change.name);
   }
   const base = current?.version ?? 0;

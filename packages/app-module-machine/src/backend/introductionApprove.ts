@@ -91,9 +91,13 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
   /** The candidates of the window, reviewed. */
   const listed = async (now: number): Promise<{ ok: true; views: CandidacyListView[] } | { ok: false; failure: ErrorBody }> => {
     const out = await daemon('introductionCandidacies', undefined, INTRODUCTION_DECIDE_STATUS);
-    if (!out.ok) return out;
+    if (!out.ok) {
+      return out;
+    }
     const list = out.answer['candidacies'];
-    if (!Array.isArray(list)) return { ok: false, failure: errorBody(502, 'daemon_error', 'the daemon answered the list of the acceptance window without a "candidacies" list: it is not the same version as this module, update it with `machine cli update` and restart it') };
+    if (!Array.isArray(list)) {
+      return { ok: false, failure: errorBody(502, 'daemon_error', 'the daemon answered the list of the acceptance window without a "candidacies" list: it is not the same version as this module, update it with `machine cli update` and restart it') };
+    }
     return { ok: true, views: list.map((entry) => review(entry, now)) };
   };
 
@@ -102,7 +106,9 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
     try {
       const now = Math.floor(Date.now() / 1000);
       const out = await listed(now);
-      if (!out.ok) return reply.code(out.failure.status).send(out.failure);
+      if (!out.ok) {
+        return reply.code(out.failure.status).send(out.failure);
+      }
       const candidates = out.views.map((v) => rowOf(v, now));
       return reply.code(200).send({ candidates, count: candidates.length });
     } catch (err) {
@@ -113,13 +119,17 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
 
   ctx.registerRoute('POST', '/introduction/candidates/:id/approve', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const id = isObject(req) && isObject(req['params']) ? req['params']['id'] : undefined;
     if (typeof id !== 'string' || !isCandidacyId(id)) {
       return reply.code(400).send(errorBody(400, 'bad_request', 'the id must be the id of the machine of the acceptance window (1 to 128 letters, digits, "-" or "_"): reload the page and approve the machine again'));
     }
     const parsed = parseBody(isObject(req) ? req['body'] : undefined);
-    if (typeof parsed === 'string') return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    if (typeof parsed === 'string') {
+      return reply.code(400).send(errorBody(400, 'bad_request', parsed));
+    }
     const { approval, adminImport } = parsed;
     // The machine of the window is never this machine, and an approval of a machine this one does not trust yet is valid only with the registration the admin key signed for it.
     if (adminImport === null) {
@@ -130,9 +140,13 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
     try {
       // The page may be stale: the window is read AGAIN, and everything below is checked against what it lists now.
       const out = await listed(Math.floor(Date.now() / 1000));
-      if (!out.ok) return reply.code(out.failure.status).send(out.failure);
+      if (!out.ok) {
+        return reply.code(out.failure.status).send(out.failure);
+      }
       const view = out.views.find((v) => v.id === id);
-      if (view === undefined) return reply.code(404).send(errorBody(404, 'not_found', NOT_LISTED));
+      if (view === undefined) {
+        return reply.code(404).send(errorBody(404, 'not_found', NOT_LISTED));
+      }
       if (view.problems.length > 0 || view.uuid === undefined || view.identityPublicKey === undefined || view.random === undefined) {
         return reply.code(409).send(errorBody(409, 'cannot_approve', `this machine cannot be approved: ${view.problems.map(aboutTheNewMachine).join('; ') || 'its candidacy is incomplete'}. Nothing was imported or approved; Reject it and run \`machine join --via <address>\` on the new machine again`));
       }
@@ -146,7 +160,9 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
       }
       // Only these fields go to the daemon, re-built here; it verifies the registration against the pinned admin key.
       const imp = await daemon('importCandidate', fields, APPROVE_STATUS, IMPORT_TIMEOUT_MS);
-      if (!imp.ok) return reply.code(imp.failure.status).send(imp.failure);
+      if (!imp.ok) {
+        return reply.code(imp.failure.status).send(imp.failure);
+      }
       imported = true;
       const candidate = imp.answer['candidate'];
       const importedAs = isObject(candidate) && typeof candidate['uuid'] === 'string' && typeof candidate['name'] === 'string' ? { uuid: candidate['uuid'], name: candidate['name'] } : undefined;
@@ -166,14 +182,18 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
   // A rejection only restricts (hard rule 4): no signature, no passphrase. The id is the path and the decision is fixed here, so this route can never approve. Sensitive (the app-core PIN): it makes this machine answer a stranger and closes the window.
   ctx.registerRoute('POST', '/introduction/candidates/:id/reject', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const id = isObject(req) && isObject(req['params']) ? req['params']['id'] : undefined;
     if (typeof id !== 'string' || !isCandidacyId(id)) {
       return reply.code(400).send(errorBody(400, 'bad_request', 'the id must be the id of the machine of the acceptance window (1 to 128 letters, digits, "-" or "_"): reload the page and reject the machine again'));
     }
     try {
       const out = await daemon('introductionDecide', { id, reject: true }, INTRODUCTION_DECIDE_STATUS);
-      if (!out.ok) return reply.code(out.failure.status).send(out.failure);
+      if (!out.ok) {
+        return reply.code(out.failure.status).send(out.failure);
+      }
       // The page sends the name of the machine: it only words the message, it decides nothing.
       const sent = isObject(req) && isObject(req['body']) ? req['body']['name'] : undefined;
       const who = typeof sent === 'string' && sent.length > 0 && sent.length <= 64 ? printableAscii(sent) : 'The machine';

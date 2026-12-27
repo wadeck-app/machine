@@ -46,53 +46,99 @@ const KEY_ID = /^[0-9a-f]{32}$/;
 const FIELDS = ['v', 'adminKeyId', 'serial', 'issuedAt', 'rights'];
 
 export function assertMessageRightsBody(value: unknown): asserts value is MessageRightsBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('message-rights: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('message-rights: the body must be an object');
+  }
   const r = value as Record<string, unknown>;
   // The quorum K of the old task claims is gone (machine ignores task claims; the ordered log uses the strict majority of the awake machines). The version stays 1:
   // a build older than this change refuses a body WITHOUT k with its own loud error ("k must be a whole number"), and this build refuses one WITH k, so every machine
   // must be updated (they all get it with the same publish).
-  if ('k' in r) throw new Error('message-rights: this build has no K (the quorum is the strict majority of the awake machines): remove "k" from the file or the manifest, then sign it again with `machine admin message-rights set --file <file>`');
-  for (const key of Object.keys(r)) {
-    if (!FIELDS.includes(key)) throw new Error(`message-rights: unknown field "${key}"`);
+  if ('k' in r) {
+    throw new Error('message-rights: this build has no K (the quorum is the strict majority of the awake machines): remove "k" from the file or the manifest, then sign it again with `machine admin message-rights set --file <file>`');
   }
-  if (r['v'] !== 1) throw new Error(`message-rights: unsupported version ${String(r['v'])} (this build reads version 1): update machine on this machine (\`machine cli update\`)`);
-  if (typeof r['adminKeyId'] !== 'string' || !KEY_ID.test(r['adminKeyId'])) throw new Error('message-rights: adminKeyId must be 32 lowercase hex characters');
-  if (typeof r['serial'] !== 'number' || !Number.isSafeInteger(r['serial']) || r['serial'] < 1) throw new Error('message-rights: serial must be a positive integer');
-  if (typeof r['issuedAt'] !== 'number' || !Number.isSafeInteger(r['issuedAt']) || r['issuedAt'] < 1) throw new Error('message-rights: issuedAt must be epoch seconds');
-  if (!Array.isArray(r['rights'])) throw new Error('message-rights: rights must be a list');
-  if (r['rights'].length > MAX_MESSAGE_RIGHTS_ENTRIES) throw new Error(`message-rights: too many entries (${r['rights'].length}): at most ${MAX_MESSAGE_RIGHTS_ENTRIES}`);
+  for (const key of Object.keys(r)) {
+    if (!FIELDS.includes(key)) {
+      throw new Error(`message-rights: unknown field "${key}"`);
+    }
+  }
+  if (r['v'] !== 1) {
+    throw new Error(`message-rights: unsupported version ${String(r['v'])} (this build reads version 1): update machine on this machine (\`machine cli update\`)`);
+  }
+  if (typeof r['adminKeyId'] !== 'string' || !KEY_ID.test(r['adminKeyId'])) {
+    throw new Error('message-rights: adminKeyId must be 32 lowercase hex characters');
+  }
+  if (typeof r['serial'] !== 'number' || !Number.isSafeInteger(r['serial']) || r['serial'] < 1) {
+    throw new Error('message-rights: serial must be a positive integer');
+  }
+  if (typeof r['issuedAt'] !== 'number' || !Number.isSafeInteger(r['issuedAt']) || r['issuedAt'] < 1) {
+    throw new Error('message-rights: issuedAt must be epoch seconds');
+  }
+  if (!Array.isArray(r['rights'])) {
+    throw new Error('message-rights: rights must be a list');
+  }
+  if (r['rights'].length > MAX_MESSAGE_RIGHTS_ENTRIES) {
+    throw new Error(`message-rights: too many entries (${r['rights'].length}): at most ${MAX_MESSAGE_RIGHTS_ENTRIES}`);
+  }
   let previous: string | undefined;
   for (const e of r['rights'] as unknown[]) {
-    if (typeof e !== 'object' || e === null || Array.isArray(e)) throw new Error('message-rights: every entry must be an object');
+    if (typeof e !== 'object' || e === null || Array.isArray(e)) {
+      throw new Error('message-rights: every entry must be an object');
+    }
     const entry = e as Record<string, unknown>;
     for (const key of Object.keys(entry)) {
-      if (!['receiver', 'origin', 'topics'].includes(key)) throw new Error(`message-rights: unknown entry field "${key}"`);
+      if (!['receiver', 'origin', 'topics'].includes(key)) {
+        throw new Error(`message-rights: unknown entry field "${key}"`);
+      }
     }
-    if (typeof entry['receiver'] !== 'string' || !UUID_V4.test(entry['receiver'])) throw new Error('message-rights: every receiver must be a lowercase version 4 UUID');
-    if (typeof entry['origin'] !== 'string' || !UUID_V4.test(entry['origin'])) throw new Error('message-rights: every origin must be a lowercase version 4 UUID');
+    if (typeof entry['receiver'] !== 'string' || !UUID_V4.test(entry['receiver'])) {
+      throw new Error('message-rights: every receiver must be a lowercase version 4 UUID');
+    }
+    if (typeof entry['origin'] !== 'string' || !UUID_V4.test(entry['origin'])) {
+      throw new Error('message-rights: every origin must be a lowercase version 4 UUID');
+    }
     const topics = entry['topics'];
-    if (!Array.isArray(topics) || topics.length === 0) throw new Error(`message-rights: entry ${entry['origin']} -> ${entry['receiver']} needs at least one topic (remove the entry instead of leaving it empty)`);
-    if (topics.length > MAX_MESSAGE_RIGHTS_TOPICS) throw new Error(`message-rights: too many topics for one entry (${topics.length}): at most ${MAX_MESSAGE_RIGHTS_TOPICS}`);
+    if (!Array.isArray(topics) || topics.length === 0) {
+      throw new Error(`message-rights: entry ${entry['origin']} -> ${entry['receiver']} needs at least one topic (remove the entry instead of leaving it empty)`);
+    }
+    if (topics.length > MAX_MESSAGE_RIGHTS_TOPICS) {
+      throw new Error(`message-rights: too many topics for one entry (${topics.length}): at most ${MAX_MESSAGE_RIGHTS_TOPICS}`);
+    }
     let prevTopic: string | undefined;
     for (const t of topics as unknown[]) {
-      if (typeof t !== 'string' || !TOPIC_PATTERN.test(t)) throw new Error(`message-rights: topic must match ${TOPIC_PATTERN}`);
-      if (prevTopic !== undefined && t === prevTopic) throw new Error(`message-rights: duplicate topic ${t}`);
-      if (prevTopic !== undefined && t < prevTopic) throw new Error('message-rights: topics must be sorted');
+      if (typeof t !== 'string' || !TOPIC_PATTERN.test(t)) {
+        throw new Error(`message-rights: topic must match ${TOPIC_PATTERN}`);
+      }
+      if (prevTopic !== undefined && t === prevTopic) {
+        throw new Error(`message-rights: duplicate topic ${t}`);
+      }
+      if (prevTopic !== undefined && t < prevTopic) {
+        throw new Error('message-rights: topics must be sorted');
+      }
       prevTopic = t;
     }
     const pair = `${entry['receiver']}\0${entry['origin']}`;
-    if (previous !== undefined && pair === previous) throw new Error(`message-rights: duplicate entry ${entry['origin']} -> ${entry['receiver']}`);
-    if (previous !== undefined && pair < previous) throw new Error('message-rights: entries must be sorted by (receiver, origin)');
+    if (previous !== undefined && pair === previous) {
+      throw new Error(`message-rights: duplicate entry ${entry['origin']} -> ${entry['receiver']}`);
+    }
+    if (previous !== undefined && pair < previous) {
+      throw new Error('message-rights: entries must be sorted by (receiver, origin)');
+    }
     previous = pair;
   }
 }
 
 /** Only { body, signature }: anything else next to them is dropped before a manifest is stored. */
 export function canonicalSignedMessageRights(value: unknown): SignedMessageRights {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('message-rights: a signed manifest must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('message-rights: a signed manifest must be an object');
+  }
   const { body, signature } = value as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string') throw new Error('message-rights: missing signature');
-  if (typeof body !== 'object' || body === null) throw new Error('message-rights: missing body');
+  if (typeof signature !== 'string') {
+    throw new Error('message-rights: missing signature');
+  }
+  if (typeof body !== 'object' || body === null) {
+    throw new Error('message-rights: missing body');
+  }
   return { body: body as MessageRightsBody, signature };
 }
 
@@ -103,13 +149,17 @@ export function signMessageRights(body: MessageRightsBody, adminPrivateKeyPkcs8:
 
 export function verifyMessageRights(signed: SignedMessageRights, ctx: { adminPublicKey: string }): MessageRightsResult {
   try {
-    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') throw new Error('message-rights: missing signature');
+    if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string') {
+      throw new Error('message-rights: missing signature');
+    }
     assertMessageRightsBody(signed.body);
   } catch (e) {
     return { ok: false, reason: 'malformed', message: (e as Error).message };
   }
   const pinned = tryKeyId(ctx.adminPublicKey);
-  if (pinned === undefined) return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  if (pinned === undefined) {
+    return { ok: false, reason: 'invalid-admin-key', message: INVALID_ADMIN_KEY_MESSAGE };
+  }
   if (signed.body.adminKeyId !== pinned) {
     return { ok: false, reason: 'wrong-admin-key', message: `message-rights manifest is certified by admin key ${signed.body.adminKeyId}, but this machine pins ${pinned}` };
   }
@@ -127,7 +177,9 @@ export type AcceptMessageRightsResult = { ok: true; body: MessageRightsBody } | 
  */
 export function acceptMessageRights(current: SignedMessageRights | undefined, incoming: SignedMessageRights, ctx: { adminPublicKey: string }): AcceptMessageRightsResult {
   const verified = verifyMessageRights(incoming, ctx);
-  if (!verified.ok) return verified;
+  if (!verified.ok) {
+    return verified;
+  }
   if (current !== undefined && incoming.body.serial <= current.body.serial) {
     return { ok: false, reason: 'not-newer', message: `message-rights manifest serial ${incoming.body.serial} does not replace the held serial ${current.body.serial}: only a higher serial replaces it` };
   }
@@ -151,7 +203,9 @@ export type RightResult = { ok: true } | { ok: false; reason: 'not-allowed'; cau
  */
 export function rightFor(manifest: MessageRightsBody | undefined, origin: string, topic: string, receiver: string, opts: { nameOf?: (uuid: string) => string } = {}): RightResult {
   const entry = manifest?.rights.find((e) => e.receiver === receiver && e.origin === origin);
-  if (entry?.topics.includes(topic) === true) return { ok: true };
+  if (entry?.topics.includes(topic) === true) {
+    return { ok: true };
+  }
   const nameOf = opts.nameOf ?? ((u: string) => u);
   return {
     ok: false,
@@ -170,7 +224,9 @@ export function messageRightsWidenings(current: MessageRightsBody | undefined, n
   for (const e of next.rights) {
     const had = current?.rights.find((c) => c.receiver === e.receiver && c.origin === e.origin)?.topics ?? [];
     for (const t of e.topics) {
-      if (!had.includes(t)) out.push(`${e.origin} may send ${t} to ${e.receiver}`);
+      if (!had.includes(t)) {
+        out.push(`${e.origin} may send ${t} to ${e.receiver}`);
+      }
     }
   }
   return out;
@@ -185,7 +241,9 @@ export function applyMessageRight(rights: readonly MessageRightsEntry[], op: { k
       entry = { receiver: op.receiver, origin: op.origin, topics: [] };
       out.push(entry);
     }
-    if (!entry.topics.includes(op.topic)) entry.topics.push(op.topic);
+    if (!entry.topics.includes(op.topic)) {
+      entry.topics.push(op.topic);
+    }
     entry.topics.sort();
   } else if (entry !== undefined) {
     entry.topics = entry.topics.filter((t) => t !== op.topic);

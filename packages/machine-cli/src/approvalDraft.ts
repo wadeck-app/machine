@@ -28,6 +28,8 @@ export function completeDraft(approval: unknown, random: string): unknown {
 /** The clear pair secrets of a draft: what the admin knows, never what the relay sees. */
 export function draftSecrets(approval: unknown): { self: string; peers: string[] } {
   const draft = typeof approval === 'object' && approval !== null ? drafts.get(approval) : undefined;
-  if (!draft) throw new Error('draftSecrets: this approval was not built by buildApproval');
+  if (!draft) {
+    throw new Error('draftSecrets: this approval was not built by buildApproval');
+  }
   return draft.secrets;
 }

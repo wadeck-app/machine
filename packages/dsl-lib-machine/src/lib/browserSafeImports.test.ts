@@ -13,8 +13,12 @@ const runtime = walk(SRC).filter((f) => /\.tsx?$/.test(f) && !/\.(test|stories|t
 /** An `import { ... } from '@wadeck-app/machine-core'` that brings at least one VALUE (a name without `type`). */
 function importsValueFromBarrel(text: string): boolean {
   for (const m of text.matchAll(/^import\s+(type\s+)?\{([^}]*)\}\s+from\s+'@wadeck-app\/machine-core';/gm)) {
-    if (m[1] !== undefined) continue;
-    if ((m[2] as string).split(',').some((n) => n.trim() !== '' && !/^type\s/.test(n.trim()))) return true;
+    if (m[1] !== undefined) {
+      continue;
+    }
+    if ((m[2] as string).split(',').some((n) => n.trim() !== '' && !/^type\s/.test(n.trim()))) {
+      return true;
+    }
   }
   return false;
 }

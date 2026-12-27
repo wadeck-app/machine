@@ -14,10 +14,14 @@ export const withSelfKey = (self: MachineIdentity, identityKeyOf: (uuid: string)
  */
 export function recordOwnAck(o: { store: CarryStore; self: MachineIdentity; identityKeyOf: (uuid: string) => string | undefined; document: SignedDocument; status: string }): CarryAck | undefined {
   const outcome = carryAckOutcomeOf(o.status);
-  if (outcome === undefined) return undefined;
+  if (outcome === undefined) {
+    return undefined;
+  }
   const { id, expiresAt } = o.document.body;
   const ack = buildCarryAck({ id, to: o.self.uuid, outcome, exp: expiresAt }, o.self.identity.privateKeyPkcs8);
   const r = o.store.applyAck(ack, withSelfKey(o.self, o.identityKeyOf));
-  if (r.status === 'ignored' && r.reason !== 'duplicate') throw new Error(`the ack of this machine for document ${id} was not accepted by its own store (${r.message})`);
+  if (r.status === 'ignored' && r.reason !== 'duplicate') {
+    throw new Error(`the ack of this machine for document ${id} was not accepted by its own store (${r.message})`);
+  }
   return ack;
 }

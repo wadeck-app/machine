@@ -215,12 +215,16 @@ function untrusted<T>(state: MachinesState, uuid: string, nothing: string): Mach
 
 /** `GET /revoke-context/:uuid`. */
 export function revokeContext(state: MachinesState, uuid: string): MachinesStep<RevokeContextAnswer> {
-  if (!UUID.test(uuid)) return refuse(state, 400, 'bad_request', 'expected the uuid of the machine to revoke in the path: /revoke-context/<uuid>');
+  if (!UUID.test(uuid)) {
+    return refuse(state, 400, 'bad_request', 'expected the uuid of the machine to revoke in the path: /revoke-context/<uuid>');
+  }
   if (uuid === state.admin.uuid) {
     return refuse(state, 409, 'self', `"${state.admin.name}" is the admin machine itself: it cannot revoke itself from this page (the network would lose its admin machine). Nothing was signed`);
   }
   const peer = state.peers.find((p) => p.registration.body.uuid === uuid);
-  if (peer === undefined) return untrusted(state, uuid, 'Nothing was signed');
+  if (peer === undefined) {
+    return untrusted(state, uuid, 'Nothing was signed');
+  }
   return {
     state,
     answer: ok({
@@ -241,11 +245,21 @@ const APPLY_RULE = 'expected exactly {"uuid": "<uuid>", "signed": <signed revoca
 
 /** The sentence that says why `body` is not a revocation to apply (module backend `machineRevoke.ts` parseApply), or undefined. */
 function applyProblem(body: unknown): string | undefined {
-  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) return APPLY_RULE;
-  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) return `"uuid" is not the uuid of the machine to revoke: ${APPLY_RULE}`;
-  if (!isObject(body['signed'])) return `"signed" must be the signed revocation list: ${APPLY_RULE}`;
-  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
-  if (body['noticeRecipients'] !== null && !isObject(body['noticeRecipients'])) return `"noticeRecipients" must be a signed list or null: ${APPLY_RULE}`;
+  if (!isObject(body) || Object.keys(body).length !== 4 || !('uuid' in body) || !('signed' in body) || !('documents' in body) || !('noticeRecipients' in body)) {
+    return APPLY_RULE;
+  }
+  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) {
+    return `"uuid" is not the uuid of the machine to revoke: ${APPLY_RULE}`;
+  }
+  if (!isObject(body['signed'])) {
+    return `"signed" must be the signed revocation list: ${APPLY_RULE}`;
+  }
+  if (!Array.isArray(body['documents']) || !body['documents'].every(isObject)) {
+    return `"documents" must be a list of signed documents: ${APPLY_RULE}`;
+  }
+  if (body['noticeRecipients'] !== null && !isObject(body['noticeRecipients'])) {
+    return `"noticeRecipients" must be a signed list or null: ${APPLY_RULE}`;
+  }
   return undefined;
 }
 
@@ -293,10 +307,16 @@ function planned(plan: RevokePlan, revoked: PeerEntry, stay: PeerEntry[]): Omit<
 /** `POST /revoke`: the daemon installs the list (the peer is no longer trusted here), then the planned delivery. */
 export function revokeApply(state: MachinesState, body: RevokeRequest): MachinesStep<RevokeApplyAnswer> {
   const problem = applyProblem(body);
-  if (problem !== undefined) return refuse(state, 400, 'bad_request', problem);
-  if (body.uuid === state.admin.uuid) return refuse(state, 409, 'self', `"${state.admin.name}" is the admin machine itself: it cannot be revoked from this page. Nothing was installed`);
+  if (problem !== undefined) {
+    return refuse(state, 400, 'bad_request', problem);
+  }
+  if (body.uuid === state.admin.uuid) {
+    return refuse(state, 409, 'self', `"${state.admin.name}" is the admin machine itself: it cannot be revoked from this page. Nothing was installed`);
+  }
   const peer = state.peers.find((p) => p.registration.body.uuid === body.uuid);
-  if (peer === undefined) return untrusted(state, body.uuid, 'Nothing was installed');
+  if (peer === undefined) {
+    return untrusted(state, body.uuid, 'Nothing was installed');
+  }
   const stay = state.peers.filter((p) => p.registration.body.uuid !== body.uuid);
   const next: MachinesState = {
     ...state,
@@ -313,14 +333,18 @@ export function revokeApply(state: MachinesState, body: RevokeRequest): Machines
 /** `POST /delivery-retry`: the first retry after a failed revocation delivers everything and removes the revoked machine from the relay; with nothing retained the daemon refuses (409, same words). */
 export function retryDelivery(state: MachinesState, body: unknown): MachinesStep<DistributeAnswer> {
   const parsed = retryUuid(body);
-  if (!('uuid' in parsed)) return { state, answer: parsed };
+  if (!('uuid' in parsed)) {
+    return { state, answer: parsed };
+  }
   const other = state.retainedDeliveries?.[parsed.uuid];
   if (other !== undefined) {
     const { [parsed.uuid]: _done, ...left } = state.retainedDeliveries ?? {};
     return { state: { ...state, retainedDeliveries: left }, answer: ok(retriedAnswer(other)) };
   }
   const first = state.retained?.[parsed.uuid];
-  if (first === undefined) return { state, answer: nothingRetained(parsed.uuid) };
+  if (first === undefined) {
+    return { state, answer: nothingRetained(parsed.uuid) };
+  }
   const { [parsed.uuid]: _delivered, ...rest } = state.retained ?? {};
   return { state: { ...state, retained: rest }, answer: ok(retriedAnswer({ subject: first.revoked, machines: first.machines, retry: first.retry }, parsed.uuid)) };
 }

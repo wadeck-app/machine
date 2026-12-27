@@ -57,7 +57,9 @@ const notLocal = (selfName: string): Error =>
 export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOptions): Promise<LocalAllowSetResult> {
   const self = exportMachineInfo(configDir);
   const mode = readPolicyMode(configDir);
-  if (mode.mode !== 'local') throw notLocal(self.name);
+  if (mode.mode !== 'local') {
+    throw notLocal(self.name);
+  }
   const network = loadNetwork(configDir, o.now());
   const nameOf = (uuid: string): string => (uuid === self.uuid ? self.name : network.directory.machines().find((m) => m.uuid === uuid)?.name ?? uuid);
 
@@ -67,7 +69,9 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   if (matches.length !== 1) {
     const waiting = sets.length === 0 ? `no set waits on ${self.name}` : `the sets that wait on ${self.name}: ${sets.map((s) => `${s.id.slice(0, 8)} "${s.name}" from ${s.peerName}`).join('; ')}`;
     o.detail?.(`${waiting}. \`machine requests\` lists them; a set that was withdrawn, denied, decided or expired is not listed any more`);
-    if (matches.length === 0) throw new UnresolvedReferenceError(`no set whose id starts with "${o.setId}" waits on ${self.name}. Fix: machine requests (it lists the sets that wait, with their ids)`);
+    if (matches.length === 0) {
+      throw new UnresolvedReferenceError(`no set whose id starts with "${o.setId}" waits on ${self.name}. Fix: machine requests (it lists the sets that wait, with their ids)`);
+    }
     throw new Error(`"${o.setId}" starts ${matches.length} sets on ${self.name}: give more characters. Nothing was signed`);
   }
   const view = matches[0] as (typeof sets)[number];
@@ -80,10 +84,14 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   // ----- What each entry is, against the policy of this machine.
   const plan: SetEntryPlan[] = view.entries.flatMap((e) => planSetEntries([e], view.declined, network.policy, o.now(), platformOfShell(e.shell), view.aliases));
   const picked = pickSetEntries(o.action, plan);
-  if (!picked.ok) throw new Error(`${picked.message}. Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --entries <numbers or ids>`);
+  if (!picked.ok) {
+    throw new Error(`${picked.message}. Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --entries <numbers or ids>`);
+  }
   const aliasRows = planSetAliases(view.entries, view.aliases, network.policy);
   const aliasPick = o.aliasPicks === undefined ? { ok: true as const, names: [] as string[] } : parseAliasPick(o.aliasPicks, aliasRows);
-  if (!aliasPick.ok) throw new Error(`${aliasPick.message}. Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --aliases <names>`);
+  if (!aliasPick.ok) {
+    throw new Error(`${aliasPick.message}. Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --aliases <names>`);
+  }
   const chosenPlan = picked.indices.map((i) => plan[i - 1] as SetEntryPlan);
   const flags = o.lifetime ?? {};
   // The alias definitions the picked entries use, signed in the SAME body as the entries (the owner reads what the target will expand).
@@ -94,13 +102,21 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   // Git Bash rewrote a "/path" before the set was made: refused before anything is built, shown or asked, unless --allow-msys-paths (then one warning per entry).
   for (const p of chosenPlan) {
     const msys = msysGuard(p.text, { verb: 'allow-set', reference: `${self.name} ${view.id.slice(0, 8)}`, acknowledged: o.allowMsysPaths === true });
-    if (msys.kind === 'refuse') throw new Error(`entry ${p.index}: ${msys.cause} Fix: ${msys.fix.replace(/machine admin allow-set \S+ (\S+) --deny/, 'machine policy deny-set $1')}`);
-    if (msys.kind === 'warn') o.warn(`entry ${p.index}: ${msys.text}`);
+    if (msys.kind === 'refuse') {
+      throw new Error(`entry ${p.index}: ${msys.cause} Fix: ${msys.fix.replace(/machine admin allow-set \S+ (\S+) --deny/, 'machine policy deny-set $1')}`);
+    }
+    if (msys.kind === 'warn') {
+      o.warn(`entry ${p.index}: ${msys.text}`);
+    }
   }
   for (const p of chosenPlan) {
     const life = setEntryLifetime(p, flags);
-    if (!life.ok) throw new Error(`${life.message.replace(/\.?$/, '.')} Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --entries ${picked.indices.join(',')} --for 1h`);
-    if (life.source === 'hint') fromHint += 1;
+    if (!life.ok) {
+      throw new Error(`${life.message.replace(/\.?$/, '.')} Nothing was signed. Fix: machine policy allow-set ${view.id.slice(0, 8)} --entries ${picked.indices.join(',')} --for 1h`);
+    }
+    if (life.source === 'hint') {
+      fromHint += 1;
+    }
     const built = buildAllowEntry(p.text, p.shell, life.input, o.now(), view.entries.find((e) => e.index === p.index)?.stdin, aliases);
     refuseUnsafePathTokens(built, aliases);
     entries.push(built);
@@ -121,10 +137,16 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   for (const e of entries) for (const warning of unsafeTypedWarnings(e, aliases)) o.say(warning);
   const size = checkPolicySize(body, self.name);
   o.detail?.(size.line);
-  if (size.over) throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
-  if (size.warning !== undefined) o.say(`${size.warning}\n`);
+  if (size.over) {
+    throw new Error(`${size.error as string}. Pick fewer entries (--entries). Nothing was signed`);
+  }
+  if (size.warning !== undefined) {
+    o.say(`${size.warning}\n`);
+  }
   const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
-  if (needs !== undefined) o.say(`[info] ${needs} need a recent build on "${self.name}": if it refuses this policy, run \`machine cli update\`\n`);
+  if (needs !== undefined) {
+    o.say(`[info] ${needs} need a recent build on "${self.name}": if it refuses this policy, run \`machine cli update\`\n`);
+  }
   if (edit.peersWithOwnList.includes(view.peer)) {
     o.say(`[warn] ${view.peerName} has its own list on "${self.name}": the entries signed here do NOT apply to it (they go to the default list). Allow them in its own list with \`machine policy allow --peer ${view.peerName}\`\n`);
   } else if (edit.peersWithOwnList.length > 0) {
@@ -169,7 +191,9 @@ export async function runLocalDenySet(configDir: string, o: LocalDenySetOptions)
   const self = exportMachineInfo(configDir);
   const sent = await resolveLocal(configDir, { id: o.setId, deny: true, ...(o.reason !== undefined ? { reason: o.reason } : {}) });
   if (!sent.ok) {
-    if (sent.reason === 'bad-resolve' || sent.reason === 'ambiguous') throw new UnresolvedReferenceError(`${self.name}: ${sent.message.replace(/\.?$/, '.')} Fix: machine requests (it lists the sets that wait, with their ids)`);
+    if (sent.reason === 'bad-resolve' || sent.reason === 'ambiguous') {
+      throw new UnresolvedReferenceError(`${self.name}: ${sent.message.replace(/\.?$/, '.')} Fix: machine requests (it lists the sets that wait, with their ids)`);
+    }
     throw new Error(resolveFailure(sent.reason, sent.message, self.name, o.setId));
   }
   o.say(`[ok] denied the set "${sent.ack.name}" (${sent.ack.id.slice(0, 8)}) on ${self.name}: its caller reads "denied"${o.reason !== undefined ? ` with your reason (${JSON.stringify(o.reason)})` : ''} and \`machine batch-allow --wait\` exits 5. Nothing was allowed by it\n`);

@@ -82,7 +82,9 @@ const refusing = (uuids: string[]): RelayClient => {
   const real = realClient();
   return {
     putInboxDocument: async (to: string, document: { body: { id: string } }) => {
-      if (uuids.includes(to)) throw new RelayError({ status: 500, message: 'boom' });
+      if (uuids.includes(to)) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.putInboxDocument(to, document);
     },
     deleteMachine: async (uuid: string) => real.deleteMachine(uuid),
@@ -90,16 +92,22 @@ const refusing = (uuids: string[]): RelayClient => {
 };
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const contextOf = (dir = adminDir): AliasesContextOk => {
   const context = aliasesContext(dir, {}, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   return context;
 };
 const applied = (answer: AliasesApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 const stored = (): AliasEntry[] => networkAliasMapEntries();
@@ -118,7 +126,9 @@ async function pageChanges(change: AliasChange, entries?: AliasEntry[]): Promise
   const pair = await unlockAdminKey(adminDir, pass);
   const now = nowSeconds();
   const planned = planAliasChange({ change, current: context.current?.body.entries ?? [], machines: context.machines, revoked: context.revoked });
-  if (!planned.ok) throw new Error(`test: ${planned.message}`);
+  if (!planned.ok) {
+    throw new Error(`test: ${planned.message}`);
+  }
   const serial = Math.max(now, (context.current?.body.serial ?? 0) + 1);
   const signed = signAliases({ v: 1, adminKeyId: keyId(pair.publicKey), serial, issuedAt: now, entries: entries ?? planned.entries }, pair.privateKeyPkcs8);
   const documents = context.recipients.map((r) =>
@@ -228,7 +238,9 @@ describe('aliasesApply: verify what the page signed, install it here, send it li
     expect(retainedDelivery(adminDir, NETWORK_ALIASES_SUBJECT_UUID)?.kind).toBe('aliases');
     const before = inboxPuts().length;
     const second = await retryDelivery(adminDir, { uuid: NETWORK_ALIASES_SUBJECT_UUID }, nowSeconds());
-    if (!second.ok) throw new Error(second.message);
+    if (!second.ok) {
+      throw new Error(second.message);
+    }
     expect(second.failed).toBe(false);
     expect(second.retry).toBe(RETRY);
     expect(inboxPuts().slice(before)).toHaveLength(1);

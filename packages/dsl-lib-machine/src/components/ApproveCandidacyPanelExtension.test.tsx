@@ -42,14 +42,22 @@ const api = (): AllowApi => ({
   async elevate() {},
   async get(path: string) {
     sent.push({ method: 'GET', path });
-    if (path === `/approve-context/${CANDIDATE.uuid}`) return context;
+    if (path === `/approve-context/${CANDIDATE.uuid}`) {
+      return context;
+    }
     throw new Error(`unexpected GET ${path}: the key file is never read on the extension route`);
   },
   async post(path: string, body: unknown) {
-    if (recordAuditReport(path, body)) return { ok: true };
+    if (recordAuditReport(path, body)) {
+      return { ok: true };
+    }
     sent.push({ method: 'POST', path, body });
-    if (path.endsWith('/approve')) return { ok: true, id: 'cand-1', message: 'Candidacy cand-1 approved' };
-    if (path === '/approval-codes') return { ok: true };
+    if (path.endsWith('/approve')) {
+      return { ok: true, id: 'cand-1', message: 'Candidacy cand-1 approved' };
+    }
+    if (path === '/approval-codes') {
+      return { ok: true };
+    }
     return { ok: true, subject: { uuid: CANDIDATE.uuid, name: 'laptop' }, failed: false, report: {}, text: { out: '[ok] done\n', err: '' }, machines: [DELIVERED], retry: `machine admin resend ${CANDIDATE.uuid}` };
   },
 });

@@ -53,7 +53,9 @@ describe('daemon commands of the pages that are not about the allow list, on a m
     for (const [name, run] of Object.entries(asked)) {
       const text = await replyOf(run);
       expect(text.length, `${name} answered nothing`).toBeGreaterThan(0);
-      if (FORBIDDEN.test(text)) bad.push(`${name}: ${text}`);
+      if (FORBIDDEN.test(text)) {
+        bad.push(`${name}: ${text}`);
+      }
     }
     expect(bad).toEqual([]);
   });

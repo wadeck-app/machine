@@ -56,12 +56,16 @@ function readJson<T>(file: string, valid: (value: unknown) => value is T): T | n
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
     throw new Error(`${file} cannot be read (${(e as Error).message}): delete it if it is not needed`);
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    if (valid(parsed)) return parsed;
+    if (valid(parsed)) {
+      return parsed;
+    }
   } catch {
     // Reported below with the same message.
   }

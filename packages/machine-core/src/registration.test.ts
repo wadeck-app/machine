@@ -45,7 +45,9 @@ describe('registration records', () => {
     const signed = signRegistration({ ...body, adminKeyId: keyId(other.publicKey) }, other.privateKeyPkcs8);
     const result = verifyRegistration(signed, { adminPublicKey: pinned.publicKey, now: NOW });
     expect(result).toMatchObject({ ok: false, reason: 'wrong-admin-key' });
-    if (!result.ok) expect(result.message).toContain(keyId(pinned.publicKey));
+    if (!result.ok) {
+      expect(result.message).toContain(keyId(pinned.publicKey));
+    }
   });
 
   it('rejects a record that is not valid yet and one that expired, with the dates', () => {
@@ -55,7 +57,9 @@ describe('registration records', () => {
     expect(verifyRegistration(early, { adminPublicKey: admin.publicKey, now: NOW })).toMatchObject({ ok: false, reason: 'not-yet-valid' });
     const expired = verifyRegistration(late, { adminPublicKey: admin.publicKey, now: NOW });
     expect(expired).toMatchObject({ ok: false, reason: 'expired' });
-    if (!expired.ok) expect(expired.message).toMatch(/expired/);
+    if (!expired.ok) {
+      expect(expired.message).toMatch(/expired/);
+    }
   });
 
   it('tolerates a configured clock skew on validFrom only', () => {
@@ -90,7 +94,9 @@ describe('registration records', () => {
     expect(verifyRegistration(signed, { adminPublicKey: admin.publicKey, now: NOW, skewSeconds: 5 }).ok).toBe(true);
     const expired = verifyRegistration(signed, { adminPublicKey: admin.publicKey, now: NOW, skewSeconds: 1 });
     expect(expired).toMatchObject({ ok: false, reason: 'expired' });
-    if (!expired.ok) expect(expired.message).toMatch(/clock/);
+    if (!expired.ok) {
+      expect(expired.message).toMatch(/clock/);
+    }
   });
 
   it('reports a broken pinned admin key as a result, not as an exception (review finding)', () => {
@@ -98,7 +104,9 @@ describe('registration records', () => {
     const signed = signRegistration(body, admin.privateKeyPkcs8);
     const result = verifyRegistration(signed, { adminPublicKey: 'garbage', now: NOW });
     expect(result).toMatchObject({ ok: false, reason: 'invalid-admin-key' });
-    if (!result.ok) expect(result.message).toMatch(/pinned admin public key/);
+    if (!result.ok) {
+      expect(result.message).toMatch(/pinned admin public key/);
+    }
   });
 
   it('reports a malformed received record instead of throwing', () => {

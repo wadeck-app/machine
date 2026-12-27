@@ -17,8 +17,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(() => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   removeTempDir(configDir);
 });
 
@@ -27,7 +30,9 @@ describe('GET /extension-install', () => {
     const map = new Map<string, Handler>();
     register({ registerRoute: (method: string, path: string, handler: Handler) => { map.set(`${method} ${path}`, handler); } } as never);
     const handler = map.get('GET /extension-install');
-    if (handler === undefined) throw new Error('route not registered: GET /extension-install');
+    if (handler === undefined) {
+      throw new Error('route not registered: GET /extension-install');
+    }
     let status = 0;
     let body: unknown;
     const reply: Reply = { code: (s) => { status = s; return reply; }, send: (b) => { body = b; return b; } };

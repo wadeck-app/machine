@@ -39,7 +39,9 @@ export function readPendingStore(configDir: string): PendingStore {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { pending: [] };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { pending: [] };
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}. Fix its permissions; pending admin key copies are not shown until it can be read`);
   }
   let raw: unknown;
@@ -76,7 +78,9 @@ export type AddResult = 'added' | 'already-pending';
 export function addPendingCopy(configDir: string, copy: PendingCopy, _now: number): AddResult {
   return locked(configDir, () => {
     const store = readPendingStore(configDir);
-    if (store.pending.some((p) => p.id === copy.id)) return 'already-pending';
+    if (store.pending.some((p) => p.id === copy.id)) {
+      return 'already-pending';
+    }
     if (store.pending.length >= MAX_PENDING_COPIES) {
       throw new Error(
         `admin key copy refused (pending-full): ${MAX_PENDING_COPIES} copies are already waiting on this machine. Run \`machine admin key\` to list them, then \`machine admin key accept <id>\` or \`machine admin key reject <id>\` for each; the sender can send this one again`,
@@ -107,14 +111,22 @@ export const copyCode = (copy: Pick<PendingCopy, 'id'>): string => adminKeyCopyS
  */
 export function findPendingCopy(configDir: string, reference: string, verb: 'accept' | 'reject' = 'accept'): PendingCopy {
   const { pending } = readPendingStore(configDir);
-  if (pending.length === 0) throw new KeyCopyRefusal('no admin key copy is waiting on this machine', 'ask the sender to run `machine admin share-key --to <this machine>`; `machine admin key` lists what waits');
+  if (pending.length === 0) {
+    throw new KeyCopyRefusal('no admin key copy is waiting on this machine', 'ask the sender to run `machine admin share-key --to <this machine>`; `machine admin key` lists what waits');
+  }
   const exact = pending.filter((p) => p.id === reference);
-  if (exact.length === 1) return exact[0] as PendingCopy;
+  if (exact.length === 1) {
+    return exact[0] as PendingCopy;
+  }
   const wanted = reference.toLowerCase();
   const matches = reference.length >= 4 ? pending.filter((p) => p.id.startsWith(reference) || copyCode(p).startsWith(wanted)) : [];
-  if (matches.length === 1) return matches[0] as PendingCopy;
+  if (matches.length === 1) {
+    return matches[0] as PendingCopy;
+  }
   const codes = pending.map(copyCode).join(', ');
-  if (matches.length > 1) throw new KeyCopyRefusal(`"${reference}" matches ${matches.length} waiting copies (codes: ${codes})`, `machine admin key ${verb} <code> with more characters, up to the whole code (${matches.map(copyCode).join(', ')})`);
+  if (matches.length > 1) {
+    throw new KeyCopyRefusal(`"${reference}" matches ${matches.length} waiting copies (codes: ${codes})`, `machine admin key ${verb} <code> with more characters, up to the whole code (${matches.map(copyCode).join(', ')})`);
+  }
   throw new KeyCopyRefusal(`no waiting copy matches "${reference}" (waiting: ${codes})`, `give a code of at least 4 characters, or run \`machine admin key ${verb}\` with no code to pick from the list`);
 }
 
@@ -130,14 +142,18 @@ export type KeyFileState = 'absent' | 'same' | 'differs' | 'unreadable';
 /** What this machine holds at `_secrets_/admin.key.json` compared with `envelope`: nothing, the same bytes (canonical JSON), or something else (including a damaged file). */
 export function keyFileState(configDir: string, envelope: AdminKeyEnvelope): { state: KeyFileState; reason?: string } {
   const file = adminKeyFile(configDir);
-  if (!existsSync(file)) return { state: 'absent' };
+  if (!existsSync(file)) {
+    return { state: 'absent' };
+  }
   let existing: unknown;
   try {
     existing = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     return { state: 'unreadable', reason: e instanceof SyntaxError ? 'it is not valid JSON' : (e as Error).message };
   }
-  if (!isObject(existing)) return { state: 'unreadable', reason: 'it is not an admin key file' };
+  if (!isObject(existing)) {
+    return { state: 'unreadable', reason: 'it is not an admin key file' };
+  }
   return canonicalize(existing as Json) === canonicalize(envelope as unknown as Json) ? { state: 'same' } : { state: 'differs' };
 }
 

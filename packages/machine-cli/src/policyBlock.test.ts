@@ -35,7 +35,9 @@ function typed(passphrases: string[], labels: string[] = []): (label: string) =>
   return async (label) => {
     labels.push(label);
     const next = queue.shift();
-    if (next === undefined) throw new Error(`unexpected prompt: ${label}`);
+    if (next === undefined) {
+      throw new Error(`unexpected prompt: ${label}`);
+    }
     return next;
   };
 }
@@ -241,9 +243,13 @@ describe('both mode changes say how many blocks stop being enforced (DL-16, Q4)'
 
 function readdirArchived(dir: string, prefix: string): string {
   const found = readdirSync(dir).find((f) => f.startsWith(prefix));
-  if (found === undefined) throw new Error(`no file starting with ${prefix} in ${dir}`);
+  if (found === undefined) {
+    throw new Error(`no file starting with ${prefix} in ${dir}`);
+  }
   return found;
 }
 function rmSyncIfThere(file: string): void {
-  if (existsSync(file)) rmSync(file);
+  if (existsSync(file)) {
+    rmSync(file);
+  }
 }

@@ -89,11 +89,15 @@ export function runHint(configDir: string, name: string, uuid: string, shell: Sh
   try {
     picked = resolveRunShell({ peerDefault: readConnections(configDir).peers[uuid]?.shell, platform: process.platform }).shell;
   } catch (e) {
-    if (!(e instanceof ConnectionsError)) throw e;
+    if (!(e instanceof ConnectionsError)) {
+      throw e;
+    }
     say(`[warn] ${e.message}: the command below names the shell explicitly\n`);
   }
   const quoted = commandForHint(command);
-  if (picked === shell) return `machine run ${name} -- ${quoted}`;
+  if (picked === shell) {
+    return `machine run ${name} -- ${quoted}`;
+  }
   return `machine run ${name} --shell ${shell} -- ${quoted} (or make ${shell} the default for that machine: machine peer connect ${name} --shell ${shell})`;
 }
 
@@ -154,11 +158,15 @@ export function adminEditBase(configDir: string, reference: string, now: number,
   const network = loadNetwork(configDir, now);
   const everyone = [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()];
   const resolved = resolveMachineRef(reference, everyone, networkAliasMap(configDir));
-  if (!resolved.ok) throw new UnresolvedReferenceError(resolved.message);
+  if (!resolved.ok) {
+    throw new UnresolvedReferenceError(resolved.message);
+  }
   const target = everyone.find((m) => m.uuid === resolved.uuid) as { uuid: string; name: string };
   const toSelf = target.uuid === self.uuid;
   const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
-  if (!toSelf && options.deferRemote === true) return { pin, network, target, toSelf, nameOf, current: undefined, source: 'not read yet', notes: [] };
+  if (!toSelf && options.deferRemote === true) {
+    return { pin, network, target, toSelf, nameOf, current: undefined, source: 'not read yet', notes: [] };
+  }
   return toSelf
     ? { pin, network, target, toSelf, nameOf, current: network.policy, source: 'installed on this machine', notes: [] }
     : remoteBase(configDir, pin, network, target, nameOf);
@@ -188,14 +196,24 @@ export function chooseTargetShell(configDir: string, o: { verb: 'allow' | 'block
   try {
     peerDefault = readConnections(configDir).peers[target.uuid]?.shell;
   } catch (e) {
-    if (!(e instanceof ConnectionsError)) throw e;
-    if (o.shell === undefined) throw new ShellChoiceError(e.message, `repair that file (or remove it), or give the shell now: machine admin ${o.verb} ${o.reference} --shell <cmd|ps|sh|bash> -- <command>`);
+    if (!(e instanceof ConnectionsError)) {
+      throw e;
+    }
+    if (o.shell === undefined) {
+      throw new ShellChoiceError(e.message, `repair that file (or remove it), or give the shell now: machine admin ${o.verb} ${o.reference} --shell <cmd|ps|sh|bash> -- <command>`);
+    }
     (o.warn ?? o.say)(`[warn] ${e.message}: the shell typed is used without being checked against the default of "${target.name}"\n`);
   }
   const r = resolveTargetShell({ verb: o.verb, reference: o.reference, targetName: target.name, toSelf, selfPlatform: process.platform, peerDefault, explicit: o.shell });
-  if (!r.ok) throw new ShellChoiceError(r.cause, r.fix);
-  if (r.said !== undefined) o.say(`${r.said}\n`);
-  if (r.warn !== undefined) (o.warn ?? o.say)(`[warn] ${r.warn}\n`);
+  if (!r.ok) {
+    throw new ShellChoiceError(r.cause, r.fix);
+  }
+  if (r.said !== undefined) {
+    o.say(`${r.said}\n`);
+  }
+  if (r.warn !== undefined) {
+    (o.warn ?? o.say)(`[warn] ${r.warn}\n`);
+  }
   return r.shell;
 }
 
@@ -218,8 +236,12 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     for (const [peer, entries] of Object.entries(shown.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, '    ')}\n`);
     // The blocks win over every allow above: shown after them (deny-list.md, section 5), then the size of the sealed document the next change is built from (DL-13).
     const blocked = blockedSection(shown, '  ');
-    if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
-    if ((shown.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(shown), '    ').join('\n')}\n`);
+    if (blocked.length > 0) {
+      o.say(`${blocked.join('\n')}\n`);
+    }
+    if ((shown.aliases ?? []).length > 0) {
+      o.say(`  Command aliases:\n${aliasListLines(commandAliasView(shown), '    ').join('\n')}\n`);
+    }
     o.say(`  ${checkPolicySize(shown, target.name).line}\n`);
     return { kind: 'listed', uuid: target.uuid, version: shown.version, blocked: blockedList(shown) };
   }
@@ -249,13 +271,17 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       withSession: o.withSession,
       distributeOp: o.distributeOp,
     });
-    if (attempt.kind === 'signed-op') return attempt;
+    if (attempt.kind === 'signed-op') {
+      return attempt;
+    }
     unreachable = attempt.unreachable;
   }
   // Only an added entry has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`, `list`, `prune`.
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // A text or a lifetime that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
-  if (o.mode === 'allow' && !(o.command as string).includes('<@')) buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, []);
+  if (o.mode === 'allow' && !(o.command as string).includes('<@')) {
+    buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, []);
+  }
   // An allow to a target KNOWN to take allows (MACH-239) is ONE signed op with no read (the date of signing orders it against every other write of that command); anything an op
   // cannot carry, or a target not known to take allows, goes on as a whole policy, with the cause and the fix said on the screen.
   if (o.mode === 'allow' && !toSelf) {
@@ -277,7 +303,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       withSession: o.withSession,
       distributeOp: o.distributeOp,
     });
-    if (attempt.kind === 'signed-op') return attempt;
+    if (attempt.kind === 'signed-op') {
+      return attempt;
+    }
     unreachable = attempt.unreachable;
   }
   // ANOTHER machine: the base is the policy read from it (one unlock, also used to sign below), or, by an explicit choice, the last verified copy.
@@ -290,7 +318,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
   const aliases = current?.aliases ?? [];
   const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
-  if (entry !== undefined) refuseUnsafePathTokens(entry, aliases);
+  if (entry !== undefined) {
+    refuseUnsafePathTokens(entry, aliases);
+  }
   if (o.mode === 'allow' && command.includes('<@')) {
     o.say('[info] the text holds <@name>: in a terminal quote it as ONE argument (\'<@name> ...\'), because < and > are redirections for the shell\n');
   }
@@ -360,7 +390,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   // Over the old 16 KiB cap: it fits the relay, but a target on an older build refuses it (said before the passphrase).
   const sizeNote = checkPolicySize(body, target.name).olderBuildsNote;
-  if (sizeNote !== undefined) o.say(`${sizeNote}\n`);
+  if (sizeNote !== undefined) {
+    o.say(`${sizeNote}\n`);
+  }
   // An older build refuses the whole document and keeps its previous list: said once, with the one fix.
   const needs = body.v === 5 ? 'command aliases' : body.v === 3 ? 'an input declaration' : body.v === 2 ? 'typed entries or a renewed entry' : undefined;
   if (needs !== undefined) {
@@ -371,7 +403,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   }
   if (capEdit?.changed === true) {
     const size = checkPolicySize(body, target.name);
-    if (size.over) throw new Error(`${size.error as string}. Nothing was signed`);
+    if (size.over) {
+      throw new Error(`${size.error as string}. Nothing was signed`);
+    }
     const total = body.defaults.length + Object.values(body.peers).reduce((n, list) => n + list.length, 0);
     // The cap is a ceiling, not room: the sealed document (64 KiB) is the real limit, and long entries reach it first.
     o.say(`[info] ${size.line}${total > 0 ? `; at this average of about ${Math.round(size.bytes / total)} bytes per entry about ${Math.floor(size.limit / (size.bytes / total))} entries fit one policy` : ''} (the cap is a ceiling: the 64 KiB document is the real limit)\n`);
@@ -382,7 +416,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     }
   }
   for (const n of notes) o.say(`${n}\n`);
-  if (prepared?.fromNothing !== undefined) o.say(`${prepared.fromNothing}\n`);
+  if (prepared?.fromNothing !== undefined) {
+    o.say(`${prepared.fromNothing}\n`);
+  }
   if (edit.peersWithOwnList.length > 0) {
     o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
   }
@@ -391,10 +427,14 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   try {
     answer = await o.ask(`${o.mode === 'max-entries' ? `Set the cap of a list to ${o.maxEntries as number}` : o.mode === 'allow' ? 'Allow this' : 'Remove this'} on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm the policy: run \`machine admin allow ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
+  }
 
   const pair = prepared?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
@@ -419,7 +459,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     install: () => installPolicy(configDir, signed, { now: o.now() }),
   });
   o.say(sent.out);
-  if (sent.err !== '') (o.warn ?? o.say)(sent.err);
+  if (sent.err !== '') {
+    (o.warn ?? o.say)(sent.err);
+  }
   const { delivery, failed } = sent;
   const auditWarning = sent.auditWarning === undefined ? {} : { auditWarning: sent.auditWarning };
   const out = sent.out + sent.err;

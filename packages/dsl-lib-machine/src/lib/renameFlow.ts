@@ -63,9 +63,15 @@ function asContext(raw: unknown): RenameContext {
   const self = raw['self'];
   const selfOk = self === null || (isObject(self) && typeof self['identityPublicKey'] === 'string' && typeof self['heldSerial'] === 'number' && isObject(self['sealedPairSecrets']) && isMap(self['sealedPairSecrets']));
   // Exactly one of the two: a registration held for a peer, or the self block of the admin machine.
-  if (!selfOk || (self === null ? !isRegistration(raw['current']) : raw['current'] !== null) || !isNames(raw['machines']) || !isMap(raw['networkAliases'])) throw unexpected('the rename context');
-  if (raw['revokedUpTo'] !== null && typeof raw['revokedUpTo'] !== 'number') throw unexpected('the rename context');
-  if (!Array.isArray(raw['others']) || !raw['others'].every(isRegistration) || !('noticeRecipients' in raw)) throw unexpected('the rename context (the peers to inform are missing)');
+  if (!selfOk || (self === null ? !isRegistration(raw['current']) : raw['current'] !== null) || !isNames(raw['machines']) || !isMap(raw['networkAliases'])) {
+    throw unexpected('the rename context');
+  }
+  if (raw['revokedUpTo'] !== null && typeof raw['revokedUpTo'] !== 'number') {
+    throw unexpected('the rename context');
+  }
+  if (!Array.isArray(raw['others']) || !raw['others'].every(isRegistration) || !('noticeRecipients' in raw)) {
+    throw unexpected('the rename context (the peers to inform are missing)');
+  }
   return raw as unknown as RenameContext;
 }
 

@@ -86,7 +86,9 @@ function cut(message: string): { cause: string; remainder: string } {
 /** The command the message gives AFTER its cause ("`a` then `b`" gives both, one per line); the first one otherwise. */
 function commandOf(after: string): string | undefined {
   const pair = /`([^`]+)` then `([^`]+)`/.exec(after);
-  if (pair !== null) return `${pair[1]}\n${pair[2]}`;
+  if (pair !== null) {
+    return `${pair[1]}\n${pair[2]}`;
+  }
   return /`([^`]+)`/.exec(after)?.[1];
 }
 

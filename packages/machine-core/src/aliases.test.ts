@@ -117,7 +117,9 @@ describe('planAliasChange', () => {
   it('refuses an alias equal to the name of a trusted machine, naming it', () => {
     const r = set('work-laptop', THINK);
     expect(r).toMatchObject({ ok: false, reason: 'name-taken' });
-    if (!r.ok) expect(r.message).toMatch(/work-laptop.*0a1b2c3d/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/work-laptop.*0a1b2c3d/);
+    }
     // Even the machine's own name: it would add nothing.
     expect(set('thinkcentre', THINK)).toMatchObject({ ok: false, reason: 'name-taken' });
   });
@@ -130,21 +132,29 @@ describe('planAliasChange', () => {
   it('refuses an alias already pointing to another machine, and tells to remove it first', () => {
     const r = set('box', LAPTOP, [{ alias: 'box', uuid: THINK }]);
     expect(r).toMatchObject({ ok: false, reason: 'alias-taken' });
-    if (!r.ok) expect(r.message).toMatch(/machine admin alias rm box/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/machine admin alias rm box/);
+    }
   });
 
   it('names the machine an alias already points to, never only a truncated id', () => {
     const r = set('box', LAPTOP, [{ alias: 'box', uuid: THINK }]);
-    if (r.ok) throw new Error('expected a refusal');
+    if (r.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(r.message).toContain(`already points to machine "thinkcentre" (${THINK.slice(0, 8)})`);
     const gone = planAliasChange({ change: { action: 'set', alias: 'box', uuid: LAPTOP }, current: [{ alias: 'box', uuid: GONE }], machines, revoked: [] });
-    if (gone.ok) throw new Error('expected a refusal');
+    if (gone.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(gone.message).toContain(`already points to machine ${GONE.slice(0, 8)}:`);
   });
 
   it('names a revoked machine when it is known', () => {
     const r = set('box', THINK, [], [THINK]);
-    if (r.ok) throw new Error('expected a refusal');
+    if (r.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(r.message).toContain(`machine "thinkcentre" (${THINK}) is revoked here`);
   });
 
@@ -167,7 +177,9 @@ describe('planAliasChange', () => {
     expect(planAliasChange({ change: { action: 'rm', alias: 'box' }, current, machines, revoked: [] })).toMatchObject({ ok: true, entries: [{ alias: 'tc', uuid: THINK }], changed: true });
     const r = planAliasChange({ change: { action: 'rm', alias: 'nope' }, current, machines, revoked: [] });
     expect(r).toMatchObject({ ok: false, reason: 'no-such-alias' });
-    if (!r.ok) expect(r.message).toMatch(/box, tc/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/box, tc/);
+    }
   });
 
   it('removing an alias of a revoked or gone machine is allowed (cleanup)', () => {

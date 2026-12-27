@@ -96,6 +96,8 @@ export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResu
     revokedUpTo: input.revokedUpTo,
     now,
   });
-  if (!planned.ok) return planned;
+  if (!planned.ok) {
+    return planned;
+  }
   return { ok: true, body: { ...planned.body, serial: Math.max(now, input.heldSerial + 1), validTo } };
 }

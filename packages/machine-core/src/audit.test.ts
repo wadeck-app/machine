@@ -52,7 +52,9 @@ describe('audit chain', () => {
     lines.push('{not json with secret-looking-text');
     const r = verifyAuditChain(lines);
     expect(r).toMatchObject({ ok: false, line: 3 });
-    if (!r.ok) expect(r.message).not.toContain('secret-looking-text');
+    if (!r.ok) {
+      expect(r.message).not.toContain('secret-looking-text');
+    }
   });
 
   it('refuses an entry that cannot be serialized canonically', () => {

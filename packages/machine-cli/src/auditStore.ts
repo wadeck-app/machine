@@ -47,11 +47,15 @@ export interface ArchiveInfo {
 
 /** The segments of the archive folder by `firstSeq` (never by date), and the files in it that are not segments, sidecars or the migration record. */
 export function listArchives(layout: AuditLayout): { archives: ArchiveInfo[]; strays: string[] } {
-  if (!existsSync(layout.archiveDir)) return { archives: [], strays: [] };
+  if (!existsSync(layout.archiveDir)) {
+    return { archives: [], strays: [] };
+  }
   const archives: ArchiveInfo[] = [];
   const strays: string[] = [];
   for (const name of readdirSync(layout.archiveDir)) {
-    if (name.endsWith('.meta.json') || name.endsWith('.part') || name === 'migration.json') continue;
+    if (name.endsWith('.meta.json') || name.endsWith('.part') || name === 'migration.json') {
+      continue;
+    }
     const parsed = name.endsWith('.log') ? parseArchiveName(name, layout.prefix) : { ok: false as const };
     if (!parsed.ok) {
       strays.push(name);
@@ -63,7 +67,9 @@ export function listArchives(layout: AuditLayout): { archives: ArchiveInfo[]; st
       bytes = statSync(path).size;
     } catch (e) {
       // Deleted between the listing of the folder and now (the daemon prunes archives past the retention): not an archive any more.
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        continue;
+      }
       throw e;
     }
     archives.push({ name, path, firstSeq: parsed.firstSeq, lastSeq: parsed.lastSeq, bytes });
@@ -110,11 +116,15 @@ export function readFirstLine(path: string): string | undefined {
     while (pos < size && pos < EDGE_MAX) {
       const buf = Buffer.allocUnsafe(Math.min(EDGE_CHUNK, size - pos));
       const n = readSync(fd, buf, 0, buf.length, pos);
-      if (n === 0) break;
+      if (n === 0) {
+        break;
+      }
       data = Buffer.concat([data, buf.subarray(0, n)]);
       pos += n;
       const idx = data.indexOf(0x0a);
-      if (idx !== -1) return data.toString('utf8', 0, idx);
+      if (idx !== -1) {
+        return data.toString('utf8', 0, idx);
+      }
     }
     return data.length === 0 ? undefined : data.toString('utf8');
   } finally {
@@ -137,7 +147,9 @@ export function readLastLine(path: string): string | undefined {
       end = start;
       const body = data.length > 0 && data[data.length - 1] === 0x0a ? data.subarray(0, data.length - 1) : data;
       const idx = body.lastIndexOf(0x0a);
-      if (idx !== -1) return body.toString('utf8', idx + 1);
+      if (idx !== -1) {
+        return body.toString('utf8', idx + 1);
+      }
     }
     const body = data.length > 0 && data[data.length - 1] === 0x0a ? data.subarray(0, data.length - 1) : data;
     return body.length === 0 ? undefined : body.toString('utf8');
@@ -155,11 +167,17 @@ export interface EdgeLine {
 
 /** A line read for its place in the chain: its own hash is checked against its content, nothing else. Null when it is not a valid audit line. */
 export function parseEdge(line: string | undefined): EdgeLine | null {
-  if (line === undefined) return null;
+  if (line === undefined) {
+    return null;
+  }
   try {
     const p = JSON.parse(line) as { seq?: unknown; prev?: unknown; entry?: unknown; hash?: unknown };
-    if (typeof p !== 'object' || p === null || typeof p.seq !== 'number' || !Number.isInteger(p.seq) || p.seq < 0 || typeof p.prev !== 'string' || typeof p.hash !== 'string' || p.entry === undefined) return null;
-    if (!auditLineHashOk(p.seq, p.prev, p.entry, p.hash)) return null;
+    if (typeof p !== 'object' || p === null || typeof p.seq !== 'number' || !Number.isInteger(p.seq) || p.seq < 0 || typeof p.prev !== 'string' || typeof p.hash !== 'string' || p.entry === undefined) {
+      return null;
+    }
+    if (!auditLineHashOk(p.seq, p.prev, p.entry, p.hash)) {
+      return null;
+    }
     const ts = (p.entry as { ts?: unknown } | null)?.ts;
     return { seq: p.seq, prev: p.prev, hash: p.hash, ts: typeof ts === 'string' ? ts : undefined };
   } catch {
@@ -214,9 +232,13 @@ export function sidecarOf(lines: readonly string[]): Sidecar {
   for (const l of lines) {
     bytes += Buffer.byteLength(l) + 1;
     const c = classifyAuditLine(l);
-    if (c === 'row') rows += 1;
-    else if (c === 'other') other += 1;
-    else damaged += 1;
+    if (c === 'row') {
+      rows += 1;
+    } else if (c === 'other') {
+      other += 1;
+    } else {
+      damaged += 1;
+    }
   }
   return { v: 1, entries: lines.length, rows, other, damaged, bytes };
 }
@@ -224,7 +246,9 @@ export function sidecarOf(lines: readonly string[]): Sidecar {
 export function readSidecar(archive: ArchiveInfo): Sidecar | undefined {
   try {
     const s = JSON.parse(readFileSync(`${archive.path}.meta.json`, 'utf8')) as Partial<Sidecar>;
-    if (s.v !== 1 || ![s.entries, s.rows, s.other, s.damaged, s.bytes].every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) return undefined;
+    if (s.v !== 1 || ![s.entries, s.rows, s.other, s.damaged, s.bytes].every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0)) {
+      return undefined;
+    }
     return s as Sidecar;
   } catch {
     return undefined;
@@ -254,7 +278,9 @@ export interface RotationResult {
 export function rotateFiles(layout: AuditLayout, lines: readonly string[], options: { keepTailLines?: number; hook?: RotationStepHook } = {}): RotationResult {
   const hook = options.hook ?? (() => undefined);
   const plan = planRotation(lines, { prefix: layout.prefix, ...(options.keepTailLines !== undefined ? { keepTailLines: options.keepTailLines } : {}) });
-  if (!plan.ok) throw new Error(`${layout.file} cannot be rotated: ${plan.message}`);
+  if (!plan.ok) {
+    throw new Error(`${layout.file} cannot be rotated: ${plan.message}`);
+  }
   const final = join(layout.archiveDir, plan.archiveName);
   const sidecarFinal = join(layout.archiveDir, archiveSidecarName(plan.archiveFirstSeq, plan.archiveLastSeq, layout.prefix));
   hook(1);
@@ -297,10 +323,14 @@ export const migrationFile = (layout: AuditLayout): string => join(layout.archiv
 
 export function readMigrationRecord(layout: AuditLayout): MigrationRecord | undefined {
   const path = migrationFile(layout);
-  if (!existsSync(path)) return undefined;
+  if (!existsSync(path)) {
+    return undefined;
+  }
   try {
     const r = JSON.parse(readFileSync(path, 'utf8')) as Partial<MigrationRecord>;
-    if (r.v !== 1 || typeof r.originalSha256 !== 'string' || typeof r.originalEntries !== 'number' || !Array.isArray(r.pieces)) throw new Error('unexpected shape');
+    if (r.v !== 1 || typeof r.originalSha256 !== 'string' || typeof r.originalEntries !== 'number' || !Array.isArray(r.pieces)) {
+      throw new Error('unexpected shape');
+    }
     return r as MigrationRecord;
   } catch (e) {
     throw new Error(`${path} is damaged (${(e as Error).message}): it records a migration of ${layout.file} into segments. Keep a copy of the folder ${layout.archiveDir}, then verify it with machine audit verify; delete ${path} only when verify is clean`);
@@ -319,7 +349,9 @@ export function planMigrationOfFile(layout: AuditLayout, options: { segmentMaxBy
   const text = raw.toString('utf8');
   const lines = text.length === 0 ? [] : text.replace(/\n$/, '').split('\n');
   const plan = planMigration(lines, { prefix: layout.prefix, ...(options.segmentMaxBytes !== undefined ? { maxBytes: options.segmentMaxBytes } : {}), ...(options.keepTailLines !== undefined ? { keepTailLines: options.keepTailLines } : {}) });
-  if (!plan.ok) return { ok: false, message: plan.message };
+  if (!plan.ok) {
+    return { ok: false, message: plan.message };
+  }
   return { ok: true, plan: { pieces: plan.pieces, kept: plan.kept, entries: plan.entries, segments: plan.segments, originalBytes: raw.length, originalSha256: sha256Hex(raw) } };
 }
 
@@ -379,7 +411,9 @@ export function auditStatusView(file: string, nowMs: number): AuditStatusView {
   const activeBytes = existsSync(file) ? statSync(file).size : 0;
   const warnings: string[] = [];
   const retention = retentionWarning(archives.length, archiveBytes);
-  if (retention !== null) warnings.push(retention);
+  if (retention !== null) {
+    warnings.push(retention);
+  }
   if (activeBytes > AUDIT_SEGMENT_MAX_BYTES && archives.length === 0) {
     warnings.push(`[warn] audit log is ${sizeText(activeBytes)}, above ${sizeText(AUDIT_SEGMENT_MAX_BYTES)} and not cut into segments: every start and every read pays for its whole size. Stop the daemon (\`machine stop\`), run \`machine audit migrate\` (add --dry-run to see the plan first; no line is rewritten), then start it again. The daemon also migrates it by itself at its next start`);
   }
@@ -462,7 +496,9 @@ export function pastRetentionArchives(archives: readonly ArchiveInfo[], nowMs: n
       continue;
     }
     const ms = ts === undefined ? Number.NaN : Date.parse(ts);
-    if (Number.isFinite(ms) && ms < nowMs - days * 86_400_000) out.push({ name: a.name, ts: ts as string });
+    if (Number.isFinite(ms) && ms < nowMs - days * 86_400_000) {
+      out.push({ name: a.name, ts: ts as string });
+    }
   }
   return out;
 }

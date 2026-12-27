@@ -39,7 +39,9 @@ function removeQuietly(path: string): void {
 }
 
 function syncDirectory(dir: string): void {
-  if (process.platform === 'win32') return;
+  if (process.platform === 'win32') {
+    return;
+  }
   let fd: number | undefined;
   try {
     fd = openSync(dir, 'r');
@@ -47,7 +49,9 @@ function syncDirectory(dir: string): void {
   } catch {
     // Some file systems refuse to sync a directory: the data of the file itself was flushed, which is what this function promises.
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
   }
 }
 
@@ -63,7 +67,9 @@ const sleep = (ms: number): void => void Atomics.wait(new Int32Array(new SharedA
 function holderIsAlive(lockFile: string): boolean {
   try {
     const pid = Number.parseInt(readFileSync(lockFile, 'utf8').split(' ')[0] ?? '', 10);
-    if (!Number.isInteger(pid) || pid <= 0) return false;
+    if (!Number.isInteger(pid) || pid <= 0) {
+      return false;
+    }
     process.kill(pid, 0);
     return true;
   } catch (e) {
@@ -93,7 +99,9 @@ export function withFileLock<T>(file: string, fn: () => T, options: LockOptions 
       }
       break;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') {
+        throw e;
+      }
     }
     let stale = false;
     try {

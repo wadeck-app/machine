@@ -108,7 +108,9 @@ describe('buildDocument and verifyDocument: peer', () => {
     const doc = built(s, { payload: payload as unknown as Json });
     const result = verifyDocument(doc, s.ctx());
     expect(result.ok).toBe(true);
-    if (!result.ok || result.kind !== 'peer') throw new Error('expected a verified peer document');
+    if (!result.ok || result.kind !== 'peer') {
+      throw new Error('expected a verified peer document');
+    }
     expect(result.body.id).toBe(doc.body.id);
     expect(result.registration.uuid).toBe(PEER);
     // The signed registration itself, as importPeer needs it.
@@ -125,7 +127,9 @@ describe('buildDocument and verifyDocument: peer', () => {
   it('opens the pair secret with the identity key of the addressee', () => {
     const s = setup();
     const result = verifyDocument(built(s), s.ctx());
-    if (!result.ok || result.kind !== 'peer') throw new Error('expected a verified peer document');
+    if (!result.ok || result.kind !== 'peer') {
+      throw new Error('expected a verified peer document');
+    }
     const opened = openPairSecret(result, s.recipient.privateKeyPkcs8);
     expect(Buffer.from(opened, 'base64url').equals(Buffer.from(s.secret))).toBe(true);
   });
@@ -134,7 +138,9 @@ describe('buildDocument and verifyDocument: peer', () => {
     const s = setup();
     for (const sealed of [s.sealedFor(OTHER, PEER), s.sealedFor(TO, OTHER), s.sealedFor(TO, PEER, null)]) {
       const result = verifyDocument(built(s, { payload: s.peerPayload({ sealedPairSecret: sealed }) as unknown as Json }), s.ctx());
-      if (!result.ok || result.kind !== 'peer') throw new Error('expected a verified peer document');
+      if (!result.ok || result.kind !== 'peer') {
+        throw new Error('expected a verified peer document');
+      }
       expect(() => openPairSecret(result, s.recipient.privateKeyPkcs8)).toThrow(/cannot open the sealed pair secret/);
     }
   });
@@ -142,7 +148,9 @@ describe('buildDocument and verifyDocument: peer', () => {
   it('refuses to open with another identity key, without leaking the secret', () => {
     const s = setup();
     const result = verifyDocument(built(s), s.ctx());
-    if (!result.ok || result.kind !== 'peer') throw new Error('expected a verified peer document');
+    if (!result.ok || result.kind !== 'peer') {
+      throw new Error('expected a verified peer document');
+    }
     expect(() => openPairSecret(result, generateSigningKeyPair().privateKeyPkcs8)).toThrow(/cannot open the sealed pair secret/);
   });
 
@@ -220,7 +228,9 @@ describe('verifyDocument: tampering and addressing', () => {
     const s = setup();
     const result = verifyDocument(built(s, { to: OTHER }), s.ctx());
     expect(result).toMatchObject({ ok: false, reason: 'wrong-recipient' });
-    if (!result.ok) expect(result.message).toContain(OTHER);
+    if (!result.ok) {
+      expect(result.message).toContain(OTHER);
+    }
   });
 
   it('refuses a document whose time window has passed or has not started, with a tolerance for the clock skew', () => {
@@ -277,7 +287,9 @@ describe('verifyDocument: tampering and addressing', () => {
     ]) {
       const result = verifyDocument(signRaw(s, rawBody(s, over)), s.ctx());
       expect(result.ok, JSON.stringify(over)).toBe(false);
-      if (!result.ok) expect(['malformed', 'expired', 'unknown-kind', 'unknown-version']).toContain(result.reason);
+      if (!result.ok) {
+        expect(['malformed', 'expired', 'unknown-kind', 'unknown-version']).toContain(result.reason);
+      }
     }
   });
 
@@ -310,7 +322,9 @@ describe('verifyDocument: policy and revocation', () => {
     const signed = signPolicy(s.policyBody(), s.admin.privateKeyPkcs8);
     const result = verifyDocument(built(s, { kind: 'policy', payload: signed as unknown as Json }), s.ctx());
     expect(result.ok).toBe(true);
-    if (!result.ok || result.kind !== 'policy') throw new Error('expected a policy document');
+    if (!result.ok || result.kind !== 'policy') {
+      throw new Error('expected a policy document');
+    }
     expect(result.policy).toEqual(signed);
   });
 
@@ -334,7 +348,9 @@ describe('verifyDocument: policy and revocation', () => {
     const signed = signRevocation({ v: 1, adminKeyId: keyId(s.admin.publicKey), issuedAt: NOW - 5, entries: [{ uuid: PEER, serial: 3 }] }, s.admin.privateKeyPkcs8);
     const result = verifyDocument(built(s, { kind: 'revocation', payload: signed as unknown as Json }), s.ctx());
     expect(result.ok).toBe(true);
-    if (!result.ok || result.kind !== 'revocation') throw new Error('expected a revocation document');
+    if (!result.ok || result.kind !== 'revocation') {
+      throw new Error('expected a revocation document');
+    }
     expect(result.revocation).toEqual(signed);
   });
 
@@ -376,7 +392,9 @@ describe('verifyDocument: what was verified (the receiver remembers nothing abou
     const tampered = { ...doc, body: { ...doc.body, kind: 'revocation' } };
     const expectSigned = (result: ReturnType<typeof verifyDocument>, signed: boolean, label: string) => {
       expect(result.ok, label).toBe(false);
-      if (!result.ok) expect(result.signed, label).toBe(signed);
+      if (!result.ok) {
+        expect(result.signed, label).toBe(signed);
+      }
     };
     expectSigned(verifyDocument(null, s.ctx()), false, 'not a document');
     expectSigned(verifyDocument(signRaw(s, rawBody(s, { extra: 1 })), s.ctx()), false, 'unknown field');

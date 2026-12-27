@@ -53,7 +53,9 @@ export function readAdminPin(configDir: string): AdminPin {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(NO_ADMIN_KEY);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(NO_ADMIN_KEY);
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
   let raw: { v?: unknown; adminPublicKey?: unknown; adminKeyId?: unknown };
@@ -132,7 +134,9 @@ export async function withPassphraseRetry<T>(run: () => Promise<T>, sayLine: (li
     try {
       return await run();
     } catch (e) {
-      if (!(e instanceof WrongPassphraseError) || attempt >= PASSPHRASE_ATTEMPTS) throw e;
+      if (!(e instanceof WrongPassphraseError) || attempt >= PASSPHRASE_ATTEMPTS) {
+        throw e;
+      }
       onWrong?.();
       sayLine(`Wrong passphrase, try again (${PASSPHRASE_ATTEMPTS - attempt} left)`);
     }
@@ -161,13 +165,17 @@ export async function askAdminPassphrase(
   prompt: Prompt,
   options: { generate: boolean; hint?: string } & PassphraseIo,
 ): Promise<{ chosen: string | undefined; advice: string | undefined; hint: string | undefined }> {
-  if (options.generate) return { chosen: undefined, advice: undefined, hint: options.hint };
+  if (options.generate) {
+    return { chosen: undefined, advice: undefined, hint: options.hint };
+  }
   options.say(
     'The admin passphrase protects the key that signs every machine and policy of your network (an encrypted copy of it goes to every machine).\n' +
       `At least ${PASSPHRASE_MIN_LENGTH} characters, ${PASSPHRASE_RECOMMENDED_LENGTH} or more recommended. Press Enter at the first prompt to get a random one instead.\n\n`,
   );
   const again = (reason: string, attempt: number, final: string): void => {
-    if (attempt >= PASSPHRASE_ATTEMPTS) throw new Error(final);
+    if (attempt >= PASSPHRASE_ATTEMPTS) {
+      throw new Error(final);
+    }
     options.warn(`[warn] ${reason}. Try again (attempt ${attempt} of ${PASSPHRASE_ATTEMPTS} used)\n`);
   };
   let chosen: string | undefined;
@@ -176,11 +184,15 @@ export async function askAdminPassphrase(
     try {
       first = await prompt('Admin passphrase: ');
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       const noTerminal = /interactive terminal/.test((e as Error).message);
       throw new Error(`${(e as Error).message}${noTerminal ? '; in a script or without a terminal use `machine admin init --generate` (a random passphrase, shown once)' : ''}`);
     }
-    if (first.length === 0) return { chosen: undefined, advice: undefined, hint: options.hint };
+    if (first.length === 0) {
+      return { chosen: undefined, advice: undefined, hint: options.hint };
+    }
     const check = checkPassphrase(first);
     if (!check.ok) {
       again(check.message, attempt, `${check.message}. Nothing was created`);
@@ -200,7 +212,9 @@ export async function askAdminPassphrase(
 export async function askHint(passphrase: string, options: { hint?: string } & PassphraseIo): Promise<string | undefined> {
   if (options.hint !== undefined) {
     const check = checkHint(options.hint, passphrase);
-    if (!check.ok) throw new Error(`--hint: ${check.message}. Nothing was created`);
+    if (!check.ok) {
+      throw new Error(`--hint: ${check.message}. Nothing was created`);
+    }
     return options.hint;
   }
   for (let attempt = 1; ; attempt++) {
@@ -208,13 +222,21 @@ export async function askHint(passphrase: string, options: { hint?: string } & P
     try {
       answer = (await options.ask(HINT_LABEL)).trim();
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`${(e as Error).message}; the hint question needs a terminal: pass \`--hint <text>\` to give it without a question. Nothing was created`);
     }
-    if (answer.length === 0) return undefined;
+    if (answer.length === 0) {
+      return undefined;
+    }
     const check = checkHint(answer, passphrase);
-    if (check.ok) return answer;
-    if (attempt >= PASSPHRASE_ATTEMPTS) throw new Error(`${check.message}. Nothing was created`);
+    if (check.ok) {
+      return answer;
+    }
+    if (attempt >= PASSPHRASE_ATTEMPTS) {
+      throw new Error(`${check.message}. Nothing was created`);
+    }
     options.warn(`[warn] ${check.message}. Try again, or press Enter for no hint (attempt ${attempt} of ${PASSPHRASE_ATTEMPTS} used)\n`);
   }
 }
@@ -225,7 +247,9 @@ function readEnvelope(configDir: string): AdminKeyEnvelope {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`the encrypted admin key ${file} is missing: copy it from the machine that has it, or run \`machine admin init\``);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`the encrypted admin key ${file} is missing: copy it from the machine that has it, or run \`machine admin init\``);
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
   let parsed: unknown;
@@ -258,7 +282,9 @@ async function unlock(configDir: string, pin: AdminPin, prompt: Prompt) {
   } catch (e) {
     const message = `${(e as Error).message} (${adminKeyFile(configDir)})`;
     // The only cause a new answer can fix: the key file is readable, the passphrase does not open it. Every other file problem stays a plain error.
-    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) throw new WrongPassphraseError(message);
+    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) {
+      throw new WrongPassphraseError(message);
+    }
     throw new Error(message);
   }
   if (pair.publicKey !== pin.adminPublicKey) {
@@ -268,7 +294,9 @@ async function unlock(configDir: string, pin: AdminPin, prompt: Prompt) {
 }
 
 function describeEntries(entries: PolicyEntry[], indent: string): string[] {
-  if (entries.length === 0) return [`${indent}(none: everything is refused)`];
+  if (entries.length === 0) {
+    return [`${indent}(none: everything is refused)`];
+  }
   // The typed entry is shown as signed, with its tag (the admin signs this exact text).
   return entries.map((e) => `${indent}${e.shell}  ${JSON.stringify(entryText(e))}${isTyped(e) ? '  [typed]' : ''}${e.input ? `  [${describeInput(e.input)}]` : ''}${e.limits ? `  limits ${JSON.stringify(e.limits)}` : ''}`);
 }
@@ -305,7 +333,9 @@ export async function signPolicyFile(configDir: string, draftFile: string, optio
   try {
     draft = JSON.parse(readFileSync(draftFile, 'utf8')) as Record<string, unknown>;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`policy draft ${draftFile} does not exist`);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`policy draft ${draftFile} does not exist`);
+    }
     throw new Error(`policy draft ${draftFile} is not valid JSON: ${(e as Error).message}`);
   }
   // The admin states the substance; the tool fills only what is mechanical, and shows the result before signing.
@@ -336,7 +366,9 @@ export function pinAdminKey(configDir: string, file: string): AdminPin {
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') throw new Error(`${file} does not exist`);
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      throw new Error(`${file} does not exist`);
+    }
     throw new Error(`${file} is not a valid admin pin file: ${(e as Error).message}`);
   }
   return pinAdminDocument(configDir, raw, `${file} is not a valid admin pin file (it must be the admin.json of the admin machine)`);
@@ -345,29 +377,39 @@ export function pinAdminKey(configDir: string, file: string): AdminPin {
 /** Validate an admin pin document (what `admin.json` holds) without touching the disk. Throws `invalidMessage` when it is not one. */
 export function parseAdminPinDocument(raw: unknown, invalidMessage: string): AdminPin {
   const o = raw as { v?: unknown; adminPublicKey?: unknown; adminKeyId?: unknown } | null;
-  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.adminPublicKey !== 'string' || typeof o.adminKeyId !== 'string') throw new Error(invalidMessage);
+  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.adminPublicKey !== 'string' || typeof o.adminKeyId !== 'string') {
+    throw new Error(invalidMessage);
+  }
   let matches = false;
   try {
     matches = keyId(o.adminPublicKey) === o.adminKeyId;
   } catch {
     matches = false;
   }
-  if (!matches) throw new Error(invalidMessage);
+  if (!matches) {
+    throw new Error(invalidMessage);
+  }
   return { adminPublicKey: o.adminPublicKey, adminKeyId: o.adminKeyId };
 }
 
 /** A different admin key is already pinned: refused, because moving to it would move this machine to another network. */
 export function assertPinCompatible(configDir: string, pin: AdminPin): { alreadyPinned: boolean } {
-  if (!existsSync(adminPinFile(configDir))) return { alreadyPinned: false };
+  if (!existsSync(adminPinFile(configDir))) {
+    return { alreadyPinned: false };
+  }
   const current = readAdminPin(configDir);
-  if (current.adminPublicKey === pin.adminPublicKey) return { alreadyPinned: true };
+  if (current.adminPublicKey === pin.adminPublicKey) {
+    return { alreadyPinned: true };
+  }
   throw new Error(`this machine already trusts another admin key (${current.adminKeyId}); pinning ${pin.adminKeyId} would move it to another network. Re-initialize this machine first if that is what you want`);
 }
 
 /** Pin the admin key of an already parsed pin document: the one place where an admin key becomes trusted on this machine. */
 export function pinAdminDocument(configDir: string, raw: unknown, invalidMessage: string): AdminPin {
   const pin = parseAdminPinDocument(raw, invalidMessage);
-  if (assertPinCompatible(configDir, pin).alreadyPinned) return readAdminPin(configDir);
+  if (assertPinCompatible(configDir, pin).alreadyPinned) {
+    return readAdminPin(configDir);
+  }
   writeFileAtomic(adminPinFile(configDir), `${JSON.stringify({ v: 1, ...pin }, null, 2)}
 `, 0o644);
   return pin;

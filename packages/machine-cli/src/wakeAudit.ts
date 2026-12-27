@@ -29,7 +29,9 @@ export function writeWakeAudit(configDir: string, entry: Record<string, Json>): 
  */
 export function sweepWakeAudit(configDir: string, options: { nowMs: number; days?: number; allowUnusual?: boolean; onNotice?: (text: string) => void; unlink?: (path: string) => void }): AgeSweepResult | undefined {
   const file = wakeAuditFile(configDir);
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   return withFileLock(file, () => {
     const log = new FileAuditLog(file, options.onNotice === undefined ? {} : { onNotice: options.onNotice });
     return log.pruneOlderThan({

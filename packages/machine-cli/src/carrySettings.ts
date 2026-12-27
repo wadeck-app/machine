@@ -27,20 +27,32 @@ const unusable = (file: string, why: string): CarrySettingsError =>
 /** Throws a `CarrySettingsError` naming the file and the fix when the file exists and is not valid. */
 export function readCarrySettings(configDir: string): CarrySettings {
   const file = carrySettingsFile(configDir);
-  if (!existsSync(file)) return { hold: true, exclude: [], present: false };
+  if (!existsSync(file)) {
+    return { hold: true, exclude: [], present: false };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unusable(file, 'not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw unusable(file, 'not an object');
+  }
   const o = raw as Record<string, unknown>;
-  for (const key of Object.keys(o)) if (!['v', 'hold', 'exclude'].includes(key)) throw unusable(file, `unknown field "${key}"`);
-  if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
-  if (typeof o['hold'] !== 'boolean') throw unusable(file, 'field "hold" must be true or false');
+  for (const key of Object.keys(o)) if (!['v', 'hold', 'exclude'].includes(key)) {
+    throw unusable(file, `unknown field "${key}"`);
+  }
+  if (o['v'] !== 1) {
+    throw unusable(file, 'field "v" must be 1');
+  }
+  if (typeof o['hold'] !== 'boolean') {
+    throw unusable(file, 'field "hold" must be true or false');
+  }
   const exclude = o['exclude'];
-  if (!Array.isArray(exclude) || !exclude.every((u) => typeof u === 'string' && UUID_V4.test(u))) throw unusable(file, 'field "exclude" must be a list of machine uuids (lowercase, version 4)');
+  if (!Array.isArray(exclude) || !exclude.every((u) => typeof u === 'string' && UUID_V4.test(u))) {
+    throw unusable(file, 'field "exclude" must be a list of machine uuids (lowercase, version 4)');
+  }
   return { hold: o['hold'], exclude: exclude as string[], present: true };
 }
 
@@ -59,7 +71,9 @@ export function effectiveCarrySettings(configDir: string): EffectiveCarrySetting
     const s = readCarrySettings(configDir);
     return { hold: s.hold, exclude: s.exclude, excludeAll: false };
   } catch (e) {
-    if (!(e instanceof CarrySettingsError)) throw e;
+    if (!(e instanceof CarrySettingsError)) {
+      throw e;
+    }
     return { hold: false, exclude: [], excludeAll: true, problem: e.message };
   }
 }
@@ -69,8 +83,12 @@ export function updateCarrySettings(configDir: string, change: { hold?: boolean;
   return withFileLock(file, () => {
     const current = readCarrySettings(configDir);
     let exclude = current.exclude;
-    if (change.addExclude !== undefined && !exclude.includes(change.addExclude)) exclude = [...exclude, change.addExclude];
-    if (change.removeExclude !== undefined) exclude = exclude.filter((u) => u !== change.removeExclude);
+    if (change.addExclude !== undefined && !exclude.includes(change.addExclude)) {
+      exclude = [...exclude, change.addExclude];
+    }
+    if (change.removeExclude !== undefined) {
+      exclude = exclude.filter((u) => u !== change.removeExclude);
+    }
     const next = { v: 1, hold: change.hold ?? current.hold, exclude };
     writeFileAtomic(file, `${JSON.stringify(next, null, 2)}\n`, 0o644);
     return { hold: next.hold, exclude, present: true };
@@ -81,7 +99,9 @@ export function updateCarrySettings(configDir: string, change: { hold?: boolean;
 export function clearCarrySettings(configDir: string): boolean {
   const file = carrySettingsFile(configDir);
   return withFileLock(file, () => {
-    if (!existsSync(file)) return false;
+    if (!existsSync(file)) {
+      return false;
+    }
     rmSync(file);
     return true;
   });

@@ -25,9 +25,13 @@ const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e))
  * install, so another update would change nothing and restart the daemon for nothing. Null when there is nothing to say.
  */
 export function staleUpdateProblem(runningVersion: string, state: UpdateStateLike | null, bundlePath: string): string | null {
-  if (!state || state.status !== 'success' || !isReleaseVersion(runningVersion)) return null;
+  if (!state || state.status !== 'success' || !isReleaseVersion(runningVersion)) {
+    return null;
+  }
   const target = state.targetVersion ?? state.newVersion;
-  if (target === undefined || target === runningVersion) return null;
+  if (target === undefined || target === runningVersion) {
+    return null;
+  }
   return (
     `an update to v${target} was installed, but this daemon runs v${runningVersion} from ${bundlePath}: the updater installs into the npm prefix of the node that is active now, ` +
     'and this daemon was started from a bundle somewhere else (after a node version switch, for instance). Automatic updates are suspended until it restarts. ' +
@@ -38,7 +42,9 @@ export function staleUpdateProblem(runningVersion: string, state: UpdateStateLik
 /** Restarts caused by updates that are too frequent: a loop, whatever its cause. Null when the rate is fine. */
 export function updateStartLoopProblem(starts: readonly number[], now: number): string | null {
   const recent = starts.filter((t) => isRecent(t, now));
-  if (recent.length < UPDATE_LOOP_LIMIT) return null;
+  if (recent.length < UPDATE_LOOP_LIMIT) {
+    return null;
+  }
   return (
     `the daemon was restarted ${recent.length} times in the last ${UPDATE_LOOP_WINDOW_MS / 60_000} minutes by updates. ` +
     'Automatic updates are suspended until the oldest of these restarts is that old. `machine cli self-check` says what is wrong with the install; ' +
@@ -52,12 +58,16 @@ export function loadUpdateStarts(file: string): { starts: number[]; problem: str
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { starts: [], problem: null };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { starts: [], problem: null };
+    }
     return { starts: [], problem: `${file} cannot be read (${msg(e)}); it is treated as empty` };
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    if (Array.isArray(parsed) && parsed.every((t) => typeof t === 'number' && Number.isFinite(t))) return { starts: parsed as number[], problem: null };
+    if (Array.isArray(parsed) && parsed.every((t) => typeof t === 'number' && Number.isFinite(t))) {
+      return { starts: parsed as number[], problem: null };
+    }
     return { starts: [], problem: `${file} does not hold a list of times; it is treated as empty and rewritten` };
   } catch (e) {
     return { starts: [], problem: `${file} is not valid JSON (${msg(e)}); it is treated as empty and rewritten` };
@@ -78,11 +88,15 @@ export function recordUpdateStart(file: string, now: number): number[] {
  */
 export function guardUpdates(opts: { version: string; state: UpdateStateLike | null; bundlePath: string; startsFile: string; now: number; log: (message: string) => void }): string | null {
   const { state, log } = opts;
-  if (!state) return null;
+  if (!state) {
+    return null;
+  }
   let loop: string | null = null;
   if (state.status === 'success') {
     const loaded = loadUpdateStarts(opts.startsFile);
-    if (loaded.problem) log(`ERROR ${loaded.problem}`);
+    if (loaded.problem) {
+      log(`ERROR ${loaded.problem}`);
+    }
     let starts: number[];
     try {
       starts = recordUpdateStart(opts.startsFile, opts.now);
@@ -93,6 +107,8 @@ export function guardUpdates(opts: { version: string; state: UpdateStateLike | n
     loop = updateStartLoopProblem(starts, opts.now);
   }
   const why = staleUpdateProblem(opts.version, state, opts.bundlePath) ?? loop;
-  if (why) log(`ERROR automatic updates suspended: ${why}`);
+  if (why) {
+    log(`ERROR automatic updates suspended: ${why}`);
+  }
   return why;
 }

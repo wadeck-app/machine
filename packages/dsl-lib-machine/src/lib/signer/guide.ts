@@ -47,7 +47,9 @@ function resolveInfo(info: InstallInfo): Resolved {
     warnings.push({ text: `Install folder unknown: ${info.problem ?? 'the install folder has not been loaded yet'}. Any --out folder works meanwhile.`, warning: true });
   } else if (!isAbsolutePath(info.outFolder)) {
     warnings.push({ text: `Install folder not absolute: the machine module gave "${info.outFolder}". Fix: update the machine module, then press Check again.`, warning: true });
-  } else out = info.outFolder;
+  } else {
+    out = info.outFolder;
+  }
   let repoRoot: string | undefined;
   if (info.repoRoot === undefined || info.repoRoot === '') {
     if (out !== undefined || info.outFolder === undefined || info.outFolder === '') {
@@ -58,7 +60,9 @@ function resolveInfo(info: InstallInfo): Resolved {
     }
   } else if (!isAbsolutePath(info.repoRoot)) {
     warnings.push({ text: `Repository folder not absolute: the machine module gave "${info.repoRoot}". Fix: update the machine module, then press Check again.`, warning: true });
-  } else repoRoot = info.repoRoot;
+  } else {
+    repoRoot = info.repoRoot;
+  }
   return { ...(out !== undefined ? { out } : {}), ...(repoRoot !== undefined ? { repoRoot } : {}), warnings };
 }
 
@@ -116,7 +120,9 @@ export function pairSteps(origin: string): string[] {
 export function updateSteps(origin: string, info: InstallInfo): InstallStep[] {
   const { out, repoRoot, warnings } = resolveInfo(info);
   const steps: InstallStep[] = [...warnings];
-  if (repoRoot !== undefined) steps.push({ text: '1. Rebuild:', code: buildCommand(origin, repoRoot, out), seen: 'A line starting with "built" ends the output.' });
+  if (repoRoot !== undefined) {
+    steps.push({ text: '1. Rebuild:', code: buildCommand(origin, repoRoot, out), seen: 'A line starting with "built" ends the output.' });
+  }
   steps.push({ text: `2. Open ${EXTENSIONS_ADDRESS} in a new tab (browsers do not let a web page open it: copy it):`, code: EXTENSIONS_ADDRESS });
   steps.push({ text: '3. Click the circular arrow on the Machine signer card.' });
   steps.push({ text: '4. Come back to this tab and press Check again.', seen: 'The badge no longer reads Outdated.' });

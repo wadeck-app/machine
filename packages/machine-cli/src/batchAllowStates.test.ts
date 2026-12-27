@@ -20,7 +20,9 @@ const STDIN = { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], 
 function stdinOf(): InputDeclaration {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'x', entries: [{ id: 'a', text: 'flow in', stdin: STDIN }] }), 'sh');
   const declared = r.ok ? r.manifest.entries[0]?.stdin : undefined;
-  if (declared === undefined) throw new Error('test stdin invalid');
+  if (declared === undefined) {
+    throw new Error('test stdin invalid');
+  }
   return declared;
 }
 

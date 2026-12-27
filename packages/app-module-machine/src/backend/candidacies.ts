@@ -98,10 +98,16 @@ function readAdminConfig(configDir: string): AdminConfig {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw corrupt('not a JSON object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw corrupt('not a JSON object');
+  }
   const o = raw as Record<string, unknown>;
-  if (typeof o['relayUrl'] !== 'string' || o['relayUrl'].length === 0) throw corrupt('relayUrl is missing');
-  if (typeof o['token'] !== 'string' || o['token'].length === 0) throw corrupt('token is missing');
+  if (typeof o['relayUrl'] !== 'string' || o['relayUrl'].length === 0) {
+    throw corrupt('relayUrl is missing');
+  }
+  if (typeof o['token'] !== 'string' || o['token'].length === 0) {
+    throw corrupt('token is missing');
+  }
   return { relayUrl: normalizeRelayUrl(o['relayUrl'], file), token: o['token'] };
 }
 
@@ -132,12 +138,22 @@ const asObject = (value: unknown): Record<string, unknown> => (typeof value === 
 
 /** "now", "45 s", "10 min", "3 h", "3 days": the wording of machine-cli humanTime.ts without the "ago". No age: "unknown", never a number made up. */
 export function ageText(seconds: number | undefined): string {
-  if (seconds === undefined || !Number.isFinite(seconds)) return 'unknown';
+  if (seconds === undefined || !Number.isFinite(seconds)) {
+    return 'unknown';
+  }
   const abs = Math.max(0, Math.round(seconds));
-  if (abs < 5) return 'now';
-  if (abs < 120) return `${abs} s`;
-  if (abs < 120 * 60) return `${Math.round(abs / 60)} min`;
-  if (abs < 48 * 3600) return `${Math.round(abs / 3600)} h`;
+  if (abs < 5) {
+    return 'now';
+  }
+  if (abs < 120) {
+    return `${abs} s`;
+  }
+  if (abs < 120 * 60) {
+    return `${Math.round(abs / 60)} min`;
+  }
+  if (abs < 48 * 3600) {
+    return `${Math.round(abs / 3600)} h`;
+  }
   return `${Math.round(abs / 86_400)} days`;
 }
 
@@ -199,7 +215,9 @@ export function review(raw: unknown, nowSeconds: number): CandidacyListView {
 
 async function readLimited(res: Response): Promise<string> {
   const text = await res.text();
-  if (text.length > MAX_BYTES) throw new RelayRequestError(res.status, 'the relay answer is larger than 1 MiB: refused');
+  if (text.length > MAX_BYTES) {
+    throw new RelayRequestError(res.status, 'the relay answer is larger than 1 MiB: refused');
+  }
   return text;
 }
 
@@ -252,7 +270,9 @@ export async function listCandidacies(configDir: string, nowSeconds: number, doF
     throw new RelayRequestError(res.status, `the relay answered ${res.status} to the candidacy list (${printable(why)})`);
   }
   const list = asObject(body)['candidacies'];
-  if (!Array.isArray(list)) throw new RelayRequestError(res.status, 'the relay answer has no "candidacies" list: it may be an incompatible version');
+  if (!Array.isArray(list)) {
+    throw new RelayRequestError(res.status, 'the relay answer has no "candidacies" list: it may be an incompatible version');
+  }
   return list.map((entry) => review(entry, nowSeconds));
 }
 
@@ -336,7 +356,9 @@ async function putDecision(configDir: string, id: string, decision: Record<strin
   } catch (e) {
     throw new RelayRequestError(0, `the relay is unreachable at ${relayUrl} (${printable((e as Error).message)}): ${wording.nothing}; check the network and that the relay runs, ${wording.retryNetwork}`);
   }
-  if (res.status === 204) return;
+  if (res.status === 204) {
+    return;
+  }
   const text = await readLimited(res);
   let body: unknown;
   try {

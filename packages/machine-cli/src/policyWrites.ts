@@ -37,14 +37,18 @@ export const writeAdmitCtx = (configDir: string, who: WriteWho): WriteAdmitCtx =
 
 /** The effective policy: the layers with the winning writes on top. Without any write this is `layers.restricted`, untouched. Problems are appended (`[fail] ` = no policy). */
 export function applyConvergentWrites(configDir: string, layers: PolicyLayers, who: WriteWho, problems: string[]): PolicyBody | undefined {
-  if (layers.blocked) return layers.restricted;
+  if (layers.blocked) {
+    return layers.restricted;
+  }
   const line = readWriteOps(writeAdmitCtx(configDir, who));
   if (line.kind === 'refused') {
     problems.push(`[fail] ${line.message}`);
     return undefined;
   }
   problems.push(...line.warnings);
-  if (line.state.writes.length === 0) return layers.restricted;
+  if (line.state.writes.length === 0) {
+    return layers.restricted;
+  }
   const composed = composePolicy(layers.base, layers.retained, line.state.writes.map((w) => w.write), { target: who.selfUuid, adminKeyId: layers.base?.adminKeyId ?? (tryKeyId(who.adminPublicKey) as string), now: who.now });
   if (!composed.ok) {
     problems.push(`[fail] the allow writes cannot be applied to the policy (${composed.reason}: ${composed.message}): no policy is in force and every command is refused; ask the admin to remove what is not needed, or sign a whole policy that replaces the entries concerned`);
@@ -63,9 +67,13 @@ export function composeCheck(layers: PolicyLayers, who: WriteWho): (writes: read
 
 /** True when the base policy still lists the key (a remove of it must then outlive the retention, spec 6). */
 export function baseHolds(base: PolicyBody | null, key: string): boolean {
-  if (base === null) return false;
+  if (base === null) {
+    return false;
+  }
   const [list, shell, text] = key.split('\u0000') as [string, string, string];
-  if (list === 'deny') return (base.deny ?? []).some((d) => d.shell === shell && (denyText(d) === text || entryExpansion(d, base.aliases ?? [])?.text === text));
+  if (list === 'deny') {
+    return (base.deny ?? []).some((d) => d.shell === shell && (denyText(d) === text || entryExpansion(d, base.aliases ?? [])?.text === text));
+  }
   const entries = list === 'defaults' ? base.defaults : (base.peers[list.slice('peers.'.length)] ?? []);
   return entries.some((e) => e.shell === shell && (entryText(e) === text || entryExpansion(e, base.aliases ?? [])?.text === text));
 }

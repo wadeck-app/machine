@@ -46,6 +46,8 @@ export interface ChromeApi {
 
 declare const chrome: ChromeApi;
 export const chromeApi = (): ChromeApi => {
-  if (typeof chrome === 'undefined') throw new Error('this file runs inside Chrome as an extension: load the built folder from chrome://extensions');
+  if (typeof chrome === 'undefined') {
+    throw new Error('this file runs inside Chrome as an extension: load the built folder from chrome://extensions');
+  }
   return chrome;
 };

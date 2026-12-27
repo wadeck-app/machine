@@ -68,7 +68,9 @@ interface PageRun {
 /** What the page does after one passphrase: the approval, its import, then the documents, all with the same non-extractable key. */
 async function pageApprovesServer(dir = adminDir, passphrase = admin.passphrase): Promise<PageRun> {
   const context = approveContext(dir, { candidateUuid: uuidOf('server') }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   const pair = await unlockAdminKey(dir, async () => passphrase);
   const key = await crypto.subtle.importKey('pkcs8', pair.privateKeyPkcs8 as BufferSource, 'Ed25519', false, ['sign']);
   const candidate = readMachine(dirOf('server'));
@@ -105,7 +107,9 @@ const inboxPuts = () => relay.requests.filter((q) => q.method === 'PUT' && /\/in
 let baseline = 0;
 const newPuts = () => inboxPuts().slice(baseline);
 const failure = (answer: ApproveDistributeAnswer): { reason: string; message: string } => {
-  if (answer.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (answer.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return answer;
 };
 
@@ -113,7 +117,9 @@ describe('approveContext carries what the page needs to inform the other peers',
   it('the registrations of the OTHER trusted peers (never the candidate, never this machine) and the stored list of notice recipients (null when none)', async () => {
     await laptopEnrolled();
     const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
-    if (!context.ok) throw new Error('refused');
+    if (!context.ok) {
+      throw new Error('refused');
+    }
     expect(context.others.map((r) => r.body.uuid)).toEqual([uuidOf('laptop')]);
     // The CLI approval of the laptop signed and stored the list of this admin machine.
     expect(context.noticeRecipients?.body.recipients).toEqual([uuidOf('desktop')]);
@@ -122,7 +128,9 @@ describe('approveContext carries what the page needs to inform the other peers',
 
   it('the first machine of a network has no other peer', async () => {
     const context = approveContext(adminDir, { candidateUuid: uuidOf('laptop') }, nowSeconds());
-    if (!context.ok) throw new Error('refused');
+    if (!context.ok) {
+      throw new Error('refused');
+    }
     expect(context.others).toEqual([]);
     expect(context.noticeRecipients).toBeNull();
   });
@@ -140,7 +148,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const before = inboxOf('laptop').length;
     const run = await pageApprovesServer();
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(false);
     expect(answer.report.failures).toEqual([]);
     expect(answer.text.out).toMatch(/laptop +waiting: stored by the relay, it reads it at its next inbox check/);
@@ -154,7 +164,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const toServer = inboxOf('server');
     const aboutServer = toLaptop.map((d) => verified('laptop', d)).find((v) => v.ok && v.kind === 'peer');
     const aboutLaptop = toServer.map((d) => verified('server', d)).find((v) => v.ok && v.kind === 'peer');
-    if (!aboutServer?.ok || aboutServer.kind !== 'peer' || !aboutLaptop?.ok || aboutLaptop.kind !== 'peer') throw new Error('expected two verified peer documents');
+    if (!aboutServer?.ok || aboutServer.kind !== 'peer' || !aboutLaptop?.ok || aboutLaptop.kind !== 'peer') {
+      throw new Error('expected two verified peer documents');
+    }
     expect(aboutServer.registration.uuid).toBe(uuidOf('server'));
     expect(aboutLaptop.registration.uuid).toBe(uuidOf('laptop'));
     const secretOfLaptop = openPairSecret(aboutServer, readMachine(dirOf('laptop')).identity.privateKeyPkcs8);
@@ -175,7 +187,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const run = await pageApprovesServer();
     expect((await approveDistribute(adminDir, run.payload, nowSeconds())).ok).toBe(true);
     const again = await approveDistribute(adminDir, run.payload, nowSeconds());
-    if (!again.ok) throw new Error(again.message);
+    if (!again.ok) {
+      throw new Error(again.message);
+    }
     expect(again.failed).toBe(false);
     expect(again.report.delivered + again.report.alreadyThere).toBe(2);
   });
@@ -204,7 +218,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     };
     const before = newPuts().length;
     const answer = await makeCommands(adminDir, 'test', nowSeconds, undefined, undefined, { introduction: () => introduction as never }).approveDistribute({ ...run.payload, introductionId: 'intro-id-1' });
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(false);
     // Every document for the approved machine went over its session, none of them to the relay inbox; the laptop's went the usual way.
     expect(handed.length).toBeGreaterThan(0);
@@ -266,7 +282,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const peerToLaptop = run.built.documents.findIndex((d) => d.body.kind === 'peer' && d.body.to === uuidOf('laptop'));
     const documents = run.built.documents.filter((_, i) => i !== peerToLaptop);
     const answer = await approveDistribute(adminDir, { ...run.payload, documents }, nowSeconds());
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(true);
     expect(answer.report.failures.map((f) => f.toUuid)).toEqual([uuidOf('laptop')]);
     expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
@@ -282,7 +300,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const run = await pageApprovesServer();
     const client = { putInboxDocument: async () => { throw new RelayError({ status: 500, message: 'boom' }); } } as unknown as RelayClient;
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds(), { client });
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(true);
     expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
     expect(answer.text.err).toMatch(/nothing was undone/);
@@ -306,7 +326,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const second = makeAdmin(dirOf('desk2'));
     const secondRun = await pageApprovesServer(dirOf('desk2'), second.passphrase);
     const answer = await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds(), { direct: async () => ({ ok: false, code: 'unreachable', cause: 'connect ECONNREFUSED', ms: 1 }) });
-    if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+    if (!answer.ok) {
+      throw new Error(`${answer.reason}: ${answer.message}`);
+    }
     expect(answer.failed).toBe(false);
     expect(answer.text.out).toMatch(/not told yet/);
     expect(answer.machines.every((m) => m.state === 'offline' && m.code === 'unreachable')).toBe(true);
@@ -319,7 +341,9 @@ describe('approveDistribute: verify what the page signed, deliver it like machin
     const second = makeAdmin(dirOf('desk2'));
     const secondRun = await pageApprovesServer(dirOf('desk2'), second.passphrase);
     const answer = await approveDistribute(dirOf('desk2'), secondRun.payload, nowSeconds());
-    if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+    if (!answer.ok) {
+      throw new Error(`${answer.reason}: ${answer.message}`);
+    }
     expect(answer.failed).toBe(true);
     expect(answer.text.err).toMatch(/no relay is configured/);
     expect(answer.text.err).toMatch(/machine admin resend/);
@@ -340,11 +364,15 @@ describe('the stored network aliases ride the approval from the page', () => {
   it('approveContext carries the stored list (null when none)', async () => {
     await laptopEnrolled();
     const none = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
-    if (!none.ok) throw new Error('refused');
+    if (!none.ok) {
+      throw new Error('refused');
+    }
     expect(none.aliases).toBeNull();
     await setAlias();
     const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
-    if (!context.ok) throw new Error('refused');
+    if (!context.ok) {
+      throw new Error('refused');
+    }
     expect(context.aliases?.signature).toBe(readAliasesList(adminDir, admin.adminPublicKey)?.signature);
     expect(context.aliases?.body.serial).toBe(readAliasesList(adminDir, admin.adminPublicKey)?.body.serial);
   });
@@ -354,7 +382,9 @@ describe('the stored network aliases ride the approval from the page', () => {
     await setAlias();
     writeFileSync(aliasesFile(adminDir), '{ not json');
     const context = approveContext(adminDir, { candidateUuid: uuidOf('server') }, nowSeconds());
-    if (context.ok) throw new Error('expected a refusal');
+    if (context.ok) {
+      throw new Error('expected a refusal');
+    }
     expect(context.reason).toBe('aliases-invalid');
     expect(context.message).toContain('aliases.json');
     expect(context.message).toMatch(/Nothing was signed/);
@@ -367,13 +397,17 @@ describe('the stored network aliases ride the approval from the page', () => {
     const laptopBefore = aliasDocsOf('laptop').length;
     const run = await pageApprovesServer();
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed, answer.text.err).toBe(false);
     expect(answer.text.out).toMatch(/waiting: stored by the relay/);
     expect(aliasDocsOf('server')).toHaveLength(1);
     expect(aliasDocsOf('laptop')).toHaveLength(laptopBefore);
     const v = verified('server', aliasDocsOf('server')[0]);
-    if (!v.ok || v.kind !== 'aliases') throw new Error('expected an aliases document');
+    if (!v.ok || v.kind !== 'aliases') {
+      throw new Error('expected an aliases document');
+    }
     expect(v.aliases).toEqual(stored);
     expect(readAliasesList(adminDir, admin.adminPublicKey)).toEqual(stored);
     expect(answer.machines.map((m) => [m.name, m.state])).toEqual([['laptop', 'inbox'], ['server', 'inbox']]);
@@ -384,7 +418,9 @@ describe('the stored network aliases ride the approval from the page', () => {
     const run = await pageApprovesServer();
     expect(run.built.documents.some((d) => d.body.kind === 'aliases')).toBe(false);
     const answer = await approveDistribute(adminDir, run.payload, nowSeconds());
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(false);
     expect(JSON.stringify(answer)).not.toMatch(/alias/i);
   });
@@ -419,7 +455,9 @@ describe('the stored network aliases ride the approval from the page', () => {
     const run = await pageApprovesServer();
     const documents = run.built.documents.filter((d) => d.body.kind !== 'aliases');
     const answer = await approveDistribute(adminDir, { ...run.payload, documents }, nowSeconds());
-    if (!answer.ok) throw new Error(answer.message);
+    if (!answer.ok) {
+      throw new Error(answer.message);
+    }
     expect(answer.failed).toBe(true);
     expect(answer.report.failures.map((f) => [f.toUuid, f.kind])).toEqual([[uuidOf('server'), 'aliases']]);
     expect(answer.text.err).toContain(`machine admin resend ${uuidOf('server')}`);
@@ -432,16 +470,22 @@ describe('the stored network aliases ride the approval from the page', () => {
     const run = await pageApprovesServer();
     const failing = {
       putInboxDocument: async (_to: string, d: SignedDocument) => {
-        if (d.body.kind === 'aliases') throw new RelayError({ status: 500, message: 'boom' });
+        if (d.body.kind === 'aliases') {
+          throw new RelayError({ status: 500, message: 'boom' });
+        }
       },
     } as unknown as RelayClient;
     const first = await approveDistribute(adminDir, run.payload, nowSeconds(), { client: failing });
-    if (!first.ok) throw new Error(first.message);
+    if (!first.ok) {
+      throw new Error(first.message);
+    }
     expect(first.failed).toBe(true);
     expect(first.report.failures.map((f) => f.kind)).toEqual(['aliases']);
     expect(aliasDocsOf('server')).toHaveLength(0);
     const retried = await retryDelivery(adminDir, { uuid: uuidOf('server') }, nowSeconds());
-    if (!retried.ok) throw new Error(retried.message);
+    if (!retried.ok) {
+      throw new Error(retried.message);
+    }
     expect(retried.failed, retried.text.err).toBe(false);
   });
 });

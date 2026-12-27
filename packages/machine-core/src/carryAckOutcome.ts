@@ -10,7 +10,11 @@ const NEVER_ACKED = ['deferred', 'waiting', 'refused', 'unverified', 'unopenable
  * handled set, D-C15), the effect is in force and no installer ran. Throws on an unknown status: a new applier status must be classified here, never guessed.
  */
 export function carryAckOutcomeOf(status: string, options: { replayed?: boolean } = {}): CarryAckOutcome | undefined {
-  if (status === 'installed' || status === 'already-installed') return options.replayed ? 'superseded' : status;
-  if ((NEVER_ACKED as readonly string[]).includes(status)) return undefined;
+  if (status === 'installed' || status === 'already-installed') {
+    return options.replayed ? 'superseded' : status;
+  }
+  if ((NEVER_ACKED as readonly string[]).includes(status)) {
+    return undefined;
+  }
   throw new Error(`carryAckOutcomeOf: unknown applier status "${status}": classify it in machine-core/src/carryAckOutcome.ts (acked or never acked) before it can be carried`);
 }

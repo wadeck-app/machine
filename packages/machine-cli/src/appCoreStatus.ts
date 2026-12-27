@@ -32,7 +32,9 @@ export function recordAppCoreStatus(configDir: string, r: Omit<AppCoreRecord, 'v
 /** Undefined when nothing was recorded yet. A file that cannot be read stops with the path and the way out. */
 export function readAppCoreStatus(configDir: string): AppCoreRecord | undefined {
   const file = appCoreStatusFile(configDir);
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   const unusable = (why: string): Error =>
     new Error(`${file} cannot be used (${why}): it only records the last registration with app-core, nothing secret. Delete it and run \`${FIX}\``);
   let raw: unknown;
@@ -42,11 +44,21 @@ export function readAppCoreStatus(configDir: string): AppCoreRecord | undefined 
     throw unusable('not valid JSON');
   }
   const o = raw as Partial<AppCoreRecord> | null;
-  if (o === null || typeof o !== 'object' || o.v !== 1) throw unusable('unknown version field "v"');
-  if (typeof o.outcome !== 'string' || !OUTCOMES.includes(o.outcome)) throw unusable('field "outcome" must be ok, failed or skipped');
-  if (typeof o.stamp !== 'string') throw unusable('field "stamp" must be a string');
-  if (typeof o.at !== 'number' || !Number.isFinite(o.at)) throw unusable('field "at" must be a number');
-  if (o.detail !== undefined && typeof o.detail !== 'string') throw unusable('field "detail" must be a string');
+  if (o === null || typeof o !== 'object' || o.v !== 1) {
+    throw unusable('unknown version field "v"');
+  }
+  if (typeof o.outcome !== 'string' || !OUTCOMES.includes(o.outcome)) {
+    throw unusable('field "outcome" must be ok, failed or skipped');
+  }
+  if (typeof o.stamp !== 'string') {
+    throw unusable('field "stamp" must be a string');
+  }
+  if (typeof o.at !== 'number' || !Number.isFinite(o.at)) {
+    throw unusable('field "at" must be a number');
+  }
+  if (o.detail !== undefined && typeof o.detail !== 'string') {
+    throw unusable('field "detail" must be a string');
+  }
   return { v: 1, outcome: o.outcome as AppCoreOutcome, stamp: o.stamp, ...(o.detail === undefined ? {} : { detail: o.detail }), at: o.at };
 }
 

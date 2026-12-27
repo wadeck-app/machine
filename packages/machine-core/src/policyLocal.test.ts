@@ -120,9 +120,13 @@ describe('per-peer edits of the next policy (policy allow --peer)', () => {
 
   it('creates an own list for the peer seeded with the defaults, so the peer keeps what it could run', () => {
     const first = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: entry('uptime') });
-    if (!first.changed) throw new Error('expected a change');
+    if (!first.changed) {
+      throw new Error('expected a change');
+    }
     const edit = nextPolicyBody(first.body, ctx, { kind: 'allow', entry: entry('df -h'), peer: PEER });
-    if (!edit.changed) throw new Error('expected a change');
+    if (!edit.changed) {
+      throw new Error('expected a change');
+    }
     expect(edit.body.defaults).toEqual([entry('uptime')]);
     expect(edit.body.peers[PEER]).toEqual([entry('uptime'), entry('df -h')]);
     expect(edit.added).toEqual([entry('df -h')]);
@@ -131,21 +135,31 @@ describe('per-peer edits of the next policy (policy allow --peer)', () => {
 
   it('adds to an existing own list without seeding again, and says already-allowed on a repeat', () => {
     const seeded = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: entry('df -h'), peer: PEER });
-    if (!seeded.changed) throw new Error('expected a change');
+    if (!seeded.changed) {
+      throw new Error('expected a change');
+    }
     expect(seeded.body.peers[PEER]).toEqual([entry('df -h')]);
     const again = nextPolicyBody(seeded.body, ctx, { kind: 'allow', entry: entry('ls'), peer: PEER });
-    if (!again.changed) throw new Error('expected a change');
+    if (!again.changed) {
+      throw new Error('expected a change');
+    }
     expect(again.seededPeerList).toBe(false);
     expect(nextPolicyBody(seeded.body, ctx, { kind: 'allow', entry: entry('df -h'), peer: PEER })).toEqual({ changed: false, reason: 'already-allowed' });
   });
 
   it('removes from the own list of the peer only, and leaves the defaults alone', () => {
     const a = nextPolicyBody(undefined, ctx, { kind: 'allow', entry: entry('uptime') });
-    if (!a.changed) throw new Error('x');
+    if (!a.changed) {
+      throw new Error('x');
+    }
     const b = nextPolicyBody(a.body, ctx, { kind: 'allow', entry: entry('df -h'), peer: PEER });
-    if (!b.changed) throw new Error('x');
+    if (!b.changed) {
+      throw new Error('x');
+    }
     const c = nextPolicyBody(b.body, ctx, { kind: 'remove', command: 'df -h', peer: PEER });
-    if (!c.changed) throw new Error('x');
+    if (!c.changed) {
+      throw new Error('x');
+    }
     expect(c.body.defaults).toEqual([entry('uptime')]);
     expect(c.body.peers[PEER]).toEqual([entry('uptime')]);
     expect(nextPolicyBody(c.body, ctx, { kind: 'remove', command: 'nothing', peer: PEER })).toEqual({ changed: false, reason: 'not-allowed' });

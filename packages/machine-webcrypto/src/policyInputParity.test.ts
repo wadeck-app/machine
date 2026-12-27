@@ -51,7 +51,9 @@ describe('nextPolicyBody: the browser builds the same next body', () => {
     const first = coreNext(undefined, ctx, { kind: 'allow', entry: withInput() });
     const firstWeb = webNext(undefined, ctx, { kind: 'allow', entry: withInput() });
     expect(firstWeb).toEqual(first);
-    if (!first.changed) throw new Error('unreachable');
+    if (!first.changed) {
+      throw new Error('unreachable');
+    }
     expect(first.body.v).toBe(3);
     const wider = withInput({ ...INPUT, maxBytes: 131072 });
     expect(webNext(first.body, ctx, { kind: 'allow', entry: wider })).toEqual(coreNext(first.body, ctx, { kind: 'allow', entry: wider }));

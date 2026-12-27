@@ -39,21 +39,27 @@ function peerBlocks(body: PolicyBody, nameOf: (uuid: string) => string, now: num
   // The blocks win over every list above: shown after them, read-only (deny-list.md, section 5).
   lines.push(...blockedSection(body, '  '));
   // The command aliases the entries above are written with, in full (command-aliases.md section 5); nothing is shown for a policy without any.
-  if ((body.aliases ?? []).length > 0) lines.push('  Command aliases:', ...aliasListLines(commandAliasView(body), '    '));
+  if ((body.aliases ?? []).length > 0) {
+    lines.push('  Command aliases:', ...aliasListLines(commandAliasView(body), '    '));
+  }
   return lines;
 }
 
 export function runAllowed(ctx: CommandContext): number {
   const { args, rest, io, configDir, fail, emit } = ctx;
   const ref = rest[0];
-  if (ref === undefined || rest.length > 1) return usageFail(ctx, arityProblem('allowed', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], USAGE));
+  if (ref === undefined || rest.length > 1) {
+    return usageFail(ctx, arityProblem('allowed', ref === undefined ? '<machine>' : ref, ref === undefined ? 'a machine' : undefined, rest[1], USAGE));
+  }
   try {
     const now = epochSecondsOf(ctx);
     const self = readMachine(configDir);
     const network = loadNetwork(configDir, now);
     const everyone = [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()];
     const resolved = resolveMachineRef(ref, everyone, networkAliasMap(configDir));
-    if (!resolved.ok) return fail(resolved.message, EXIT.reference);
+    if (!resolved.ok) {
+      return fail(resolved.message, EXIT.reference);
+    }
     const target = everyone.find((m) => m.uuid === resolved.uuid) as { uuid: string; name: string };
     const nameOf = (uuid: string): string => everyone.find((m) => m.uuid === uuid)?.name ?? uuid;
 
@@ -96,8 +102,12 @@ export function runAllowed(ctx: CommandContext): number {
     io.stdout(`${[`Allowed on "${target.name}" per the policy signed here (version ${body.version}, signed ${clockText(body.issuedAt, now)} (${relativeText(body.issuedAt, now)})):`, ...peerBlocks(body, nameOf, now), ...signedAllowLines(configDir, target.uuid, target.name, now), REMOTE_VIEW_LINE(target.name)].join('\n')}\n`);
     return EXIT.ok;
   } catch (e) {
-    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
-    if (e instanceof NotInitializedError) return fail(e.message);
+    if (e instanceof UnresolvedReferenceError) {
+      return fail(e.message, EXIT.reference);
+    }
+    if (e instanceof NotInitializedError) {
+      return fail(e.message);
+    }
     // A policy record that cannot be read names its file and the fix (readPolicyRecord): shown as the failure of this command, never as "no policy".
     return fail((e as Error).message);
   }

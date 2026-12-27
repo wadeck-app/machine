@@ -137,7 +137,9 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
     try {
       answer = await o.ask(question);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`no terminal to confirm the change: run \`machine admin alias ${o.action} ${o.alias}${o.action === 'set' ? ` ${o.reference}` : ''}\` in a terminal window. Nothing was signed`);
     }
     if (!/^\s*(y|yes)\s*$/i.test(answer)) {
@@ -162,6 +164,8 @@ export async function runAliasAdmin(configDir: string, o: AliasAdminOptions): Pr
     report = { delivered: 0, alreadyThere: 0, failures: [{ toUuid: adminMachineUuid(configDir) ?? '-', toName: 'the network aliases', kind: 'machine', id: undefined, message: (e as Error).message }], aborted: false, machines: 0 };
   }
   const formatted = formatForCli(report, 'the network aliases', RETRY_ALIASES, { configDir, detail: o.detail });
-  if (formatted.out) o.say(formatted.out);
+  if (formatted.out) {
+    o.say(formatted.out);
+  }
   return { ...outcome, distribution: { report, formatted } };
 }

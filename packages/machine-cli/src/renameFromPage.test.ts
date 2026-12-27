@@ -77,7 +77,9 @@ const refusing = (uuids: string[]): RelayClient => {
   const real = realClient();
   return {
     putInboxDocument: async (to: string, document: { body: { id: string } }) => {
-      if (uuids.includes(to)) throw new RelayError({ status: 500, message: 'boom' });
+      if (uuids.includes(to)) {
+        throw new RelayError({ status: 500, message: 'boom' });
+      }
       return real.putInboxDocument(to, document);
     },
     deleteMachine: async (uuid: string) => real.deleteMachine(uuid),
@@ -85,16 +87,22 @@ const refusing = (uuids: string[]): RelayClient => {
 };
 const failure = (answer: { ok: boolean }): { reason: string; message: string } => {
   const a = answer as { ok: boolean; reason?: string; message?: string };
-  if (a.ok) throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  if (a.ok) {
+    throw new Error(`expected a refusal, got ${JSON.stringify(answer)}`);
+  }
   return a as { reason: string; message: string };
 };
 const contextOf = (name: string, dir = adminDir): RenameContextOk => {
   const context = renameContext(dir, { uuid: uuidOf(name) }, nowSeconds());
-  if (!context.ok) throw new Error(`test: ${context.message}`);
+  if (!context.ok) {
+    throw new Error(`test: ${context.message}`);
+  }
   return context;
 };
 const applied = (answer: RenameApplyAnswer) => {
-  if (!answer.ok) throw new Error(`${answer.reason}: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`${answer.reason}: ${answer.message}`);
+  }
   return answer;
 };
 
@@ -123,7 +131,9 @@ async function pageRenames(name: string, newName: string, mutate: (body: Body) =
     revokedUpTo: context.revokedUpTo ?? undefined,
     now,
   });
-  if (!planned.ok) throw new Error(`test: ${planned.message}`);
+  if (!planned.ok) {
+    throw new Error(`test: ${planned.message}`);
+  }
   const signed = signRegistration(mutate(planned.body), pair.privateKeyPkcs8);
   const built = await buildDistribution({ adminPrivateKey: key, adminPublicKey: pair.publicKey, adminUuid: context.adminMachine.uuid, subject: signed, others: context.others, noticeRecipients: context.noticeRecipients, aliases: null, now });
   const issuedAt = signed.body.validFrom;
@@ -234,7 +244,9 @@ describe('renameApply: verify what the page signed, install it here, tell the ma
     expect(retainedDelivery(adminDir, uuidOf('laptop'))?.kind).toBe('rename');
     const before = inboxPuts().length;
     const second = await retryDelivery(adminDir, { uuid: uuidOf('laptop') }, nowSeconds());
-    if (!second.ok) throw new Error(second.message);
+    if (!second.ok) {
+      throw new Error(second.message);
+    }
     expect(second.failed).toBe(false);
     expect(second.text.out).toMatch(/stored by the relay/);
     expect(inboxPuts().slice(before).every((p) => p.path.includes(uuidOf('server')))).toBe(true);

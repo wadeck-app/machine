@@ -64,7 +64,9 @@ const depsOf = (me: Node, over: Partial<PutToCarrierDeps> = {}): PutToCarrierDep
   },
   connect: async (peer) => {
     const t = nodes.get(peer.peerId) as Node;
-    if (t.port === undefined) throw new Error(`connect ECONNREFUSED 127.0.0.1 (${t.name} does not listen)`);
+    if (t.port === undefined) {
+      throw new Error(`connect ECONNREFUSED 127.0.0.1 (${t.name} does not listen)`);
+    }
     const s = await connectToPeer({ identity: me.key, host: '127.0.0.1', port: t.port, expectedPeerPublicKey: t.key.publicKey, pairSecret: secret });
     closers.push(() => s.close());
     return s;

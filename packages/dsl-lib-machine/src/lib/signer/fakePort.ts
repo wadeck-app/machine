@@ -107,56 +107,98 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
   };
 
   async function sign(message: Extract<PageMessage, { type: 'sign' }>): Promise<SignReply> {
-    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
-    if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
-    if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    if (!behavior.paired) {
+      return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
+    }
+    if (behavior.busy) {
+      return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
+    }
+    if (message.adminKeyId !== id) {
+      return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    }
     const prepared = await prepareSign(message, { now: Math.floor(Date.now() / 1000) });
-    if (!prepared.ok) return { ok: false, code: prepared.code, message: prepared.message };
+    if (!prepared.ok) {
+      return { ok: false, code: prepared.code, message: prepared.message };
+    }
     const p = prepared.prepared;
     // The passphrase is asked only when the key is locked (user order 2026-12-19), through the unlock window.
     if (!behavior.unlocked) {
-      if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      if (behavior.unlockWindow === 'cancel') {
+        return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      }
       behavior.unlocked = true;
     }
     shown.push(p);
-    if (behavior.popup === 'never') return new Promise<SignReply>(() => undefined);
-    if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };
+    if (behavior.popup === 'never') {
+      return new Promise<SignReply>(() => undefined);
+    }
+    if (behavior.popup === 'refuse') {
+      return { ok: false, code: 'declined', message: behavior.refuseReason };
+    }
     const signature = encodeBase64url(new Uint8Array(await crypto.subtle.sign('Ed25519', key.privateKey, p.signingInput as BufferSource)));
     return { ok: true, signed: { body: message.body, signature } };
   }
 
   /** E4: `approve-candidacy` and `distribute`, built from the same code as the real extension (prepareOperation, executeOperation), after a click in the fake popup. */
   async function operate(message: Extract<PageMessage, { type: 'approve-candidacy' | 'distribute' }>): Promise<unknown> {
-    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
-    if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
-    if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    if (!behavior.paired) {
+      return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
+    }
+    if (behavior.busy) {
+      return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
+    }
+    if (message.adminKeyId !== id) {
+      return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    }
     const prepared = await prepareOperation(message, { now: Math.floor(Date.now() / 1000), adminPublicKey: key.publicKey, adminKeyId: id });
-    if (!prepared.ok) return refusalReply(prepared);
+    if (!prepared.ok) {
+      return refusalReply(prepared);
+    }
     // The passphrase is asked only when the key is locked (user order 2026-12-19): the operations widen but ride the unlock like any signature.
     if (!behavior.unlocked) {
-      if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      if (behavior.unlockWindow === 'cancel') {
+        return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      }
       behavior.unlocked = true;
     }
     shown.push(prepared.prepared);
-    if (behavior.popup === 'never') return new Promise<unknown>(() => undefined);
-    if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };
+    if (behavior.popup === 'never') {
+      return new Promise<unknown>(() => undefined);
+    }
+    if (behavior.popup === 'refuse') {
+      return { ok: false, code: 'declined', message: behavior.refuseReason };
+    }
     return executeOperation(prepared.prepared, { privateKey: key.privateKey }, { adminPublicKey: key.publicKey, adminKeyId: id });
   }
 
   /** Protocol 2: every document of one action behind ONE click (prepareMany, executeMany: the same code as the real extension). One `shown` entry per message. */
   async function signMany(message: Extract<PageMessage, { type: 'sign-many' }>): Promise<unknown> {
-    if (!behavior.paired) return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
-    if (behavior.busy) return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
-    if (message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    if (!behavior.paired) {
+      return { ok: false, code: 'not-paired', message: 'this extension is not paired with this page: press Pair on the machine page, then confirm in the extension window' };
+    }
+    if (behavior.busy) {
+      return { ok: false, code: 'busy', message: 'the extension is showing another request: finish or close its window, then ask again' };
+    }
+    if (message.adminKeyId !== id) {
+      return { ok: false, code: 'wrong-key', message: `the extension holds key ${id}, the page asked for ${message.adminKeyId}` };
+    }
     const prepared = await prepareMany(message, { now: Math.floor(Date.now() / 1000), adminKeyId: id, adminPublicKey: key.publicKey });
-    if (!prepared.ok) return refusalReply(prepared);
+    if (!prepared.ok) {
+      return refusalReply(prepared);
+    }
     if (!behavior.unlocked) {
-      if (behavior.unlockWindow === 'cancel') return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      if (behavior.unlockWindow === 'cancel') {
+        return { ok: false, code: 'declined', message: 'the unlock window was closed: nothing was signed' };
+      }
       behavior.unlocked = true;
     }
     shown.push({ ...prepared.prepared, domain: 'sign-many', summary: { domain: 'sign-many', text: prepared.prepared.view.details.map(d => d.lines.map(l => l.text).join('\n')).join('\n') } });
-    if (behavior.popup === 'never') return new Promise<unknown>(() => undefined);
-    if (behavior.popup === 'refuse') return { ok: false, code: 'declined', message: behavior.refuseReason };
+    if (behavior.popup === 'never') {
+      return new Promise<unknown>(() => undefined);
+    }
+    if (behavior.popup === 'refuse') {
+      return { ok: false, code: 'declined', message: behavior.refuseReason };
+    }
     return executeMany(prepared.prepared, { privateKey: key.privateKey }, { adminPublicKey: key.publicKey, adminKeyId: id });
   }
 
@@ -165,18 +207,26 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     const r = raw as { type?: unknown; domain?: unknown; items?: unknown };
     if (r.type === 'sign' && typeof r.domain === 'string') {
       const unknown = unknownDomain(r.domain, 'domain');
-      if (unknown !== null) return unknown;
+      if (unknown !== null) {
+        return unknown;
+      }
     }
     if (r.type === 'sign-many' && Array.isArray(r.items)) {
       for (const [i, item] of (r.items as Array<{ kind?: unknown; domain?: unknown }>).entries()) {
         const unknown = item.kind === 'sign' && typeof item.domain === 'string' ? unknownDomain(item.domain, `items[${i}].domain`) : null;
-        if (unknown !== null) return unknown;
+        if (unknown !== null) {
+          return unknown;
+        }
       }
     }
     const parsed = parsePageMessage(raw);
-    if (!parsed.ok) return refusalReply(parsed);
+    if (!parsed.ok) {
+      return refusalReply(parsed);
+    }
     const message = parsed.message;
-    if (!behavior.originAllowed) return { ok: false, code: 'origin-not-allowed', message: 'this origin is not in the extension list of allowed pages' };
+    if (!behavior.originAllowed) {
+      return { ok: false, code: 'origin-not-allowed', message: 'this origin is not in the extension list of allowed pages' };
+    }
     switch (message.type) {
       case 'status':
         return { ...status(), v: behavior.protocolVersion };
@@ -199,10 +249,16 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
           } catch {
             return { ok: false, code: 'bad-key-file', message: 'the key file the page sent is not an encrypted admin key file (not JSON text)' };
           }
-          if (inside !== message.adminPublicKey || message.adminKeyId !== id) return { ok: false, code: 'key-file-mismatch', message: 'the key file the page sent is for another admin key than the one the page proposes: nothing was paired' };
+          if (inside !== message.adminPublicKey || message.adminKeyId !== id) {
+            return { ok: false, code: 'key-file-mismatch', message: 'the key file the page sent is for another admin key than the one the page proposes: nothing was paired' };
+          }
         }
-        if (behavior.paired && message.adminKeyId !== id) return { ok: false, code: 'wrong-key', message: `this extension is already paired with another admin key (${id}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key` };
-        if (behavior.pairWindow === 'cancel') return { ok: false, code: 'declined', message: 'the pairing window was closed or refused' };
+        if (behavior.paired && message.adminKeyId !== id) {
+          return { ok: false, code: 'wrong-key', message: `this extension is already paired with another admin key (${id}) than the one the page proposes (${message.adminKeyId}): the signer serves one admin key` };
+        }
+        if (behavior.pairWindow === 'cancel') {
+          return { ok: false, code: 'declined', message: 'the pairing window was closed or refused' };
+        }
         behavior.paired = true;
         return { v: SIGNER_PROTOCOL_VERSION, ok: true };
       default:
@@ -219,7 +275,9 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     shown,
     send(message: PageMessage, sendOptions: SendOptions = {}): Promise<unknown> {
       received.push(message);
-      if (!behavior.installed) return Promise.reject(new PortError('no-extension', 'fake: not installed'));
+      if (!behavior.installed) {
+        return Promise.reject(new PortError('no-extension', 'fake: not installed'));
+      }
       return withTimeout(answer(message), sendOptions.timeoutMs);
     },
     detect: () => detectVia(port),

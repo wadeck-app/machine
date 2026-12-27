@@ -59,7 +59,9 @@ describe('readStoreLine: which layout is in force and is it healthy', () => {
     mirror(2, 2, 1);
     const line = readStoreLine(ctx);
     expect(line).toMatchObject({ kind: 'store', gen: 1, floor: 2 });
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.store.base?.body.version).toBe(2);
     expect(line.store.ops.map((o) => o.body.id)).toEqual([op.body.id]);
     expect(line.warnings).toEqual([]);
@@ -78,7 +80,9 @@ describe('readStoreLine: which layout is in force and is it healthy', () => {
     mirror(2, 2, 2);
     const line = readStoreLine(ctx);
     expect(line).toMatchObject({ kind: 'refused', code: 'store-damaged' });
-    if (line.kind !== 'refused') throw new Error('not refused');
+    if (line.kind !== 'refused') {
+      throw new Error('not refused');
+    }
     expect(line.message).toContain(path(generationName(2)));
     expect(line.message).toMatch(/reset/);
     expect(line.damaged?.fileDigest).toMatch(/^[0-9a-f]{64}$/);
@@ -138,7 +142,9 @@ describe('readStoreLine: which layout is in force and is it healthy', () => {
     put('policy.json', fx.policy(4, [entry('b')]));
     mirror(3, 3, 1);
     const line = readStoreLine(ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.store.base?.body.version).toBe(4);
     expect(line.store.version).toBe(4);
     expect(line.legacy.reconcile).toBe(true);
@@ -150,7 +156,9 @@ describe('readStoreLine: which layout is in force and is it healthy', () => {
     put('policy.json', fx.policy(3, [entry('other')]));
     mirror(3, 3, 1);
     const line = readStoreLine(ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.store.base?.body.defaults).toEqual([entry('a')]);
     expect(line.warnings.join(' ')).toMatch(/policy\.json/);
     expect(line.legacy.reconcile).toBe(true);
@@ -163,7 +171,9 @@ describe('readStoreLine: which layout is in force and is it healthy', () => {
     put('policy.json', p);
     mirror(3, 3, 1);
     const line = readStoreLine(ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.warnings).toEqual([]);
     expect(line.legacy.reconcile).toBe(true);
   });
@@ -253,7 +263,9 @@ describe('admitOpToStore: the first admitted op enters store mode', () => {
     expect(() => admitOpToStore(ctx, op)).toThrow(/simulated crash/);
     expect(fs.exists(path('policy.json'))).toBe(true);
     const line = readStoreLine(ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.warnings).toEqual([]);
     expect(reconcileStore(ctx)).toMatchObject({ committed: false, removed: [path('policy.json')] });
     expect(fs.exists(path('policy.json'))).toBe(false);
@@ -273,7 +285,9 @@ describe('reconcileStore: an old build installed a whole policy under the old na
     expect(r).toMatchObject({ committed: true, removed: [path('policy.json')] });
     expect(gens()).toEqual([generationName(1), generationName(2)]);
     const line = readStoreLine(ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.store.base?.body.version).toBe(3);
     expect(line.store.ops.map((o) => o.body.id)).toEqual([op.body.id]);
     expect(fs.exists(path('policy.json'))).toBe(false);
@@ -321,7 +335,9 @@ describe('installPolicyInStore: whole policies on a target in store mode', () =>
     expect(r.body.version).toBe(3);
     expect(s.mirrorValue()).toMatchObject({ version: 3, highestSeen: 3, gen: 2 });
     const line = readStoreLine(s.ctx);
-    if (line.kind !== 'store') throw new Error('not a store');
+    if (line.kind !== 'store') {
+      throw new Error('not a store');
+    }
     expect(line.store.ops).toHaveLength(1);
     const link = s.fs.calls.indexOf(`link ${s.path(generationName(2))}`);
     const mirrorWrite = s.fs.calls.lastIndexOf(`writeFileAtomic ${s.path('policy-state.json')}`);
@@ -389,7 +405,9 @@ describe('the signed reset of a damaged store', () => {
   it('issues a token bound to the digest of the damaged file and to the floor, in policy-store.reset.json', () => {
     const s = damaged();
     const r = issueResetToken(s.ctx);
-    if (r.state !== 'issued') throw new Error(`not issued: ${r.state}`);
+    if (r.state !== 'issued') {
+      throw new Error(`not issued: ${r.state}`);
+    }
     expect(r.resetBase).toBe(7);
     expect(r.token).toMatch(/^[A-Za-z0-9_-]{22}$/);
     expect(JSON.parse(s.fs.read(s.path(RESET_FILE_NAME)))).toMatchObject({ token: r.token, fileDigest: r.fileDigest, resetBase: 7 });
@@ -406,7 +424,9 @@ describe('the signed reset of a damaged store', () => {
   it('a reset policy: COPIES the damaged file, publishes ONE generation above every name, consumes the token, drops the ops', () => {
     const s = damaged();
     const issued = issueResetToken(s.ctx);
-    if (issued.state !== 'issued') throw new Error('not issued');
+    if (issued.state !== 'issued') {
+      throw new Error('not issued');
+    }
     const damagedBytes = s.fs.read(s.path(generationName(1)));
     const p = s.fx.policy(8, [entry('c')], { baseVersion: 7, resets: issued.token });
     const r = installPolicyInStore(s.ctx, p);
@@ -425,7 +445,9 @@ describe('the signed reset of a damaged store', () => {
     const s = damaged();
     s.mirror(2, 7, 4);
     const issued = issueResetToken(s.ctx);
-    if (issued.state !== 'issued') throw new Error('not issued');
+    if (issued.state !== 'issued') {
+      throw new Error('not issued');
+    }
     const r = installPolicyInStore(s.ctx, s.fx.policy(8, [entry('c')], { baseVersion: 7, resets: issued.token }));
     expect(r.gen).toBe(5);
   });
@@ -433,7 +455,9 @@ describe('the signed reset of a damaged store', () => {
   it('a crash before the link leaves the damaged file and the valid token: the re-sent policy applies', () => {
     const s = damaged();
     const issued = issueResetToken(s.ctx);
-    if (issued.state !== 'issued') throw new Error('not issued');
+    if (issued.state !== 'issued') {
+      throw new Error('not issued');
+    }
     const p = s.fx.policy(8, [entry('c')], { baseVersion: 7, resets: issued.token });
     s.fs.before('link', () => {
       throw new SimulatedCrash('link');
@@ -446,7 +470,9 @@ describe('the signed reset of a damaged store', () => {
   it('a token for a file that changed since is reset-stale, nothing is written', () => {
     const s = damaged();
     const issued = issueResetToken(s.ctx);
-    if (issued.state !== 'issued') throw new Error('not issued');
+    if (issued.state !== 'issued') {
+      throw new Error('not issued');
+    }
     s.fs.remove(s.path(generationName(1)));
     s.put(generationName(1), '{ torn differently');
     expect(() => installPolicyInStore(s.ctx, s.fx.policy(8, [entry('c')], { baseVersion: 7, resets: issued.token }))).toThrow(/policy refused \(reset-stale\)/);

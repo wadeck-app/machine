@@ -340,7 +340,9 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
   if (whyValue !== undefined) {
     const r = parseCallerAsk({ why: whyValue });
     if (r.ok) {
-      if (entry !== undefined) entry.why = r.ask.why as string;
+      if (entry !== undefined) {
+        entry.why = r.ask.why as string;
+      }
     } else {
       problems.push(error('why', r.message, 'write 1 to 200 printable ASCII characters (no accent, tab or line break), or leave why out', at));
     }
@@ -353,7 +355,9 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
     if (timesValue !== undefined) {
       const r = parseCallerAsk({ times: timesValue });
       if (r.ok) {
-        if (entry !== undefined) entry.times = r.ask.times as number;
+        if (entry !== undefined) {
+          entry.times = r.ask.times as number;
+        }
       } else {
         problems.push(error('times', r.message, `write a whole number from 1 to ${MAX_TIMES} (no sign, no decimal), or leave times out`, at));
       }
@@ -361,7 +365,9 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
     if (forValue !== undefined) {
       const r = parseCallerAsk({ for: forValue });
       if (r.ok) {
-        if (entry !== undefined) entry.for = r.ask.for as string;
+        if (entry !== undefined) {
+          entry.for = r.ask.for as string;
+        }
       } else {
         problems.push(error('for', r.message, 'write "permanent" or a duration like "30m", "2h", "7d" (at most 365d), or leave for out', at));
       }
@@ -370,7 +376,9 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
   const stdinValue = own(raw, 'stdin');
   if (stdinValue !== undefined) {
     const declaration = checkStdin(stdinValue, problems, at);
-    if (declaration !== undefined && entry !== undefined) entry.stdin = declaration;
+    if (declaration !== undefined && entry !== undefined) {
+      entry.stdin = declaration;
+    }
   }
   out.push(...problems);
   return problems.length === 0 && entry !== undefined && checked !== undefined ? { entry, identity: checked.identity } : {};
@@ -410,7 +418,9 @@ function checkAliasDefinitions(value: unknown, table: readonly CommandAlias[] | 
     unknownKeys(raw, ALIAS_KEYS, `aliases[${i + 1}].`, out);
     items.push({ name: own(raw, 'name') as string, text: own(raw, 'text') as string });
   });
-  if (out.length > before) return undefined;
+  if (out.length > before) {
+    return undefined;
+  }
   // Sorted for the reader of the policy (a table is sorted by name); a name that is not a string is refused by the same function below.
   const sorted = [...items].sort((a, b) => (String(a.name) < String(b.name) ? -1 : String(a.name) > String(b.name) ? 1 : 0));
   const problem = aliasTableProblem(sorted);

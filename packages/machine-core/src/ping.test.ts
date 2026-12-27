@@ -33,6 +33,8 @@ describe('parsePingCount', () => {
   it.each(['0', '11', '-1', '2.5', 'abc', '', '1e1'])('refuses %j and says the allowed range', (text) => {
     const r = parsePingCount(text);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/--count must be a whole number from 1 to 10/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/--count must be a whole number from 1 to 10/);
+    }
   });
 });

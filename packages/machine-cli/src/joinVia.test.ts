@@ -32,7 +32,9 @@ beforeEach(async () => {
   await provision(root, a, b, []);
   const { cliRaw } = await import('./testing.js');
   const init = await cliRaw(c, ['init', '--name', 'newbox']);
-  if (init.code !== 0) throw new Error(init.err);
+  if (init.code !== 0) {
+    throw new Error(init.err);
+  }
   host = generateSigningKeyPair();
   events = [];
   hostGuests = [];

@@ -14,7 +14,9 @@ export class MemoryVoterStore implements VoterStore {
     return s === undefined ? undefined : copy(s);
   }
   async save(slot: number, state: SlotVoterState): Promise<void> {
-    if (this.failSave) throw new Error('disk write refused (simulated)');
+    if (this.failSave) {
+      throw new Error('disk write refused (simulated)');
+    }
     this.slots.set(slot, copy(state));
     this.afterSave?.();
   }
@@ -27,7 +29,9 @@ export class MemoryCounterStore implements CounterStore {
     return this.value;
   }
   async save(counter: number): Promise<void> {
-    if (this.failSave) throw new Error('disk write refused (simulated)');
+    if (this.failSave) {
+      throw new Error('disk write refused (simulated)');
+    }
     this.value = counter;
   }
 }
@@ -45,7 +49,9 @@ export class MemoryDecidedStore implements DecidedStore {
     return this.entries.size === 0 ? 0 : Math.max(...this.entries.keys());
   }
   async findProposal(proposalId: string): Promise<number | undefined> {
-    for (const [i, e] of this.entries) if (e.value.command.proposalId === proposalId) return i;
+    for (const [i, e] of this.entries) if (e.value.command.proposalId === proposalId) {
+      return i;
+    }
     return undefined;
   }
 }
@@ -68,7 +74,9 @@ export class MemoryApplyStore implements ApplyStore {
   }
   async setRecord(proposalId: string, record: ApplyRecord): Promise<void> {
     const crash = this.crashOnSet?.(record);
-    if (crash !== undefined) throw crash;
+    if (crash !== undefined) {
+      throw crash;
+    }
     this.records.set(proposalId, copy(record));
   }
   async setIndexOutcome(index: number, record: ApplyRecord): Promise<void> {

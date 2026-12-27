@@ -44,7 +44,9 @@ export async function refreshPolicyOf(configDir: string, i: RefreshInput): Promi
   }
   const pin = readAdminPin(configDir);
   const probe = await i.withSession(async () => undefined);
-  if (!probe.ok) return { kind: 'failed', reason: 'unreachable', cause: `${i.target.name} cannot be reached (${probe.error}): its policy is read from it before any change`, fix: unreachableFix(i.target.name) };
+  if (!probe.ok) {
+    return { kind: 'failed', reason: 'unreachable', cause: `${i.target.name} cannot be reached (${probe.error}): its policy is read from it before any change`, fix: unreachableFix(i.target.name) };
+  }
 
   const pair = await unlockAdminKeyRetry(configDir, i.prompt, asLines(i.say));
   const extra: string[] = [];
@@ -57,14 +59,18 @@ export async function refreshPolicyOf(configDir: string, i: RefreshInput): Promi
       const input = { adminPrivateKeyPkcs8: pair.privateKeyPkcs8, source: i.selfUuid, target: i.target.uuid, now: i.now() };
       // The extended read (request v 2) tells what the machine holds beyond its policy and which op level it admits. An older build refuses it: said, then the plain read.
       const extended = await i.withSession((session) => readPolicyWithOps(session, input));
-      if (!extended.ok) return { ok: false, reason: 'unreachable', message: `${extended.error}. ${unreachableFix(i.target.name)}` };
+      if (!extended.ok) {
+        return { ok: false, reason: 'unreachable', message: `${extended.error}. ${unreachableFix(i.target.name)}` };
+      }
       if (extended.value.ok) {
         const pages: PolicyReadAnswer[] = extended.value.pages;
         const first = pages[0] as PolicyReadAnswer;
         if (first.ops !== undefined) {
           if (first.ops.state === 'ok' || first.ops.state === 'old-layout') {
             const fetched = verifyFetchedOps(pages, { adminPublicKey: pin.adminPublicKey, targetUuid: i.target.uuid, targetName: i.target.name });
-            if (!fetched.ok) return { ok: false, reason: fetched.reason, message: fetched.message };
+            if (!fetched.ok) {
+              return { ok: false, reason: fetched.reason, message: fetched.message };
+            }
             ops = { retained: fetched.retained, opsLevel: fetched.opsLevel };
           }
           // What the machine ANSWERED is the knowledge (decision 49); a record that cannot be written is a warning, the read stands.
@@ -76,18 +82,24 @@ export async function refreshPolicyOf(configDir: string, i: RefreshInput): Promi
         }
         return { ok: true, answer: first };
       }
-      if (extended.value.reason !== 'peer-ops-unsupported') return extended.value;
+      if (extended.value.reason !== 'peer-ops-unsupported') {
+        return extended.value;
+      }
       extra.push(`[warn] ${extended.value.message.split('. Nothing was signed')[0]}: its policy was read without its restrictions`);
       const plain = await i.withSession((session) => readPolicyOnPeer(session, input));
       return plain.ok ? plain.value : { ok: false, reason: 'unreachable', message: `${plain.error}. ${unreachableFix(i.target.name)}` };
     },
   });
-  if (!outcome.ok) return { kind: 'failed', reason: outcome.reason, cause: outcome.cause, fix: outcome.fix };
+  if (!outcome.ok) {
+    return { kind: 'failed', reason: outcome.reason, cause: outcome.cause, fix: outcome.fix };
+  }
   return { kind: 'refreshed', outcome: { ...outcome, warnings: [...outcome.warnings, ...extra] }, ops };
 }
 
 const entriesOf = (doc: SignedPolicy | undefined): string => {
-  if (doc === undefined) return 'nothing allowed';
+  if (doc === undefined) {
+    return 'nothing allowed';
+  }
   const own = Object.keys(doc.body.peers).length;
   return `${doc.body.defaults.length} default entr${doc.body.defaults.length === 1 ? 'y' : 'ies'}${own > 0 ? `, ${own} peer list${own === 1 ? '' : 's'}` : ''}`;
 };
@@ -96,8 +108,11 @@ const entriesOf = (doc: SignedPolicy | undefined): string => {
 export function refreshLines(name: string, o: Extract<FetchedBaseOutcome, { ok: true }>, now: number, ops?: { retained: SignedPolicyOp[] }): string[] {
   const lines: string[] = [];
   const { cache } = o;
-  if (o.version === 0) lines.push(`${name} has no policy yet (version 0): the next change is built from nothing`);
-  else lines.push(`${name} enforces policy version ${o.version} (${entriesOf(o.base)}), read from it at ${clockText(now, now)}`);
+  if (o.version === 0) {
+    lines.push(`${name} has no policy yet (version 0): the next change is built from nothing`);
+  } else {
+    lines.push(`${name} enforces policy version ${o.version} (${entriesOf(o.base)}), read from it at ${clockText(now, now)}`);
+  }
   switch (cache.change) {
     case 'created':
       lines.push(`the copy held here: none before, now version ${o.version}`);
@@ -115,7 +130,9 @@ export function refreshLines(name: string, o: Extract<FetchedBaseOutcome, { ok: 
   if (o.pending !== undefined) {
     lines.push(o.pending.outcome === 'installed' ? `the policy version ${o.pending.version} signed here is installed on ${name}` : `the policy version ${o.pending.version} signed here is not the one ${name} holds: it is obsolete (it would be refused as stale-base)`);
   }
-  if (ops !== undefined && ops.retained.length > 0) lines.push(`${name} holds ${ops.retained.length} restriction${ops.retained.length === 1 ? '' : 's'} on top of that policy (no whole policy has read them yet): they stay in force; \`machine admin policy ops ${name}\` shows the ones signed here`);
+  if (ops !== undefined && ops.retained.length > 0) {
+    lines.push(`${name} holds ${ops.retained.length} restriction${ops.retained.length === 1 ? '' : 's'} on top of that policy (no whole policy has read them yet): they stay in force; \`machine admin policy ops ${name}\` shows the ones signed here`);
+  }
   for (const file of cache.archived) lines.push(`moved aside, not deleted: ${file}`);
   return lines;
 }
@@ -126,11 +143,19 @@ export async function runPolicyRefresh(ctx: CommandContext, prompt: Prompt): Pro
   const epochSeconds = (): number => Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
   const usage = 'usage: machine admin policy refresh <machine> (reads the current policy of that machine, asks the admin passphrase once, changes nothing on the machine)';
   // rest = ['policy', 'refresh', <machine>]
-  if (rest[1] !== 'refresh') return usageFail(ctx, problem(`unknown policy subcommand ${JSON.stringify(rest[1] ?? '')}: the subcommands are refresh, ops and reset.`, 'machine admin policy refresh <machine>', usage));
-  if (rest[2] === undefined) return usageFail(ctx, problem('`machine admin policy refresh` needs a machine.', 'machine admin policy refresh <machine>', usage));
-  if (rest.length > 3) return usageFail(ctx, arityProblem('admin policy refresh', rest[2], undefined, rest[3], usage));
+  if (rest[1] !== 'refresh') {
+    return usageFail(ctx, problem(`unknown policy subcommand ${JSON.stringify(rest[1] ?? '')}: the subcommands are refresh, ops and reset.`, 'machine admin policy refresh <machine>', usage));
+  }
+  if (rest[2] === undefined) {
+    return usageFail(ctx, problem('`machine admin policy refresh` needs a machine.', 'machine admin policy refresh <machine>', usage));
+  }
+  if (rest.length > 3) {
+    return usageFail(ctx, arityProblem('admin policy refresh', rest[2], undefined, rest[3], usage));
+  }
   const trusted = resolveTrustedPeer(ctx, rest[2], { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.refresh);
-  if ('exit' in trusted) return trusted.exit;
+  if ('exit' in trusted) {
+    return trusted.exit;
+  }
   const { peer, self } = trusted;
   const target = { uuid: peer.peerId, name: peer.name };
   out.progress(`Asking ${peer.name}...`);
@@ -142,7 +167,9 @@ export async function runPolicyRefresh(ctx: CommandContext, prompt: Prompt): Pro
     now: epochSeconds,
     withSession: (use) => withPeerSession(ctx, trusted, use),
   });
-  if (result.kind === 'failed') return out.fail(result.cause, result.fix, EXIT.failure);
+  if (result.kind === 'failed') {
+    return out.fail(result.cause, result.fix, EXIT.failure);
+  }
   const { outcome } = result;
   for (const warning of outcome.warnings) io.stderr(`${warning}\n`);
   emit({ machine: peer.name, uuid: target.uuid, version: outcome.version, highestSeen: outcome.highestSeen, cache: outcome.cache, ...(outcome.pending === undefined ? {} : { pending: outcome.pending }) }, `${refreshLines(peer.name, outcome, epochSeconds(), result.ops).join('\n')}\n`);

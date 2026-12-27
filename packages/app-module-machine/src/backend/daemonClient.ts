@@ -92,7 +92,9 @@ function post(port: number, command: string, token: string, timeoutMs: number, p
 }
 
 export async function callDaemon(configDir: string, command: string, timeoutMs: number = TIMEOUT_MS, payload?: unknown): Promise<unknown> {
-  if (!COMMAND.test(command)) throw new Error(`invalid daemon command "${command}": expected a word starting with a lower-case letter (letters, digits, hyphens)`);
+  if (!COMMAND.test(command)) {
+    throw new Error(`invalid daemon command "${command}": expected a word starting with a lower-case letter (letters, digits, hyphens)`);
+  }
   const port = readPort(configDir);
   const token = readToken(configDir);
   let answer: { status: number; text: string };
@@ -114,6 +116,8 @@ export async function callDaemon(configDir: string, command: string, timeoutMs: 
     const why = typeof body.error === 'string' ? body.error : `status ${answer.status}`;
     throw new DaemonCommandError(`the daemon failed the command "${command}": ${why}`);
   }
-  if (!('result' in body)) throw new DaemonCommandError(`the daemon answered "${command}" without a result: it may be an incompatible version`);
+  if (!('result' in body)) {
+    throw new DaemonCommandError(`the daemon answered "${command}" without a result: it may be an incompatible version`);
+  }
   return body.result;
 }

@@ -10,8 +10,11 @@ const saved = { force: process.env.UPDATER_FORCE, dir: process.env.MACHINE_CONFI
 
 afterEach(() => {
   for (const [name, value] of [['UPDATER_FORCE', saved.force], ['MACHINE_CONFIG_DIR', saved.dir], ['MACHINE_UPDATER_FROM_DAEMON', saved.fromDaemon]] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
 });
 

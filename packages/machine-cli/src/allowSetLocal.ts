@@ -28,23 +28,32 @@ export function allowSetLocalCommand(configDir: string, payload: unknown, now: n
       return fail('unavailable', (e as Error).message);
     }
   }
-  if (p.op !== 'resolve') return fail('bad-payload', 'expected {"op": "open"} or {"op": "resolve", "id": "<set id>", "declined": [..], "deny": true, "reason": ".."}');
+  if (p.op !== 'resolve') {
+    return fail('bad-payload', 'expected {"op": "open"} or {"op": "resolve", "id": "<set id>", "declined": [..], "deny": true, "reason": ".."}');
+  }
   const frame = buildAllowSetResolve({ id: String(p.id), ...(Array.isArray(p.declined) ? { declined: p.declined as number[] } : {}), deny: p.deny === true, ...(typeof p.reason === 'string' ? { reason: p.reason } : {}) });
   const parsed = parseAllowSetResolve(frame);
-  if (!parsed.ok) return fail('bad-resolve', parsed.message);
+  if (!parsed.ok) {
+    return fail('bad-resolve', parsed.message);
+  }
   const { resolve } = parsed;
   const self = readMachine(configDir);
   const file = join(configDir, 'audit.log');
   const record = (entry: Record<string, Json>): void => {
     const line = { ts: new Date(now * 1000).toISOString(), ...entry };
-    if (write !== undefined) write(line);
-    else withFileLock(file, () => new FileAuditLog(file).write(line));
+    if (write !== undefined) {
+      write(line);
+    } else {
+      withFileLock(file, () => new FileAuditLog(file).write(line));
+    }
   };
   let auditError: Error | undefined;
   try {
     const answer = transactAllowSets(configDir, (data): { data: typeof data; changed: boolean; result: LocalSetsAnswer } => {
       const d = decideAllowSetResolve({ data, setId: resolve.id, declined: resolve.declined, deny: resolve.deny, ...(resolve.reason !== undefined ? { reason: resolve.reason } : {}), ctx });
-      if (d.kind === 'refused') return { data: d.data, changed: d.changed, result: fail(d.reason, d.message) };
+      if (d.kind === 'refused') {
+        return { data: d.data, changed: d.changed, result: fail(d.reason, d.message) };
+      }
       if (d.changed) {
         try {
           // Audited first: a resolve nobody can trace is not applied. Ids, names and counts only: never the text of an entry.
@@ -65,7 +74,9 @@ export function allowSetLocalCommand(configDir: string, payload: unknown, now: n
     }
     return answer;
   } catch (e) {
-    if (auditError !== undefined) return fail('audit-unavailable', `this machine cannot write its audit log (${auditError.message}), so it does not record who resolves: nothing was changed. Fix the disk or permissions of its audit log`);
+    if (auditError !== undefined) {
+      return fail('audit-unavailable', `this machine cannot write its audit log (${auditError.message}), so it does not record who resolves: nothing was changed. Fix the disk or permissions of its audit log`);
+    }
     return fail('unavailable', (e as Error).message);
   }
 }

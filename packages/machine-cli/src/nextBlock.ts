@@ -7,7 +7,9 @@ const GAP = 3;
 
 /** The lines of the block (no surrounding line break): for callers that build an array of lines. */
 export function nextLines(steps: readonly NextStep[], title = 'Next:'): string[] {
-  if (steps.length === 0) throw new Error('internal: a Next block needs at least one step');
+  if (steps.length === 0) {
+    throw new Error('internal: a Next block needs at least one step');
+  }
   const width = Math.max(0, ...steps.map((s) => (typeof s === 'string' ? 0 : s[0].length)));
   return [`  ${title}`, ...steps.map((s) => (typeof s === 'string' ? `    ${s}` : `    ${s[0].padEnd(width + GAP)}${s[1]}`))];
 }

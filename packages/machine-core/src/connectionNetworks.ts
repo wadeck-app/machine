@@ -15,13 +15,17 @@ export function networkNameProblem(name: string): string | undefined {
 /** The file of a network: `connections.json` for the default one (files written before networks existed), else `connections-<name>.json`. */
 export function connectionsFileName(network: string): string {
   const problem = networkNameProblem(network);
-  if (problem !== undefined) throw new Error(problem);
+  if (problem !== undefined) {
+    throw new Error(problem);
+  }
   return network === DEFAULT_NETWORK ? 'connections.json' : `connections-${network}.json`;
 }
 
 /** The network a file name stands for, or undefined when it is not a connections file (`connections-default.json` is not one: the default is `connections.json`). */
 export function networkOfFileName(file: string): string | undefined {
-  if (file === 'connections.json') return DEFAULT_NETWORK;
+  if (file === 'connections.json') {
+    return DEFAULT_NETWORK;
+  }
   const match = /^connections-(.+)\.json$/.exec(file);
   const name = match?.[1];
   return name !== undefined && name !== DEFAULT_NETWORK && networkNameProblem(name) === undefined ? name : undefined;
@@ -32,7 +36,9 @@ export function knownNetworks(fileNames: string[]): string[] {
   const names = new Set<string>([DEFAULT_NETWORK]);
   for (const file of fileNames) {
     const name = networkOfFileName(file);
-    if (name !== undefined) names.add(name);
+    if (name !== undefined) {
+      names.add(name);
+    }
   }
   return [...names].sort((a, b) => (a === DEFAULT_NETWORK ? -1 : b === DEFAULT_NETWORK ? 1 : a.localeCompare(b)));
 }

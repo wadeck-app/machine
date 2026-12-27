@@ -11,12 +11,16 @@ const table: CommandAlias[] = [
 
 const ok = (text: string, t: readonly CommandAlias[] = table) => {
   const r = expandAliases(text, t);
-  if (!r.ok) throw new Error(`expected ok, got ${r.rule}`);
+  if (!r.ok) {
+    throw new Error(`expected ok, got ${r.rule}`);
+  }
   return r;
 };
 const refused = (text: string, t: readonly CommandAlias[] = table) => {
   const r = expandAliases(text, t);
-  if (r.ok) throw new Error(`expected a refusal, got ${r.text}`);
+  if (r.ok) {
+    throw new Error(`expected a refusal, got ${r.text}`);
+  }
   return r;
 };
 

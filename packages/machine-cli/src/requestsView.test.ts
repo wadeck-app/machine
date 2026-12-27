@@ -27,7 +27,9 @@ const refusal = (offset: number, command: string) => ({ ts: iso(offset), event: 
 
 function view(query = {}): RequestsView {
   const answer = requestsAnswer(dir, query, NOW);
-  if (!answer.initialized || !answer.ok) throw new Error(`unexpected answer: ${JSON.stringify(answer)}`);
+  if (!answer.initialized || !answer.ok) {
+    throw new Error(`unexpected answer: ${JSON.stringify(answer)}`);
+  }
   return answer;
 }
 
@@ -75,7 +77,9 @@ describe('requestsAnswer', () => {
     writeLog([refusal(-300, 'ls')]);
     const answer = requestsAnswer(dir, { peer: 'nobody' }, NOW);
     expect(answer).toMatchObject({ initialized: true, ok: false });
-    if (answer.initialized && !answer.ok) expect(answer.message).toMatch(/nobody.*machine list/s);
+    if (answer.initialized && !answer.ok) {
+      expect(answer.message).toMatch(/nobody.*machine list/s);
+    }
   });
 
   it('marks this machine as holding an admin key only when its key file exists', () => {

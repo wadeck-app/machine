@@ -179,7 +179,9 @@ describe('the seeded notice lists', () => {
 
   it('machines-notices.json is what the builder signs (rewrite it with WRITE_SEEDS=1 npm test --workspace=packages/app-module-machine -- noticeRecipientsMock)', () => {
     const built = `${JSON.stringify(buildMachinesNotices(), null, 2)}\n`;
-    if (process.env['WRITE_SEEDS'] === '1') writeFileSync(path, built);
+    if (process.env['WRITE_SEEDS'] === '1') {
+      writeFileSync(path, built);
+    }
     expect(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')).toBe(built);
   });
 });

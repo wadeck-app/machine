@@ -53,7 +53,9 @@ describe('opening: first run, rebuild, catch-up', () => {
     expect(warnings[0]).toContain(file);
     expect(warnings[0]).toMatch(/built from 5 audit entries/);
     expect(existsSync(file)).toBe(true);
-    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    }
     expect(readLastUse(file)).toMatchObject({ ok: true, data: { v: 1, throughSeq: 4, incompleteBefore: null } });
   });
 
@@ -235,10 +237,14 @@ describe('readLastUse (the reader of the Allowed page)', () => {
     writeFileSync(file, '{ nope');
     const corrupt = readLastUse(file);
     expect(corrupt.ok).toBe(false);
-    if (!corrupt.ok) expect(corrupt.kind).toBe('corrupt');
+    if (!corrupt.ok) {
+      expect(corrupt.kind).toBe('corrupt');
+    }
     writeFileSync(file, JSON.stringify({ v: 9, throughSeq: 0, incompleteBefore: null, uses: {} }));
     const version = readLastUse(file);
     expect(version.ok).toBe(false);
-    if (!version.ok) expect(version.message).toMatch(/version 9/);
+    if (!version.ok) {
+      expect(version.message).toMatch(/version 9/);
+    }
   });
 });

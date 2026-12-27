@@ -34,7 +34,9 @@ export function resolveMachineRef(reference: string, machines: readonly MachineE
 
   if (FULL_UUID.test(ref)) {
     const m = find(ref);
-    if (m) return { ok: true, uuid: m.uuid, via: 'uuid' };
+    if (m) {
+      return { ok: true, uuid: m.uuid, via: 'uuid' };
+    }
     return fail('unknown', `no registered machine has the UUID ${ref}: ${knownList(machines)}`, [...machines]);
   }
 
@@ -55,17 +57,23 @@ export function resolveMachineRef(reference: string, machines: readonly MachineE
         [target, ...others],
       );
     }
-    if (byName.length === 0) return { ok: true, uuid: target.uuid, via: 'network-alias' };
+    if (byName.length === 0) {
+      return { ok: true, uuid: target.uuid, via: 'network-alias' };
+    }
   }
 
-  if (byName.length === 1) return { ok: true, uuid: (byName[0] as MachineEntry).uuid, via: 'name' };
+  if (byName.length === 1) {
+    return { ok: true, uuid: (byName[0] as MachineEntry).uuid, via: 'name' };
+  }
   if (byName.length > 1) {
     return fail('ambiguous', `several machines are named "${ref}": ${byName.map(describe).join(', ')}; use a UUID prefix`, byName);
   }
 
   if (HEX_PREFIX.test(ref)) {
     const byPrefix = machines.filter((m) => m.uuid.toLowerCase().startsWith(ref));
-    if (byPrefix.length === 1) return { ok: true, uuid: (byPrefix[0] as MachineEntry).uuid, via: 'prefix' };
+    if (byPrefix.length === 1) {
+      return { ok: true, uuid: (byPrefix[0] as MachineEntry).uuid, via: 'prefix' };
+    }
     if (byPrefix.length > 1) {
       return fail('ambiguous', `"${ref}" matches several machines: ${byPrefix.map(describe).join(', ')}; use a longer prefix, a name or an alias`, byPrefix);
     }
@@ -80,12 +88,22 @@ function knownList(machines: readonly MachineEntry[]): string {
 
 /** Why a machine name or alias is not acceptable, or undefined. Lowercase only, so that references stay case-insensitive. */
 export function machineNameProblem(name: string): string | undefined {
-  if (name.length < 1 || name.length > 32) return 'a name is 1 to 32 characters';
+  if (name.length < 1 || name.length > 32) {
+    return 'a name is 1 to 32 characters';
+  }
   const lower = name.toLowerCase();
-  if (!/^[a-z0-9-]+$/.test(lower)) return 'a name uses letters, digits and hyphens only';
-  if (name !== lower) return 'a name is lowercase (references are case-insensitive)';
-  if (name.startsWith('-')) return 'a name must start with a letter or a digit';
-  if (HEX_PREFIX.test(name)) return 'a name must not be only hexadecimal digits and hyphens: it would look like a UUID prefix';
+  if (!/^[a-z0-9-]+$/.test(lower)) {
+    return 'a name uses letters, digits and hyphens only';
+  }
+  if (name !== lower) {
+    return 'a name is lowercase (references are case-insensitive)';
+  }
+  if (name.startsWith('-')) {
+    return 'a name must start with a letter or a digit';
+  }
+  if (HEX_PREFIX.test(name)) {
+    return 'a name must not be only hexadecimal digits and hyphens: it would look like a UUID prefix';
+  }
   return undefined;
 }
 
@@ -110,7 +128,9 @@ export function normalizeMachineName(input: string): NormalizedName {
     return { ok: false, message: `${JSON.stringify(input)} has no letters or digits to build a machine name from: pass one with --name <name> (letters, digits and hyphens, for example --name desktop)` };
   }
   name = trim(name.slice(0, 32));
-  if (HEX_PREFIX.test(name)) name = trim(`host-${name}`.slice(0, 32));
+  if (HEX_PREFIX.test(name)) {
+    name = trim(`host-${name}`.slice(0, 32));
+  }
   return { ok: true, name, changed: name !== input };
 }
 

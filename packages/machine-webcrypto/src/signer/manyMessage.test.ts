@@ -13,7 +13,9 @@ describe('sign-many: protocol 2', () => {
     expect(SIGNER_PROTOCOL_VERSION_MANY).toBe(2);
     const r = parsePageMessage({ ...many([signPolicy]), v: 1 });
     expect(r).toMatchObject({ ok: false, code: 'bad-version', field: 'v' });
-    if (!r.ok) expect(r.message).toMatch(/sign-many.*2/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/sign-many.*2/);
+    }
   });
 
   it('keeps v1 for every other type, and refuses v2 for them', () => {
@@ -54,7 +56,9 @@ describe('sign-many: protocol 2', () => {
   ])('refuses %s with the field', (_name, raw, code, field) => {
     const r = parsePageMessage(raw);
     expect(r).toMatchObject({ ok: false, code, field });
-    if (!r.ok) expect(r.message.length).toBeGreaterThan(20);
+    if (!r.ok) {
+      expect(r.message.length).toBeGreaterThan(20);
+    }
   });
 
   it('refuses a message above the total size, telling to split it', () => {

@@ -56,7 +56,9 @@ export type WakeOutcome<T> =
 export async function runWakeSequence<T>(deps: WakeSequenceDeps<T>, options: WakeSequenceOptions): Promise<WakeOutcome<T>> {
   const start = options.firstSent?.atMs ?? deps.nowMs();
   const total = options.steps.length;
-  if (options.firstSent !== undefined && options.steps.length === 0) throw new Error('firstSent needs at least one planned step: packet 1 cannot have been sent from an empty plan');
+  if (options.firstSent !== undefined && options.steps.length === 0) {
+    throw new Error('firstSent needs at least one planned step: packet 1 cannot have been sent from an empty plan');
+  }
   let sent = options.firstSent !== undefined ? 1 : 0;
   let lastStep: SentStep | undefined = options.firstSent !== undefined ? { ...(options.steps[0] as WakeStep), n: 1 } : undefined;
   let lastRefresh = start;
@@ -65,7 +67,9 @@ export async function runWakeSequence<T>(deps: WakeSequenceDeps<T>, options: Wak
   let awakeAtMs: number | undefined;
   for (;;) {
     let elapsed = deps.nowMs() - start;
-    if (elapsed >= options.waitMs) return awakeAtMs !== undefined ? { outcome: 'refused', packets: sent, elapsedMs: elapsed, awakeAtMs, lastError } : { outcome: 'no-answer', packets: sent, elapsedMs: elapsed, lastError };
+    if (elapsed >= options.waitMs) {
+      return awakeAtMs !== undefined ? { outcome: 'refused', packets: sent, elapsedMs: elapsed, awakeAtMs, lastError } : { outcome: 'no-answer', packets: sent, elapsedMs: elapsed, lastError };
+    }
     while (awakeAtMs === undefined && sent < total && elapsed >= (options.steps[sent] as WakeStep).atMs) {
       const step: SentStep = { ...(options.steps[sent] as WakeStep), n: sent + 1 };
       try {
@@ -90,15 +94,21 @@ export async function runWakeSequence<T>(deps: WakeSequenceDeps<T>, options: Wak
       const kinds = deps.kindsOf(e);
       // Refused, with nothing worse next to it (unreachable and timeout are what a sleeping host gives): the host is awake and has no daemon yet.
       const refusedOnly = kinds.includes('refused') && kinds.every((k) => k === 'refused' || k === 'unreachable' || k === 'timeout');
-      if (refusedOnly) awakeAtMs ??= deps.nowMs() - start;
-      if (!refusedOnly && !isWakeableFailure(kinds)) return { outcome: 'aborted', error: e, kinds, packets: sent, elapsedMs: deps.nowMs() - start };
+      if (refusedOnly) {
+        awakeAtMs ??= deps.nowMs() - start;
+      }
+      if (!refusedOnly && !isWakeableFailure(kinds)) {
+        return { outcome: 'aborted', error: e, kinds, packets: sent, elapsedMs: deps.nowMs() - start };
+      }
       lastError = e;
     }
     const now = deps.nowMs();
     elapsed = now - start;
     const nextPacket = awakeAtMs === undefined && sent < total ? (options.steps[sent] as WakeStep).atMs : Number.POSITIVE_INFINITY;
     const pause = Math.min(Math.max(0, options.attemptIntervalMs - (now - attemptStart)), Math.max(0, nextPacket - elapsed), Math.max(0, options.waitMs - elapsed));
-    if (pause > 0) await deps.sleep(pause);
+    if (pause > 0) {
+      await deps.sleep(pause);
+    }
     // A pause of 0 means a packet is due or the budget is used: the loop sends it or stops. An attempt that took longer than the interval goes straight on.
   }
 }

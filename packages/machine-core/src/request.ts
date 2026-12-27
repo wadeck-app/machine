@@ -87,44 +87,72 @@ function malformed(why: string): RequestResult {
 }
 
 function wellFormed(signed: unknown): signed is SignedRequest {
-  if (typeof signed !== 'object' || signed === null) return false;
+  if (typeof signed !== 'object' || signed === null) {
+    return false;
+  }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) return false;
+  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+    return false;
+  }
   const b = body as Record<string, unknown>;
-  if (b.v !== 1) return false;
-  if (typeof b.id !== 'string' || !isUuid(b.id) || typeof b.source !== 'string' || !isUuid(b.source) || typeof b.target !== 'string' || !isUuid(b.target)) return false;
-  if (typeof b.nonce !== 'string') return false;
+  if (b.v !== 1) {
+    return false;
+  }
+  if (typeof b.id !== 'string' || !isUuid(b.id) || typeof b.source !== 'string' || !isUuid(b.source) || typeof b.target !== 'string' || !isUuid(b.target)) {
+    return false;
+  }
+  if (typeof b.nonce !== 'string') {
+    return false;
+  }
   try {
     decodeBase64urlStrict(b.nonce, 16, 'nonce');
   } catch {
     return false;
   }
-  if (typeof b.shell !== 'string' || !(SHELLS as readonly string[]).includes(b.shell)) return false;
-  if (typeof b.command !== 'string' || commandTextProblem(b.command) !== undefined) return false;
-  if (!Number.isSafeInteger(b.issuedAt) || !Number.isSafeInteger(b.expiresAt) || (b.expiresAt as number) <= (b.issuedAt as number)) return false;
+  if (typeof b.shell !== 'string' || !(SHELLS as readonly string[]).includes(b.shell)) {
+    return false;
+  }
+  if (typeof b.command !== 'string' || commandTextProblem(b.command) !== undefined) {
+    return false;
+  }
+  if (!Number.isSafeInteger(b.issuedAt) || !Number.isSafeInteger(b.expiresAt) || (b.expiresAt as number) <= (b.issuedAt as number)) {
+    return false;
+  }
   // The ask and the input are optional keys (9 to 12 in all); the content of the ask is checked after the signature (a refusal with the fix, not a generic malformed).
   let keys = 9;
   if ('ask' in b) {
-    if (typeof b.ask !== 'object' || b.ask === null || Array.isArray(b.ask)) return false;
+    if (typeof b.ask !== 'object' || b.ask === null || Array.isArray(b.ask)) {
+      return false;
+    }
     keys += 1;
   }
   if ('input' in b) {
     const i = b.input as Record<string, unknown> | null;
-    if (typeof i !== 'object' || i === null || Array.isArray(i) || Object.keys(i).length !== 2) return false;
-    if (!Number.isSafeInteger(i.bytes) || (i.bytes as number) < 0 || (i.bytes as number) > INPUT_MAX_BYTES_CEILING) return false;
-    if (typeof i.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(i.sha256)) return false;
+    if (typeof i !== 'object' || i === null || Array.isArray(i) || Object.keys(i).length !== 2) {
+      return false;
+    }
+    if (!Number.isSafeInteger(i.bytes) || (i.bytes as number) < 0 || (i.bytes as number) > INPUT_MAX_BYTES_CEILING) {
+      return false;
+    }
+    if (typeof i.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(i.sha256)) {
+      return false;
+    }
     keys += 1;
   }
   // A declaration without a payload declares nothing; its content is checked after the signature (a refusal with the fix, not a generic malformed).
   if ('inputDecl' in b) {
-    if (!('input' in b) || typeof b.inputDecl !== 'object' || b.inputDecl === null || Array.isArray(b.inputDecl)) return false;
+    if (!('input' in b) || typeof b.inputDecl !== 'object' || b.inputDecl === null || Array.isArray(b.inputDecl)) {
+      return false;
+    }
     keys += 1;
   }
   return Object.keys(b).length === keys;
 }
 
 export function verifyRequest(signed: unknown, ctx: VerifyRequestContext): RequestResult {
-  if (!wellFormed(signed)) return malformed('the request is not a well-formed machine request');
+  if (!wellFormed(signed)) {
+    return malformed('the request is not a well-formed machine request');
+  }
   const { body, signature } = signed;
   let input: Uint8Array;
   try {
@@ -173,9 +201,13 @@ export class ReplayCache {
   constructor(private readonly maxEntries: number = 4096) {}
 
   accept(source: string, nonce: string, expiresAt: number, now: number, skewSeconds: number = REQUEST_SKEW_SECONDS): ReplayResult {
-    for (const [key, until] of this.seen) if (until < now) this.seen.delete(key);
+    for (const [key, until] of this.seen) if (until < now) {
+      this.seen.delete(key);
+    }
     const key = `${source}:${nonce}`;
-    if (this.seen.has(key)) return { ok: false, reason: 'replay', message: 'request refused: this request was already received' };
+    if (this.seen.has(key)) {
+      return { ok: false, reason: 'replay', message: 'request refused: this request was already received' };
+    }
     if (this.seen.size >= this.maxEntries) {
       return { ok: false, reason: 'busy', message: 'request refused: too many recent requests are being tracked; retry shortly' };
     }

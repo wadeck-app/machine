@@ -57,7 +57,9 @@ beforeEach(async () => {
   await pair('desktop', 'laptop');
   await pair('desktop', 'carol');
   // every machine knows where the others listen
-  for (const p of NAMES) for (const q of NAMES) if (p !== q) await ok(dirs[p], ['peer', 'connect', q, '--address', `127.0.0.1:${ports[q]}`]);
+  for (const p of NAMES) for (const q of NAMES) if (p !== q) {
+    await ok(dirs[p], ['peer', 'connect', q, '--address', `127.0.0.1:${ports[q]}`]);
+  }
 });
 afterEach(async () => {
   for (const d of running.values()) await d.stop();
@@ -200,7 +202,9 @@ const decidedCount = (n: Name): number => {
 async function waitView(n: Name, from: Name, ms = 15_000): Promise<void> {
   const end = Date.now() + ms;
   while (readAllowViews(dirs[n])[uuidOf(from)] === undefined) {
-    if (Date.now() > end) throw new Error(`${n} did not receive the allow view of ${from} within ${ms} ms: the allow-sync of the daemon of ${from} did not arrive`);
+    if (Date.now() > end) {
+      throw new Error(`${n} did not receive the allow view of ${from} within ${ms} ms: the allow-sync of the daemon of ${from} did not arrive`);
+    }
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -214,7 +218,9 @@ async function outcome(n: Name, id: string, ms = 20_000): Promise<Doc> {
   for (;;) {
     const r = await cli(dirs[n], ['distribute', 'result', id, '--json']);
     const doc = JSON.parse(r.out) as Doc;
-    if (doc.index !== undefined || Date.now() > end) return doc;
+    if (doc.index !== undefined || Date.now() > end) {
+      return doc;
+    }
     await new Promise((res) => setTimeout(res, 250));
   }
 }

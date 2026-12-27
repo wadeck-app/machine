@@ -54,7 +54,9 @@ function world(input: Omit<Partial<CarryScheduleDeps>, 'peers'> & { peers?: stri
     const end = clock.t + ms;
     for (;;) {
       const due = [...timers.values()].filter((t) => t.at <= end).sort((a, b) => a.at - b.at)[0];
-      if (due === undefined) break;
+      if (due === undefined) {
+        break;
+      }
       timers.delete(due.id);
       clock.t = Math.max(clock.t, due.at);
       due.fn();
@@ -221,7 +223,9 @@ describe('CarryScheduler', () => {
   it('a dial that throws is said ([warn]) and the round goes on', async () => {
     const w = world({
       dial: async (uuid) => {
-        if (uuid === A) throw new Error('boom');
+        if (uuid === A) {
+          throw new Error('boom');
+        }
         return { reached: true };
       },
     });

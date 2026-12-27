@@ -12,7 +12,9 @@ const NOW = 1_800_000_000;
 
 function answer(): ReadRequestsListAnswer {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: 'sbx ssh', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }] }), 'sh');
-  if (!parsed.ok) throw new Error('invalid');
+  if (!parsed.ok) {
+    throw new Error('invalid');
+  }
   const set = { id: '9a4e28ba-2fa1-4d3b-a3f4-0123456789ab', peer: CALLER, peerName: 'yoga6', digest: allowSetDigest(parsed.manifest), name: 'sbx ssh', createdAt: NOW - 100, expiresAt: NOW + 86_000, declined: [], manifest: manifestToWire(parsed.manifest) };
   const wire = buildRequestsListAnswer(
     {
@@ -31,7 +33,9 @@ function answer(): ReadRequestsListAnswer {
     1_048_576,
   );
   const parsedAnswer = parseRequestsListAnswer(JSON.parse(JSON.stringify(wire)), ID);
-  if (!parsedAnswer.ok) throw new Error(parsedAnswer.message);
+  if (!parsedAnswer.ok) {
+    throw new Error(parsedAnswer.message);
+  }
   return parsedAnswer.answer;
 }
 const empty: RemoteCacheData = { v: 1, peers: {} };

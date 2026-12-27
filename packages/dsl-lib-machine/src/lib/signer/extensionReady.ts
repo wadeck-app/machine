@@ -3,7 +3,9 @@ import type { RouteSnapshot } from './signerRoute.js';
 
 /** Does the answering extension sign every document the page can ask for (or `needs`)? Judged from its `status` before any click; ok while nothing answered (the other states say that). */
 export function extensionCoverageIn(route: RouteSnapshot, needs?: readonly string[]): Coverage {
-  if (route.detection?.state !== 'present') return { kind: 'ok' };
+  if (route.detection?.state !== 'present') {
+    return { kind: 'ok' };
+  }
   return checkExtensionCoverage(route.detection.status, route.expectedVersion, needs, route.refusedDomains);
 }
 

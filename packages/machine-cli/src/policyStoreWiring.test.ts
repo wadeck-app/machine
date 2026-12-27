@@ -174,7 +174,9 @@ describe('reset on the real file system', () => {
     enter();
     writeFileSync(join(fx.dir, generationName(1)), '{ torn');
     const issued = issueResetToken(ctx());
-    if (issued.state !== 'issued') throw new Error('not issued');
+    if (issued.state !== 'issued') {
+      throw new Error('not issued');
+    }
     installPolicy(fx.dir, fx.policy(3, [entry('z')], { baseVersion: issued.resetBase, resets: issued.token, version: issued.resetBase + 1 }), { now: NOW });
     expect(readStoreLine(ctx()).kind).toBe('store');
     expect(loadNetwork(fx.dir, NOW).policy?.defaults.map((e) => e.command)).toEqual(['z']);

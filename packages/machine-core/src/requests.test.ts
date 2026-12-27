@@ -151,7 +151,9 @@ describe('summarizeRequests: chain', () => {
     lines[1] = (lines[1] as string).replace('"pwd"', '"EVIL"');
     const r = summarizeRequests(lines, base());
     expect(r.chain).toMatchObject({ ok: false, line: 2, trustedEntries: 1, unverifiedEntries: 2, unreadableLines: 0 });
-    if (!r.chain.ok) expect(r.chain.message).toContain('line 2');
+    if (!r.chain.ok) {
+      expect(r.chain.message).toContain('line 2');
+    }
     expect(r.pending.map((g) => g.command)).toEqual(['ls']);
     expect(r.history.map((h) => [h.command, h.verified])).toEqual([['ls', true], ['EVIL', false], ['whoami', false]]);
   });

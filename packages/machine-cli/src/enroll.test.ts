@@ -33,7 +33,9 @@ const resume = (args: string[] = [], io: Parameters<typeof cli>[3] = {}) => cli(
 /** The admin approves the first pending candidacy the first time the candidate sleeps. */
 const approveOnFirstSleep = (approval: unknown) =>
   fakeTiming((_ms, n) => {
-    if (n === 1) relay.approve(relay.pendingIds()[0] as string, approval);
+    if (n === 1) {
+      relay.approve(relay.pendingIds()[0] as string, approval);
+    }
   });
 const lastCodeLine = (out: string): string => [...out.matchAll(/^ {0,6}Security code {3}(\d{5}(?: \d{5}){4})$/gm)].at(-1)?.[1] as string;
 const noToken = (...texts: string[]) => expect(texts.join('\n')).not.toContain(relay.token);
@@ -147,7 +149,9 @@ describe('machine join: waiting for the approval and enrolling', () => {
 
   it('rejected: exit 1, token kept, candidacy forgotten', async () => {
     const timing = fakeTiming((_ms, n) => {
-      if (n === 1) relay.reject(relay.pendingIds()[0] as string);
+      if (n === 1) {
+        relay.reject(relay.pendingIds()[0] as string);
+      }
     });
     const r = await runJoinCli([], { timing, ask: yes });
     expect(r.code).toBe(1);
@@ -187,7 +191,9 @@ describe('machine join: waiting for the approval and enrolling', () => {
   it('expired while waiting: says so, then --resume posts a fresh candidacy (new random, same name and key) and enrolls', async () => {
     const approval = await approvalFor();
     const expiring = fakeTiming((_ms, n) => {
-      if (n === 1) relay.expire(relay.pendingIds()[0] as string);
+      if (n === 1) {
+        relay.expire(relay.pendingIds()[0] as string);
+      }
     });
     const first = await runJoinCli([], { timing: expiring, ask: yes });
     expect(first.code).toBe(1);
@@ -225,7 +231,9 @@ describe('machine join: waiting for the approval and enrolling', () => {
     const approval = await approvalFor();
     relay.force('/api/machines/candidacies/', 429, { success: false, error: 'too_many_requests', message: 'slow down' }, { 'Retry-After': '7' }, 'GET');
     const timing = fakeTiming((_ms, n) => {
-      if (n === 2) relay.approve(relay.pendingIds()[0] as string, approval);
+      if (n === 2) {
+        relay.approve(relay.pendingIds()[0] as string, approval);
+      }
     });
     const r = await runJoinCli([], { timing, ask: yes });
     expect(r.code, r.err).toBe(0);
@@ -238,7 +246,9 @@ describe('machine join: waiting for the approval and enrolling', () => {
     const approval = await approvalFor();
     relay.force('/api/machines/candidacies/', 503, { success: false, error: 'store_unavailable', message: 'down' }, {}, 'GET');
     const timing = fakeTiming((_ms, n) => {
-      if (n === 2) relay.approve(relay.pendingIds()[0] as string, approval);
+      if (n === 2) {
+        relay.approve(relay.pendingIds()[0] as string, approval);
+      }
     });
     const r = await runJoinCli([], { timing, ask: yes });
     expect(r.code, r.err).toBe(0);
@@ -355,7 +365,9 @@ describe('machine join: the pair secrets are sealed to this machine', () => {
     const moved = { ...approval, peers: approval.peers.map((p) => ({ ...p })) };
     const r = await runJoinCli([], {
       timing: fakeTiming((_ms, n) => {
-        if (n !== 1) return;
+        if (n !== 1) {
+          return;
+        }
         const id = relay.pendingIds()[0] as string;
         relay.approve(id, approval);
         // The relay stores one sealed blob; the test plays a hostile admin side that moves a sealed value, then seals the approval again.
@@ -378,7 +390,9 @@ describe('machine join: the pair secrets are sealed to this machine', () => {
     const approval = await approvalFor({ peerDirs: [peerDir, peer2] });
     const r = await runJoinCli([], {
       timing: fakeTiming((_ms, n) => {
-        if (n !== 1) return;
+        if (n !== 1) {
+          return;
+        }
         const id = relay.pendingIds()[0] as string;
         relay.approve(id, approval);
         rewriteApprovalFor(cand, relay.candidacies.get(id)?.approval, (inner: { peers: { sealedPairSecret: string }[] }) => {
@@ -413,7 +427,9 @@ describe('machine join: the pair secrets are sealed to this machine', () => {
     const forged = randomBytes(32);
     const r = await runJoinCli([], {
       timing: fakeTiming((_ms, n) => {
-        if (n !== 1) return;
+        if (n !== 1) {
+          return;
+        }
         const id = relay.pendingIds()[0] as string;
         relay.approve(id, approval);
         // The relay knows the candidate public key and every part of the context: it can seal a secret of its own.

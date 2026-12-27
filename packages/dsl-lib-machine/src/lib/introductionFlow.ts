@@ -47,33 +47,55 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 function parseCandidate(value: unknown): IntroductionCandidate {
-  if (!isObject(value) || !isText(value['id']) || !isText(value['name']) || typeof value['hostname'] !== 'string' || typeof value['address'] !== 'string' || typeof value['connected'] !== 'boolean') throw bad();
+  if (!isObject(value) || !isText(value['id']) || !isText(value['name']) || typeof value['hostname'] !== 'string' || typeof value['address'] !== 'string' || typeof value['connected'] !== 'boolean') {
+    throw bad();
+  }
   const status = value['status'];
-  if (status !== 'pending' && status !== 'approved' && status !== 'rejected') throw bad();
+  if (status !== 'pending' && status !== 'approved' && status !== 'rejected') {
+    throw bad();
+  }
   return { id: value['id'], name: value['name'], hostname: value['hostname'], address: value['address'], connected: value['connected'], status };
 }
 
 /** Reads the answer of the opening; throws (without the answer) when it is not what the daemon promises. */
 export function parseIntroductionOpened(answer: unknown): IntroductionOpened {
-  if (!isObject(answer) || answer['ok'] !== true) throw bad();
+  if (!isObject(answer) || answer['ok'] !== true) {
+    throw bad();
+  }
   const { pin, minutes, expiresAt, addresses, addressProblem } = answer;
-  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin) || typeof minutes !== 'number' || typeof expiresAt !== 'number') throw bad();
-  if (!Array.isArray(addresses) || !addresses.every((a) => typeof a === 'string')) throw bad();
+  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin) || typeof minutes !== 'number' || typeof expiresAt !== 'number') {
+    throw bad();
+  }
+  if (!Array.isArray(addresses) || !addresses.every((a) => typeof a === 'string')) {
+    throw bad();
+  }
   return { pin, minutes, expiresAt, addresses: addresses as string[], ...(isText(addressProblem) ? { addressProblem } : {}) };
 }
 
 /** Reads a status answer; only the fields known here are kept (a `pin` is never carried over). */
 export function parseIntroductionStatus(answer: unknown): IntroductionStatus {
-  if (!isObject(answer) || answer['ok'] !== true || typeof answer['open'] !== 'boolean') throw bad();
+  if (!isObject(answer) || answer['ok'] !== true || typeof answer['open'] !== 'boolean') {
+    throw bad();
+  }
   const out: IntroductionStatus = { open: answer['open'] };
-  if (answer['open'] && typeof answer['expiresAt'] !== 'number') throw bad();
-  if (typeof answer['expiresAt'] === 'number') out.expiresAt = answer['expiresAt'];
+  if (answer['open'] && typeof answer['expiresAt'] !== 'number') {
+    throw bad();
+  }
+  if (typeof answer['expiresAt'] === 'number') {
+    out.expiresAt = answer['expiresAt'];
+  }
   if (answer['closedBecause'] !== undefined) {
-    if (typeof answer['closedBecause'] !== 'string' || !CLOSE_REASONS.includes(answer['closedBecause'])) throw bad();
+    if (typeof answer['closedBecause'] !== 'string' || !CLOSE_REASONS.includes(answer['closedBecause'])) {
+      throw bad();
+    }
     out.closedBecause = answer['closedBecause'] as IntroductionCloseReason;
   }
-  if (typeof answer['failures'] === 'number') out.failures = answer['failures'];
-  if (answer['candidate'] !== undefined) out.candidate = parseCandidate(answer['candidate']);
+  if (typeof answer['failures'] === 'number') {
+    out.failures = answer['failures'];
+  }
+  if (answer['candidate'] !== undefined) {
+    out.candidate = parseCandidate(answer['candidate']);
+  }
   return out;
 }
 
@@ -123,9 +145,13 @@ export function closedSentence(reason: IntroductionCloseReason | undefined): str
 }
 
 function parseCandidateRow(value: unknown): ApproveRow {
-  if (!isObject(value) || !isText(value['id']) || !isText(value['name']) || typeof value['hostname'] !== 'string' || typeof value['observedIp'] !== 'string' || value['source'] !== 'introduction') throw bad();
+  if (!isObject(value) || !isText(value['id']) || !isText(value['name']) || typeof value['hostname'] !== 'string' || typeof value['observedIp'] !== 'string' || value['source'] !== 'introduction') {
+    throw bad();
+  }
   const { problems, uuid, identityPublicKey, random, code, policyMode } = value;
-  if (!Array.isArray(problems) || !problems.every((p) => typeof p === 'string')) throw bad();
+  if (!Array.isArray(problems) || !problems.every((p) => typeof p === 'string')) {
+    throw bad();
+  }
   const optional = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
   return {
     id: value['id'],
@@ -149,7 +175,9 @@ function parseCandidateRow(value: unknown): ApproveRow {
  */
 export async function readIntroductionCandidates(api: AllowApi): Promise<ApproveRow[]> {
   const answer = await api.get('/introduction/candidates');
-  if (!isObject(answer) || !Array.isArray(answer['candidates'])) throw bad();
+  if (!isObject(answer) || !Array.isArray(answer['candidates'])) {
+    throw bad();
+  }
   return answer['candidates'].map(parseCandidateRow);
 }
 

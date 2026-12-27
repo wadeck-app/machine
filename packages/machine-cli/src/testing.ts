@@ -38,9 +38,13 @@ export function acknowledgeSignedPolicies(on: boolean): void {
 /** Every pending policy of `configDir` becomes the cache, as if the target had acknowledged it. */
 export function acknowledgePending(configDir: string): void {
   const dir = join(configDir, 'policies');
-  if (!existsSync(dir)) return;
+  if (!existsSync(dir)) {
+    return;
+  }
   for (const name of readdirSync(dir)) {
-    if (name.endsWith('.pending.json')) recordInstalled(configDir, JSON.parse(readFileSync(join(dir, name), 'utf8')));
+    if (name.endsWith('.pending.json')) {
+      recordInstalled(configDir, JSON.parse(readFileSync(join(dir, name), 'utf8')));
+    }
   }
 }
 
@@ -51,13 +55,17 @@ export async function cliRaw(configDir: string, args: string[], prompt?: (label:
   const split = args.indexOf('--');
   const argv = split === -1 ? [...args, '--config-dir', configDir] : [...args.slice(0, split), '--config-dir', configDir, ...args.slice(split)];
   const code = await runCli(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), ...(prompt ? { prompt } : {}), discoveryScan: () => Promise.reject(new Error('a test ran a real LAN scan: inject io.discoveryScan')), discoveryEnv: { platform: 'linux', interfaces: () => ({}), categories: async () => ({ kind: 'undetectable' }) }, ...extraIo }, {});
-  if (autoAcknowledge && argv[0] === 'admin' && ['allow', 'block', 'cmd-alias', 'allow-set'].includes(argv[1] ?? '')) acknowledgePending(configDir);
+  if (autoAcknowledge && argv[0] === 'admin' && ['allow', 'block', 'cmd-alias', 'allow-set'].includes(argv[1] ?? '')) {
+    acknowledgePending(configDir);
+  }
   return { code, out, err };
 }
 
 export async function ok(configDir: string, args: string[], prompt?: () => Promise<string>): Promise<{ code: number; out: string; err: string }> {
   const r = await cli(configDir, args, prompt);
-  if (r.code !== 0) throw new Error(`machine ${args.join(' ')} failed (${r.code}): ${r.err}`);
+  if (r.code !== 0) {
+    throw new Error(`machine ${args.join(' ')} failed (${r.code}): ${r.err}`);
+  }
   return r;
 }
 
@@ -137,7 +145,9 @@ export async function buildApproval(
   try {
     adminUuid = exportMachineInfo(admin.dir).uuid;
   } catch (e) {
-    if (!(e instanceof NotInitializedError)) throw e;
+    if (!(e instanceof NotInitializedError)) {
+      throw e;
+    }
   }
   const candidate = exportMachineInfo(candidateDir);
   const placeholder = (b: { registration: SealedBundle['registration'] }): SealedBundle => ({ registration: b.registration, sealedPairSecret: PLACEHOLDER });
@@ -150,11 +160,15 @@ export async function buildApproval(
       const key = options.sealRecipientKey ?? candidate.identityPublicKey;
       const seal = (bundle: typeof self, slot: string): SealedBundle => {
         const parts = { adminUuid, candidateUuid: candidate.uuid, random: sealRandom, slot };
-        if (options.sealPlaintext === undefined) return sealBundle(bundle, key, parts);
+        if (options.sealPlaintext === undefined) {
+          return sealBundle(bundle, key, parts);
+        }
         return { registration: bundle.registration, sealedPairSecret: sealTo(key, options.sealPlaintext, pairSecretContext(parts)) };
       };
       const fill = (target: SealedBundle, bundle: typeof self, slot: string): void => {
-        if (target.sealedPairSecret === PLACEHOLDER) target.sealedPairSecret = seal(bundle, slot).sealedPairSecret;
+        if (target.sealedPairSecret === PLACEHOLDER) {
+          target.sealedPairSecret = seal(bundle, slot).sealedPairSecret;
+        }
       };
       // Fill the entries this draft created: a test may have replaced approval.self or approval.peers since.
       fill(placeholders.self, self, 'self');
@@ -254,7 +268,9 @@ export function fakeTarget(reply: (frame: any) => unknown, online = true): FakeT
     frames: [],
     runner: async (use) => {
       state.sessions += 1;
-      if (!online) return { ok: false, error: 'connect timed out' };
+      if (!online) {
+        return { ok: false, error: 'connect timed out' };
+      }
       let pending: unknown;
       const session = {
         send: (frame: unknown) => {

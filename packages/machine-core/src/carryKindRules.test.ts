@@ -90,8 +90,12 @@ describe('CarryStore injected envelope check (D-C22)', () => {
   const task = (n: number, over: { expiresAt?: number; to?: string } = {}) => ({ body: { kind: 'task', to: over.to ?? D1, id: idOf(n), issuedAt: NOW - 10, expiresAt: over.expiresAt ?? NOW + 1000 } }) as unknown as SignedDocument;
   const verifyEnvelope = (document: unknown, c: { now: number }): CarryEnvelopeCheck => {
     const b = (document as { body?: { kind?: string; to?: string; id?: string; issuedAt?: number; expiresAt?: number } }).body;
-    if (b === undefined || b.kind !== 'task') return { ok: false, reason: 'bad-shape', message: 'task: not a task envelope' };
-    if (c.now > (b.expiresAt as number) + DOCUMENT_SKEW_SECONDS) return { ok: false, reason: 'expired', message: 'task: expired' };
+    if (b === undefined || b.kind !== 'task') {
+      return { ok: false, reason: 'bad-shape', message: 'task: not a task envelope' };
+    }
+    if (c.now > (b.expiresAt as number) + DOCUMENT_SKEW_SECONDS) {
+      return { ok: false, reason: 'expired', message: 'task: expired' };
+    }
     return { ok: true, kind: b.kind, to: b.to as string, id: b.id as string, issuedAt: b.issuedAt as number, expiresAt: b.expiresAt as number, size: JSON.stringify(document).length };
   };
   const rules = { verifyEnvelope, kindRules: { protected: [], notCarried: [] } };

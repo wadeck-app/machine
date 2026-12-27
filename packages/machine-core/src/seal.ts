@@ -23,7 +23,9 @@ function power(base: bigint, exponent: bigint): bigint {
   let b = modP(base);
   let e = exponent;
   while (e > 0n) {
-    if (e & 1n) result = (result * b) % P;
+    if (e & 1n) {
+      result = (result * b) % P;
+    }
     b = (b * b) % P;
     e >>= 1n;
   }
@@ -38,7 +40,9 @@ const SQRT_M1 = power(2n, (P - 1n) / 4n);
 function sqrt(a: bigint): bigint | undefined {
   // p = 5 mod 8
   let r = power(a, (P + 3n) / 8n);
-  if (modP(r * r) === modP(a)) return r;
+  if (modP(r * r) === modP(a)) {
+    return r;
+  }
   r = modP(r * SQRT_M1);
   return modP(r * r) === modP(a) ? r : undefined;
 }
@@ -76,18 +80,28 @@ export function ed25519PublicToX25519(publicKey: string): Uint8Array {
   const encoded = Uint8Array.from(raw);
   encoded[31] = (encoded[31] as number) & 0x7f;
   const y = littleEndianToBigInt(encoded);
-  if (y >= P) throw new Error('recipient public key is not canonical (y is not below 2^255-19): this is not a key made by this software');
+  if (y >= P) {
+    throw new Error('recipient public key is not canonical (y is not below 2^255-19): this is not a key made by this software');
+  }
   const y2 = modP(y * y);
   const x2 = modP((y2 - 1n) * inverse(modP(D * y2 + 1n)));
   let x = sqrt(x2);
-  if (x === undefined) throw new Error('recipient public key is not a valid Ed25519 public key (it is not a point of the curve)');
-  if (x === 0n && sign === 1) throw new Error('recipient public key is not canonical (sign bit set on x = 0)');
-  if (Number(x & 1n) !== sign) x = modP(-x);
+  if (x === undefined) {
+    throw new Error('recipient public key is not a valid Ed25519 public key (it is not a point of the curve)');
+  }
+  if (x === 0n && sign === 1) {
+    throw new Error('recipient public key is not canonical (sign bit set on x = 0)');
+  }
+  if (Number(x & 1n) !== sign) {
+    x = modP(-x);
+  }
   // Mixed-order (torsion) points are accepted on purpose: the X25519 clamp clears the cofactor, so they cannot leak anything.
   // Low order: 8 * P is the identity (0, 1) exactly for the points of order 1, 2, 4 and 8.
   let q: Point = { x, y };
   for (let i = 0; i < 3; i++) q = add(q, q);
-  if (q.x === 0n && q.y === 1n) throw new Error('recipient public key is a low-order point: sealing to it would not protect anything. Use the real identity key of the machine');
+  if (q.x === 0n && q.y === 1n) {
+    throw new Error('recipient public key is a low-order point: sealing to it would not protect anything. Use the real identity key of the machine');
+  }
   return bigIntToLittleEndian(modP((1n + y) * inverse(modP(1n - y))));
 }
 
@@ -118,7 +132,9 @@ export function ed25519PrivateToX25519(privateKeyPkcs8: Uint8Array): KeyObject {
 const x25519PublicKey = (raw: Uint8Array): KeyObject => createPublicKey({ key: { kty: 'OKP', crv: 'X25519', x: Buffer.from(raw).toString('base64url') }, format: 'jwk' });
 const rawX25519Public = (key: KeyObject): Buffer => {
   const x = key.export({ format: 'jwk' }).x;
-  if (typeof x !== 'string') throw new Error('the runtime returned no raw X25519 public key');
+  if (typeof x !== 'string') {
+    throw new Error('the runtime returned no raw X25519 public key');
+  }
   return Buffer.from(x, 'base64url');
 };
 
@@ -129,7 +145,9 @@ function agree(privateKey: KeyObject, peerPublic: KeyObject): Buffer {
   } catch {
     throw new Error('the key agreement failed (a low-order or invalid public key was presented)');
   }
-  if (shared.every((b) => b === 0)) throw new Error('the key agreement gave an all-zero result (a low-order public key was presented)');
+  if (shared.every((b) => b === 0)) {
+    throw new Error('the key agreement gave an all-zero result (a low-order public key was presented)');
+  }
   return shared;
 }
 
@@ -140,7 +158,9 @@ function derive(shared: Buffer, ephemeralPublic: Buffer, recipientPublic: Buffer
 const aad = (ephemeralPublic: Buffer, context: string): Buffer => Buffer.concat([Buffer.from([VERSION]), ephemeralPublic, Buffer.from(context, 'utf8')]);
 
 function assertContext(context: unknown): asserts context is string {
-  if (typeof context !== 'string' || context.length === 0) throw new Error('the seal context must be a non-empty string naming the purpose (for example pair-secret:<sender>:<recipient>)');
+  if (typeof context !== 'string' || context.length === 0) {
+    throw new Error('the seal context must be a non-empty string naming the purpose (for example pair-secret:<sender>:<recipient>)');
+  }
 }
 
 /** Seal `plaintext` so that only the holder of the private key of `recipientIdentityPublicKey` can open it, for this `context` only. */
@@ -167,11 +187,19 @@ export function sealTo(recipientIdentityPublicKey: string, plaintext: Uint8Array
 /** Open a value made by `sealTo` for the identity key `recipientIdentityPrivateKey` (PKCS8 DER) under the same `context`. */
 export function openSealed(recipientIdentityPrivateKey: Uint8Array, sealed: string, context: string): Uint8Array {
   assertContext(context);
-  if (typeof sealed !== 'string') throw new Error('the sealed value must be unpadded base64url text');
+  if (typeof sealed !== 'string') {
+    throw new Error('the sealed value must be unpadded base64url text');
+  }
   const raw = Buffer.from(sealed, 'base64url');
-  if (raw.toString('base64url') !== sealed) throw new Error('the sealed value is not unpadded base64url (padding, wrong alphabet or non-canonical spelling)');
-  if (raw.length < MIN_SEALED_BYTES) throw new Error(`the sealed value is too short (${raw.length} bytes, at least ${MIN_SEALED_BYTES}): it is truncated or not a sealed value`);
-  if (raw[0] !== VERSION) throw new Error(`the sealed value has version ${String(raw[0])}, this build reads version ${VERSION}: update machine or ask the sender to update`);
+  if (raw.toString('base64url') !== sealed) {
+    throw new Error('the sealed value is not unpadded base64url (padding, wrong alphabet or non-canonical spelling)');
+  }
+  if (raw.length < MIN_SEALED_BYTES) {
+    throw new Error(`the sealed value is too short (${raw.length} bytes, at least ${MIN_SEALED_BYTES}): it is truncated or not a sealed value`);
+  }
+  if (raw[0] !== VERSION) {
+    throw new Error(`the sealed value has version ${String(raw[0])}, this build reads version ${VERSION}: update machine or ask the sender to update`);
+  }
   const ephemeralPublic = raw.subarray(1, 1 + EPHEMERAL_BYTES);
   const nonce = raw.subarray(1 + EPHEMERAL_BYTES, 1 + EPHEMERAL_BYTES + NONCE_BYTES);
   const ciphertext = raw.subarray(1 + EPHEMERAL_BYTES + NONCE_BYTES, raw.length - TAG_BYTES);

@@ -26,7 +26,9 @@ export function extraBytes(doc: SimDoc): number {
     extra['origin'] = doc.origin;
     extra['seq'] = doc.seq;
   }
-  if (doc.parents !== undefined) extra['parents'] = doc.parents;
+  if (doc.parents !== undefined) {
+    extra['parents'] = doc.parents;
+  }
   return Object.keys(extra).length === 0 ? 0 : Buffer.byteLength(JSON.stringify(extra));
 }
 
@@ -119,7 +121,9 @@ export abstract class BaseReplica {
 
   ack(doc: SimDoc, outcome: Outcome): Ack {
     const existing = this.acks.get(doc.id);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      return existing;
+    }
     const ack = this.buildAck(doc, outcome);
     this.ownAckLog.push(ack);
     this.acks.set(doc.id, ack);
@@ -138,8 +142,12 @@ export abstract class BaseReplica {
       this.counters.rejectedAcks++;
       return { status: 'ack-rejected' };
     }
-    if (this.deps.now() - this.deps.skew * 2 > ack.exp) return { status: 'expired' };
-    if (this.acks.has(ack.id)) return { status: 'ack-dup' };
+    if (this.deps.now() - this.deps.skew * 2 > ack.exp) {
+      return { status: 'expired' };
+    }
+    if (this.acks.has(ack.id)) {
+      return { status: 'ack-dup' };
+    }
     this.acks.set(ack.id, ack);
     this.store.delete(ack.id);
     this.noteAck(ack);
@@ -148,15 +156,25 @@ export abstract class BaseReplica {
   }
 
   private acceptDoc(doc: SimDoc): AcceptResult {
-    if (this.expired(doc)) return { status: 'expired' };
-    if (this.acks.has(doc.id)) return { status: 'known' };
-    if (this.store.has(doc.id)) return { status: 'dup' };
+    if (this.expired(doc)) {
+      return { status: 'expired' };
+    }
+    if (this.acks.has(doc.id)) {
+      return { status: 'known' };
+    }
+    if (this.store.has(doc.id)) {
+      return { status: 'dup' };
+    }
     if (doc.to === this.deps.self) {
-      if (this.knowsDoc(doc)) return { status: 'known' };
+      if (this.knowsDoc(doc)) {
+        return { status: 'known' };
+      }
       this.everStored.set(doc.id, doc);
       this.noteSeen(doc);
       const outcome: ApplyOutcome = this.deps.deliver(doc);
-      if (outcome === 'expired') return { status: 'expired' };
+      if (outcome === 'expired') {
+        return { status: 'expired' };
+      }
       if (outcome === 'pending') {
         this.store.set(doc.id, doc);
         this.onChange();
@@ -165,14 +183,18 @@ export abstract class BaseReplica {
       this.ack(doc, outcome);
       return { status: 'delivered', outcome };
     }
-    if (this.knowsDoc(doc)) return { status: 'known' };
+    if (this.knowsDoc(doc)) {
+      return { status: 'known' };
+    }
     return this.storeForOthers(doc);
   }
 
   private storeForOthers(doc: SimDoc): AcceptResult {
     if (this.deps.replaceNewer && REPLACEABLE.has(doc.kind)) {
       for (const old of this.store.values()) {
-        if (old.to !== doc.to || old.kind !== doc.kind) continue;
+        if (old.to !== doc.to || old.kind !== doc.kind) {
+          continue;
+        }
         if (old.issuedAt >= doc.issuedAt) {
           this.counters.replacedNewer++;
           this.everStored.set(doc.id, doc);
@@ -207,7 +229,9 @@ export abstract class BaseReplica {
       this.store.delete(d.id);
       this.counters.evicted++;
       this.noteEvicted(d);
-      if (d.id === fresh.id) freshEvicted = true;
+      if (d.id === fresh.id) {
+        freshEvicted = true;
+      }
     };
     for (;;) {
       const forAddressee = [...this.store.values()].filter((d) => d.to === fresh.to);
@@ -240,7 +264,9 @@ export abstract class BaseReplica {
       }
     }
     droppedKnowledge += this.gcKnowledge(now);
-    if (droppedDocs + droppedKnowledge > 0) this.onChange();
+    if (droppedDocs + droppedKnowledge > 0) {
+      this.onChange();
+    }
     return { droppedDocs, droppedKnowledge };
   }
 }

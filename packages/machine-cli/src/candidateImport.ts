@@ -26,7 +26,9 @@ function selfOf(configDir: string): MachineIdentity | Failure {
   try {
     return readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was imported`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was imported`);
+    }
     throw e;
   }
 }
@@ -61,9 +63,13 @@ export function approveContext(configDir: string, payload: unknown, _now: number
   if (extra !== undefined || typeof uuid !== 'string' || !isUuid(uuid)) {
     return fail('bad-payload', 'expected exactly {"candidateUuid": "<uuid of the candidacy>"}: reload the page and approve again');
   }
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   const pin = readAdminPin(configDir);
   const known = loadNetwork(configDir, _now).directory.find(uuid);
   const revoked = installedRevocations(configDir).filter((entry) => entry.uuid === uuid).at(-1);
@@ -100,19 +106,29 @@ export type ImportCandidateAnswer = { ok: true; candidate: { uuid: string; name:
  */
 export async function importCandidate(configDir: string, payload: unknown, now: number): Promise<ImportCandidateAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  if (p === undefined || Object.keys(p).some((k) => !IMPORT_FIELDS.includes(k)) || IMPORT_FIELDS.some((k) => p[k] === undefined)) return fail('bad-payload', BAD_IMPORT);
+  if (p === undefined || Object.keys(p).some((k) => !IMPORT_FIELDS.includes(k)) || IMPORT_FIELDS.some((k) => p[k] === undefined)) {
+    return fail('bad-payload', BAD_IMPORT);
+  }
   const { registration, sealedPairSecret, adminUuid, candidateUuid, random } = p;
-  if (typeof registration !== 'object' || registration === null || typeof sealedPairSecret !== 'string' || sealedPairSecret.length === 0 || sealedPairSecret.length > 4096) return fail('bad-payload', BAD_IMPORT);
-  if (typeof adminUuid !== 'string' || !isUuid(adminUuid) || typeof candidateUuid !== 'string' || !isUuid(candidateUuid) || typeof random !== 'string') return fail('bad-payload', BAD_IMPORT);
+  if (typeof registration !== 'object' || registration === null || typeof sealedPairSecret !== 'string' || sealedPairSecret.length === 0 || sealedPairSecret.length > 4096) {
+    return fail('bad-payload', BAD_IMPORT);
+  }
+  if (typeof adminUuid !== 'string' || !isUuid(adminUuid) || typeof candidateUuid !== 'string' || !isUuid(candidateUuid) || typeof random !== 'string') {
+    return fail('bad-payload', BAD_IMPORT);
+  }
   try {
     decodeBase64urlStrict(random, 16, 'candidacy random');
   } catch (e) {
     return fail('bad-payload', `"random" is not a candidacy random (${(e as Error).message}): ${BAD_IMPORT}`);
   }
 
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   if (adminUuid !== self.uuid) {
     return fail('wrong-machine', `the secret was sealed for the admin machine ${adminUuid}, this machine is ${self.uuid} (${self.name}): the page and the daemon it talks to are not the same machine. Nothing was imported; open the page of the machine that holds the admin key`);
   }
@@ -125,7 +141,9 @@ export async function importCandidate(configDir: string, payload: unknown, now: 
   if (body.uuid !== candidateUuid) {
     return fail('bad-payload', `the registration is for ${body.uuid}, not for the candidate ${candidateUuid} of the request: reload the page and approve again. Nothing was imported`);
   }
-  if (body.uuid === self.uuid) return fail('bad-payload', 'the candidate is this machine itself: it is no peer of itself, nothing to import (the approval of the first machine needs no import)');
+  if (body.uuid === self.uuid) {
+    return fail('bad-payload', 'the candidate is this machine itself: it is no peer of itself, nothing to import (the approval of the first machine needs no import)');
+  }
 
   // A uuid trusted here with another identity key is a replacement of the key, not a renewal: only `machine admin approve` asks the human about the rebind.
   const known = loadNetwork(configDir, now).directory.find(body.uuid);
@@ -142,7 +160,9 @@ export async function importCandidate(configDir: string, payload: unknown, now: 
   } catch (e) {
     return fail('cannot-open', `cannot open the sealed pair secret: it is not sealed to the identity key of this machine, was altered, or is bound to another admin machine, candidate or candidacy (${(e as Error).message}). Nothing was imported; reload the page and approve again`);
   }
-  if (secret.length !== 32) return fail('cannot-open', `the pair secret has ${secret.length} bytes after opening, expected 32: the page sealed something else than a pair secret. Nothing was imported`);
+  if (secret.length !== 32) {
+    return fail('cannot-open', `the pair secret has ${secret.length} bytes after opening, expected 32: the page sealed something else than a pair secret. Nothing was imported`);
+  }
 
   const warnings: string[] = [];
   const revoked = installedRevocations(configDir).filter((entry) => entry.uuid === body.uuid).at(-1);

@@ -28,9 +28,13 @@ beforeEach(async () => {
   pass = await provision(root, a, b, [{ shell: SHELL, command: 'echo listed' }]);
   const file = join(root, 'alias.json');
   const set = await cli(a, ['admin', 'cmd-alias', 'set', 'laptop', 'say', 'echo hello', '--out', file], async () => pass, { ask: yes });
-  if (set.code !== 0) throw new Error(set.err);
+  if (set.code !== 0) {
+    throw new Error(set.err);
+  }
   const installed = await cli(b, ['policy', 'install', file]);
-  if (installed.code !== 0) throw new Error(installed.err);
+  if (installed.code !== 0) {
+    throw new Error(installed.err);
+  }
 });
 afterEach(() => {
   acknowledgeSignedPolicies(false);

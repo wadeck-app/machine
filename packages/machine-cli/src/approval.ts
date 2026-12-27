@@ -79,7 +79,9 @@ function bundleShape(value: unknown, where: string): SealedBundle {
         'Run update machine on the admin machine (it seals pair secrets to the identity key of this machine), then ask the admin to approve again after `machine join --resume`',
     );
   }
-  if (!o || asObject(o.registration) === undefined || typeof o.sealedPairSecret !== 'string') throw new Error(`${where} is not a sealed bundle (expected { registration, sealedPairSecret })`);
+  if (!o || asObject(o.registration) === undefined || typeof o.sealedPairSecret !== 'string') {
+    throw new Error(`${where} is not a sealed bundle (expected { registration, sealedPairSecret })`);
+  }
   return o as unknown as SealedBundle;
 }
 
@@ -92,7 +94,9 @@ function openBundle(bundle: SealedBundle, where: string, identityPrivateKey: Uin
       `cannot open the sealed pair secret of ${where}: it is not sealed to the identity key of this machine, was altered, or is bound to another admin, candidacy or entry (${(e as Error).message}). Do not trust this approval`,
     );
   }
-  if (secret.length !== 32) throw new Error(`the pair secret of ${where} has ${secret.length} bytes after opening, expected 32 bytes: the admin sealed something else than a pair secret. Do not trust this approval`);
+  if (secret.length !== 32) {
+    throw new Error(`the pair secret of ${where} has ${secret.length} bytes after opening, expected 32 bytes: the admin sealed something else than a pair secret. Do not trust this approval`);
+  }
   return { registration: bundle.registration, pairSecret: Buffer.from(secret).toString('base64url') };
 }
 
@@ -148,9 +152,13 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
     throw new Error('the sealed approval answers another candidacy (its random differs from the one of this machine): nothing was trusted; ask the admin to approve again after `machine join --resume`');
   }
   for (const key of Object.keys(o)) {
-    if (!KEYS.includes(key)) throw new Error(`the approval has an unknown field "${key}": it may come from an incompatible version`);
+    if (!KEYS.includes(key)) {
+      throw new Error(`the approval has an unknown field "${key}": it may come from an incompatible version`);
+    }
   }
-  if (o.v !== 1) throw new Error(`the approval has version ${String(o.v)}, this build reads version 1: update machine or ask the admin to update`);
+  if (o.v !== 1) {
+    throw new Error(`the approval has version ${String(o.v)}, this build reads version 1: update machine or ask the admin to update`);
+  }
   const admin = parseAdminPinDocument(o.admin, 'the approval carries no valid admin key document (expected { v, adminPublicKey, adminKeyId } as in admin.json)');
   // Optional (admin-key-distribution.md WP2): the encrypted admin key file of the approver. Checked against the admin key of THIS approval before anything is trusted; stored only after the final code.
   let adminKeyFile: AdminKeyEnvelope | undefined;
@@ -162,7 +170,9 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
     }
   }
   const selfBundle = bundleShape(o.self, 'the approval "self" entry');
-  if (!Array.isArray(o.peers)) throw new Error('the approval has no "peers" list (an empty list is allowed)');
+  if (!Array.isArray(o.peers)) {
+    throw new Error('the approval has no "peers" list (an empty list is allowed)');
+  }
   const sealedPeers = o.peers.map((p, i) => bundleShape(p, `the approval peer #${i + 1}`));
   if (o.adminUuid !== null && (typeof o.adminUuid !== 'string' || !isUuid(o.adminUuid) || o.adminUuid !== o.adminUuid.toLowerCase())) {
     throw new Error('the approval has no valid "adminUuid" (a lower-case UUID, or null when the admin machine has no identity): it may come from an incompatible version');
@@ -170,7 +180,9 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
   const adminUuid = o.adminUuid;
 
   const selfResult = verifyRegistration(selfBundle.registration, { adminPublicKey: admin.adminPublicKey, now });
-  if (!selfResult.ok) throw new Error(`the registration of this machine was refused (${selfResult.reason}): ${selfResult.message}`);
+  if (!selfResult.ok) {
+    throw new Error(`the registration of this machine was refused (${selfResult.reason}): ${selfResult.message}`);
+  }
   const body = selfResult.body;
   if (body.uuid !== self.uuid || body.identityPublicKey !== self.identityPublicKey || body.name !== self.name) {
     throw new Error(
@@ -179,8 +191,12 @@ export function checkApproval(raw: unknown, self: MachineInfo, now: number, cand
   }
   const peerBodies = sealedPeers.map((p, i) => {
     const r = verifyRegistration(p.registration, { adminPublicKey: admin.adminPublicKey, now });
-    if (!r.ok) throw new Error(`peer #${i + 1} of the approval was refused (${r.reason}): ${r.message}`);
-    if (r.body.uuid === self.uuid) throw new Error(`peer #${i + 1} of the approval is this machine itself: ask the admin to rebuild the approval`);
+    if (!r.ok) {
+      throw new Error(`peer #${i + 1} of the approval was refused (${r.reason}): ${r.message}`);
+    }
+    if (r.body.uuid === self.uuid) {
+      throw new Error(`peer #${i + 1} of the approval is this machine itself: ask the admin to rebuild the approval`);
+    }
     return r.body;
   });
 
@@ -206,6 +222,8 @@ export function applyApproval(configDir: string, checked: CheckedApproval, now: 
   for (const peer of checked.approval.peers) importPeer(configDir, peer, { now });
   // The registration of THIS machine (verified in checkApproval) is the one in force: record its serial, so that `machine status` can tell a revocation of an
   // older registration of this machine from one that still applies (a higher serial than the revocation entry supersedes it). Never lowers the serial held.
-  if (checked.selfBody.serial > readNameSerial(configDir)) setMachineName(configDir, checked.selfBody.name, checked.selfBody.serial);
+  if (checked.selfBody.serial > readNameSerial(configDir)) {
+    setMachineName(configDir, checked.selfBody.name, checked.selfBody.serial);
+  }
   return storeAdminKeyCopy(configDir, checked.adminKeyFile, pin);
 }

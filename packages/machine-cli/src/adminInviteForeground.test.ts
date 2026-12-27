@@ -40,8 +40,12 @@ async function until<T>(read: () => T | undefined, label: string): Promise<T> {
   const deadline = Date.now() + 10_000;
   for (;;) {
     const value = read();
-    if (value !== undefined) return value;
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
     await new Promise((r) => setTimeout(r, 20));
   }
 }

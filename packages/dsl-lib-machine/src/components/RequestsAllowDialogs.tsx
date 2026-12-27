@@ -43,7 +43,9 @@ function RefusedAllow({ c, saferMode, target }: { c: RequestsTableController; sa
       api={c.api}
       onEvent={(event) => {
         // The row stays in the table until its machine answered: a failure after the signature is told in the line above the table.
-        if (event.type === 'failed') c.s.setResult({ tone: 'danger', text: failureBannerText(row.command, group.allow.machine.name, event.message) });
+        if (event.type === 'failed') {
+          c.s.setResult({ tone: 'danger', text: failureBannerText(row.command, group.allow.machine.name, event.message) });
+        }
       }}
       onClose={() => c.s.setSelectedRefused(null)}
       onAlreadyAllowed={() => c.a.alreadyAllowed(row, group)}
@@ -55,7 +57,9 @@ function RefusedAllow({ c, saferMode, target }: { c: RequestsTableController; sa
 /** The confirmation dialog of the Allow of several rows and of the sets (lifetime, passphrase or the key held in the page, one signature per batch). */
 function BatchAllow({ c, refusedKeys }: { c: RequestsTableController; refusedKeys: ReadonlySet<string> }) {
   const batch = c.s.batch;
-  if (batch === null) return null;
+  if (batch === null) {
+    return null;
+  }
   return (
     <BatchAllowDialog
       {...(batch.choice !== undefined ? { initialChoice: batch.choice } : {})}
@@ -69,7 +73,9 @@ function BatchAllow({ c, refusedKeys }: { c: RequestsTableController; refusedKey
       api={c.api}
       onEvent={(item, event) => {
         // Signed: the rows have their own progress now, the selection is no longer needed (a cancelled dialog keeps it).
-        if (event.type === 'signed') c.a.clearedFromBatch();
+        if (event.type === 'signed') {
+          c.a.clearedFromBatch();
+        }
         if (!item.row.id.startsWith(REFUSED_ID)) {
           c.progress.handle(item.row as HeldRequestRow, item.machine, item.machineRef, event);
         } else if (event.type === 'failed') {

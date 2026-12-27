@@ -62,7 +62,9 @@ export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHold
     for (const l of Array.from(listeners)) l();
   };
   const clearTimer = (): void => {
-    if (timer !== null) clock.clearTimeout(timer);
+    if (timer !== null) {
+      clock.clearTimeout(timer);
+    }
     timer = null;
   };
   const schedule = (): void => {
@@ -73,7 +75,9 @@ export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHold
 
   const holder: KeyHolder<K> = {
     current() {
-      if (held !== null && held.isLocked()) holder.lock();
+      if (held !== null && held.isLocked()) {
+        holder.lock();
+      }
       return held;
     },
 
@@ -90,7 +94,9 @@ export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHold
         key.lock();
         throw e;
       }
-      if (held !== null && held !== key) held.lock();
+      if (held !== null && held !== key) {
+        held.lock();
+      }
       if (ms === null) {
         key.lock();
         held = null;
@@ -118,7 +124,9 @@ export function createKeyHolder<K extends HeldKey>(deps: KeyHolderDeps): KeyHold
       if (!Number.isFinite(ms) || ms <= 0) {
         throw new Error(`extend(ms): the duration must be a positive finite number of milliseconds, got ${String(ms)}`);
       }
-      if (held === null || expiresAt === null) return;
+      if (held === null || expiresAt === null) {
+        return;
+      }
       clearTimer();
       expiresAt = Math.min(expiresAt + ms, clock.now() + longestKeepMs(deps.customMinutes()));
       timer = clock.setTimeout(() => holder.lock(), expiresAt - clock.now());

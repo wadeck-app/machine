@@ -55,7 +55,9 @@ export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Pr
   if (only !== undefined) {
     // The fingerprint of the scan is announced by the machine, not verified (the next screen shows the real one): the question says so.
     const label = `Found "${only.name}" at ${only.host}:${only.port} (announced fingerprint ${only.fingerprint}-...). Join it? [Y/n] `;
-    if (more !== '') o.say(more);
+    if (more !== '') {
+      o.say(more);
+    }
     for (let attempt = 1; attempt <= MAX_ASKS; attempt++) {
       let typed: string;
       try {
@@ -84,7 +86,9 @@ export async function pickFromScan(o: { scan: ScanFn; ask: (label: string) => Pr
   // The fingerprint of the list is announced by the machine, not verified (the next screen shows the real one): the column says so and the value ends with `-...` (it is cut).
   o.say(`    #   ${'Machine'.padEnd(width)}   ${'Address'.padEnd(addressWidth)}   Announced\n`);
   found.candidates.forEach((c, i) => o.say(`    ${i + 1}   ${c.name.padEnd(width)}   ${`${c.host}:${c.port}`.padEnd(addressWidth)}   ${c.fingerprint}-...\n`));
-  if (more !== '') o.say(more);
+  if (more !== '') {
+    o.say(more);
+  }
   const n = found.candidates.length;
   for (let attempt = 1; attempt <= MAX_ASKS; attempt++) {
     let typed: string;

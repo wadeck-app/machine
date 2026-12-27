@@ -26,7 +26,9 @@ describe('decision certificate', () => {
     const c = makeCluster(5);
     const r = buildCertificate({ slot: 1, ballot, valueHash: hashSlotValue(value), accepteds: accepteds(c, ['m1', 'm2', 'm3']), votingSet: c.ids, resolveKey: c.resolveKey });
     expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    if (!r.ok) {
+      return;
+    }
     expect(verifyCertificate(r.certificate, { votingSet: c.ids, resolveKey: c.resolveKey, value }).ok).toBe(true);
   });
 
@@ -37,7 +39,9 @@ describe('decision certificate', () => {
     const cert: DecisionCertificate = { slot: 1, ballot, valueHash: hashSlotValue(value), signatures: accepteds(c, ['m1', 'm2']).map((a) => ({ by: a.body.by, signature: a.signature })) };
     const v = verifyCertificate(cert, { votingSet: c.ids, resolveKey: c.resolveKey, value });
     expect(v).toMatchObject({ ok: false, reason: 'short' });
-    if (!v.ok) expect(v.message).toMatch(/3/);
+    if (!v.ok) {
+      expect(v.message).toMatch(/3/);
+    }
   });
 
   it('refuses a forged signature (signed by another key)', () => {

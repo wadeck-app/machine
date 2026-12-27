@@ -26,7 +26,9 @@ const okResult = (): RunResult => ({ exitCode: 0, stdout: 'out', stderr: '', tim
 async function until(what: string, condition: () => boolean): Promise<void> {
   const start = Date.now();
   while (!condition()) {
-    if (Date.now() - start > 3000) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() - start > 3000) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
     await new Promise((r) => setTimeout(r, 2));
   }
 }
@@ -59,7 +61,9 @@ async function world(entries: PolicyEntry[]) {
       peers: {},
     };
     const applied = applyPolicy({ version: policy?.version ?? 0, highestSeen: policy?.version ?? 0 }, signPolicy(body, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now: now.value, targetUuid: B });
-    if (!applied.ok) throw new Error(applied.message);
+    if (!applied.ok) {
+      throw new Error(applied.message);
+    }
     policy = applied.body;
   };
   setPolicy(entries);

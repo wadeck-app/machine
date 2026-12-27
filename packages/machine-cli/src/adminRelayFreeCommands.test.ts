@@ -37,7 +37,9 @@ async function enroll(name: string): Promise<void> {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const result = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (result.code !== 0) throw new Error(`approve ${name} failed: ${result.err}`);
+  if (result.code !== 0) {
+    throw new Error(`approve ${name} failed: ${result.err}`);
+  }
 }
 
 beforeEach(async () => {

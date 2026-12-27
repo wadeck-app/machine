@@ -23,9 +23,13 @@ describe('introduction PIN (relay-free.md 3.1, T-86)', () => {
   const scripted = (...draws: number[]) => {
     const queue = [...draws];
     return (n: number): Buffer => {
-      if (n !== 2) throw new Error(`expected a 2-byte draw, got ${n}`);
+      if (n !== 2) {
+        throw new Error(`expected a 2-byte draw, got ${n}`);
+      }
       const v = queue.shift();
-      if (v === undefined) throw new Error('the scripted random ran out');
+      if (v === undefined) {
+        throw new Error('the scripted random ran out');
+      }
       return Buffer.from([v >> 8, v & 255]);
     };
   };
@@ -70,7 +74,9 @@ describe('introduction PIN (relay-free.md 3.1, T-86)', () => {
       if (!r.ok) {
         expect(r.message).toMatch(/4 digits/);
         expect(r.message).toMatch(/machine admin invite/);
-        if (bad.length > 0) expect(r.message).not.toContain(bad.trim());
+        if (bad.length > 0) {
+          expect(r.message).not.toContain(bad.trim());
+        }
       }
     }
   });
@@ -113,7 +119,9 @@ describe('minutes of the window', () => {
     for (const bad of [0, 16, -1, 1.5, Number.NaN]) {
       const r = introductionMinutes(bad);
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.message).toMatch(/1 to 15/);
+      if (!r.ok) {
+        expect(r.message).toMatch(/1 to 15/);
+      }
     }
   });
 });
@@ -129,7 +137,9 @@ describe('candidacy frame (4 KiB, same checks as the relay POST)', () => {
   it('refuses a key that is not the TLS key of the session (a key swapped inside the frame)', () => {
     const r = parseCandidacyFrame(frame(publicKey()), publicKey());
     expect(r).toMatchObject({ ok: false });
-    if (!r.ok) expect(r.message).toMatch(/TLS/);
+    if (!r.ok) {
+      expect(r.message).toMatch(/TLS/);
+    }
   });
 
   it('refuses unknown fields, missing fields, wrong types, a bad uuid, a bad name, a control character in the hostname, an oversized frame', () => {

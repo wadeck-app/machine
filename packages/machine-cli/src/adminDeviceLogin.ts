@@ -98,7 +98,9 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
   } catch (e) {
     if (e instanceof AccessLoginUnsupportedError) {
       // Full access was asked explicitly: the pairing code is the way for a relay that predates it (said loudly).
-      if (e.access === 'full') return await pairingFallback(configDir, o, relayUrl, client, e);
+      if (e.access === 'full') {
+        return await pairingFallback(configDir, o, relayUrl, client, e);
+      }
       // Never a silent fallback to full access: the explicit choices are named.
       throw new AccessLoginUnsupportedError({
         status: e.status,
@@ -118,7 +120,9 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
   const restart = o.restart ?? 'run `machine admin login` again for a new code';
   const polled = await awaitDeviceApproval({ client, started, access, timing: o.timing, say: o.say, restart });
   // `machine setup` says it once, with the token saved (one line instead of two).
-  if (o.setup !== true) o.say(access === 'full' ? '[ok] full access approved\n' : '[ok] machine admin access approved\n');
+  if (o.setup !== true) {
+    o.say(access === 'full' ? '[ok] full access approved\n' : '[ok] machine admin access approved\n');
+  }
   const claimedAt = (o.now?.() ?? new Date()).toISOString();
   const config = { relayUrl, token: polled.token, label: polled.label, claimedAt };
   const lost = (why: string, where: string): Error =>
@@ -135,7 +139,9 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
     writeRelayAdminConfig(configDir, config, o.force);
   } catch (e) {
     const why = (e as Error).message;
-    if (!relayWritten) throw lost(why, 'nothing was kept on this machine, the token is lost');
+    if (!relayWritten) {
+      throw lost(why, 'nothing was kept on this machine, the token is lost');
+    }
     try {
       unlinkSync(relayFile(configDir));
     } catch (undo) {
@@ -143,7 +149,9 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
     }
     throw lost(why, 'nothing was kept on this machine (relay.json was removed again), the token is lost');
   }
-  if (access === 'full') o.say(`${FULL_ACCESS_WARNING}\n`);
+  if (access === 'full') {
+    o.say(`${FULL_ACCESS_WARNING}\n`);
+  }
   return { relayUrl, label: polled.label, viaPairingCode: false, scopes: polled.scopes };
 }
 
@@ -156,20 +164,28 @@ async function pairingFallback(configDir: string, o: AdminConsoleLoginOptions, r
   o.say(`\n${FULL_PAIRING_PARAGRAPH}\n\n`);
   let code: string;
   try {
-    if (o.askPairingCode === undefined) throw new Error('this command cannot ask a question');
+    if (o.askPairingCode === undefined) {
+      throw new Error('this command cannot ask a question');
+    }
     code = (await o.askPairingCode()).trim();
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new AdminLoginInputError(
       `no pairing code could be asked (${(e as Error).message}): this relay does not support the full-access login yet.`,
       `machine admin login <pairing-code> --relay ${relayUrl}${o.force ? ' --force' : ''}`,
       `this relay does not support the full-access login yet, so pass a pairing code: ${fullPairingFix({ relay: relayUrl, ...(o.force ? { force: true } : {}) })}`,
     );
   }
-  if (code.length === 0 || code.length > 32) throw new AdminLoginInputError('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${relayUrl}${o.force ? ' --force' : ''}`, 'copy the code again from the relay console');
+  if (code.length === 0 || code.length > 32) {
+    throw new AdminLoginInputError('the pairing code is empty or longer than 32 characters.', `machine admin login <pairing-code> --relay ${relayUrl}${o.force ? ' --force' : ''}`, 'copy the code again from the relay console');
+  }
   // Only reached with --full-access (the explicit opt-in), so a full-access pairing is accepted here.
   const login = await adminLogin(configDir, { code, relayUrl, force: o.force, client, fullAccess: true, ...(o.now ? { now: o.now } : {}) });
-  if (login.scopes === null) o.say(`${FULL_ACCESS_WARNING}\n`);
+  if (login.scopes === null) {
+    o.say(`${FULL_ACCESS_WARNING}\n`);
+  }
   return { relayUrl: login.relayUrl, label: login.label, viaPairingCode: true, scopes: login.scopes };
 }
 
@@ -178,7 +194,9 @@ export function adminLoginName(configDir: string, hostname: () => string = osHos
   try {
     return readMachine(configDir).name;
   } catch (e) {
-    if (e instanceof NotInitializedError) return hostname().split('.')[0]?.toLowerCase() || 'machine';
+    if (e instanceof NotInitializedError) {
+      return hostname().split('.')[0]?.toLowerCase() || 'machine';
+    }
     throw e;
   }
 }

@@ -37,7 +37,9 @@ afterEach(() => {
 
 const manifestOf = (): Manifest => {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', tool: 'task 1', entries: [{ id: 'flow-status', shell: 'sh', text: 'flow status' }, { id: 'flow-list', shell: 'sh', text: 'flow list' }, { id: 'flow-show', shell: 'sh', text: 'flow show <flowId:name> --json' }] }), 'sh');
-  if (!r.ok) throw new Error(r.errors.map((e) => e.message).join('|'));
+  if (!r.ok) {
+    throw new Error(r.errors.map((e) => e.message).join('|'));
+  }
   return r.manifest;
 };
 
@@ -53,7 +55,9 @@ async function world(over: { recipients?: string[] | undefined | 'none'; store?:
   const now = { value: 1_800_000_000 };
   const body: PolicyBody = { v: 1, target: B, version: 1, baseVersion: 0, adminKeyId: keyId(admin.publicKey), issuedAt: now.value, notBefore: now.value - 10, notAfter: now.value + 100_000, defaults: [{ shell: 'sh', command: 'echo listed' }], peers: {} };
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(body, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now: now.value, targetUuid: B });
-  if (!applied.ok) throw new Error(applied.message);
+  if (!applied.ok) {
+    throw new Error(applied.message);
+  }
   const policy = applied.body;
   const policyBefore = JSON.stringify(policy);
   const store = over.store ?? createMemoryAllowSets();
@@ -68,7 +72,9 @@ async function world(over: { recipients?: string[] | undefined | 'none'; store?:
     usage: { count: () => 0, record: () => undefined },
     audit: {
       write: (e) => {
-        if (over.failAudit !== undefined && e['event'] === over.failAudit) throw new Error('disk full');
+        if (over.failAudit !== undefined && e['event'] === over.failAudit) {
+          throw new Error('disk full');
+        }
         audit.push(e);
       },
     },
@@ -106,7 +112,9 @@ describe('requests-list carries the sets that wait', () => {
     const raw = await w.list();
     expect(raw.type).toBe('requests-list');
     const parsed = parseRequestsListAnswer(raw, raw.id);
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect(parsed.answer.sets).toHaveLength(1);
     expect(parsed.answer.sets?.[0]).toMatchObject({ id: sent.setId, peer: A, peerName: 'caller-a', name: 'task remote', tool: 'task 1', why: 'agent run', declined: [] });
     expect(parsed.answer.sets?.[0]?.entries.map((e) => e.text)).toEqual(['flow status', 'flow list', 'flow show <flowId:name> --json']);

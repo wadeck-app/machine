@@ -17,10 +17,16 @@ export interface PairMember {
 /** Validates both members and returns them ordered by uuid, so both sides of the pair get the same value. */
 export function orderedPair(a: PairMember, b: PairMember): [PairMember, PairMember] {
   for (const m of [a, b]) {
-    if (typeof m.uuid !== 'string' || !UUID_V4.test(m.uuid)) throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
-    if (!Number.isSafeInteger(m.serial) || m.serial < 1) throw new Error('pair secret: serial must be a positive integer');
+    if (typeof m.uuid !== 'string' || !UUID_V4.test(m.uuid)) {
+      throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
+    }
+    if (!Number.isSafeInteger(m.serial) || m.serial < 1) {
+      throw new Error('pair secret: serial must be a positive integer');
+    }
   }
-  if (a.uuid === b.uuid) throw new Error('pair secret: a machine is never paired with itself; the two uuids must differ');
+  if (a.uuid === b.uuid) {
+    throw new Error('pair secret: a machine is never paired with itself; the two uuids must differ');
+  }
   return a.uuid < b.uuid ? [a, b] : [b, a];
 }
 

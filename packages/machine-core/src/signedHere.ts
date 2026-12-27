@@ -20,7 +20,9 @@ const ascii = (t: string): string => t.replace(/[^\x20-\x7e]/g, '?');
 const cut = (t: string, width: number): string => (t.length <= width ? t : `${t.slice(0, Math.max(0, width - 3))}...`);
 
 export function layoutSignedHere(rows: readonly SignedHereRow[]): string[] {
-  if (rows.length === 0) return [];
+  if (rows.length === 0) {
+    return [];
+  }
   const cells = rows.map((r) => {
     const name = ascii(r.machine);
     if (r.pendingVersion !== undefined) {

@@ -6,7 +6,9 @@ import { RelayError } from './relayClient.js';
 
 /** The token of relay-admin.json is refused: say how to replace it instead of the generic machine-token advice. */
 export function adminRelayError(e: unknown): unknown {
-  if (!(e instanceof RelayError)) return e;
+  if (!(e instanceof RelayError)) {
+    return e;
+  }
   if (e.status === 401) {
     return new Error(`the relay refused the admin token (invalid or revoked)${e.humanText ? `: ${e.humanText}` : ''}: ${adminLoginFix({ force: true })}`);
   }

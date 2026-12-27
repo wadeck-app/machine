@@ -82,7 +82,9 @@ export type ReplaceVerdict = { ok: true; action: 'add' | 'replace' } | { ok: fal
  * one; a different identity key for the same uuid is refused (that is a new machine taking a uuid, not a rename: it goes through `machine admin approve`).
  */
 export function registrationReplaces(stored: Pick<RegistrationBody, 'uuid' | 'identityPublicKey' | 'serial'> | undefined, incoming: RegistrationBody): ReplaceVerdict {
-  if (stored === undefined) return { ok: true, action: 'add' };
+  if (stored === undefined) {
+    return { ok: true, action: 'add' };
+  }
   if (stored.uuid !== incoming.uuid) {
     return { ok: false, reason: 'other-machine', message: `the registration is for machine ${incoming.uuid}, not for ${stored.uuid}` };
   }
@@ -134,6 +136,8 @@ export function buildRenamedSelfRegistration(input: RenameSelfInput): RenameResu
     revokedUpTo: input.revokedUpTo,
     now,
   });
-  if (!planned.ok) return planned;
+  if (!planned.ok) {
+    return planned;
+  }
   return { ok: true, body: { ...planned.body, serial: Math.max(now, input.heldSerial + 1), validTo } };
 }

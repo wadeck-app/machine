@@ -66,24 +66,36 @@ beforeEach(() => {
   peekGates = {};
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
     if (url === 'POST /api/modules/machine/requests/remote') {
       const answer = remoteAnswer((body as { machine: string }).machine);
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       return answer;
     }
     if (url === 'POST /api/modules/machine/requests/peek') {
       await peekGates[(body as { machine: string }).machine];
       const answer = peekAnswer((body as { machine: string }).machine);
-      if (answer instanceof Error) throw answer;
+      if (answer instanceof Error) {
+        throw answer;
+      }
       return answer;
     }
     // The context of an Allow of a request held on thinkcentre: what the page needs before it asks for the passphrase.
-    if (url === `GET /api/modules/machine/allow/${THINK}`) return { ok: true, target: { uuid: THINK, name: 'thinkcentre', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, policyMode: 'admin', adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey, current: null, source: 'the last one signed here', delivery: 'inbox', noticeRecipients: { selfUuid: SELF, current: null } };
-    if (url === 'POST /api/modules/machine/deny') return { ok: true };
+    if (url === `GET /api/modules/machine/allow/${THINK}`) {
+      return { ok: true, target: { uuid: THINK, name: 'thinkcentre', identityPublicKey: generateSigningKeyPair().publicKey }, toSelf: false, policyMode: 'admin', adminKeyId: keyId(admin.publicKey), adminPublicKey: admin.publicKey, current: null, source: 'the last one signed here', delivery: 'inbox', noticeRecipients: { selfUuid: SELF, current: null } };
+    }
+    if (url === 'POST /api/modules/machine/deny') {
+      return { ok: true };
+    }
     if (url === 'POST /api/modules/machine/wake') {
       await wakeGate;
-      if (wakeAnswer instanceof Error) throw wakeAnswer;
+      if (wakeAnswer instanceof Error) {
+        throw wakeAnswer;
+      }
       return wakeAnswer;
     }
     throw new Error(`unexpected call ${url}`);

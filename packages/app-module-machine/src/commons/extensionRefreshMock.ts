@@ -27,7 +27,9 @@ export function extensionInstallRoutes(seed: ExtensionMockState): MockRoutes {
       if (typeof origin !== 'string' || !/^https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?$/.test(origin)) {
         return { status: 400, body: { status: 400, kind: 'bad_origin', error: 'the page did not send its address as an exact web origin: reload the page and try again', message: 'the page did not send its address as an exact web origin: reload the page and try again' } };
       }
-      if (!seed.canRefresh) return { status: 409, body: { status: 409, kind: 'no_extension_build', error: NO_BUILD, message: NO_BUILD } };
+      if (!seed.canRefresh) {
+        return { status: 409, body: { status: 409, kind: 'no_extension_build', error: NO_BUILD, message: NO_BUILD } };
+      }
       const previous = installed;
       installed = seed.expected;
       return { status: 200, body: { ok: true, folder: FOLDER, version: seed.expected, ...(previous !== undefined ? { previousVersion: previous } : {}), source: 'prebuilt' }, delayMs: 900 };

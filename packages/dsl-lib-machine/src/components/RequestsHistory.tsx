@@ -78,7 +78,9 @@ export function RequestsHistory({ history, self, show }: { history: HistoryRow[]
   const cleared = useClearedHistory(self?.uuid);
   const all = history ?? EMPTY_HISTORY;
   const rows = useMemo(() => visibleRows(all, cleared.before), [all, cleared.before]);
-  if (!show || history === undefined) return null;
+  if (!show || history === undefined) {
+    return null;
+  }
   const view = { rows, hidden: hiddenCount(all, cleared.before), self, cleared };
   return <HistoryFold {...view} />;
 }

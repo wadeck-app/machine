@@ -82,7 +82,9 @@ describe('extended policy-read over a real channel', () => {
     setup();
     const w = await world();
     const r = await w.read();
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.pages).toHaveLength(1);
     expect(verifyFetchedBase(r.pages[0] as PolicyReadAnswer, { ...w.fetchCtx, now: NOW })).toMatchObject({ ok: true, version: 2 });
     expect(verifyFetchedOps(r.pages, w.fetchCtx)).toMatchObject({ ok: true, state: 'old-layout', opsLevel: 1, gen: 0, retained: [] });
@@ -93,11 +95,15 @@ describe('extended policy-read over a real channel', () => {
     const ids = admit(5);
     const w = await world({ maxFrameBytes: 1024 + 16_000 });
     const r = await w.read();
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.pages.length).toBeGreaterThan(1);
     expect(r.pages.map((p) => p.document !== undefined)).toEqual(r.pages.map((_, i) => i === 0));
     const fetched = verifyFetchedOps(r.pages, w.fetchCtx);
-    if (!fetched.ok) throw new Error(fetched.message);
+    if (!fetched.ok) {
+      throw new Error(fetched.message);
+    }
     expect(fetched.retained.map((o) => o.body.id)).toEqual(ids);
     expect(fetched).toMatchObject({ state: 'ok', gen: 5 });
   });
@@ -107,13 +113,19 @@ describe('extended policy-read over a real channel', () => {
     const ids = admit(3);
     const w = await world();
     const r = await w.read();
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     const fetched = verifyFetchedOps(r.pages, w.fetchCtx);
-    if (!fetched.ok) throw new Error(fetched.message);
+    if (!fetched.ok) {
+      throw new Error(fetched.message);
+    }
     const built = readsFromFetched(fetched);
     installPolicy(fx.dir, fx.policy(3, [entry('a')], { reads: built?.reads }), { now: NOW });
     const status = await askOpStatus(await w.open(), ids);
-    if (!status.ok) throw new Error(status.message);
+    if (!status.ok) {
+      throw new Error(status.message);
+    }
     expect(status.answer.results.map((e) => e.state)).toEqual(['lifted', 'lifted', 'lifted']);
     expect(status.answer).toMatchObject({ store: 'ok', retainedCount: 0, opsLevel: 1 });
   });
@@ -124,7 +136,9 @@ describe('extended policy-read over a real channel', () => {
     writeFileSync(join(fx.dir, generationName(1)), '{ torn');
     const w = await world();
     const r = await w.read();
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     const page = r.pages[0] as PolicyReadAnswer;
     expect(page.ops).toMatchObject({ state: 'damaged', floor: 2, reset: { resetBase: 2 } });
     expect(page.document).toBeUndefined();
@@ -179,7 +193,9 @@ describe('op-status over a real channel', () => {
     const w = await world();
     const unknown = idOf(99);
     const r = await askOpStatus(await w.open(), [unknown, held.body.id, first]);
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.answer.results).toEqual([
       { id: unknown, state: 'unknown' },
       { id: held.body.id, state: 'deferred:store-full' },
@@ -193,7 +209,9 @@ describe('op-status over a real channel', () => {
     setup();
     const w = await world();
     const r = await askOpStatus(await w.open(), [idOf(1)]);
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.answer).toMatchObject({ store: 'old-layout', retainedCount: 0, results: [{ id: idOf(1), state: 'unknown' }] });
   });
 
@@ -203,7 +221,9 @@ describe('op-status over a real channel', () => {
     writeFileSync(join(fx.dir, generationName(1)), '{ torn');
     const w = await world();
     const r = await askOpStatus(await w.open(), [idOf(1)]);
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     expect(r.answer).toMatchObject({ store: 'damaged', results: [{ id: idOf(1), state: 'unknown' }] });
   });
 

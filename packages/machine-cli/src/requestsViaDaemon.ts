@@ -27,7 +27,9 @@ export async function openPeerSession(configDir: string, identity: MachineIdenti
   try {
     connection = readConnections(configDir).peers[peer.peerId];
   } catch (e) {
-    if (e instanceof ConnectionsError) return { ok: false, reason: 'unreachable', message: e.message };
+    if (e instanceof ConnectionsError) {
+      return { ok: false, reason: 'unreachable', message: e.message };
+    }
     throw e;
   }
   const warnings: string[] = [];
@@ -42,7 +44,9 @@ export async function openPeerSession(configDir: string, identity: MachineIdenti
 
 /** Keeps the last good read of `peerUuid` (MACH-250). A cache that cannot be written never hides the answer: the problem is told as a warning with the fix. */
 function cacheRead(configDir: string, peerUuid: string, result: RemoteRequestsAnswer, now: number): RemoteRequestsAnswer {
-  if (!result.ok) return result;
+  if (!result.ok) {
+    return result;
+  }
   try {
     transactRemoteCache(configDir, (data) => ({ data: recordRemoteRead(data, peerUuid, result.answer, now), changed: true, result: undefined }));
     return result;
@@ -59,13 +63,19 @@ export type KeptRequestsAnswer =
 /** Reads only local files: no connection, no wake. A damaged file is a warning for that part, never a silent empty list. */
 export function remoteRequestsKeptCommand(configDir: string, payload: unknown, now: number): KeptRequestsAnswer {
   const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown }) : {};
-  if (typeof p.peer !== 'string') return keptFail('bad-payload', 'expected {"peer": "<machine>"}');
+  if (typeof p.peer !== 'string') {
+    return keptFail('bad-payload', 'expected {"peer": "<machine>"}');
+  }
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
-  if (!resolved.ok) return keptFail('unknown-peer', resolved.message);
+  if (!resolved.ok) {
+    return keptFail('unknown-peer', resolved.message);
+  }
   const peer = network.directory.find(resolved.uuid);
-  if (resolved.uuid === self.uuid || peer === undefined) return keptFail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  if (resolved.uuid === self.uuid || peer === undefined) {
+    return keptFail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
   const warnings: string[] = [];
   let cache: { at: number; answer: ReadRequestsListAnswer } | undefined;
   try {
@@ -97,11 +107,17 @@ export async function remoteRequestsPeekCommand(configDir: string, payload: unkn
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
-  if (!resolved.ok) return fail('unknown-peer', resolved.message);
+  if (!resolved.ok) {
+    return fail('unknown-peer', resolved.message);
+  }
   const peer = network.directory.find(resolved.uuid);
-  if (resolved.uuid === self.uuid || peer === undefined) return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  if (resolved.uuid === self.uuid || peer === undefined) {
+    return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
   const opened = await openPeerSession(configDir, self.identity, peer, now);
-  if (!opened.ok) return opened;
+  if (!opened.ok) {
+    return opened;
+  }
   const { session } = opened;
   try {
     const result = await peekRequestsOnPeer(session, { limit });
@@ -126,11 +142,19 @@ export async function remoteRequestsCommand(configDir: string, payload: unknown,
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
-  if (!resolved.ok) return fail('unknown-peer', resolved.message);
+  if (!resolved.ok) {
+    return fail('unknown-peer', resolved.message);
+  }
   const peer = network.directory.find(resolved.uuid);
-  if (resolved.uuid === self.uuid || peer === undefined) return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
-  if (body.target !== peer.peerId) return fail('wrong-target', `the request is not addressed to ${peer.name}: sign a request for its uuid ${peer.peerId}`);
-  if (body.source !== self.uuid) return fail('source-mismatch', `the request must name this machine (${self.uuid}) as its source: the peer only accepts it on the connection of that machine`);
+  if (resolved.uuid === self.uuid || peer === undefined) {
+    return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
+  if (body.target !== peer.peerId) {
+    return fail('wrong-target', `the request is not addressed to ${peer.name}: sign a request for its uuid ${peer.peerId}`);
+  }
+  if (body.source !== self.uuid) {
+    return fail('source-mismatch', `the request must name this machine (${self.uuid}) as its source: the peer only accepts it on the connection of that machine`);
+  }
 
   // Only what this daemon can verify is forwarded (threat T-39): the admin signature against the PINNED key, the shape, the lifetime and the dates. The daemon
   // never signs; the nonce (replay) and the connection are checked by the peer. A document that fails here never opens a connection.
@@ -141,10 +165,14 @@ export async function remoteRequestsCommand(configDir: string, payload: unknown,
     return fail('no-admin', (e as Error).message);
   }
   const verified = verifyRequestsList(p.request, { adminPublicKey: pin.adminPublicKey, selfUuid: peer.peerId, peerUuid: self.uuid, now });
-  if (!verified.ok) return fail(verified.reason, verified.message);
+  if (!verified.ok) {
+    return fail(verified.reason, verified.message);
+  }
 
   const opened = await openPeerSession(configDir, self.identity, peer, now);
-  if (!opened.ok) return opened;
+  if (!opened.ok) {
+    return opened;
+  }
   const { session } = opened;
   try {
     const result = await sendSignedRequestsList(session, p.request as SignedRequestsList);

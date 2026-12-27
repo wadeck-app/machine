@@ -29,11 +29,15 @@ async function enroll(dir: string, id: string) {
   const info = exportMachineInfo(dir);
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const r = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (r.code !== 0) throw new Error(`approve failed: ${r.err}`);
+  if (r.code !== 0) {
+    throw new Error(`approve failed: ${r.err}`);
+  }
 }
 const revoke = async (name: string) => {
   const r = await cli(adminDir, ['admin', 'revoke', name], pass, { ask: yes });
-  if (r.code !== 0) throw new Error(`revoke failed: ${r.err}`);
+  if (r.code !== 0) {
+    throw new Error(`revoke failed: ${r.err}`);
+  }
   deletedBefore = deletes().length;
 };
 

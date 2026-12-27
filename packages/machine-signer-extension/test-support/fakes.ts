@@ -33,7 +33,9 @@ export function manualClock(start = 1_800_000_000_000): ManualClock {
       const end = t + ms;
       for (;;) {
         const due = [...timers.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-        if (due === undefined) break;
+        if (due === undefined) {
+          break;
+        }
         timers.delete(due[0]);
         t = due[1].at;
         due[1].fn();
@@ -76,9 +78,13 @@ export async function fakeKeyKit(options: { passphrase?: string } = {}) {
   const keys: UnlockedAdminKey[] = [];
   const unlockKey = async (file: string, passphrase: string): Promise<UnlockedAdminKey> => {
     unlocks.push({ file });
-    if (passphrase !== accepted) throw new Error('admin key file: wrong passphrase or damaged key file');
+    if (passphrase !== accepted) {
+      throw new Error('admin key file: wrong passphrase or damaged key file');
+    }
     const parsed = JSON.parse(file) as { publicKey?: string };
-    if (parsed.publicKey !== pair.publicKey) throw new Error('admin key file: wrong passphrase or damaged key file');
+    if (parsed.publicKey !== pair.publicKey) {
+      throw new Error('admin key file: wrong passphrase or damaged key file');
+    }
     // A fresh CryptoKey per unlock, as unlockAdminKey does: locking one never locks another.
     const own = await webKeyFrom(pair);
     const key: UnlockedAdminKey = {

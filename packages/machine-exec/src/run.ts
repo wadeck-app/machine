@@ -55,7 +55,9 @@ export interface RunResult {
 function killTree(pid: number, env: Record<string, string | undefined>, fallback: () => void, taskkill: NonNullable<RunOptions['taskkill']>): void {
   if (process.platform === 'win32') {
     const root = windowsSystemRoot(env);
-    if (!root) return fallback();
+    if (!root) {
+      return fallback();
+    }
     let fellBack = false;
     const once = () => {
       if (!fellBack) {
@@ -82,8 +84,12 @@ function killTree(pid: number, env: Record<string, string | undefined>, fallback
 }
 
 export async function runCommand(options: RunOptions): Promise<RunResult> {
-  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0) throw new Error(`timeoutMs must be a positive integer, got ${options.timeoutMs}`);
-  if (!Number.isSafeInteger(options.maxOutputBytes) || options.maxOutputBytes <= 0) throw new Error(`maxOutputBytes must be a positive integer, got ${options.maxOutputBytes}`);
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error(`timeoutMs must be a positive integer, got ${options.timeoutMs}`);
+  }
+  if (!Number.isSafeInteger(options.maxOutputBytes) || options.maxOutputBytes <= 0) {
+    throw new Error(`maxOutputBytes must be a positive integer, got ${options.maxOutputBytes}`);
+  }
   const sourceEnv = options.env ?? process.env;
   let plain = launchSpec(options.shell, options.command, process.platform, sourceEnv);
   const wrapper = options.keepAwakeWrapper ?? defaultKeepAwakeWrapper(process.platform);
@@ -121,7 +127,9 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     if (options.stdin !== undefined && child.stdin !== null) {
       // A command that exits or closes its stdin without reading makes the write fail with EPIPE: that is the command's business, not an error.
       child.stdin.on('error', (e: NodeJS.ErrnoException) => {
-        if (e.code === 'EPIPE' || e.code === 'EOF' || e.code === 'ERR_STREAM_DESTROYED' || e.code === 'ECONNRESET') return;
+        if (e.code === 'EPIPE' || e.code === 'EOF' || e.code === 'ERR_STREAM_DESTROYED' || e.code === 'ECONNRESET') {
+          return;
+        }
         clearTimeout(timer);
         stop();
         reject(new Error(`cannot write the input to "${options.shell}": ${e.message}`));
@@ -138,7 +146,9 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     let settled = false;
     let grace: NodeJS.Timeout | undefined;
     const settle = (code: number | null) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       clearTimeout(grace);
@@ -161,7 +171,9 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     };
     const stop = () => {
       // A shell that already exited must not be killed: its PID may belong to someone else by now.
-      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return false;
+      if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+        return false;
+      }
       killed = true;
       killTree(child.pid, sourceEnv, () => child.kill('SIGKILL'), options.taskkill ?? ((file, args) => spawn(file, args, { stdio: 'ignore', windowsHide: true })));
       // Hard bound: a grandchild that survived and holds the pipes must not keep this run (and the slot of the caller) in flight.
@@ -175,7 +187,9 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     const keep = (chunk: Buffer, store: Buffer[], used: number): number => {
       const room = options.maxOutputBytes - used;
       if (chunk.length > room) {
-        if (room > 0) store.push(chunk.subarray(0, room));
+        if (room > 0) {
+          store.push(chunk.subarray(0, room));
+        }
         if (!truncated) {
           truncated = true;
           stop();
@@ -188,7 +202,9 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     child.stdout.on('data', (c: Buffer) => (outBytes = keep(c, out, outBytes)));
     child.stderr.on('data', (c: Buffer) => (errBytes = keep(c, err, errBytes)));
     const timer = setTimeout(() => {
-      if (stop()) timedOut = true;
+      if (stop()) {
+        timedOut = true;
+      }
     }, options.timeoutMs);
     // A broken pipe must become a rejected run, never an uncaught exception in the daemon.
     for (const stream of [child.stdout, child.stderr]) {

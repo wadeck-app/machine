@@ -8,7 +8,9 @@ const json = (chars: string[], maxBytes = 1000): InputDeclaration => ({ format: 
 
 const refusal = (payload: Uint8Array, d: InputDeclaration): { reason: string; message: string } => {
   const r = checkInputPayload(payload, d);
-  if (r.ok) throw new Error('expected a refusal');
+  if (r.ok) {
+    throw new Error('expected a refusal');
+  }
   return r;
 };
 

@@ -30,7 +30,9 @@ const MAX_CAUSE = 300;
 /** Every entry of every list, one key per scope and per entry as signed (limits included: a changed limit is another entry for the call counters). */
 function keyed(body: PolicyBody | undefined): Map<string, PolicyEntry> {
   const out = new Map<string, PolicyEntry>();
-  if (body === undefined) return out;
+  if (body === undefined) {
+    return out;
+  }
   const lists: [string, PolicyEntry[]][] = [['default', body.defaults], ...Object.entries(body.peers)];
   for (const [scope, list] of lists) {
     list.forEach((e, i) => out.set(`${entryKey(scope, e)}#${list.slice(0, i).filter((o) => entryKey(scope, o) === entryKey(scope, e)).length}`, e));
@@ -47,14 +49,21 @@ export function summarizePolicyChange(previous: PolicyBody | undefined, next: Po
   const lifetimes = { permanent: 0, times: 0, until: 0, timesAndUntil: 0 };
   let added = 0;
   for (const [key, e] of after) {
-    if (before.has(key)) continue;
+    if (before.has(key)) {
+      continue;
+    }
     added += 1;
     const times = e.limits?.maxCalls !== undefined;
     const until = e.limits?.expiresAt !== undefined;
-    if (times && until) lifetimes.timesAndUntil += 1;
-    else if (times) lifetimes.times += 1;
-    else if (until) lifetimes.until += 1;
-    else lifetimes.permanent += 1;
+    if (times && until) {
+      lifetimes.timesAndUntil += 1;
+    } else if (times) {
+      lifetimes.times += 1;
+    } else if (until) {
+      lifetimes.until += 1;
+    } else {
+      lifetimes.permanent += 1;
+    }
   }
   const removed = [...before.keys()].filter((k) => !after.has(k)).length;
   const denyBefore = denyKeys(previous);

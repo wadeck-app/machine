@@ -17,20 +17,30 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 
 /** Reads one answer of the login routes; throws when it is not a state. */
 export function parseAdminLogin(answer: unknown): AdminLoginState {
-  if (typeof answer !== 'object' || answer === null) throw bad(answer);
+  if (typeof answer !== 'object' || answer === null) {
+    throw bad(answer);
+  }
   const o = answer as Record<string, unknown>;
-  if (o['ok'] !== true) throw bad(answer);
+  if (o['ok'] !== true) {
+    throw bad(answer);
+  }
   switch (o['state']) {
     case 'idle':
       return { ok: true, state: 'idle' };
     case 'waiting':
-      if (!isText(o['userCode']) || !isText(o['verificationUrl']) || !isText(o['label']) || !isText(o['relayUrl']) || typeof o['expiresAt'] !== 'number' || !isText(o['consoleHint'])) throw bad(answer);
+      if (!isText(o['userCode']) || !isText(o['verificationUrl']) || !isText(o['label']) || !isText(o['relayUrl']) || typeof o['expiresAt'] !== 'number' || !isText(o['consoleHint'])) {
+        throw bad(answer);
+      }
       return { ok: true, state: 'waiting', userCode: o['userCode'], verificationUrl: o['verificationUrl'], label: o['label'], relayUrl: o['relayUrl'], expiresAt: o['expiresAt'], consoleHint: o['consoleHint'] };
     case 'approved':
-      if (!isText(o['label'])) throw bad(answer);
+      if (!isText(o['label'])) {
+        throw bad(answer);
+      }
       return { ok: true, state: 'approved', label: o['label'], scopes: Array.isArray(o['scopes']) ? o['scopes'].map(String) : null };
     case 'failed':
-      if (!isText(o['message'])) throw bad(answer);
+      if (!isText(o['message'])) {
+        throw bad(answer);
+      }
       return { ok: true, state: 'failed', message: o['message'] };
     default:
       throw bad(answer);

@@ -12,10 +12,14 @@ const PEER = '3b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 
 function viewOf(entries: unknown[], over: { name?: string; why?: string; peerName?: string; declined?: number[] } = {}): AdminSetView {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: over.name ?? 'task remote', tool: 'task 1', entries }), 'sh');
-  if (!parsed.ok) throw new Error(parsed.errors.map((e) => e.message).join('|'));
+  if (!parsed.ok) {
+    throw new Error(parsed.errors.map((e) => e.message).join('|'));
+  }
   const wire = manifestToWire(parsed.manifest);
   const read = manifestOfWire(wire);
-  if (!read.ok) throw new Error(read.message);
+  if (!read.ok) {
+    throw new Error(read.message);
+  }
   return { id: '0a4e28ba-2fa1-4d3b-a3f4-0123456789ab', peer: PEER, peerName: over.peerName ?? 'laptop', digest: allowSetDigest(read.manifest), name: parsed.manifest.name, ...(over.why === undefined ? {} : { why: over.why }), createdAt: NOW - 300, expiresAt: NOW + 3600, declined: over.declined ?? [], manifest: wire, tool: 'task 1', entries: read.manifest.entries };
 }
 const planOf = (v: AdminSetView, policy?: PolicyBody) => planSetEntries(v.entries, v.declined, policy, NOW, 'posix');

@@ -25,7 +25,9 @@ export function dropCoveredNotices(list: StoredNotice[], policy: PolicyBody, now
       n.state === 'refused' &&
       !n.commandTruncated &&
       authorize(policy, n.peer, { shell: n.shell, command: n.command }, now, () => 0, 'admin', n.machineName, platformOfShell(n.shell)).allowed;
-    if (covered) removed.push(n);
+    if (covered) {
+      removed.push(n);
+    }
     return !covered;
   });
   return { list: kept, removed };

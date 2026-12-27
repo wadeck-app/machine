@@ -74,7 +74,9 @@ const withoutDuplicates = (addresses: AddressEntry[]): AddressEntry[] => address
 export async function resolvePeerTarget(configDir: string, peer: PeerToReach, options: ResolveOptions): Promise<PeerTarget> {
   if (options.address) {
     const where = parseAddress(options.address);
-    if (!where) throw new PeerAddressError(`invalid --address "${options.address}": expected <host>:<port>, for example 192.168.1.20:47921 or [::1]:47921`);
+    if (!where) {
+      throw new PeerAddressError(`invalid --address "${options.address}": expected <host>:<port>, for example 192.168.1.20:47921 or [::1]:47921`);
+    }
     return { source: 'override', addresses: [{ host: where.host, port: where.port }], refused: [] };
   }
   const hints = lanHints(configDir, peer, options);
@@ -85,22 +87,31 @@ export async function resolvePeerTarget(configDir: string, peer: PeerToReach, op
   let noRelay: string | undefined;
   if (client === undefined) {
     const relayConfig = readRelayConfig(configDir);
-    if (relayConfig === undefined) noRelay = 'no relay is configured on this machine';
-    else client = createRelayClient({ baseUrl: relayConfig.relayUrl, token: relayConfig.token });
+    if (relayConfig === undefined) {
+      noRelay = 'no relay is configured on this machine';
+    } else {
+      client = createRelayClient({ baseUrl: relayConfig.relayUrl, token: relayConfig.token });
+    }
   }
   let found;
   try {
-    if (client === undefined) throw new RelayUnavailableError(noRelay as string);
+    if (client === undefined) {
+      throw new RelayUnavailableError(noRelay as string);
+    }
     found = await resolvePeerAddresses(configDir, { uuid: peer.peerId, name: peer.name, identityPublicKey: peer.identityPublicKey }, client, options.now, { allowLocal: options.allowLocal });
   } catch (e) {
     // Only an OUTAGE is covered by the memory; a record the relay gave and that does not verify is refused, never replaced (T-33, T-89).
-    if (!(e instanceof RelayUnavailableError)) throw e;
+    if (!(e instanceof RelayUnavailableError)) {
+      throw e;
+    }
     try {
       const remembered = rememberedTarget(configDir, peer, e.message, options);
       return { ...remembered, addresses: withoutDuplicates([...hints, ...remembered.addresses]) };
     } catch (memory) {
       // Nothing signed is known, but the peer announced itself on the LAN: that address is worth one attempt (the TLS pin decides).
-      if (hints.length > 0 && memory instanceof PeerAddressError) return { source: 'discovered', addresses: hints, refused: [] };
+      if (hints.length > 0 && memory instanceof PeerAddressError) {
+        return { source: 'discovered', addresses: hints, refused: [] };
+      }
       throw memory;
     }
   }
@@ -130,8 +141,11 @@ function rememberedTarget(configDir: string, peer: PeerToReach, why: string, opt
   const refused: string[] = [];
   for (const address of known.addresses) {
     const problem = options.allowLocal ? undefined : destinationProblem(address.host);
-    if (problem === undefined) addresses.push({ host: address.host, port: address.port });
-    else refused.push(`${describeAddress(address)} refused: ${problem}`);
+    if (problem === undefined) {
+      addresses.push({ host: address.host, port: address.port });
+    } else {
+      refused.push(`${describeAddress(address)} refused: ${problem}`);
+    }
   }
   if (addresses.length === 0) {
     throw new PeerAddressError(`no address known for "${peer.name}": ${why}, and every remembered address is refused: ${refused.join('; ')}. ${wayText}`);
@@ -166,7 +180,9 @@ export async function connectToTarget(
   const connect = (address: AddressEntry, handshakeTimeoutMs?: number) => {
     onAttempt?.(address);
     const simulated = simulateFailure?.(address);
-    if (simulated !== undefined) return Promise.reject(new ConnectError(`cannot reach ${address.host}:${address.port}: simulated ${simulated} (tests only)`, simulated));
+    if (simulated !== undefined) {
+      return Promise.reject(new ConnectError(`cannot reach ${address.host}:${address.port}: simulated ${simulated} (tests only)`, simulated));
+    }
     return connectToPeer({
       identity,
       host: address.host,

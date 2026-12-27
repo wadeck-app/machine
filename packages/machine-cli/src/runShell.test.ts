@@ -29,7 +29,9 @@ const ALT = process.platform === 'win32' ? 'ps' : 'bash';
 // in other runs: its cause was never established. This warm-up starts PowerShell once, alone, with its own limit and a message that names the measured time, so a
 // slow cold start fails HERE with that fact instead of as an anonymous timeout of a machine run.
 beforeAll(() => {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') {
+    return;
+  }
   const started = Date.now();
   const done = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { timeout: 110_000, windowsHide: true });
   const seconds = Math.round((Date.now() - started) / 100) / 10;
@@ -54,7 +56,9 @@ function variant(name: string, env: NodeJS.ProcessEnv, args: string[], stdin: 'i
     let timedOut = false;
     let settled = false;
     const finish = (text: string, ok = false, result = text): void => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       resolve({ line: `PowerShell variant ${name}: ${text}`, ok, seconds: took(), result });
     };
@@ -80,7 +84,9 @@ function variant(name: string, env: NodeJS.ProcessEnv, args: string[], stdin: 'i
       });
       child.on('close', (code, signal) => {
         clearTimeout(timer);
-        if (!timedOut) finish(`${took()} exit=${String(code)} signal=${String(signal)} stdout=${head(out)} stderr=${head(err)}`, code === 0 && out.includes('hi'), `exit=${String(code)}`);
+        if (!timedOut) {
+          finish(`${took()} exit=${String(code)} signal=${String(signal)} stdout=${head(out)} stderr=${head(err)}`, code === 0 && out.includes('hi'), `exit=${String(code)}`);
+        }
       });
     } catch (e) {
       finish(`threw ${(e as Error).message}`);
@@ -145,7 +151,9 @@ async function bisectPowerShell(): Promise<void> {
           needed = w2 === false ? `joint (neither half works alone) first=[${first.join(',')}] second=[${second.join(',')}]` : `unknown (cap reached) among [${candidates.join(',')}]`;
           break;
         }
-        if (needed === '') needed = candidates.join(',');
+        if (needed === '') {
+          needed = candidates.join(',');
+        }
       }
     }
     console.info(`PowerShell env bisect: needed=${needed} probes=${probes}`);

@@ -45,7 +45,9 @@ describe('extensionInstall', () => {
 describe('expectedExtensionVersion', () => {
   const real = (): string => {
     const repo = extensionInstall(join(root, 'cfg'), process.cwd()).repoRoot;
-    if (repo === undefined) throw new Error('the tests must run inside the machine repository (no build script found above ' + process.cwd() + ')');
+    if (repo === undefined) {
+      throw new Error('the tests must run inside the machine repository (no build script found above ' + process.cwd() + ')');
+    }
     return repo;
   };
 

@@ -56,10 +56,14 @@ export async function runForgetPeerRecord(configDir: string, o: ForgetRecordOpti
   try {
     answer = await o.ask(`Forget the address records of ${label}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm: run \`machine peer forget-record ${o.reference}\` in a terminal window. Nothing was forgotten`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not forgotten: the question was not confirmed. Nothing was forgotten');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not forgotten: the question was not confirmed. Nothing was forgotten');
+  }
   forgetPeerRecord(configDir, uuid);
   o.say(`[ok] forgot the address records of ${label}: the next one is accepted without any rollback check\n`);
   return { uuid, name, hadRecord: true };

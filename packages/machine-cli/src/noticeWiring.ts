@@ -77,7 +77,9 @@ export function makeCarryConnect(configDir: string, self: MachineIdentity, now: 
     const connecting = connectOnce(peer);
     connecting.then(
       (s) => {
-        if (late) s.close();
+        if (late) {
+          s.close();
+        }
       },
       () => undefined,
     );

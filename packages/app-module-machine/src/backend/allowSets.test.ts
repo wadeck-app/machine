@@ -113,8 +113,12 @@ describe('loadSets: the sets of the machine that holds them, read through the da
   const view = setView(entries);
   const ask = (answers: Record<string, unknown | Error>) => async (command: string): Promise<unknown> => {
     const a = answers[command];
-    if (a instanceof Error) throw a;
-    if (a === undefined) throw new Error(`unexpected command ${command}`);
+    if (a instanceof Error) {
+      throw a;
+    }
+    if (a === undefined) {
+      throw new Error(`unexpected command ${command}`);
+    }
     return a;
   };
 

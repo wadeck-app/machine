@@ -70,7 +70,9 @@ function listNames(ctx: StoreCtx): string[] {
   try {
     return ctx.fs.list(ctx.dir);
   } catch (e) {
-    if (codeOf(e) === 'ENOENT') return [];
+    if (codeOf(e) === 'ENOENT') {
+      return [];
+    }
     throw e;
   }
 }
@@ -99,7 +101,9 @@ function readLegacyFiles(ctx: StoreCtx): LegacyFile[] {
     try {
       text = ctx.fs.readFile(path);
     } catch (e) {
-      if (codeOf(e) === 'ENOENT') continue;
+      if (codeOf(e) === 'ENOENT') {
+        continue;
+      }
       out.push({ name, path, problem: `${path} cannot be read (${messageOf(e)})` });
       continue;
     }
@@ -120,8 +124,12 @@ function verifiedBase(path: string, name: string, text: string, adminPublicKey: 
 }
 
 function baseProblem(signed: SignedPolicy, adminPublicKey: string): string | undefined {
-  if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string' || typeof signed.body !== 'object' || signed.body === null) return 'is not a signed policy';
-  if (!verifyPolicySignature(signed, adminPublicKey, 'admin')) return 'does not match the admin signature';
+  if (typeof signed !== 'object' || signed === null || typeof signed.signature !== 'string' || typeof signed.body !== 'object' || signed.body === null) {
+    return 'is not a signed policy';
+  }
+  if (!verifyPolicySignature(signed, adminPublicKey, 'admin')) {
+    return 'does not match the admin signature';
+  }
   try {
     assertPolicyBody(signed.body);
   } catch (e) {
@@ -195,20 +203,31 @@ function verifyRecord(ctx: StoreCtx, loaded: Extract<LoadedGeneration, { state: 
   });
   let base: SignedPolicy | null = null;
   if (rec.base !== null) {
-    if (typeof rec.base !== 'object' || rec.base === undefined) return fail('holds a base policy that is not a signed policy');
+    if (typeof rec.base !== 'object' || rec.base === undefined) {
+      return fail('holds a base policy that is not a signed policy');
+    }
     const why = baseProblem(rec.base as SignedPolicy, ctx.adminPublicKey);
-    if (why !== undefined) return fail(`holds a base policy that ${why}`);
+    if (why !== undefined) {
+      return fail(`holds a base policy that ${why}`);
+    }
     base = rec.base as SignedPolicy;
   }
-  if (!Array.isArray(rec.ops)) return fail('has no list of restrictions');
+  if (!Array.isArray(rec.ops)) {
+    return fail('has no list of restrictions');
+  }
   const ops: SignedPolicyOp[] = [];
   const failing: string[] = [];
   for (const raw of rec.ops as unknown[]) {
     const verified = verifyPolicyOp(raw, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid });
-    if (verified.ok) ops.push(raw as SignedPolicyOp);
-    else failing.push(`${String((raw as { body?: { id?: unknown } } | null)?.body?.id ?? '?')} (${verified.reason})`);
+    if (verified.ok) {
+      ops.push(raw as SignedPolicyOp);
+    } else {
+      failing.push(`${String((raw as { body?: { id?: unknown } } | null)?.body?.id ?? '?')} (${verified.reason})`);
+    }
   }
-  if (failing.length > 0) return fail(`holds restriction${failing.length === 1 ? '' : 's'} that fail${failing.length === 1 ? 's' : ''} verification: ${failing.join(', ')}`);
+  if (failing.length > 0) {
+    return fail(`holds restriction${failing.length === 1 ? '' : 's'} that fail${failing.length === 1 ? 's' : ''} verification: ${failing.join(', ')}`);
+  }
   return { ok: true, base, ops, covered: arrayOf(rec.covered, isCovered), resetsConsumed: arrayOf(rec.resetsConsumed, isString) };
 }
 
@@ -226,7 +245,9 @@ function legacyView(files: LegacyFile[], storeBase: SignedPolicy | null): { view
       return { file, action: 'archive', tag: 'damaged', warning };
     }
     const signed = file.signed;
-    if (effective !== null && sameBase(signed, effective)) return { file, action: 'remove', tag: `v${signed.body.version}` };
+    if (effective !== null && sameBase(signed, effective)) {
+      return { file, action: 'remove', tag: `v${signed.body.version}` };
+    }
     const effectiveVersion = effective?.body.version ?? -1;
     const warning =
       signed.body.version === effectiveVersion
@@ -258,7 +279,9 @@ function interpret(ctx: StoreCtx, loaded: LoadedGeneration, read: MirrorRead, fi
     return { kind: 'refused', code: 'store-damaged', floor, message: loaded.message, damaged: { file: loaded.file, fileDigest: loaded.fileDigest } };
   }
   const content = verifyRecord(ctx, loaded);
-  if (!content.ok) return { kind: 'refused', code: 'store-damaged', floor, message: content.message, damaged: { file: loaded.file, fileDigest: loaded.digest } };
+  if (!content.ok) {
+    return { kind: 'refused', code: 'store-damaged', floor, message: content.message, damaged: { file: loaded.file, fileDigest: loaded.digest } };
+  }
 
   const { view, effective, warnings } = legacyView(files, content.base);
   const version = effective?.body.version ?? loaded.record.version;
@@ -270,7 +293,9 @@ function interpret(ctx: StoreCtx, loaded: LoadedGeneration, read: MirrorRead, fi
     covered: content.covered,
     resetsConsumed: content.resetsConsumed,
   };
-  if (read.problem !== undefined) warnings.push(`${read.problem}: the rollback floor of the store alone is used until it is fixed`);
+  if (read.problem !== undefined) {
+    warnings.push(`${read.problem}: the rollback floor of the store alone is used until it is fixed`);
+  }
   const health = assessStore(loaded, mirror, { effectiveVersion: version });
   if (health.status === 'rolled-back') {
     const recoverVersion = Math.max(version, mirror?.version ?? 0);
@@ -302,18 +327,28 @@ export function readStoreLine(ctx: StoreCtx): StoreLine {
 /** The folded policy a loader enforces: the base with the retained restrictions on top. `undefined` when there is no base (nothing is allowed). */
 export function effectivePolicy(ctx: StoreCtx, line: Extract<StoreLine, { kind: 'store' }>): { policy?: PolicyBody; problems: string[] } {
   const base = line.store.base;
-  if (base === null) return { problems: [] };
+  if (base === null) {
+    return { problems: [] };
+  }
   const retained = retainedOps(line.store);
-  if (retained.length === 0) return { policy: base.body, problems: [] };
+  if (retained.length === 0) {
+    return { policy: base.body, problems: [] };
+  }
   const folded = foldRestrictions(base.body, retained, { target: ctx.targetUuid, adminKeyId: base.body.adminKeyId, now: ctx.now });
-  if (!folded.ok) return { problems: [`[fail] the retained restrictions cannot be applied to the policy (${folded.reason}: ${folded.message}): no policy is in force and every command is refused; sign a whole policy that reads them (machine admin policy refresh <machine>) or reset the store`] };
+  if (!folded.ok) {
+    return { problems: [`[fail] the retained restrictions cannot be applied to the policy (${folded.reason}: ${folded.message}): no policy is in force and every command is refused; sign a whole policy that reads them (machine admin policy refresh <machine>) or reset the store`] };
+  }
   return { policy: folded.body, problems: [] };
 }
 
 /** The problem lines of a line, for `Network.problems`: failures start with `[fail] `, warnings are plain (the printers add `[warn] `). */
 export function lineProblems(line: StoreLine): string[] {
-  if (line.kind === 'old') return line.notes.map((n) => `[fail] ${n}`);
-  if (line.kind === 'refused') return [`[fail] ${line.message}`];
+  if (line.kind === 'old') {
+    return line.notes.map((n) => `[fail] ${n}`);
+  }
+  if (line.kind === 'refused') {
+    return [`[fail] ${line.message}`];
+  }
   return line.warnings;
 }
 
@@ -369,16 +404,26 @@ function settleLegacy(ctx: StoreCtx, actions: LegacyAction[]): SettleResult {
         try {
           ctx.fs.link(file.path, archive);
         } catch (e) {
-          if (codeOf(e) !== 'EEXIST') throw e;
+          if (codeOf(e) !== 'EEXIST') {
+            throw e;
+          }
         }
         result.archived.push(archive);
-        if (warning !== undefined) result.warnings.push(`${warning}: archived as ${archive}, never deleted`);
+        if (warning !== undefined) {
+          result.warnings.push(`${warning}: archived as ${archive}, never deleted`);
+        }
       }
       ctx.fs.unlink(file.path);
-      if (action === 'remove') result.removed.push(file.path);
+      if (action === 'remove') {
+        result.removed.push(file.path);
+      }
     } catch (e) {
-      if (codeOf(e) === 'ENOENT') continue;
-      if (e instanceof Error && e.name === 'SimulatedCrash') throw e;
+      if (codeOf(e) === 'ENOENT') {
+        continue;
+      }
+      if (e instanceof Error && e.name === 'SimulatedCrash') {
+        throw e;
+      }
       result.warnings.push(`the new policy store is committed but ${file.path} (an older build's copy) cannot be moved aside (${messageOf(e)}): remove it by hand, otherwise it is read again at every load`);
     }
   }
@@ -406,7 +451,9 @@ export function withSleepBudget(env: StoreEnv, budgetMs: number): StoreEnv {
   return {
     ...env,
     sleep: (ms) => {
-      if (ms >= PROBE_GAP_MS) return env.sleep(ms);
+      if (ms >= PROBE_GAP_MS) {
+        return env.sleep(ms);
+      }
       if (spent + ms > budgetMs) {
         throw new StoreError('store-busy', `policy store: still busy after ${spent} ms (a scanner, a backup tool or another writer holds it): the document stays queued and is tried again at the next round`);
       }
@@ -438,12 +485,16 @@ function readPendingReset(ctx: StoreCtx): PendingReset | undefined {
   try {
     text = ctx.fs.readFile(pendingResetFile(ctx));
   } catch (e) {
-    if (codeOf(e) === 'ENOENT') return undefined;
+    if (codeOf(e) === 'ENOENT') {
+      return undefined;
+    }
     throw new Error(`${pendingResetFile(ctx)} cannot be read (${messageOf(e)}): ask this machine for a new reset token (machine admin policy refresh <machine>)`);
   }
   try {
     const raw = JSON.parse(text) as Partial<PendingReset> & { v?: unknown };
-    if (raw.v === 1 && typeof raw.token === 'string' && typeof raw.fileDigest === 'string' && Number.isSafeInteger(raw.resetBase)) return { token: raw.token, fileDigest: raw.fileDigest, resetBase: raw.resetBase as number };
+    if (raw.v === 1 && typeof raw.token === 'string' && typeof raw.fileDigest === 'string' && Number.isSafeInteger(raw.resetBase)) {
+      return { token: raw.token, fileDigest: raw.fileDigest, resetBase: raw.resetBase as number };
+    }
   } catch {
     // Falls through: an unreadable token file is no pending reset.
   }
@@ -462,14 +513,18 @@ function salvage(ctx: StoreCtx, file: string): { covered: CoveredId[]; resetsCon
 
 function archiveDamaged(ctx: StoreCtx, damaged: { file: string; fileDigest: string }): string {
   const text = ctx.fs.readFile(damaged.file);
-  if (sha256(text) !== damaged.fileDigest) throw new Error(`${damaged.file} changed while the reset was prepared: run the command again`);
+  if (sha256(text) !== damaged.fileDigest) {
+    throw new Error(`${damaged.file} changed while the reset was prepared: run the command again`);
+  }
   const stamp = new Date(ctx.now * 1000).toISOString().replace(/[:.]/g, '-');
   const archive = at(ctx, `policy-store.archived-${stamp}-${damaged.fileDigest.slice(0, 8)}.json`);
   try {
     ctx.fs.createFileSynced(archive, text);
   } catch (e) {
     // A re-run of the same reset (a lost race) already copied it.
-    if (codeOf(e) !== 'EEXIST') throw e;
+    if (codeOf(e) !== 'EEXIST') {
+      throw e;
+    }
   }
   return archive;
 }
@@ -486,7 +541,9 @@ export function installPolicyInStore(ctx: StoreCtx, signed: SignedPolicy): Insta
   const applyCtx = { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid, now: ctx.now, mode: 'admin' as const };
   const result = commitGeneration<InstallOutcome>(ctx.fs, ctx.env, { dir: ctx.dir, mirrorFile: mirrorFile(ctx), minGen: minGenOf(ctx) }, (current) => {
     const line = interpret(ctx, current, readMirrorSafe(ctx), readLegacyFiles(ctx));
-    if (line.kind === 'old') throw new Error('policy store: no generation file exists, use the old layout install');
+    if (line.kind === 'old') {
+      throw new Error('policy store: no generation file exists, use the old layout install');
+    }
     let store: OpStore;
     let previous: GenerationRecord | undefined;
     let reset: { pending: PendingReset | undefined; fileDigest: string } | undefined;
@@ -508,15 +565,27 @@ export function installPolicyInStore(ctx: StoreCtx, signed: SignedPolicy): Insta
       ...applyCtx,
       ...(resetOf(signed) !== undefined ? { reset: { ...(reset?.pending === undefined ? {} : { pending: reset.pending }), health: reset === undefined ? ({ state: 'ok' } as const) : ({ state: 'damaged', fileDigest: reset.fileDigest } as const) } } : {}),
     });
-    if (!applied.ok) throw new Error(`policy refused (${applied.reason}): ${applied.message}`);
+    if (!applied.ok) {
+      throw new Error(`policy refused (${applied.reason}): ${applied.message}`);
+    }
     // The core counts the retained ops of the store it was given: for a reset that store is the salvaged shell of the damaged file, so its own sentence would say 0.
-    if (reset === undefined) warnings.push(...applied.warnings);
-    if (applied.kind === 'already-installed') return { abort: { kind: 'already-installed', body: signed.body, warnings: [] } };
-    if (reset !== undefined && line.kind === 'refused' && line.damaged !== undefined) archived = archiveDamaged(ctx, line.damaged);
+    if (reset === undefined) {
+      warnings.push(...applied.warnings);
+    }
+    if (applied.kind === 'already-installed') {
+      return { abort: { kind: 'already-installed', body: signed.body, warnings: [] } };
+    }
+    if (reset !== undefined && line.kind === 'refused' && line.damaged !== undefined) {
+      archived = archiveDamaged(ctx, line.damaged);
+    }
     return { write: recordOf(applied.store, previous), result: { kind: 'installed', body: signed.body, warnings } };
   });
-  if (result.status === 'aborted') return { ...result.result, warnings };
-  if (!result.mirror.ok) warnings.push(result.mirror.message);
+  if (result.status === 'aborted') {
+    return { ...result.result, warnings };
+  }
+  if (!result.mirror.ok) {
+    warnings.push(result.mirror.message);
+  }
   if (archived !== undefined) {
     warnings.push(`this reset drops every retained restriction of this machine without reading them; the damaged store file was copied to ${archived} (kept, never deleted)`);
     try {
@@ -574,9 +643,13 @@ export function admitOpToStore(ctx: StoreCtx, signedOp: SignedPolicyOp): StoreAd
       // Entering store mode.
       const mirror = read.mirror;
       const broken = files.filter((f) => f.signed === undefined);
-      if (broken.length > 0) return held('base-damaged', `${broken.map((f) => f.problem).join('; ')}: the restriction is held until the policy is reinstalled (machine policy install <file>, signed with machine admin sign-policy), it cannot be added to a policy that does not verify`);
+      if (broken.length > 0) {
+        return held('base-damaged', `${broken.map((f) => f.problem).join('; ')}: the restriction is held until the policy is reinstalled (machine policy install <file>, signed with machine admin sign-policy), it cannot be added to a policy that does not verify`);
+      }
       const best = files.map((f) => f.signed as SignedPolicy).sort((a, b) => b.body.version - a.body.version)[0] ?? null;
-      if (best === null && ((mirror?.version ?? 0) > 0 || (mirror?.gen ?? 0) > 0)) return held('store-missing', line.notes[0] ?? `no policy file exists but this machine applied policy version ${mirror?.version}: sign one whole policy on version ${mirror?.version} first (machine admin allow ..., after machine admin policy refresh <machine>); the restriction is held, never applied to an empty policy`);
+      if (best === null && ((mirror?.version ?? 0) > 0 || (mirror?.gen ?? 0) > 0)) {
+        return held('store-missing', line.notes[0] ?? `no policy file exists but this machine applied policy version ${mirror?.version}: sign one whole policy on version ${mirror?.version} first (machine admin allow ..., after machine admin policy refresh <machine>); the restriction is held, never applied to an empty policy`);
+      }
       if (best !== null && best.body.version < (mirror?.version ?? 0)) {
         return held('store-rolled-back', `the policy on disk is version ${best.body.version} but this machine already applied version ${mirror?.version}: an older copy was restored: sign one whole policy on version ${mirror?.version} first (machine admin policy refresh <machine>); the restriction is held`);
       }
@@ -598,21 +671,31 @@ export function admitOpToStore(ctx: StoreCtx, signedOp: SignedPolicyOp): StoreAd
     }
     // Rows exist only in store mode (a target in the old layout has no generation to hold them: the audit line is its record), and only once per outcome: a held op
     // looked at every round must not rewrite a generation every round.
-    if (line.kind !== 'store') return { abort: out };
+    if (line.kind !== 'store') {
+      return { abort: out };
+    }
     if (admission.status === 'refused' && (admission.reason === 'expired' || admission.reason === 'fold-invalid')) {
-      if (adm.some((r) => r.id === id && r.outcome === 'refused' && r.reason === admission.reason)) return { abort: out };
+      if (adm.some((r) => r.id === id && r.outcome === 'refused' && r.reason === admission.reason)) {
+        return { abort: out };
+      }
       return { write: recordOf(store, previous, { admissions: [...adm, { id, outcome: 'refused', reason: admission.reason, time: ctx.now }].slice(-ADMISSION_ROWS), deferred: def.filter((d) => d.id !== id) }), result: out };
     }
     if (admission.status === 'deferred' && admission.reason !== undefined) {
       const held = def.find((d) => d.id === id);
-      if (held?.reason === admission.reason) return { abort: out };
+      if (held?.reason === admission.reason) {
+        return { abort: out };
+      }
       return { write: recordOf(store, previous, { deferred: [...def.filter((d) => d.id !== id), { id, reason: admission.reason, since: held?.since ?? ctx.now }].slice(-DEFERRED_ROWS) }), result: out };
     }
     return { abort: out };
   });
-  if (result.status === 'aborted') return { ...result.result, entered: false };
+  if (result.status === 'aborted') {
+    return { ...result.result, entered: false };
+  }
   const out = { ...result.result, gen: result.gen, entered };
-  if (!result.mirror.ok) out.warnings.push(result.mirror.message);
+  if (!result.mirror.ok) {
+    out.warnings.push(result.mirror.message);
+  }
   const settled = settleLegacy(ctx, actions);
   out.warnings.push(...settled.warnings);
   afterCommit(ctx, out.warnings);
@@ -638,25 +721,33 @@ export interface ReconcileResult {
 export function reconcileStore(ctx: StoreCtx): ReconcileResult {
   const none: ReconcileResult = { committed: false, removed: [], archived: [], warnings: [] };
   const first = readStoreLine(ctx);
-  if (first.kind !== 'store' || !first.legacy.reconcile) return none;
+  if (first.kind !== 'store' || !first.legacy.reconcile) {
+    return none;
+  }
   let actions = first.legacy.actions;
   const warnings: string[] = [];
   let gen: number | undefined;
   if (first.legacy.newer) {
     const result = commitGeneration<null>(ctx.fs, ctx.env, { dir: ctx.dir, mirrorFile: mirrorFile(ctx), minGen: minGenOf(ctx) }, (current) => {
       const line = interpret(ctx, current, readMirrorSafe(ctx), readLegacyFiles(ctx));
-      if (line.kind !== 'store' || !line.legacy.newer) return { abort: null };
+      if (line.kind !== 'store' || !line.legacy.newer) {
+        return { abort: null };
+      }
       actions = line.legacy.actions;
       return { write: recordOf(line.store, line.record), result: null };
     });
     if (result.status === 'committed') {
       gen = result.gen;
-      if (!result.mirror.ok) warnings.push(result.mirror.message);
+      if (!result.mirror.ok) {
+        warnings.push(result.mirror.message);
+      }
     }
   }
   const settled = settleLegacy(ctx, actions);
   warnings.push(...settled.warnings);
-  if (gen !== undefined) afterCommit(ctx, warnings);
+  if (gen !== undefined) {
+    afterCommit(ctx, warnings);
+  }
   return { committed: gen !== undefined, ...(gen === undefined ? {} : { gen }), removed: settled.removed, archived: settled.archived, warnings };
 }
 
@@ -700,7 +791,9 @@ export function nodeStoreCtx(configDir: string, now: number, known: { targetUuid
  * pin, so a reader that must keep working on a bare directory (the policy-read view of an old-layout target) asks it before building a context.
  */
 export function storeInvolved(configDir: string): boolean {
-  if (storeGenerationNames(configDir).length > 0) return true;
+  if (storeGenerationNames(configDir).length > 0) {
+    return true;
+  }
   try {
     return (readMirror(createNodeStoreFs(), join(configDir, NAMES.state))?.gen ?? 0) > 0;
   } catch {
@@ -716,10 +809,14 @@ export { problemLine } from './problemLine.js';
  * What it does is logged; a failure is logged as `[fail]` and never thrown (the loader refuses loudly right after, with the cause).
  */
 export function reconcileAtStart(configDir: string, nowSeconds: number, log: (line: string) => void): void {
-  if (storeGenerationNames(configDir).length === 0) return;
+  if (storeGenerationNames(configDir).length === 0) {
+    return;
+  }
   try {
     const r = reconcileStore(nodeStoreCtx(configDir, nowSeconds));
-    if (r.committed) log(`policy store: reconcile committed generation ${r.gen} (an older build had installed a newer policy under the old name)`);
+    if (r.committed) {
+      log(`policy store: reconcile committed generation ${r.gen} (an older build had installed a newer policy under the old name)`);
+    }
     for (const file of r.removed) log(`policy store: reconcile removed ${file} (taken in by the store)`);
     for (const file of r.archived) log(`policy store: reconcile archived a file as ${file} (never deleted)`);
     for (const warning of r.warnings) log(`[warn] policy store: ${warning}`);

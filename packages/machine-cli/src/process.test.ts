@@ -61,7 +61,9 @@ afterEach(async () => {
   if (daemon && daemon.exitCode === null) {
     await machine(b, ['stop']);
     await new Promise((r) => setTimeout(r, 500));
-    if (daemon.exitCode === null) daemon.kill();
+    if (daemon.exitCode === null) {
+      daemon.kill();
+    }
   }
   daemon = undefined;
 });

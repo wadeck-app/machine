@@ -15,7 +15,9 @@ export function readOpsCapability(configDir: string): OpsCapabilityRecord {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return emptyOpsCapability();
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return emptyOpsCapability();
+    }
     throw new Error(`${file} cannot be read (${(e as Error).message}): check its permissions; capability is learned again by \`machine admin policy refresh <machine>\``);
   }
   const damaged = (why: string): Error => new Error(`${file} is not a valid capability record (${why}): move it aside (it only caches what the targets answered); capability is learned again by \`machine admin policy refresh <machine>\``);
@@ -26,7 +28,9 @@ export function readOpsCapability(configDir: string): OpsCapabilityRecord {
     throw damaged((e as Error).message);
   }
   const parsed = parseOpsCapability(raw);
-  if (!parsed.ok) throw damaged(parsed.message);
+  if (!parsed.ok) {
+    throw damaged(parsed.message);
+  }
   return parsed.record;
 }
 

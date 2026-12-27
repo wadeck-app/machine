@@ -20,7 +20,9 @@ function api(): AllowApi {
       throw new Error(`unexpected GET ${path}`);
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       posted.push({ path, body });
       return { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed' };
     },

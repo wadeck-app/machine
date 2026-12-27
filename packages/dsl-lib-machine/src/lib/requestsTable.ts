@@ -44,7 +44,9 @@ const exactTime = (ms: number): string => {
 
 /** The Asked cell: the age, with the exact time as its title. Never an invented age: no time known means the daemon's text, or "unknown". */
 export function askedCell(entry: Pick<RequestEntry, 'askedAtMs' | 'askedFallback'>, nowMs: number): { text: string; title: string } {
-  if (entry.askedAtMs === undefined) return { text: entry.askedFallback === '' ? 'unknown' : entry.askedFallback, title: 'the exact time is not known' };
+  if (entry.askedAtMs === undefined) {
+    return { text: entry.askedFallback === '' ? 'unknown' : entry.askedFallback, title: 'the exact time is not known' };
+  }
   return { text: agoText(Math.max(0, (nowMs - entry.askedAtMs) / 1000)), title: exactTime(entry.askedAtMs) };
 }
 

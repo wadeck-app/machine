@@ -27,7 +27,9 @@ export class FakeSocket implements DiscoverySocket {
     lan.sockets.push(this);
   }
   async bind(): Promise<void> {
-    if (this.failBind !== undefined) throw new Error(this.failBind);
+    if (this.failBind !== undefined) {
+      throw new Error(this.failBind);
+    }
     this.bound = true;
   }
   addMembership(group: string): void {
@@ -40,7 +42,9 @@ export class FakeSocket implements DiscoverySocket {
     this.lan.sent.push({ from: this.host, to: address, port, packet });
     const wide = address === DISCOVERY_GROUP || address.endsWith('.255');
     for (const s of this.lan.sockets) {
-      if (s === this || s.closed || !s.bound || s.cb === undefined) continue;
+      if (s === this || s.closed || !s.bound || s.cb === undefined) {
+        continue;
+      }
       if (wide || s.host === address) {
         const cb = s.cb;
         const from = this.host;

@@ -15,7 +15,9 @@ const encodeY = (y: bigint, sign = 0): string => {
     b[i] = Number(v & 0xffn);
     v >>= 8n;
   }
-  if (sign) b[31] = (b[31] as number) | 0x80;
+  if (sign) {
+    b[31] = (b[31] as number) | 0x80;
+  }
   return b.toString('base64url');
 };
 
@@ -206,7 +208,9 @@ describe('seal: Ed25519 to X25519 conversion', () => {
       let base = a % P;
       let exponent = P - 2n;
       while (exponent > 0n) {
-        if (exponent & 1n) result = (result * base) % P;
+        if (exponent & 1n) {
+          result = (result * base) % P;
+        }
         base = (base * base) % P;
         exponent >>= 1n;
       }

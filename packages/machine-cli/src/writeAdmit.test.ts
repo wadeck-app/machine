@@ -35,7 +35,9 @@ describe('admitWriteOp', () => {
     expect(r).toMatchObject({ status: 'admitted', ack: true, gen: 1 });
     const held = readWriteOps(ctx());
     expect(held.kind).toBe('ok');
-    if (held.kind === 'ok') expect(held.state.writes.map((w) => [w.write.kind, w.write.at, w.write.wid])).toEqual([['put', NOW, op.body.id]]);
+    if (held.kind === 'ok') {
+      expect(held.state.writes.map((w) => [w.write.kind, w.write.at, w.write.wid])).toEqual([['put', NOW, op.body.id]]);
+    }
   });
 
   it('the same op again is a duplicate (acknowledged, nothing written)', () => {
@@ -84,7 +86,9 @@ describe('admitWriteOp', () => {
     admitWriteOp(ctx(NOW + 10), later);
     const r = admitWriteOp(ctx(NOW + 10), older);
     expect(r).toMatchObject({ status: 'admitted', ack: true });
-    if (r.status === 'admitted') expect(r.items.map((i) => i.outcome)).toEqual(['lost']);
+    if (r.status === 'admitted') {
+      expect(r.items.map((i) => i.outcome)).toEqual(['lost']);
+    }
     expect(writeOpState(ctx(NOW + 10), older.body.id)).toBe('shadowed');
     expect(writeOpState(ctx(NOW + 10), later.body.id)).toBe('admitted');
   });

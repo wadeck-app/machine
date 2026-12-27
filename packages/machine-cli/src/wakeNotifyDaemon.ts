@@ -15,8 +15,11 @@ export async function tellDaemonAwake(ctx: CommandContext, peer: { uuid: string;
       return;
     }
     const answer = (await client.send('peerAwake', { peer: peer.uuid })) as { ok?: boolean; refreshed?: boolean };
-    if (answer.ok === true && answer.refreshed === true) ctx.io.stderr(`[ok] the daemon of this machine now knows ${peer.name} as reachable\n`);
-    else notRefreshed('the daemon did not list it as a trusted machine');
+    if (answer.ok === true && answer.refreshed === true) {
+      ctx.io.stderr(`[ok] the daemon of this machine now knows ${peer.name} as reachable\n`);
+    } else {
+      notRefreshed('the daemon did not list it as a trusted machine');
+    }
   } catch (e) {
     const message = (e as Error).message;
     notRefreshed(`the daemon could not be told (${message}${/Unknown command/.test(message) ? ': it is older than this CLI, run `machine cli update`' : ''})`);

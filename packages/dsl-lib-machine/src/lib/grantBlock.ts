@@ -28,7 +28,9 @@ export function grantEntries(rows: ReadonlyArray<Pick<BatchRow, 'shell' | 'comma
   const seen = new Set<string>();
   for (const r of rows) {
     const key = JSON.stringify([r.shell, r.command, r.input ?? null]);
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      continue;
+    }
     seen.add(key);
     out.push({ shell: r.shell, text: r.command, widened: r.typed === true, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}), ...(r.input !== undefined ? { stdin: r.input } : {}) });
   }
@@ -48,12 +50,20 @@ const askLifetime = (a: CallerAsk): string | undefined => (a.times !== undefined
  */
 export function hintedLifetime(asks: ReadonlyArray<CallerAsk | undefined>, chosen: boolean): { choice?: LifetimeChoice; line?: string } {
   const withLifetime = asks.filter((a): a is CallerAsk => a !== undefined && askLifetime(a) !== undefined);
-  if (withLifetime.length === 0) return {};
+  if (withLifetime.length === 0) {
+    return {};
+  }
   const words = [...new Set(withLifetime.map((a) => askLifetime(a) as string))];
-  if (chosen) return { line: `The caller${words.length === 1 ? '' : 's'} asked for ${words.join(', ')}. The lifetime below is the one you chose.` };
-  if (words.length > 1) return { line: `The callers asked different lifetimes (${words.join(', ')}): none is applied. Pick one below.` };
+  if (chosen) {
+    return { line: `The caller${words.length === 1 ? '' : 's'} asked for ${words.join(', ')}. The lifetime below is the one you chose.` };
+  }
+  if (words.length > 1) {
+    return { line: `The callers asked different lifetimes (${words.join(', ')}): none is applied. Pick one below.` };
+  }
   const choice = choiceFromAsk(withLifetime[0] as CallerAsk);
-  if (choice === undefined) return { line: `The caller asked for ${words[0]}, which cannot be pre-filled: pick a lifetime below.` };
+  if (choice === undefined) {
+    return { line: `The caller asked for ${words[0]}, which cannot be pre-filled: pick a lifetime below.` };
+  }
   return { choice, line: `The caller asked for ${words[0]}: it is pre-filled below. You can change it.` };
 }
 
@@ -76,7 +86,9 @@ export function grantSections(entries: readonly GrantEntry[]): GrantSections {
   const shells = [...new Set(entries.map((e) => e.shell))];
   const shell = shells.length === 1 ? { shell: shells[0] as string } : {};
   const routine = entries.length > FOLD_ABOVE ? entries.filter(isRoutine) : [];
-  if (routine.length < 2) return { listed: [...entries], folded: [], ...shell };
+  if (routine.length < 2) {
+    return { listed: [...entries], folded: [], ...shell };
+  }
   return { listed: entries.filter((e) => !routine.includes(e)), folded: routine, ...shell };
 }
 

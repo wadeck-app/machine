@@ -17,7 +17,9 @@ function power(base: bigint, exponent: bigint): bigint {
   let b = modP(base);
   let e = exponent;
   while (e > 0n) {
-    if (e & 1n) result = (result * b) % P;
+    if (e & 1n) {
+      result = (result * b) % P;
+    }
     b = (b * b) % P;
     e >>= 1n;
   }
@@ -32,7 +34,9 @@ const SQRT_M1 = power(2n, (P - 1n) / 4n);
 function sqrt(a: bigint): bigint | undefined {
   // p = 5 mod 8
   let r = power(a, (P + 3n) / 8n);
-  if (modP(r * r) === modP(a)) return r;
+  if (modP(r * r) === modP(a)) {
+    return r;
+  }
   r = modP(r * SQRT_M1);
   return modP(r * r) === modP(a) ? r : undefined;
 }
@@ -70,23 +74,35 @@ export function ed25519PublicToX25519(publicKey: string): Uint8Array {
   const encoded = Uint8Array.from(raw);
   encoded[31] = (encoded[31] as number) & 0x7f;
   const y = littleEndianToBigInt(encoded);
-  if (y >= P) throw new Error('recipient public key is not canonical (y is not below 2^255-19): this is not a key made by this software');
+  if (y >= P) {
+    throw new Error('recipient public key is not canonical (y is not below 2^255-19): this is not a key made by this software');
+  }
   const y2 = modP(y * y);
   const x2 = modP((y2 - 1n) * inverse(modP(D * y2 + 1n)));
   let x = sqrt(x2);
-  if (x === undefined) throw new Error('recipient public key is not a valid Ed25519 public key (it is not a point of the curve)');
-  if (x === 0n && sign === 1) throw new Error('recipient public key is not canonical (sign bit set on x = 0)');
-  if (Number(x & 1n) !== sign) x = modP(-x);
+  if (x === undefined) {
+    throw new Error('recipient public key is not a valid Ed25519 public key (it is not a point of the curve)');
+  }
+  if (x === 0n && sign === 1) {
+    throw new Error('recipient public key is not canonical (sign bit set on x = 0)');
+  }
+  if (Number(x & 1n) !== sign) {
+    x = modP(-x);
+  }
   // Mixed-order (torsion) points are accepted on purpose: the X25519 clamp clears the cofactor, so they cannot leak anything.
   // Low order: 8 * P is the identity (0, 1) exactly for the points of order 1, 2, 4 and 8.
   let q: Point = { x, y };
   for (let i = 0; i < 3; i++) q = add(q, q);
-  if (q.x === 0n && q.y === 1n) throw new Error('recipient public key is a low-order point: sealing to it would not protect anything. Use the real identity key of the machine');
+  if (q.x === 0n && q.y === 1n) {
+    throw new Error('recipient public key is a low-order point: sealing to it would not protect anything. Use the real identity key of the machine');
+  }
   return bigIntToLittleEndian(modP((1n + y) * inverse(modP(1n - y))));
 }
 
 function assertContext(context: unknown): asserts context is string {
-  if (typeof context !== 'string' || context.length === 0) throw new Error('the seal context must be a non-empty string naming the purpose (for example pair-secret:<sender>:<recipient>)');
+  if (typeof context !== 'string' || context.length === 0) {
+    throw new Error('the seal context must be a non-empty string naming the purpose (for example pair-secret:<sender>:<recipient>)');
+  }
 }
 
 /** Seal `plaintext` so that only the holder of the private key of `recipientIdentityPublicKey` can open it, for this `context` only. */
@@ -100,7 +116,9 @@ export async function sealTo(recipientIdentityPublicKey: string, plaintext: Uint
   const shared = new Uint8Array(await s.deriveBits({ name: 'X25519', public: recipientKey }, ephemeral.privateKey, 256));
   let keyBits: Uint8Array | undefined;
   try {
-    if (shared.every(b => b === 0)) throw new Error('the key agreement gave an all-zero result (a low-order public key was presented)');
+    if (shared.every(b => b === 0)) {
+      throw new Error('the key agreement gave an all-zero result (a low-order public key was presented)');
+    }
     const contextBytes = new TextEncoder().encode(context);
     const hkdfKey = await s.importKey('raw', buf(shared), 'HKDF', false, ['deriveBits']);
     keyBits = new Uint8Array(

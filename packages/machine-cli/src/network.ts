@@ -71,7 +71,9 @@ function readJsonObject(file: string, what: string): Record<string, unknown> | u
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
   let parsed: unknown;
@@ -94,8 +96,12 @@ export function exportMachineInfo(configDir: string): MachineInfo {
 function readPeers(configDir: string): PairedRegistration[] {
   const file = peersFile(configDir);
   const raw = readJsonObject(file, 'restore it from a backup or import the peers again');
-  if (!raw) return [];
-  if (raw.v !== 1 || !Array.isArray(raw.peers)) throw new Error(`${file} is corrupt or invalid (unexpected shape): restore it from a backup or import the peers again`);
+  if (!raw) {
+    return [];
+  }
+  if (raw.v !== 1 || !Array.isArray(raw.peers)) {
+    throw new Error(`${file} is corrupt or invalid (unexpected shape): restore it from a backup or import the peers again`);
+  }
   return (raw.peers as Array<{ registration?: unknown; pairSecret?: unknown }>).map((p) => ({
     registration: p?.registration as SignedRegistration,
     pairSecret: typeof p?.pairSecret === 'string' ? Buffer.from(p.pairSecret, 'base64url') : Buffer.alloc(0),
@@ -119,10 +125,16 @@ export interface RegisterOptions {
 
 /** Admin side: sign the registration of a machine described by its info and produce the bundle to hand to its peer. */
 export async function registerMachine(configDir: string, info: MachineInfo, options: RegisterOptions): Promise<PeerBundle> {
-  if (typeof info !== 'object' || info === null || typeof info.uuid !== 'string' || !isUuid(info.uuid)) throw new Error('machine info: "uuid" is missing or not a UUID');
+  if (typeof info !== 'object' || info === null || typeof info.uuid !== 'string' || !isUuid(info.uuid)) {
+    throw new Error('machine info: "uuid" is missing or not a UUID');
+  }
   const nameProblem = typeof info.name === 'string' ? machineNameProblem(info.name) : 'a name is required';
-  if (nameProblem) throw new Error(`machine info: invalid name: ${nameProblem}`);
-  if (typeof info.identityPublicKey !== 'string' || tryKeyId(info.identityPublicKey) === undefined) throw new Error('machine info: "identityPublicKey" is missing or not an Ed25519 public key');
+  if (nameProblem) {
+    throw new Error(`machine info: invalid name: ${nameProblem}`);
+  }
+  if (typeof info.identityPublicKey !== 'string' || tryKeyId(info.identityPublicKey) === undefined) {
+    throw new Error('machine info: "identityPublicKey" is missing or not an Ed25519 public key');
+  }
   // Throws before the passphrase is asked when the limit is outside 1 to 3650 days.
   registrationValidTo(0, options.validForDays);
   const pairSecret = options.pairSecret ?? randomBytes(32).toString('base64url');
@@ -174,8 +186,12 @@ export function installedRevocations(configDir: string): RevocationEntry[] {
 
 function readRevocations(configDir: string): RevocationEntry[] {
   const raw = readJsonObject(revocationsFile(configDir), 'restore it from another machine');
-  if (!raw) return [];
-  if (raw.v !== 1 || !Array.isArray(raw.entries)) throw new Error(`${revocationsFile(configDir)} is corrupt or invalid (unexpected shape): restore it from another machine`);
+  if (!raw) {
+    return [];
+  }
+  if (raw.v !== 1 || !Array.isArray(raw.entries)) {
+    throw new Error(`${revocationsFile(configDir)} is corrupt or invalid (unexpected shape): restore it from another machine`);
+  }
   return raw.entries as RevocationEntry[];
 }
 
@@ -214,7 +230,9 @@ function pruneLists(lists: SignedRevocation[]): { kept: SignedRevocation[]; drop
   let kept = [...bySignature.values()].sort((p, q) => p.body.issuedAt - q.body.issuedAt || p.body.entries.length - q.body.entries.length || (p.signature < q.signature ? -1 : 1));
   for (const candidate of [...kept]) {
     const others = kept.filter((l) => l !== candidate);
-    if (others.length > 0 && covers(mergeRevocations(...others.map((l) => l.body.entries)), candidate.body.entries)) kept = others;
+    if (others.length > 0 && covers(mergeRevocations(...others.map((l) => l.body.entries)), candidate.body.entries)) {
+      kept = others;
+    }
   }
   let dropped = 0;
   while (kept.length > MAX_STORED_LISTS || (kept.length > 1 && Buffer.byteLength(JSON.stringify(kept)) > MAX_STORED_BYTES)) {
@@ -227,8 +245,12 @@ function pruneLists(lists: SignedRevocation[]): { kept: SignedRevocation[]; drop
 function readStoredLists(configDir: string, adminPublicKey: string): SignedRevocation[] {
   const file = revocationListsFile(configDir);
   const raw = readJsonObject(file, 'delete it: the next admin revocation list restores it');
-  if (!raw) return [];
-  if (raw.v !== 1 || !Array.isArray(raw.lists)) throw new Error(`${file} is corrupt or invalid (unexpected shape): delete it, the next admin revocation list restores it`);
+  if (!raw) {
+    return [];
+  }
+  if (raw.v !== 1 || !Array.isArray(raw.lists)) {
+    throw new Error(`${file} is corrupt or invalid (unexpected shape): delete it, the next admin revocation list restores it`);
+  }
   return (raw.lists as unknown[]).map((value) => {
     const signed = canonicalSignedRevocation(value);
     const verified = verifyRevocation(signed, { adminPublicKey });
@@ -242,7 +264,9 @@ function readStoredLists(configDir: string, adminPublicKey: string): SignedRevoc
 /** Remember the time of every machine that became revoked with this install (called inside the revocation lock). */
 function recordRevocationTimes(configDir: string, before: RevocationEntry[], after: RevocationEntry[], now: number): void {
   const added = after.filter((entry) => !before.some((b) => b.uuid === entry.uuid && b.serial >= entry.serial)).map((entry) => entry.uuid);
-  if (added.length === 0) return;
+  if (added.length === 0) {
+    return;
+  }
   const times = readRevocationTimes(configDir);
   for (const uuid of added) times[uuid] ??= now;
   writeFileAtomic(revocationTimesFile(configDir), `${JSON.stringify({ v: 1, times }, null, 2)}\n`, 0o644);
@@ -250,7 +274,9 @@ function recordRevocationTimes(configDir: string, before: RevocationEntry[], aft
 
 function readRevocationTimes(configDir: string): Record<string, number> {
   const raw = readJsonObject(revocationTimesFile(configDir), 'delete it: the dates of the revocations then show as unknown');
-  if (!raw) return {};
+  if (!raw) {
+    return {};
+  }
   const times = raw.times;
   if (raw.v !== 1 || typeof times !== 'object' || times === null || Array.isArray(times)) {
     throw new Error(`${revocationTimesFile(configDir)} is corrupt or invalid (unexpected shape): delete it, the dates of the revocations then show as unknown`);
@@ -294,7 +320,9 @@ interface RevocationClassification {
  */
 function classifyRevocations(configDir: string, now: number): RevocationClassification {
   const entries = readRevocations(configDir);
-  if (entries.length === 0) return { revoked: [], reenrolled: [] };
+  if (entries.length === 0) {
+    return { revoked: [], reenrolled: [] };
+  }
   const times = readRevocationTimes(configDir);
   const stored = readPeers(configDir);
   const self = readMachine(configDir);
@@ -304,8 +332,11 @@ function classifyRevocations(configDir: string, now: number): RevocationClassifi
   const reenrolled: ReenrolledMachine[] = [];
   for (const entry of entries) {
     if (entry.uuid === self.uuid) {
-      if (selfSerial > entry.serial) reenrolled.push({ uuid: entry.uuid, name: self.name, revokedSerial: entry.serial, revokedAt: times[entry.uuid], serial: selfSerial, self: true });
-      else revoked.push({ uuid: entry.uuid, name: self.name, serial: entry.serial, installedAt: times[entry.uuid], self: true });
+      if (selfSerial > entry.serial) {
+        reenrolled.push({ uuid: entry.uuid, name: self.name, revokedSerial: entry.serial, revokedAt: times[entry.uuid], serial: selfSerial, self: true });
+      } else {
+        revoked.push({ uuid: entry.uuid, name: self.name, serial: entry.serial, installedAt: times[entry.uuid], self: true });
+      }
       continue;
     }
     const current = trusted.find((r) => r.body.uuid === entry.uuid && r.body.serial > entry.serial);
@@ -351,8 +382,12 @@ export function resolveRevokedMachine(configDir: string, reference: string, netw
   const byName = revoked.filter((m) => m.name?.toLowerCase() === ref);
   const byUuid = revoked.filter((m) => m.uuid === ref || (/^[0-9a-f-]{4,}$/.test(ref) && m.uuid.startsWith(ref)));
   const matches = [...new Map([...byAlias, ...byName, ...byUuid].map((m) => [m.uuid, m])).values()];
-  if (matches.length === 1) return { ok: true, machine: matches[0] as RevokedMachine };
-  if (matches.length === 0) return { ok: false, reason: 'none', message: `no revoked machine matches "${reference}"` };
+  if (matches.length === 1) {
+    return { ok: true, machine: matches[0] as RevokedMachine };
+  }
+  if (matches.length === 0) {
+    return { ok: false, reason: 'none', message: `no revoked machine matches "${reference}"` };
+  }
   return {
     ok: false,
     reason: 'ambiguous',
@@ -364,10 +399,14 @@ export function resolveRevokedMachine(configDir: string, reference: string, netw
 function installLocked(configDir: string, adminPublicKey: string, signed: SignedRevocation, options: InstallOptions): InstallResult {
   const stored = readStoredLists(configDir, adminPublicKey);
   // A list already held is not verified again (cheap against a peer that repeats it).
-  if (stored.some((l) => l.signature === signed.signature)) return { changed: false, dropped: 0 };
+  if (stored.some((l) => l.signature === signed.signature)) {
+    return { changed: false, dropped: 0 };
+  }
   const local = readRevocations(configDir);
   const applied = applyRevocation(local, signed, { adminPublicKey });
-  if (!applied.ok) throw new Error(`revocation refused (${applied.reason}): ${applied.message}`);
+  if (!applied.ok) {
+    throw new Error(`revocation refused (${applied.reason}): ${applied.message}`);
+  }
   if (options.now !== undefined && signed.body.issuedAt > options.now + MAX_FUTURE_SECONDS) {
     throw new Error(`revocation refused (future): the list is dated ${signed.body.issuedAt}, more than a day in the future of this machine's clock (${options.now}): check the clock of the machine that signed it, or of this one`);
   }
@@ -434,7 +473,9 @@ function fileKey(file: string): string {
     const s = statSync(file);
     return `${s.mtimeMs}:${s.size}:${s.ino}`;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'absent';
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 'absent';
+    }
     throw e;
   }
 }
@@ -444,7 +485,9 @@ export function revocationState(configDir: string): RevocationState {
   const pin = readAdminPin(configDir);
   const key = [revocationsFile(configDir), revocationListsFile(configDir), adminPinFile(configDir)].map(fileKey).join('|');
   const cached = stateCache.get(configDir);
-  if (cached && cached.key === key) return cached.state;
+  if (cached && cached.key === key) {
+    return cached.state;
+  }
   const lists = readStoredLists(configDir, pin.adminPublicKey);
   const state: RevocationState = { digest: revocationDigest(readRevocations(configDir)), version: Math.max(0, ...lists.map((l) => l.body.issuedAt)), lists };
   stateCache.set(configDir, { key, state });
@@ -467,13 +510,19 @@ export function readRevocationSeen(configDir: string, onWarning?: (message: stri
   let raw: Record<string, unknown> | undefined;
   try {
     raw = readJsonObject(file, SEEN_HINT);
-    if (!raw) return {};
+    if (!raw) {
+      return {};
+    }
     const peers = raw.peers;
-    if (raw.v !== 1 || typeof peers !== 'object' || peers === null || Array.isArray(peers)) throw new Error(`${file} is corrupt or invalid (unexpected shape): ${SEEN_HINT}`);
+    if (raw.v !== 1 || typeof peers !== 'object' || peers === null || Array.isArray(peers)) {
+      throw new Error(`${file} is corrupt or invalid (unexpected shape): ${SEEN_HINT}`);
+    }
     const out: Record<string, RevocationSeen> = {};
     for (const [uuid, value] of Object.entries(peers as Record<string, unknown>)) {
       const v = value as { version?: unknown; digest?: unknown; at?: unknown } | null;
-      if (!isUuid(uuid) || typeof v?.version !== 'number' || typeof v.digest !== 'string' || typeof v.at !== 'number') throw new Error(`${file} is corrupt or invalid (bad entry for "${uuid}"): ${SEEN_HINT}`);
+      if (!isUuid(uuid) || typeof v?.version !== 'number' || typeof v.digest !== 'string' || typeof v.at !== 'number') {
+        throw new Error(`${file} is corrupt or invalid (bad entry for "${uuid}"): ${SEEN_HINT}`);
+      }
       out[uuid] = { version: v.version, digest: v.digest, at: v.at };
     }
     return out;
@@ -500,7 +549,9 @@ interface PolicyState {
 function readPolicyState(configDir: string, mode: PolicyMode): PolicyState {
   const file = policyStateFile(configDir, mode);
   const raw = readJsonObject(file, 'delete it only if you accept that an older policy could be installed again');
-  if (!raw) return { version: 0, highestSeen: 0 };
+  if (!raw) {
+    return { version: 0, highestSeen: 0 };
+  }
   if (raw.v !== 1 || !Number.isSafeInteger(raw.version) || !Number.isSafeInteger(raw.highestSeen)) {
     throw new Error(`${file} is corrupt or invalid (unexpected shape): it protects against installing an older policy`);
   }
@@ -541,7 +592,9 @@ export function installPolicy(configDir: string, signed: SignedPolicy, options: 
     now: options.now,
     targetUuid: self.uuid,
   });
-  if (!applied.ok) throw new Error(`policy refused (${applied.reason}): ${applied.message}`);
+  if (!applied.ok) {
+    throw new Error(`policy refused (${applied.reason}): ${applied.message}`);
+  }
   // Order matters: highestSeen first (a version once started can never be applied again), then the policy, then the version.
   const highestSeen = Math.max(state.highestSeen, applied.body.version);
   const stateFile = policyStateFile(configDir, info.mode);
@@ -561,7 +614,9 @@ function removeStalePolicyFile(stale: string, current: string): void {
   try {
     unlinkSync(stale);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return;
+    }
     throw new Error(`the new policy is stored in ${current}, but ${stale} (the previous one) cannot be removed: ${(e as Error).message}. Remove it by hand, otherwise a build older than the deny list would keep reading it`);
   }
 }
@@ -593,7 +648,9 @@ function modeForLoad(configDir: string, problems: string[]): ModeInfo | 'damaged
 /** One policy file, verified: the body, or undefined with the cause in `problems`. A file that is there and not usable is never skipped silently. */
 function loadPolicyFile(file: string, info: ModeInfo, adminPublicKey: string, problems: string[]): { present: boolean; body?: PolicyBody } {
   const raw = readJsonObject(file, 'reinstall the policy');
-  if (!raw) return { present: false };
+  if (!raw) {
+    return { present: false };
+  }
   const signed = raw as unknown as SignedPolicy;
   const publicKey = info.mode === 'local' ? info.localPublicKey : adminPublicKey;
   // Re-verified at every load: a policy file edited by hand is not a policy.
@@ -618,7 +675,9 @@ function loadPolicyFile(file: string, info: ModeInfo, adminPublicKey: string, pr
 function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, problems: string[]): PolicyBody | undefined {
   const files = policyFiles(configDir, info.mode);
   const found = [loadPolicyFile(files.denyPolicy, info, adminPublicKey, problems), loadPolicyFile(files.policy, info, adminPublicKey, problems)].filter((f) => f.present);
-  if (found.some((f) => f.body === undefined)) return undefined;
+  if (found.some((f) => f.body === undefined)) {
+    return undefined;
+  }
   return (found as Array<{ body: PolicyBody }>).map((f) => f.body).sort((x, y) => y.version - x.version)[0];
 }
 
@@ -626,7 +685,9 @@ function loadPolicy(configDir: string, info: ModeInfo, adminPublicKey: string, p
 function loadPolicyInForce(configDir: string, info: ModeInfo, adminPublicKey: string, selfUuid: string, now: number, problems: string[]): PolicyBody | undefined {
   const layers = readPolicyLayers(configDir, info, adminPublicKey, selfUuid, now, problems);
   // The allow writes (MACH-239) exist on the admin line only: a machine that manages its own list takes no op.
-  if (info.mode !== 'admin') return layers.restricted;
+  if (info.mode !== 'admin') {
+    return layers.restricted;
+  }
   return applyConvergentWrites(configDir, layers, { adminPublicKey, selfUuid, now }, problems);
 }
 
@@ -636,7 +697,9 @@ export function readPolicyLayers(configDir: string, info: ModeInfo, adminPublicK
     const ctx = nodeStoreCtx(configDir, now, { targetUuid: selfUuid, adminPublicKey });
     const line = readStoreLine(ctx);
     problems.push(...lineProblems(line));
-    if (line.kind === 'refused') return { base: null, retained: [], restricted: undefined, blocked: true };
+    if (line.kind === 'refused') {
+      return { base: null, retained: [], restricted: undefined, blocked: true };
+    }
     if (line.kind === 'store') {
       const effective = effectivePolicy(ctx, line);
       problems.push(...effective.problems);
@@ -654,7 +717,9 @@ export function currentPolicyLayers(configDir: string, now: number): { layers: P
   const info = modeForLoad(configDir, problems);
   const mode: PolicyMode = info === 'damaged' ? 'local' : info.mode;
   const who = { adminPublicKey: readAdminPin(configDir).adminPublicKey, selfUuid: readMachine(configDir).uuid, now };
-  if (info === 'damaged') return { layers: { base: null, retained: [], restricted: undefined, blocked: true }, who, mode, problems };
+  if (info === 'damaged') {
+    return { layers: { base: null, retained: [], restricted: undefined, blocked: true }, who, mode, problems };
+  }
   return { layers: readPolicyLayers(configDir, info, who.adminPublicKey, who.selfUuid, now, problems), who, mode, problems };
 }
 
@@ -690,7 +755,9 @@ export function registeredSerial(configDir: string, uuid: string): number | unde
   let highest: number | undefined;
   for (const p of readPeers(configDir)) {
     const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
-    if (body && body.uuid === uuid && (highest === undefined || body.serial > highest)) highest = body.serial;
+    if (body && body.uuid === uuid && (highest === undefined || body.serial > highest)) {
+      highest = body.serial;
+    }
   }
   return highest;
 }
@@ -713,9 +780,13 @@ export function untoldPeers(configDir: string, now: number): UntoldPeer[] {
   const best = new Map<string, RegistrationBody>();
   for (const p of readPeers(configDir)) {
     const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
-    if (!body || body.uuid === self.uuid || trusted.has(body.uuid)) continue;
+    if (!body || body.uuid === self.uuid || trusted.has(body.uuid)) {
+      continue;
+    }
     const held = best.get(body.uuid);
-    if (held === undefined || body.serial > held.serial) best.set(body.uuid, body);
+    if (held === undefined || body.serial > held.serial) {
+      best.set(body.uuid, body);
+    }
   }
   const untold: UntoldPeer[] = [];
   for (const body of best.values()) {
@@ -735,14 +806,22 @@ export function trustedRegistrations(configDir: string, now: number): SignedRegi
   const trusted: SignedRegistration[] = [];
   for (const machine of network.directory.machines()) {
     const peer = network.directory.find(machine.uuid);
-    if (!peer) continue;
+    if (!peer) {
+      continue;
+    }
     let best: SignedRegistration | undefined;
     for (const p of stored) {
       const body = (p.registration as { body?: RegistrationBody } | undefined)?.body;
-      if (!body || body.uuid !== machine.uuid || body.identityPublicKey !== peer.identityPublicKey) continue;
-      if (best === undefined || body.serial > best.body.serial) best = p.registration;
+      if (!body || body.uuid !== machine.uuid || body.identityPublicKey !== peer.identityPublicKey) {
+        continue;
+      }
+      if (best === undefined || body.serial > best.body.serial) {
+        best = p.registration;
+      }
     }
-    if (best) trusted.push(best);
+    if (best) {
+      trusted.push(best);
+    }
   }
   return trusted;
 }

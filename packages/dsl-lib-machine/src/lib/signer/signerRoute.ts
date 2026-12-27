@@ -116,7 +116,9 @@ function publish(): void {
 /** A dev scenario's extension: absent, or a fake that holds the scenario key (unlocked from the mocked key route, in the closure of the fake only). */
 function scenarioPort(s: ScenarioSigner): ExtensionPort {
   const key = `${s.mode}:${s.passphrase ?? ''}`;
-  if (scenarioCache?.key === key) return scenarioCache.port;
+  if (scenarioCache?.key === key) {
+    return scenarioCache.port;
+  }
   let made: ExtensionPort;
   if (s.mode === 'absent') {
     const absent = { send: () => Promise.reject(new PortError('no-extension', 'scenario: no extension')), detect: async (): Promise<Detection> => ({ state: 'absent', code: 'no-extension', reason: new PortError('no-extension', 'scenario').message }) };
@@ -134,7 +136,9 @@ function scenarioPort(s: ScenarioSigner): ExtensionPort {
     const create = (): Promise<FakeExtension> => {
       real ??= (async () => {
         const answer = (await appFetcher('GET /api/modules/machine/admin-key')) as { file?: unknown };
-        if (typeof answer?.file !== 'string' || s.passphrase === undefined) throw new PortError('chrome-error', 'scenario: no key file or no scenario passphrase');
+        if (typeof answer?.file !== 'string' || s.passphrase === undefined) {
+          throw new PortError('chrome-error', 'scenario: no key file or no scenario passphrase');
+        }
         const unlocked = await unlockAdminKey(answer.file, s.passphrase, { extractable: false });
         return createFakeExtensionPort({ key: { privateKey: unlocked.privateKey, publicKey: unlocked.publicKey }, behavior: scenarioBehavior(s) });
       })();
@@ -154,8 +158,11 @@ export const signerRoute = {
   setEnabled(on: boolean): void {
     enabledSetting = on;
     try {
-      if (on) window.localStorage.setItem(SETTING_KEY, '1');
-      else window.localStorage.removeItem(SETTING_KEY);
+      if (on) {
+        window.localStorage.setItem(SETTING_KEY, '1');
+      } else {
+        window.localStorage.removeItem(SETTING_KEY);
+      }
     } catch {
       // The setting still holds for this page; it is just not kept for the next one.
     }
@@ -165,7 +172,9 @@ export const signerRoute = {
   /** The port in use: a scenario's, the one given by `setPort`, or the real chrome port. */
   port(): ExtensionPort {
     const s = scenario();
-    if (s !== undefined) return scenarioPort(s);
+    if (s !== undefined) {
+      return scenarioPort(s);
+    }
     port ??= createChromePort(EXTENSION_ID, Reflect.get(globalThis, 'chrome') as ChromeLike | undefined);
     return port;
   },
@@ -187,7 +196,9 @@ export const signerRoute = {
     installLoad ??= (async () => {
       try {
         const answer = (await appFetcher('GET /api/modules/machine/extension-install')) as { outFolder?: unknown; repoRoot?: unknown; expectedVersion?: unknown; versionProblem?: unknown; installedVersion?: unknown; canRefresh?: unknown; refreshProblem?: unknown } | null;
-        if (typeof answer?.outFolder !== 'string' || answer.outFolder === '') throw new Error('the answer has no outFolder');
+        if (typeof answer?.outFolder !== 'string' || answer.outFolder === '') {
+          throw new Error('the answer has no outFolder');
+        }
         extensionFolder = answer.outFolder;
         repoRoot = typeof answer.repoRoot === 'string' && answer.repoRoot !== '' ? answer.repoRoot : undefined;
         installProblem = undefined;
@@ -215,7 +226,9 @@ export const signerRoute = {
     publish();
     try {
       const answer = (await appFetcher('POST /api/modules/machine/extension-refresh', undefined, { origin: window.location.origin }, { 'x-machine-module': '1' })) as { version?: unknown } | null;
-      if (typeof answer?.version !== 'string' || answer.version === '') throw new Error('the machine module answered but did not say which build the folder now holds: update machine and try again');
+      if (typeof answer?.version !== 'string' || answer.version === '') {
+        throw new Error('the machine module answered but did not say which build the folder now holds: update machine and try again');
+      }
       refreshedTo = answer.version;
       installedVersion = answer.version;
     } catch (e) {
@@ -228,7 +241,9 @@ export const signerRoute = {
   },
   /** An extension answered `unknown-domain` for this domain: the page treats the build as outdated for it until the next check. */
   reportRefusedDomain(domain: string): void {
-    if (!refusedDomains.includes(domain)) refusedDomains = [...refusedDomains, domain];
+    if (!refusedDomains.includes(domain)) {
+      refusedDomains = [...refusedDomains, domain];
+    }
     publish();
   },
   /** Asks the module again (the sources may have changed since the page was opened): the "Check again" button. */

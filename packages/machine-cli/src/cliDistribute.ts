@@ -33,7 +33,9 @@ async function runStatus(ctx: CommandContext, port: DistributePort): Promise<num
     }
     const s = await port.status(ctx.configDir);
     const behind = s.decided - s.applied;
-    if (s.divergentSince !== undefined) warnDivergent(ctx, s.divergentSince);
+    if (s.divergentSince !== undefined) {
+      warnDivergent(ctx, s.divergentSince);
+    }
     ctx.out.result(s, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}`);
     return EXIT.ok;
   } catch (e) {
@@ -43,7 +45,9 @@ async function runStatus(ctx: CommandContext, port: DistributePort): Promise<num
 
 /** Prints one result and returns its exit code. `queuedHint`: the line that says how to check a command that is still pending. */
 function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: boolean): number {
-  if (r.divergent !== undefined) warnDivergent(ctx, r.divergent);
+  if (r.divergent !== undefined) {
+    warnDivergent(ctx, r.divergent);
+  }
   const doc = { id, state: r.state, ...(r.kind !== undefined ? { kind: r.kind } : {}), ...(r.reason !== undefined ? { reason: r.reason } : {}), ...(r.fix !== undefined ? { fix: r.fix } : {}), ...(r.note !== undefined ? { note: r.note } : {}), ...(r.index !== undefined ? { index: r.index } : {}) };
   if (r.state === 'done') {
     // refused: the tool's own rule said no on this machine, the same on every machine: not a failure
@@ -55,7 +59,9 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
     ctx.out.result(doc, queuedHint ? `pending: ${why}\nqueued as ${id}; check with: machine distribute result ${id}\n` : `pending: ${why}\n`);
     return EXIT.ok;
   }
-  if (ctx.args.json) ctx.io.stdout(`${JSON.stringify(doc, null, 2)}\n`);
+  if (ctx.args.json) {
+    ctx.io.stdout(`${JSON.stringify(doc, null, 2)}\n`);
+  }
   return ctx.out.fail(r.reason ?? 'the command failed', r.fix ?? `machine distribute result ${id}`, EXIT.failure);
 }
 
@@ -85,14 +91,18 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
   try {
     settings = readDistributeSettings(ctx.configDir);
   } catch (e) {
-    if (e instanceof DistributeSettingsError) return ctx.out.fail(e.message, `edit or delete the settings file named above`, EXIT.failure);
+    if (e instanceof DistributeSettingsError) {
+      return ctx.out.fail(e.message, `edit or delete the settings file named above`, EXIT.failure);
+    }
     throw e;
   }
   if (!port.daemonRunning(ctx.configDir)) {
     return ctx.out.fail('the daemon is not running: it accepts the commands and applies them in order, so nothing was submitted.', DAEMON_FIX, EXIT.failure);
   }
   const refused = precheckRefusal(ctx, port, args.text);
-  if (refused !== undefined) return refused;
+  if (refused !== undefined) {
+    return refused;
+  }
   let id: string;
   try {
     id = (await port.submit(ctx.configDir, { topic: CMD_TOPIC, args })).id;
@@ -107,7 +117,9 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
     } catch (e) {
       return ctx.out.fail(`the command was submitted as ${id} but its result cannot be read: ${(e as Error).message}`, `machine distribute result ${id}`, EXIT.failure);
     }
-    if (r.state !== 'pending' || port.nowMs() >= deadline) return printResult(ctx, id, r, true);
+    if (r.state !== 'pending' || port.nowMs() >= deadline) {
+      return printResult(ctx, id, r, true);
+    }
     await port.sleep(settings.pollMillis);
   }
 }
@@ -119,11 +131,15 @@ const COMMAND_MAX = 2048;
 async function runCommandText(ctx: CommandContext, port: DistributePort): Promise<number> {
   // the words after `--` (they may look like options of machine)
   const text = ctx.args.passthrough.join(' ');
-  if (text.length > COMMAND_MAX || !/^[\x20-\x7e]+$/.test(text)) return usageFail(ctx, problem(`the command must be 1 to ${COMMAND_MAX} printable ASCII characters: every machine would refuse it. Nothing was submitted.`, RUN_FIX, 'put the data in the body (--stdin), or a reference (an id) in the text'));
+  if (text.length > COMMAND_MAX || !/^[\x20-\x7e]+$/.test(text)) {
+    return usageFail(ctx, problem(`the command must be 1 to ${COMMAND_MAX} printable ASCII characters: every machine would refuse it. Nothing was submitted.`, RUN_FIX, 'put the data in the body (--stdin), or a reference (an id) in the text'));
+  }
   const args: { text: string; stdin?: string } = { text };
   if (ctx.args.sendStdin === true) {
     const read = await readStdinPayload('-', ctx.io);
-    if (!read.ok) return usageFail(ctx, problem(read.message, read.kind === 'usage' ? read.fix : RUN_FIX, read.kind === 'usage' ? read.detail : undefined));
+    if (!read.ok) {
+      return usageFail(ctx, problem(read.message, read.kind === 'usage' ? read.fix : RUN_FIX, read.kind === 'usage' ? read.detail : undefined));
+    }
     let body: string;
     try {
       body = new TextDecoder('utf-8', { fatal: true }).decode(read.payload);
@@ -136,7 +152,9 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   try {
     max = readLogSettings(ctx.configDir).maxCommandBytes;
   } catch (e) {
-    if (e instanceof LogSettingsError) return ctx.out.fail(e.message, 'fix or delete the settings file named above', EXIT.failure);
+    if (e instanceof LogSettingsError) {
+      return ctx.out.fail(e.message, 'fix or delete the settings file named above', EXIT.failure);
+    }
     throw e;
   }
   const size = Buffer.byteLength(JSON.stringify(args));
@@ -150,18 +168,30 @@ export async function runDistribute(ctx: CommandContext, port: DistributePort): 
   const [verb, sub, ...words] = ctx.rest;
   // a command goes after `--`; a verb takes no `--`
   if ((ctx.args.passthrough ?? []).length > 0) {
-    if (verb !== undefined) return usageFail(ctx, problem(`"--" introduces a command to replicate; \`machine distribute ${verb}\` takes none.`, RUN_FIX, `usage: machine distribute ${FORM}`));
+    if (verb !== undefined) {
+      return usageFail(ctx, problem(`"--" introduces a command to replicate; \`machine distribute ${verb}\` takes none.`, RUN_FIX, `usage: machine distribute ${FORM}`));
+    }
     return runCommandText(ctx, port);
   }
-  if (verb === undefined) return usageFail(ctx, problem('`machine distribute` needs a command after "--", or the verb `result`.', RUN_FIX, `usage: machine distribute ${FORM}`));
-  if (ctx.args.acknowledge === true && verb !== 'status') return usageFail(ctx, problem('`--acknowledge` clears the divergent marker: it belongs to `machine distribute status`.', 'machine distribute status --acknowledge', `usage: machine distribute ${FORM}`));
+  if (verb === undefined) {
+    return usageFail(ctx, problem('`machine distribute` needs a command after "--", or the verb `result`.', RUN_FIX, `usage: machine distribute ${FORM}`));
+  }
+  if (ctx.args.acknowledge === true && verb !== 'status') {
+    return usageFail(ctx, problem('`--acknowledge` clears the divergent marker: it belongs to `machine distribute status`.', 'machine distribute status --acknowledge', `usage: machine distribute ${FORM}`));
+  }
   if (verb === 'status') {
-    if (sub !== undefined) return usageFail(ctx, arityProblem('distribute status', '', undefined, sub));
+    if (sub !== undefined) {
+      return usageFail(ctx, arityProblem('distribute status', '', undefined, sub));
+    }
     return runStatus(ctx, port);
   }
   if (verb === 'result') {
-    if (sub === undefined) return usageFail(ctx, problem('`machine distribute result` needs the id of a command.', 'machine distribute result <id>', 'the id is printed by `machine distribute -- <command>` when the command is still pending'));
-    if (words.length > 0) return usageFail(ctx, arityProblem('distribute result', '<id>', undefined, words[0]));
+    if (sub === undefined) {
+      return usageFail(ctx, problem('`machine distribute result` needs the id of a command.', 'machine distribute result <id>', 'the id is printed by `machine distribute -- <command>` when the command is still pending'));
+    }
+    if (words.length > 0) {
+      return usageFail(ctx, arityProblem('distribute result', '<id>', undefined, words[0]));
+    }
     let r: LogResult;
     try {
       r = await port.result(ctx.configDir, sub);

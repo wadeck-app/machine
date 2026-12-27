@@ -21,9 +21,13 @@ const pass = async () => passphrase;
 const at = (seconds: number) => ({ ask: yes, now: () => new Date(seconds * 1000) });
 
 async function register(name: string, nowSeconds: number, out: string): Promise<void> {
-  if (!existsSync(join(root, 'd-info.json'))) await ok(d, ['peer', 'info', '--out', join(root, 'd-info.json')]);
+  if (!existsSync(join(root, 'd-info.json'))) {
+    await ok(d, ['peer', 'info', '--out', join(root, 'd-info.json')]);
+  }
   const r =await cli(a, ['admin', 'register', join(root, 'd-info.json'), '--out', out], pass, at(nowSeconds));
-  if (r.code !== 0) throw new Error(`register ${name} failed: ${r.err}`);
+  if (r.code !== 0) {
+    throw new Error(`register ${name} failed: ${r.err}`);
+  }
 }
 
 beforeEach(async () => {

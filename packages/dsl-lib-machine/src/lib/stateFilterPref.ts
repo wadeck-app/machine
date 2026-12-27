@@ -17,8 +17,12 @@ export function readStateFilter(storage: StyleStorage, fallback: StateFilter): {
   } catch (e) {
     return { state: fallback, problem: `the browser storage cannot be read (${(e as Error).message}): the filter is ${LABELS[fallback]} and is not remembered; allow site data for this page in the browser settings` };
   }
-  if (raw === null) return { state: fallback };
-  if (known(raw)) return { state: raw };
+  if (raw === null) {
+    return { state: fallback };
+  }
+  if (known(raw)) {
+    return { state: raw };
+  }
   return { state: fallback, problem: `the stored filter "${raw.slice(0, 20)}" is not one of ${labelList}: ${LABELS[fallback]} is used; pick a chip to replace it` };
 }
 

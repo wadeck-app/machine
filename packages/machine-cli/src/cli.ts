@@ -175,7 +175,9 @@ Exit codes: 0 ok, 1 failure, 2 usage error, 3 unknown or ambiguous machine (mach
 
 /** The revoked machines of `machine status`, apart from the peers: not trusted here, each with the uuid that names it for `forget-relay-record`. */
 function revokedBlock(revoked: RevokedMachine[], nowSeconds: number): string[] {
-  if (revoked.length === 0) return [];
+  if (revoked.length === 0) {
+    return [];
+  }
   return [
     '',
     `revoked machines (${revoked.length}), refused here until approved again:`,
@@ -192,7 +194,9 @@ function revokedBlock(revoked: RevokedMachine[], nowSeconds: number): string[] {
 
 /** Machines revoked earlier and approved again: informational, never listed as refused. */
 function reenrolledBlock(reenrolled: ReenrolledMachine[], nowSeconds: number): string[] {
-  if (reenrolled.length === 0) return [];
+  if (reenrolled.length === 0) {
+    return [];
+  }
   return [
     '',
     `re-enrolled machines (${reenrolled.length}):`,
@@ -204,151 +208,278 @@ function parse(argv: string[]): Parsed {
   const out: Parsed = { positional: [], passthrough: [], json: false, help: false, version: false, force: false, resume: false, noWait: false, reject: false, autoStartup: false, noStart: false, noDistribute: false, yes: false, dryRun: false, check: false, refresh: false, fullAccess: false, verbose: false, quiet: false, generate: false, resend: false, list: false, remove: false, renew: false, follow: false, log: false, forceRegister: false, advertise: [], addressList: [], wake: false, noWake: false, show: false, noShell: false, active: false, optionLike: [] };
   const split = argv.indexOf('--');
   const own = split === -1 ? argv : argv.slice(0, split);
-  if (split !== -1) out.passthrough = argv.slice(split + 1);
+  if (split !== -1) {
+    out.passthrough = argv.slice(split + 1);
+  }
   for (let i = 0; i < own.length; i++) {
     const a = own[i] as string;
     const valueOf = (flag: string): string => {
       const v = own[++i];
-      if (v === undefined || v.startsWith('--')) throw new UsageError(`${flag} needs a value.`, `${out.positional.length > 0 ? `machine ${out.positional[0] as string}` : 'machine <command>'} ${flag} <value>`);
+      if (v === undefined || v.startsWith('--')) {
+        throw new UsageError(`${flag} needs a value.`, `${out.positional.length > 0 ? `machine ${out.positional[0] as string}` : 'machine <command>'} ${flag} <value>`);
+      }
       return v;
     };
-    if (a === '--json') out.json = true;
-    else if (a === '--help' || a === '-h') out.help = true;
-    else if (a === '--version' || a === '-v') out.version = true;
-    else if (a === '--force') out.force = true;
-    else if (a === '--resume') out.resume = true;
-    else if (a === '--no-wait') out.noWait = true;
-    else if (a === '--reject') out.reject = true;
-    else if (a === '--auto-startup') out.autoStartup = true;
-    else if (a === '--no-start') out.noStart = true;
-    else if (a === '--no-distribute') out.noDistribute = true;
-    else if (a === '--yes') out.yes = true;
-    else if (a === '--active') out.active = true;
-    else if (a === '--keep') out.keep = valueOf('--keep');
-    else if (a === '--segment') out.segment = valueOf('--segment');
-    else if (a === '--dry-run') out.dryRun = true;
-    else if (a === '--check') out.check = true;
-    else if (a === '--refresh') out.refresh = true;
-    else if (a === '--full-access') out.fullAccess = true;
-    else if (a === '--quiet') out.quiet = true;
-    else if (a === '--verbose') out.verbose = true;
-    else if (a === '--generate') out.generate = true;
-    else if (a === '--list') out.list = true;
-    else if (a === '--remove') out.remove = true;
-    else if (a === '--renew') {
+    if (a === '--json') {
+      out.json = true;
+    } else if (a === '--help' || a === '-h') {
+      out.help = true;
+    } else if (a === '--version' || a === '-v') {
+      out.version = true;
+    } else if (a === '--force') {
+      out.force = true;
+    } else if (a === '--resume') {
+      out.resume = true;
+    } else if (a === '--no-wait') {
+      out.noWait = true;
+    } else if (a === '--reject') {
+      out.reject = true;
+    } else if (a === '--auto-startup') {
+      out.autoStartup = true;
+    } else if (a === '--no-start') {
+      out.noStart = true;
+    } else if (a === '--no-distribute') {
+      out.noDistribute = true;
+    } else if (a === '--yes') {
+      out.yes = true;
+    } else if (a === '--active') {
+      out.active = true;
+    } else if (a === '--keep') {
+      out.keep = valueOf('--keep');
+    } else if (a === '--segment') {
+      out.segment = valueOf('--segment');
+    } else if (a === '--dry-run') {
+      out.dryRun = true;
+    } else if (a === '--check') {
+      out.check = true;
+    } else if (a === '--refresh') {
+      out.refresh = true;
+    } else if (a === '--full-access') {
+      out.fullAccess = true;
+    } else if (a === '--quiet') {
+      out.quiet = true;
+    } else if (a === '--verbose') {
+      out.verbose = true;
+    } else if (a === '--generate') {
+      out.generate = true;
+    } else if (a === '--list') {
+      out.list = true;
+    } else if (a === '--remove') {
+      out.remove = true;
+    } else if (a === '--renew') {
       out.renew = true;
     }
-    else if (a === '--prune-expired') out.pruneExpired = true;
-    else if (a === '--max-entries') out.maxEntries = valueOf('--max-entries');
-    else if (a === '--follow' || a === '-f') out.follow = true;
-    else if (a === '--log') out.log = true;
-    else if (a === '--force-register') out.forceRegister = true;
-    else if (a === '--history') out.history = true;
-    else if (a === '--all') out.all = true;
-    else if (a === '--width') out.width = valueOf('--width');
-    else if (a === '--since') out.since = valueOf('--since');
-    else if (a === '--event') out.event = valueOf('--event');
-    else if (a === '--limit') out.limit = valueOf('--limit');
-    else if (a === '--sent') out.sent = true; // run-log
-    else if (a === '--received') out.received = true; // run-log
-    else if (a === '--machine') out.machine = valueOf('--machine'); // run-log
-    else if (a === '--outcome') out.outcome = valueOf('--outcome'); // run-log
-    else if (a === '--text') out.text = valueOf('--text'); // run-log
-    else if (a === '--offset') out.offset = valueOf('--offset'); // run-log
-    else if (a === '--full') out.full = true;
-    else if (a === '--all-segments') out.allSegments = true;
-    else if (a === '--wait') out.wait = valueOf('--wait');
-    else if (a === '--allow-msys-paths') out.allowMsysPaths = true;
-    else if (a === '--on-refusal') out.onRefusal = valueOf('--on-refusal');
-    else if (a === '--reset') out.reset = true;
-    else if (a === '--per-peer') out.perPeer = valueOf('--per-peer');
-    else if (a === '--per-machine') out.perMachine = valueOf('--per-machine');
-    else if (a === '--deny') {
+    else if (a === '--prune-expired') {
+      out.pruneExpired = true;
+    } else if (a === '--max-entries') {
+      out.maxEntries = valueOf('--max-entries');
+    } else if (a === '--follow' || a === '-f') {
+      out.follow = true;
+    } else if (a === '--log') {
+      out.log = true;
+    } else if (a === '--force-register') {
+      out.forceRegister = true;
+    } else if (a === '--history') {
+      out.history = true;
+    } else if (a === '--all') {
+      out.all = true;
+    } else if (a === '--width') {
+      out.width = valueOf('--width');
+    } else if (a === '--since') {
+      out.since = valueOf('--since');
+    } else if (a === '--event') {
+      out.event = valueOf('--event');
+    } else if (a === '--limit') {
+      out.limit = valueOf('--limit');
+    } else if (a === '--sent') {
+      out.sent = true;
+    } // run-log
+    else if (a === '--received') {
+      out.received = true;
+    } // run-log
+    else if (a === '--machine') {
+      out.machine = valueOf('--machine');
+    } // run-log
+    else if (a === '--outcome') {
+      out.outcome = valueOf('--outcome');
+    } // run-log
+    else if (a === '--text') {
+      out.text = valueOf('--text');
+    } // run-log
+    else if (a === '--offset') {
+      out.offset = valueOf('--offset');
+    } // run-log
+    else if (a === '--full') {
+      out.full = true;
+    } else if (a === '--all-segments') {
+      out.allSegments = true;
+    } else if (a === '--wait') {
+      out.wait = valueOf('--wait');
+    } else if (a === '--allow-msys-paths') {
+      out.allowMsysPaths = true;
+    } else if (a === '--on-refusal') {
+      out.onRefusal = valueOf('--on-refusal');
+    } else if (a === '--reset') {
+      out.reset = true;
+    } else if (a === '--per-peer') {
+      out.perPeer = valueOf('--per-peer');
+    } else if (a === '--per-machine') {
+      out.perMachine = valueOf('--per-machine');
+    } else if (a === '--deny') {
       // `machine admin allow-set <machine> <set-id> --deny` is a flag; `machine requests --deny <id>` takes the id of a held request.
-      if (out.positional[0] === 'admin' && out.positional[1] === 'allow-set') out.denySet = true;
-      else out.deny = valueOf('--deny');
-    } else if (a === '--entries') out.entries = valueOf('--entries');
-    else if (a === '--aliases') out.aliasPicks = valueOf('--aliases');
-    else if (a === '--all-entries') out.allEntries = true;
-    else if (a === '--reason') out.reason = valueOf('--reason');
-    else if (a === '--timeout') out.timeout = valueOf('--timeout');
-    else if (a === '--minutes') out.minutes = valueOf('--minutes');
-    else if (a === '--rdp-minutes') out.rdpMinutes = valueOf('--rdp-minutes');
-    else if (a === '--ssh-minutes') out.sshMinutes = valueOf('--ssh-minutes');
-    else if (a === '--wake-grace-minutes') out.wakeGraceMinutes = valueOf('--wake-grace-minutes');
-    else if (a === '--prompt-timeout') out.promptTimeout = valueOf('--prompt-timeout');
-    else if (a === '--yes-final-code') {
+      if (out.positional[0] === 'admin' && out.positional[1] === 'allow-set') {
+        out.denySet = true;
+      } else {
+        out.deny = valueOf('--deny');
+      }
+    } else if (a === '--entries') {
+      out.entries = valueOf('--entries');
+    } else if (a === '--aliases') {
+      out.aliasPicks = valueOf('--aliases');
+    } else if (a === '--all-entries') {
+      out.allEntries = true;
+    } else if (a === '--reason') {
+      out.reason = valueOf('--reason');
+    } else if (a === '--timeout') {
+      out.timeout = valueOf('--timeout');
+    } else if (a === '--minutes') {
+      out.minutes = valueOf('--minutes');
+    } else if (a === '--rdp-minutes') {
+      out.rdpMinutes = valueOf('--rdp-minutes');
+    } else if (a === '--ssh-minutes') {
+      out.sshMinutes = valueOf('--ssh-minutes');
+    } else if (a === '--wake-grace-minutes') {
+      out.wakeGraceMinutes = valueOf('--wake-grace-minutes');
+    } else if (a === '--prompt-timeout') {
+      out.promptTimeout = valueOf('--prompt-timeout');
+    } else if (a === '--yes-final-code') {
       // The security code has five groups of five digits: typed without quotes the shell splits it, the groups are one value again.
       let code = valueOf('--yes-final-code');
       while (/^\d{5}$/.test(code.split(' ').at(-1) as string) && /^\d{5}$/.test(own[i + 1] ?? '')) code += ` ${own[++i] as string}`;
       out.yesFinalCode = code;
     }
-    else if (a === '--name') out.name = valueOf('--name');
-    else if (a === '--hint') out.hint = valueOf('--hint');
-    else if (a === '--to') out.to = valueOf('--to');
-    else if (a === '--resend') out.resend = true;
-    else if (a === '--via') out.via = valueOf('--via');
-    else if (a === '--close') out.closeWindow = true;
-    else if (a === '--acknowledge') out.acknowledge = true;
-    else if (a === '--peer') out.peer = valueOf('--peer');
-    else if (a === '--why') out.why = valueOf('--why');
-    else if (a === '--explain-pattern') out.explainPattern = valueOf('--explain-pattern');
-    else if (a === '--manifest') out.manifest = valueOf('--manifest');
-    else if (a === '--machines') out.machines = valueOf('--machines');
-    else if (a === '--alias-defs') out.aliasDefs = valueOf('--alias-defs');
-    else if (a === '--replace-alias') out.replaceAlias = [...(out.replaceAlias ?? []), valueOf('--replace-alias')];
-    else if (a === '--message-right') out.messageRight = [...(out.messageRight ?? []), valueOf('--message-right')];
-    else if (a === '--drop-alias') out.dropAlias = [...(out.dropAlias ?? []), valueOf('--drop-alias')];
-    else if (a === '--status') out.batchStatus = true;
-    else if (a === '--withdraw') out.withdraw = valueOf('--withdraw');
-    else if (a === '--ttl') out.ttl = valueOf('--ttl');
-    else if (a === '--stdin') {
+    else if (a === '--name') {
+      out.name = valueOf('--name');
+    } else if (a === '--hint') {
+      out.hint = valueOf('--hint');
+    } else if (a === '--to') {
+      out.to = valueOf('--to');
+    } else if (a === '--resend') {
+      out.resend = true;
+    } else if (a === '--via') {
+      out.via = valueOf('--via');
+    } else if (a === '--close') {
+      out.closeWindow = true;
+    } else if (a === '--acknowledge') {
+      out.acknowledge = true;
+    } else if (a === '--peer') {
+      out.peer = valueOf('--peer');
+    } else if (a === '--why') {
+      out.why = valueOf('--why');
+    } else if (a === '--explain-pattern') {
+      out.explainPattern = valueOf('--explain-pattern');
+    } else if (a === '--manifest') {
+      out.manifest = valueOf('--manifest');
+    } else if (a === '--machines') {
+      out.machines = valueOf('--machines');
+    } else if (a === '--alias-defs') {
+      out.aliasDefs = valueOf('--alias-defs');
+    } else if (a === '--replace-alias') {
+      out.replaceAlias = [...(out.replaceAlias ?? []), valueOf('--replace-alias')];
+    } else if (a === '--message-right') {
+      out.messageRight = [...(out.messageRight ?? []), valueOf('--message-right')];
+    } else if (a === '--drop-alias') {
+      out.dropAlias = [...(out.dropAlias ?? []), valueOf('--drop-alias')];
+    } else if (a === '--status') {
+      out.batchStatus = true;
+    } else if (a === '--withdraw') {
+      out.withdraw = valueOf('--withdraw');
+    } else if (a === '--ttl') {
+      out.ttl = valueOf('--ttl');
+    } else if (a === '--stdin') {
       // `machine send <machine> <topic> --stdin` is a bare flag (the payload is the standard input); everywhere else it takes a value.
-      if (own[0] === 'send' || own[0] === 'distribute') out.sendStdin = true;
-      else out.stdin = valueOf('--stdin');
-    } else if (a === '--file') out.file = valueOf('--file');
-    else if (a === '--key') out.key = valueOf('--key');
-    else if (a === '--lifetime') out.lifetime = valueOf('--lifetime');
-    else if (a === '--topic') out.topic = valueOf('--topic');
-    else if (a === '--stdin-format') out.stdinFormat = valueOf('--stdin-format');
-    else if (a === '--stdin-max') out.stdinMax = valueOf('--stdin-max');
-    else if (a === '--stdin-chars') out.stdinChars = valueOf('--stdin-chars');
-    else if (a === '--times' || a === '--for' || a === '--until' || a === '--index') {
+      if (own[0] === 'send' || own[0] === 'distribute') {
+        out.sendStdin = true;
+      } else {
+        out.stdin = valueOf('--stdin');
+      }
+    } else if (a === '--file') {
+      out.file = valueOf('--file');
+    } else if (a === '--key') {
+      out.key = valueOf('--key');
+    } else if (a === '--lifetime') {
+      out.lifetime = valueOf('--lifetime');
+    } else if (a === '--topic') {
+      out.topic = valueOf('--topic');
+    } else if (a === '--stdin-format') {
+      out.stdinFormat = valueOf('--stdin-format');
+    } else if (a === '--stdin-max') {
+      out.stdinMax = valueOf('--stdin-max');
+    } else if (a === '--stdin-chars') {
+      out.stdinChars = valueOf('--stdin-chars');
+    } else if (a === '--times' || a === '--for' || a === '--until' || a === '--index') {
       // The lifetime of an allowed entry and the number of --remove --index: the value is validated by the command that uses it.
       out[a.slice(2) as 'times' | 'for' | 'until' | 'index'] = valueOf(a);
     }
-    else if (a === '--out') out.out = valueOf('--out');
-    else if (a === '--policy') out.policy = valueOf('--policy');
-    else if (a === '--address') {
+    else if (a === '--out') {
+      out.out = valueOf('--out');
+    } else if (a === '--policy') {
+      out.policy = valueOf('--policy');
+    } else if (a === '--address') {
       const v = valueOf('--address');
       out.addressList.push(v);
       out.address ??= v;
-    } else if (a === '--network') out.network = valueOf('--network');
-    else if (a === '--wake') out.wake = true;
-    else if (a === '--no-wake') out.noWake = true;
-    else if (a === '--show') out.show = true;
-    else if (a === '--no-shell') out.noShell = true;
-    else if (a === '--type') out.type = valueOf('--type');
-    else if (a === '--wake-mac') out.wakeMac = valueOf('--wake-mac');
-    else if (a === '--wake-broadcast') out.wakeBroadcast = valueOf('--wake-broadcast');
-    else if (a === '--wake-probe') out.wakeProbe = valueOf('--wake-probe');
-    else if (a === '--wake-wait') out.wakeWait = valueOf('--wake-wait');
-    else if (a === '--wake-max-unicast') out.wakeMaxUnicast = valueOf('--wake-max-unicast');
-    else if (a === '--wake-max-broadcast') out.wakeMaxBroadcast = valueOf('--wake-max-broadcast');
-    else if (a === '--wake-connect-timeout') out.wakeConnectTimeout = valueOf('--wake-connect-timeout');
-    else if (a === '--wake-settle') out.wakeSettle = valueOf('--wake-settle');
-    else if (a === '--wake-hedge') out.wakeHedge = valueOf('--wake-hedge');
-    else if (a === '--count') out.count = valueOf('--count');
-    else if (a === '--shell') out.shell = valueOf('--shell');
-    else if (a === '--days') out.days = valueOf('--days');
-    else if (a === '--secret-from') out.secretFrom = valueOf('--secret-from');
-    else if (a === '--peer-port') out.peerPort = valueOf('--peer-port');
-    else if (a === '--api-port') out.apiPort = valueOf('--api-port');
-    else if (a === '--peer-host') out.peerHost = valueOf('--peer-host');
-    else if (a === '--advertise') out.advertise.push(valueOf('--advertise'));
-    else if (a === '--relay') out.relay = valueOf('--relay');
-    else if (a === '--config-dir') out.configDir = valueOf('--config-dir');
-    else if (a === '--passphrase' || a.startsWith('--passphrase=')) {
+    } else if (a === '--network') {
+      out.network = valueOf('--network');
+    } else if (a === '--wake') {
+      out.wake = true;
+    } else if (a === '--no-wake') {
+      out.noWake = true;
+    } else if (a === '--show') {
+      out.show = true;
+    } else if (a === '--no-shell') {
+      out.noShell = true;
+    } else if (a === '--type') {
+      out.type = valueOf('--type');
+    } else if (a === '--wake-mac') {
+      out.wakeMac = valueOf('--wake-mac');
+    } else if (a === '--wake-broadcast') {
+      out.wakeBroadcast = valueOf('--wake-broadcast');
+    } else if (a === '--wake-probe') {
+      out.wakeProbe = valueOf('--wake-probe');
+    } else if (a === '--wake-wait') {
+      out.wakeWait = valueOf('--wake-wait');
+    } else if (a === '--wake-max-unicast') {
+      out.wakeMaxUnicast = valueOf('--wake-max-unicast');
+    } else if (a === '--wake-max-broadcast') {
+      out.wakeMaxBroadcast = valueOf('--wake-max-broadcast');
+    } else if (a === '--wake-connect-timeout') {
+      out.wakeConnectTimeout = valueOf('--wake-connect-timeout');
+    } else if (a === '--wake-settle') {
+      out.wakeSettle = valueOf('--wake-settle');
+    } else if (a === '--wake-hedge') {
+      out.wakeHedge = valueOf('--wake-hedge');
+    } else if (a === '--count') {
+      out.count = valueOf('--count');
+    } else if (a === '--shell') {
+      out.shell = valueOf('--shell');
+    } else if (a === '--days') {
+      out.days = valueOf('--days');
+    } else if (a === '--secret-from') {
+      out.secretFrom = valueOf('--secret-from');
+    } else if (a === '--peer-port') {
+      out.peerPort = valueOf('--peer-port');
+    } else if (a === '--api-port') {
+      out.apiPort = valueOf('--api-port');
+    } else if (a === '--peer-host') {
+      out.peerHost = valueOf('--peer-host');
+    } else if (a === '--advertise') {
+      out.advertise.push(valueOf('--advertise'));
+    } else if (a === '--relay') {
+      out.relay = valueOf('--relay');
+    } else if (a === '--config-dir') {
+      out.configDir = valueOf('--config-dir');
+    } else if (a === '--passphrase' || a.startsWith('--passphrase=')) {
       // The command as typed without the passphrase: it is asked at the prompt (an argument would stay in the shell history and in the process list).
       throw new UsageError('a passphrase is never taken from the command line.', `machine ${own.filter((x, j) => j !== i && !(a === '--passphrase' && j === i + 1)).join(' ')}`);
     } else if (a.startsWith('--')) {
@@ -356,8 +487,12 @@ function parse(argv: string[]): Parsed {
       if (out.positional[0] === 'admin' && out.positional[1] === 'approve' && out.positional.length === 2 && /^--[A-Za-z0-9_-]+$/.test(a)) {
         out.optionLike.push(a);
         out.positional.push(a);
-      } else throw new UsageError(`unknown option "${a}".`, helpFix(out.positional[0]));
-    } else out.positional.push(a);
+      } else {
+        throw new UsageError(`unknown option "${a}".`, helpFix(out.positional[0]));
+      }
+    } else {
+      out.positional.push(a);
+    }
   }
   return out;
 }
@@ -369,11 +504,15 @@ export async function runCli(argv: string[], io: CliIo, env: Record<string, stri
     // A command line that does not parse has no configuration directory to write to: the command itself reports it.
     // --help and --version need no configuration directory and say nothing worth diagnosing.
     const parsed = parse(argv);
-    if (log === undefined) log = parsed.help || parsed.version || helpRequest(parsed.positional, parsed.help) !== undefined ? undefined : openCliLog(resolveConfigDir(parsed.configDir, env), argv, io.stderr);
+    if (log === undefined) {
+      log = parsed.help || parsed.version || helpRequest(parsed.positional, parsed.help) !== undefined ? undefined : openCliLog(resolveConfigDir(parsed.configDir, env), argv, io.stderr);
+    }
   } catch {
     log = io.log;
   }
-  if (log === undefined) return runCommandLine(argv, io, env);
+  if (log === undefined) {
+    return runCommandLine(argv, io, env);
+  }
   const opened = log;
   const traced: CliIo = { ...io, stdout: (t) => (opened.output(t), io.stdout(t)), stderr: (t) => (opened.output(t), io.stderr(t)), detail: opened.detail, logPath: opened.path };
   let code = 1;
@@ -406,7 +545,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   const help = helpRequest(args.positional, args.help);
   if (help !== undefined) {
     if (help.kind === 'error') {
-      if (help.problem.detail !== undefined) io.detail?.(help.problem.detail);
+      if (help.problem.detail !== undefined) {
+        io.detail?.(help.problem.detail);
+      }
       return createOut({ stdout: io.stdout, stderr: io.stderr, detail: io.detail ?? (() => undefined), logPath: io.logPath, verbose: false, json: false }).fail(help.problem.cause, help.problem.fix, EXIT.usage);
     }
     io.stdout(help.kind === 'text' ? help.text : HELP);
@@ -433,15 +574,21 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   const out = createOut({ stdout: io.stdout, stderr: io.stderr, detail: io.detail ?? (() => undefined), logPath: io.logPath, verbose: args.verbose, json: args.json });
   // A usage error: `[fail] cause`, `Fix: the command to type`, the log; the longer explanation goes to the log. `machine run --json` prints its document too.
   const usageFail = (p: UsageProblem): number => {
-    if (p.detail !== undefined) out.detail(p.detail);
-    if (command === 'run' && args.json) io.stdout(`${JSON.stringify(failureDocument('usage', `${p.cause} Fix: ${p.fix}`), null, 2)}\n`);
+    if (p.detail !== undefined) {
+      out.detail(p.detail);
+    }
+    if (command === 'run' && args.json) {
+      io.stdout(`${JSON.stringify(failureDocument('usage', `${p.cause} Fix: ${p.fix}`), null, 2)}\n`);
+    }
     return out.fail(p.cause, p.fix, EXIT.usage);
   };
 
   // What is wrong with the command line itself (a stray argument, a flag where it does not belong): flagScope.ts. `[fail] cause`, `Fix: the command to type`.
   const split = argv.indexOf('--');
   const problem = usageProblem(command, rest, args, (split === -1 ? argv : argv.slice(0, split)).join(' '));
-  if (problem !== undefined) return usageFail(problem);
+  if (problem !== undefined) {
+    return usageFail(problem);
+  }
 
   // `machine policy` alone: no read-only view of the policy exists, so the help of the group (decision 66). Needs no configuration directory.
   if (command === 'policy' && rest.length === 0) {
@@ -456,15 +603,27 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     useDeliveryWake(command === 'daemon' ? undefined : deliveryWakeFor(ctx));
 
     // Offline and read-only: before the update notice and the leftover warnings, so that its stdout and stderr hold nothing else (a tool reads them in its tests).
-    if (command === 'batch-allow') return await runBatchAllow(ctx);
+    if (command === 'batch-allow') {
+      return await runBatchAllow(ctx);
+    }
     // Direct app-messages (distributed-mode.md step 7): the CLI surface the task/queue/flow wrappers call.
-    if (command === 'send') return await runSend(ctx);
-    if (command === 'outbox') return await runOutbox(ctx);
-    if (command === 'inbox') return runInbox(ctx);
-    if (command === 'distribute') return await runDistribute(ctx, daemonDistributePort);
+    if (command === 'send') {
+      return await runSend(ctx);
+    }
+    if (command === 'outbox') {
+      return await runOutbox(ctx);
+    }
+    if (command === 'inbox') {
+      return runInbox(ctx);
+    }
+    if (command === 'distribute') {
+      return await runDistribute(ctx, daemonDistributePort);
+    }
 
     // The result of a background update, once, on stderr. Not for `daemon` (it reads the state for its update-loop guard) nor `cli` (the updater and post-update).
-    if (command !== 'daemon' && command !== 'cli') printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr, { blockedShownElsewhere: command === 'status' });
+    if (command !== 'daemon' && command !== 'cli') {
+      printUpdateNotice(configDir, io.cliMeta?.version ?? appVersion(), io.stderr, { blockedShownElsewhere: command === 'status' });
+    }
     // Local aliases were removed: an old state.json is ignored, kept, and named once per command run (cli.test.ts, localAliasLeftover.test.ts).
     warnLocalAliasLeftover(configDir, io.stderr);
 
@@ -472,7 +631,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       // Optional: `machine join` and `machine setup` create the identity themselves. The name comes from --name or from the computer name.
       const choice = chooseMachineName(args.name, io.hostname);
       const m = initMachine(configDir, choice.name);
-      if (choice.note !== undefined) out.progress(choice.note);
+      if (choice.note !== undefined) {
+        out.progress(choice.note);
+      }
       out.detail(`init: uuid ${m.uuid}`);
       emit({ uuid: m.uuid, name: m.name }, `[ok] initialized "${m.name}"\n` + nextBlock([['machine setup <relay>', 'on the first machine of the network'], ['machine join <relay>', 'on the others']]));
       return EXIT.ok;
@@ -480,9 +641,13 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
 
     if (command === 'daemon') {
       const number = (value: string | undefined, flag: string): number | undefined => {
-        if (value === undefined) return undefined;
+        if (value === undefined) {
+          return undefined;
+        }
         const n = Number(value);
-        if (!Number.isInteger(n) || n < 0 || n > 65535) throw new UsageError(`${flag} must be a port number (0 to 65535), got "${value}".`, `machine daemon ${flag} <0-65535>`);
+        if (!Number.isInteger(n) || n < 0 || n > 65535) {
+          throw new UsageError(`${flag} must be a port number (0 to 65535), got "${value}".`, `machine daemon ${flag} <0-65535>`);
+        }
         return n;
       };
       const peerPort = number(args.peerPort, '--peer-port');
@@ -518,33 +683,55 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       return EXIT.ok;
     }
 
-    if (command === 'startup') return await runStartupCommand(ctx);
+    if (command === 'startup') {
+      return await runStartupCommand(ctx);
+    }
     if (command === 'install') {
       return await runInstallCommand(ctx);
     }
-    if (command === 'cli') return await runCliMeta(ctx);
-    if (command === 'audit') return await runAuditCommand(ctx);
-    if (command === 'wake') return await runWake(ctx);
-    if (command === 'wake-info') return runWakeInfo(ctx);
-    if (command === 'network') return runNetworkSets(ctx);
+    if (command === 'cli') {
+      return await runCliMeta(ctx);
+    }
+    if (command === 'audit') {
+      return await runAuditCommand(ctx);
+    }
+    if (command === 'wake') {
+      return await runWake(ctx);
+    }
+    if (command === 'wake-info') {
+      return runWakeInfo(ctx);
+    }
+    if (command === 'network') {
+      return runNetworkSets(ctx);
+    }
     if (command === 'run-defaults') {
       return runRunDefaults(ctx);
     }
     if (command === 'hold-limits') {
       return runHoldLimits(ctx);
     }
-    if (command === 'carry') return await runCarry(ctx);
-    if (command === 'discovery') return await runDiscovery(ctx);
-    if (command === 'log') return args.follow ? await runActivityFollow(ctx) : runActivityLog(ctx); // run-log
+    if (command === 'carry') {
+      return await runCarry(ctx);
+    }
+    if (command === 'discovery') {
+      return await runDiscovery(ctx);
+    }
+    if (command === 'log') {
+      return args.follow ? await runActivityFollow(ctx) : runActivityLog(ctx);
+    } // run-log
     // `machine requests` reads this machine's audit log; `requests <machine>` and `--all` ask the peers (admin machine, handled with the network commands).
-    if (command === 'requests' && (rest.length === 0 || args.deny !== undefined) && args.all !== true) return await runRequests(ctx);
+    if (command === 'requests' && (rest.length === 0 || args.deny !== undefined) && args.all !== true) {
+      return await runRequests(ctx);
+    }
 
     // Bare group (decision 66): `machine peer` shows what `machine list` shows.
     const bareView = command === 'peer' && rest.length === 0;
     const effective = bareView ? 'list' : command;
     if (!bareView) {
       const handled = await runNetworkCommand(command, ctx);
-      if (handled !== undefined) return handled;
+      if (handled !== undefined) {
+        return handled;
+      }
     }
 
     // Everything else goes through the daemon when it runs and through the same code in-process when it does not.
@@ -559,13 +746,17 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         }
         await (client as unknown as { send(command: string): Promise<unknown> }).send('quit');
         for (let i = 0; i < 50 && (await client.isRunning()); i++) await new Promise((r) => setTimeout(r, 100));
-        if (await client.isRunning()) return fail('the daemon did not stop within 5 seconds: end it with `orch kill machine` if orch runs it (`orch stop` would stop the orch daemon, not this job)');
+        if (await client.isRunning()) {
+          return fail('the daemon did not stop within 5 seconds: end it with `orch kill machine` if orch runs it (`orch stop` would stop the orch daemon, not this job)');
+        }
         emit({ stopped: true }, '[ok] daemon stopped\n');
         return EXIT.ok;
       }
       case 'status': {
         const r = (await client.send('status')) as StatusAnswer | NotInitialized;
-        if (notInitialized(r)) return fail(r.message);
+        if (notInitialized(r)) {
+          return fail(r.message);
+        }
         // Read only and local (daemon.port.json and a live pid): `status` never starts the daemon and asks no network.
         const daemon = readDaemonState(configDir, io.startup?.isAlive);
         // The version the RUNNING daemon executes (it may keep old code after an update): asked over the local port, only when the port file says it runs.
@@ -575,7 +766,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           : undefined;
         const daemonVersionText = daemonVersion === undefined ? [] : daemonVersionLines(daemonVersion);
         // Loud but not an error: stderr in both modes, so --json stays one document on stdout.
-        for (const line of daemonVersionText) if (isDaemonVersionWarning(line)) io.stderr(`${line}\n`);
+        for (const line of daemonVersionText) if (isDaemonVersionWarning(line)) {
+          io.stderr(`${line}\n`);
+        }
         // The setting of `machine run` (what to do when a target does not allow a command yet). A damaged file is a warning here (status stays readable), an error for `run` itself.
         const runLines = ((): { text: string[]; document: Record<string, unknown> } => {
           try {
@@ -606,7 +799,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             const s = readCarrySettings(configDir);
             return { line: carryStatusLine(s), document: carryDocument(configDir, s) };
           } catch (e) {
-            if (!(e instanceof CarrySettingsError)) throw e;
+            if (!(e instanceof CarrySettingsError)) {
+              throw e;
+            }
             return { line: `[warn] ${e.message}`, document: { error: e.message } };
           }
         })();
@@ -671,7 +866,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       }
       case 'list': {
         const r = (await client.send('list')) as ListAnswer | NotInitialized;
-        if (notInitialized(r)) return fail(r.message);
+        if (notInitialized(r)) {
+          return fail(r.message);
+        }
         // With a relay: the addresses and the presence the relay knows. A relay problem is a warning line here, never an error of `list`.
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const view = await addRelayView(configDir, r, nowSeconds, undefined, { allowLocal: io.allowLoopbackPeers === true });
@@ -692,7 +889,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         try {
           pinned = readConnections(configDir).peers;
         } catch (e) {
-          if (!(e instanceof ConnectionsError)) throw e;
+          if (!(e instanceof ConnectionsError)) {
+            throw e;
+          }
           out.warn(e.message);
         }
         // MACH-197: a machine with no address here but pinned in another network is elsewhere, not offline.
@@ -704,24 +903,36 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           const facts = [`uuid ${p.uuid}`, ...(p.revocationVersionSeen === undefined ? [] : [`revocations version ${p.revocationVersionSeen} at the last handshake`]), ...(p.relay?.problem === undefined ? [] : [`address: ${p.relay.problem}`]), ...(reach.has(p.uuid) ? [`reachable: ${reach.get(p.uuid)?.text}`] : [])];
           out.detail(`list: ${p.name}: ${facts.join('; ')}`);
           // A missing record is normal (the daemon of that machine has not published yet): the line says `unknown address` and the Fix says what to do. Any other problem (a refused record) is a security signal: always a warning.
-          if (p.relay?.problem !== undefined && !p.relay.problem.startsWith(NO_RECORD_PROBLEM)) out.warn(`${p.name}: ${p.relay.problem}`, `check the relay, or pin the address: \`machine peer connect ${p.name} --address <host:port>\``);
+          if (p.relay?.problem !== undefined && !p.relay.problem.startsWith(NO_RECORD_PROBLEM)) {
+            out.warn(`${p.name}: ${p.relay.problem}`, `check the relay, or pin the address: \`machine peer connect ${p.name} --address <host:port>\``);
+          }
         }
         const noAddress = rows.filter((row) => row.pinned?.[0] === undefined && (row.relay?.addresses.length ?? 0) === 0);
         const away = noAddress.filter((row) => (row.otherNetworks?.length ?? 0) > 0);
         const fix = [unknownAddressFix(noAddress.filter((row) => !away.includes(row)).map((row) => row.name)), notOnNetworkFix(elsewhere?.active ?? '', away.map((row) => ({ name: row.name, networks: row.otherNetworks as string[] })))].filter((line): line is string => line !== undefined).join('\n') || undefined;
         const lines = [listSelfLine(r.self, r.policyMode), ...rows.map((row) => listPeerLine(row, nowSeconds)), ...(fix === undefined ? [] : [fix])];
-        if (r.revocationWarning !== undefined) io.stderr(`[warn] ${r.revocationWarning}
-`);
-        if (view.relayWarning !== undefined) io.stderr(`[warn] ${view.relayWarning}\n`);
+        if (r.revocationWarning !== undefined) {
+          io.stderr(`[warn] ${r.revocationWarning}
+  `);
+        }
+        if (view.relayWarning !== undefined) {
+          io.stderr(`[warn] ${view.relayWarning}\n`);
+        }
         emit({ ...view, peers: view.peers.map((p) => ({ ...p, ...(reach.has(p.uuid) ? { reachable: reach.get(p.uuid) } : {}), ...(presenceOf.get(p.uuid) !== undefined ? { presence: presenceOf.get(p.uuid) } : {}) })) }, `${lines.join('\n')}\n${r.note ? `${r.note}\n` : ''}${bareView ? 'more: machine peer --help (info, import, connect, wake, forget-record)\n' : ''}`);
         return EXIT.ok;
       }
       case 'resolve': {
         const ref = rest[0];
-        if (ref === undefined) return usageFail({ cause: '`machine resolve` needs a reference.', fix: 'machine resolve <name|alias|uuid>' });
+        if (ref === undefined) {
+          return usageFail({ cause: '`machine resolve` needs a reference.', fix: 'machine resolve <name|alias|uuid>' });
+        }
         const r = (await client.send('resolve', { ref })) as ResolveAnswer;
-        if ('initialized' in r) return fail(r.message);
-        if (!r.ok) return fail(r.message, EXIT.reference);
+        if ('initialized' in r) {
+          return fail(r.message);
+        }
+        if (!r.ok) {
+          return fail(r.message, EXIT.reference);
+        }
         emit(r, `${r.uuid}${r.name ? ` (${r.name})` : ''} via ${r.via}\n`);
         return EXIT.ok;
       }
@@ -742,8 +953,12 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       out.detail(e.message);
       return out.fail(e.short, e.fix, EXIT.failure);
     }
-    if (e instanceof UsageError) return usageFail({ cause: e.message, fix: e.fix ?? 'machine --help' });
-    if (e instanceof MachineNameError) return usageFail({ cause: e.message, fix: e.fix ?? `machine ${command} --name desktop`, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+    if (e instanceof UsageError) {
+      return usageFail({ cause: e.message, fix: e.fix ?? 'machine --help' });
+    }
+    if (e instanceof MachineNameError) {
+      return usageFail({ cause: e.message, fix: e.fix ?? `machine ${command} --name desktop`, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+    }
     return fail((e as Error).message, EXIT.failure);
   } finally {
     useDeliveryWake(undefined);

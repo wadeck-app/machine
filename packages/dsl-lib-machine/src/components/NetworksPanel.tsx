@@ -122,10 +122,14 @@ export function NetworksPanel(_props: NetworksPanelProps) {
         }
       })
       .catch((e: unknown) => {
-        if (mine === latest.current) setError(errorOf(e));
+        if (mine === latest.current) {
+          setError(errorOf(e));
+        }
       })
       .finally(() => {
-        if (mine === latest.current) setLoading(false);
+        if (mine === latest.current) {
+          setLoading(false);
+        }
       });
   }, []);
 
@@ -136,11 +140,15 @@ export function NetworksPanel(_props: NetworksPanelProps) {
   const pending = switched !== undefined && data !== undefined && resultSummary(data, switched.switchedAt).pending && Date.now() - switched.at < AFTER_SWITCH_MAX_MS;
   const tick = usePollTick({ active: true, intervalMs: pending ? AFTER_SWITCH_MS : REFRESH_MS });
   useEffect(() => {
-    if (tick > 0) load();
+    if (tick > 0) {
+      load();
+    }
   }, [tick, load]);
 
   const doSwitch = (name: string): void => {
-    if (data === undefined) return;
+    if (data === undefined) {
+      return;
+    }
     setSwitching(name);
     setSwitchError(undefined);
     Promise.resolve()

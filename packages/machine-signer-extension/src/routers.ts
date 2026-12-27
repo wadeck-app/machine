@@ -21,10 +21,18 @@ const unreachable = (e: unknown) => ({
 /** Only the fields the BROWSER gave: nothing the page wrote about itself is a sender field (the message travels apart, untouched). */
 export function describeSender(sender: SenderLike): SenderLike {
   const out: SenderLike = {};
-  if (sender.id !== undefined) out.id = sender.id;
-  if (sender.origin !== undefined) out.origin = sender.origin;
-  if (sender.url !== undefined) out.url = sender.url;
-  if (sender.frameId !== undefined) out.frameId = sender.frameId;
+  if (sender.id !== undefined) {
+    out.id = sender.id;
+  }
+  if (sender.origin !== undefined) {
+    out.origin = sender.origin;
+  }
+  if (sender.url !== undefined) {
+    out.url = sender.url;
+  }
+  if (sender.frameId !== undefined) {
+    out.frameId = sender.frameId;
+  }
   return out;
 }
 
@@ -46,13 +54,17 @@ export async function callWithEnsure<T>(send: () => Promise<T>, ensure: () => Pr
   try {
     first = await send();
   } catch (e) {
-    if (!/Receiving end does not exist/i.test((e as Error).message)) throw e;
+    if (!/Receiving end does not exist/i.test((e as Error).message)) {
+      throw e;
+    }
     await ensure();
     return send();
   }
   // The worker itself listens (for the offscreen document and for pages), so with no offscreen document the send RESOLVES undefined instead of throwing
   // (proven in Chrome 158): same cure.
-  if (first !== undefined) return first;
+  if (first !== undefined) {
+    return first;
+  }
   await ensure();
   return send();
 }
@@ -60,12 +72,16 @@ export async function callWithEnsure<T>(send: () => Promise<T>, ensure: () => Pr
 export type OffscreenAnswer = { handled: false } | { handled: true; reply: unknown };
 
 export async function handleInternalAtOffscreen(core: SignerCore, sender: SenderLike, extensionId: string, raw: unknown): Promise<OffscreenAnswer> {
-  if (typeof raw !== 'object' || raw === null || (raw as { target?: unknown }).target !== CORE_TARGET) return { handled: false };
+  if (typeof raw !== 'object' || raw === null || (raw as { target?: unknown }).target !== CORE_TARGET) {
+    return { handled: false };
+  }
   if (!isOwnExtensionPage(sender, extensionId)) {
     return { handled: true, reply: { ok: false, code: 'origin-not-allowed', message: 'only the pages of this extension may call the key holder' } };
   }
   const parsed = parseInternalCall(raw);
-  if (!parsed.ok) return { handled: true, reply: { ok: false, code: 'bad-request', message: parsed.message } };
+  if (!parsed.ok) {
+    return { handled: true, reply: { ok: false, code: 'bad-request', message: parsed.message } };
+  }
   try {
     return { handled: true, reply: await dispatchInternal(core, parsed.call) };
   } catch (e) {

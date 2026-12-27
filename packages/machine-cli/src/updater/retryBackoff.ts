@@ -12,9 +12,15 @@ export function retryDelayMs(attempts: number): number {
 /** "30 min", "2 h", "1 day": a duration for a person. */
 export function durationText(ms: number): string {
   const min = Math.max(1, Math.ceil(ms / MIN));
-  if (min < 60) return `${min} min`;
-  if (min % 1440 === 0) return `${min / 1440} day${min === 1440 ? '' : 's'}`;
-  if (min % 60 === 0) return `${min / 60} h`;
+  if (min < 60) {
+    return `${min} min`;
+  }
+  if (min % 1440 === 0) {
+    return `${min / 1440} day${min === 1440 ? '' : 's'}`;
+  }
+  if (min % 60 === 0) {
+    return `${min / 60} h`;
+  }
   return `${Math.floor(min / 60)} h ${min % 60} min`;
 }
 

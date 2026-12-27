@@ -99,7 +99,9 @@ function selfOf(configDir: string): MachineIdentity | NotInitialized {
   try {
     return readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return { initialized: false, message: e.message };
+    if (e instanceof NotInitializedError) {
+      return { initialized: false, message: e.message };
+    }
     throw e;
   }
 }
@@ -110,7 +112,9 @@ function payloadOf(payload: unknown): Record<string, unknown> {
 
 function stringField(payload: unknown, field: string): string {
   const value = payloadOf(payload)[field];
-  if (typeof value !== 'string') throw new Error(`missing "${field}" in the request`);
+  if (typeof value !== 'string') {
+    throw new Error(`missing "${field}" in the request`);
+  }
   return value;
 }
 
@@ -140,20 +144,26 @@ export function makeCommands(configDir: string, version: string | (() => string)
   return {
     /** The state of LAN discovery in the running daemon (lan-discovery.md 7): the status line and the interfaces. Read-only. */
     discoveryStatus(): ({ ok: true } & DiscoveryServiceStatus) | { ok: false; reason: 'no-daemon'; message: string } {
-      if (hooks.discovery === undefined) return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      if (hooks.discovery === undefined) {
+        return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      }
       return { ok: true, ...hooks.discovery().status() };
     },
 
     /** Re-reads the mode, the interfaces and the introduction window now (the daemon also does it every 2 s), then answers the state. */
     async discoveryRefresh(): Promise<({ ok: true } & DiscoveryServiceStatus) | { ok: false; reason: 'no-daemon'; message: string }> {
-      if (hooks.discovery === undefined) return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      if (hooks.discovery === undefined) {
+        return { ok: false, reason: 'no-daemon', message: 'LAN discovery lives in the daemon of this machine, and no daemon answered: start it (`machine daemon`, or `machine startup enable`)' };
+      }
       await hooks.discovery().refresh();
       return { ok: true, ...hooks.discovery().status() };
     },
 
     /** Opens the introduction window (relay-free.md 3.1): the key is in this answer and nowhere else. */
     introductionOpen(payload?: unknown): Promise<IntroductionOpenAnswer> | { ok: false; reason: 'no-daemon'; message: string } {
-      if (hooks.introduction === undefined) return noDaemon();
+      if (hooks.introduction === undefined) {
+        return noDaemon();
+      }
       const minutes = payloadOf(payload)['minutes'];
       return hooks.introduction().open(typeof minutes === 'number' ? { minutes } : {});
     },
@@ -176,21 +186,27 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     /** The decision of the approver: the sealed approval (or a rejection) is forwarded to the waiting candidate. */
     introductionDecide(payload?: unknown): IntroductionDecideAnswer | { ok: false; reason: 'no-daemon'; message: string } {
-      if (hooks.introduction === undefined) return noDaemon();
+      if (hooks.introduction === undefined) {
+        return noDaemon();
+      }
       const p = payloadOf(payload);
       return hooks.introduction().decide({ id: typeof p['id'] === 'string' ? p['id'] : '', ...(p['approval'] !== undefined ? { approval: p['approval'] } : {}), ...(p['reject'] === true ? { reject: true as const } : {}) } as IntroductionDecision);
     },
 
     /** After an approval: one sealed, admin-signed document for the approved machine, handed over its introduction session (relay-free.md section 10). */
     introductionDeliver(payload?: unknown): Promise<IntroductionDeliverAnswer> | { ok: false; reason: 'no-daemon'; message: string } {
-      if (hooks.introduction === undefined) return noDaemon();
+      if (hooks.introduction === undefined) {
+        return noDaemon();
+      }
       const p = payloadOf(payload);
       return hooks.introduction().deliver(typeof p['id'] === 'string' ? p['id'] : '', p['document']);
     },
 
     /** Nothing more comes for the approved machine. */
     introductionFinish(payload?: unknown): ReturnType<IntroductionService['finish']> | { ok: false; reason: 'no-daemon'; message: string } {
-      if (hooks.introduction === undefined) return noDaemon();
+      if (hooks.introduction === undefined) {
+        return noDaemon();
+      }
       const p = payloadOf(payload);
       return hooks.introduction().finish(typeof p['id'] === 'string' ? p['id'] : '');
     },
@@ -235,7 +251,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     status(): StatusAnswer | NotInitialized {
       const self = selfOf(configDir);
-      if ('initialized' in self) return self;
+      if ('initialized' in self) {
+        return self;
+      }
       const network = loadNetwork(configDir, now());
       // A revoked registration is listed in `revoked` (with its uuid and date), not as a problem of the network.
       const problems = network.problems.filter((p) => !/: registration revoked \(/.test(p));
@@ -284,7 +302,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     list(): ListAnswer | NotInitialized {
       const self = selfOf(configDir);
-      if ('initialized' in self) return self;
+      if ('initialized' in self) {
+        return self;
+      }
       const network = loadNetwork(configDir, now());
       const aliases = networkAliasMap(configDir);
       const aliasesOf = (uuid: string): string[] => Object.entries(aliases).filter(([, to]) => to === uuid).map(([alias]) => alias);
@@ -320,8 +340,12 @@ export function makeCommands(configDir: string, version: string | (() => string)
      */
     async reachability(): Promise<ReachabilityAnswer | NotInitialized> {
       const self = selfOf(configDir);
-      if ('initialized' in self) return self;
-      if (reachability !== undefined) return answerOf(reachability.ask(), now());
+      if ('initialized' in self) {
+        return self;
+      }
+      if (reachability !== undefined) {
+        return answerOf(reachability.ask(), now());
+      }
       return await reachabilityOnce(configDir, now);
     },
 
@@ -335,13 +359,17 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     /** What a restart of this daemon would cut: held requests and running remote commands (the post-update of an automatic update asks before it restarts the daemon). */
     updateActivity(): Activity {
-      if (hooks.restart === undefined) throw new Error('this command needs the running daemon (it counts the requests it holds): start it with `machine startup enable` or `machine daemon`');
+      if (hooks.restart === undefined) {
+        throw new Error('this command needs the running daemon (it counts the requests it holds): start it with `machine startup enable` or `machine daemon`');
+      }
       return hooks.restart.activity();
     },
 
     /** An update was installed: restart this daemon now when nothing would be cut, else defer (restartGate.ts). Answers what was decided. */
     restartForUpdate(payload?: unknown): RestartRequest {
-      if (hooks.restart === undefined) throw new Error('this command needs the running daemon: start it with `machine startup enable` or `machine daemon`');
+      if (hooks.restart === undefined) {
+        throw new Error('this command needs the running daemon: start it with `machine startup enable` or `machine daemon`');
+      }
       return hooks.restart.request(stringField(payload, 'version'));
     },
 
@@ -369,14 +397,18 @@ export function makeCommands(configDir: string, version: string | (() => string)
     async wakePeer(payload?: unknown): Promise<WakePeerAnswer> {
       const answer = await wakePeerCommand(configDir, payload, now(), { ...(hooks.wake !== undefined ? { wake: hooks.wake } : {}), ...(hooks.allowLoopbackPeers === true ? { allowLoopbackPeers: true } : {}) });
       // The machine answered: the reachability the page and `machine list` read is refreshed now, not at the next round of the probe.
-      if (answer.ok) await reachability?.refreshPeer(answer.peer.uuid);
+      if (answer.ok) {
+        await reachability?.refreshPeer(answer.peer.uuid);
+      }
       return answer;
     },
 
     /** After `machine wake` ran in a terminal: the same refresh of the reachability of ONE machine, for the running daemon. In-process (no daemon) there is nothing to refresh. */
     async peerAwake(payload?: unknown): Promise<{ ok: boolean; refreshed: boolean }> {
       const peer = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown }).peer : undefined;
-      if (typeof peer !== 'string') return { ok: false, refreshed: false };
+      if (typeof peer !== 'string') {
+        return { ok: false, refreshed: false };
+      }
       return { ok: true, refreshed: reachability === undefined ? false : await reachability.refreshPeer(peer) };
     },
 
@@ -473,7 +505,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
         if (typeof introductionId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(introductionId) || typeof rest['candidateUuid'] !== 'string') {
           return withDeliveryRecord(await approveDistribute(configDir, { ...rest, introductionId }, now()), 'approve');
         }
-        if (hooks.introduction === undefined) return noDaemon();
+        if (hooks.introduction === undefined) {
+          return noDaemon();
+        }
         const service = hooks.introduction();
         const direct = directFor(
           configDir,
@@ -482,7 +516,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
             intro: {
               deliver: async (id, document) => {
                 const sent = await service.deliver(id, document);
-                if (!sent.ok) throw new Error(sent.message);
+                if (!sent.ok) {
+                  throw new Error(sent.message);
+                }
               },
             },
             id: introductionId,
@@ -491,7 +527,9 @@ export function makeCommands(configDir: string, version: string | (() => string)
         );
         const answer = await approveDistribute(configDir, rest, now(), { direct });
         // Nothing more comes for the approved machine (best effort: a session that ended already is nothing to report here, the delivery report says what was not delivered).
-        if (answer.ok) service.finish(introductionId);
+        if (answer.ok) {
+          service.finish(introductionId);
+        }
         return withDeliveryRecord(answer, 'approve');
       }
       return withDeliveryRecord(await approveDistribute(configDir, payload, now(), { direct: directDeliveryFor(configDir, { now }) }), 'approve');
@@ -626,10 +664,14 @@ export function makeCommands(configDir: string, version: string | (() => string)
 
     resolve(payload?: unknown): ResolveAnswer {
       const self = selfOf(configDir);
-      if ('initialized' in self) return self;
+      if ('initialized' in self) {
+        return self;
+      }
       const machines = everyone(self);
       const result = resolveMachineRef(stringField(payload, 'ref'), machines, networkAliasMap(configDir));
-      if (!result.ok) return result;
+      if (!result.ok) {
+        return result;
+      }
       const machine = machines.find((m) => m.uuid === result.uuid);
       return { ...result, ...(machine ? { name: machine.name } : {}) };
     },

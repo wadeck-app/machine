@@ -64,9 +64,13 @@ function publisher(options: { token?: string; configDir?: string } = {}): Addres
 const onRelay = async () => createRelayClient({ baseUrl: relay.url, token: relay.token }).getMachine(self().uuid);
 const verifyOnRelay = async (): Promise<{ seq: number; hosts: string[] }> => {
   const entry = await onRelay();
-  if (!entry) throw new Error('no record on the relay');
+  if (!entry) {
+    throw new Error('no record on the relay');
+  }
   const r = verifyAddressRecord(entry.record, { uuid: self().uuid, identityPublicKey: self().identity.publicKey }, now);
-  if (!r.ok) throw new Error(`record on the relay does not verify: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`record on the relay does not verify: ${r.message}`);
+  }
   return { seq: r.body.seq, hosts: r.body.addresses.map((a) => `${a.host}:${a.port}`) };
 };
 

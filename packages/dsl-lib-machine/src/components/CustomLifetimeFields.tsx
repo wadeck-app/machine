@@ -26,7 +26,9 @@ export function CustomLifetimeFields({ choice, onChange, disabled = false, probl
   const resolution = lifetimeInput(choice);
   const typed = custom && !resolution.ok && choice.customText.trim() !== '' ? resolution.message : null;
   const shown = problem ?? typed;
-  if (!custom && shown === null) return null;
+  if (!custom && shown === null) {
+    return null;
+  }
   const calls = choice.customKind === 'calls';
   return (
     <VerticalStack gap="gap-1">

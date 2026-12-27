@@ -41,7 +41,9 @@ export function adminKeyFileForApproval(configDir: string, pin: AdminPin): Admin
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}. Nothing was signed or sent: fix the permissions of the file, then approve again`);
   }
   try {
@@ -75,7 +77,9 @@ function writeNew(file: string, text: string, configDir: string): void {
  */
 export function storeAdminKeyCopy(configDir: string, envelope: AdminKeyEnvelope | undefined, pin: AdminPin): CopyOutcome {
   const file = adminKeyFile(configDir);
-  if (envelope === undefined) return existsSync(file) ? { kind: 'already-here' } : { kind: 'absent' };
+  if (envelope === undefined) {
+    return existsSync(file) ? { kind: 'already-here' } : { kind: 'absent' };
+  }
   checkAdminKeyCopy(envelope, pin.adminPublicKey);
   if (existsSync(file)) {
     let existing: unknown;
@@ -84,9 +88,15 @@ export function storeAdminKeyCopy(configDir: string, envelope: AdminKeyEnvelope 
     } catch (e) {
       return { kind: 'refused-existing', reason: e instanceof SyntaxError ? 'it is not valid JSON' : (e as Error).message };
     }
-    if (typeof existing !== 'object' || existing === null || Array.isArray(existing)) return { kind: 'refused-existing', reason: 'it is not an admin key file' };
-    if (canonicalize(existing as Json) === canonicalize(envelope as unknown as Json)) return { kind: 'already-here' };
-    if ((existing as { publicKey?: unknown }).publicKey === envelope.publicKey) return { kind: 'kept-different' };
+    if (typeof existing !== 'object' || existing === null || Array.isArray(existing)) {
+      return { kind: 'refused-existing', reason: 'it is not an admin key file' };
+    }
+    if (canonicalize(existing as Json) === canonicalize(envelope as unknown as Json)) {
+      return { kind: 'already-here' };
+    }
+    if ((existing as { publicKey?: unknown }).publicKey === envelope.publicKey) {
+      return { kind: 'kept-different' };
+    }
     return { kind: 'refused-existing', reason: 'it holds another admin key than the pinned one' };
   }
   try {
@@ -126,7 +136,9 @@ export function describeCopyOutcome(outcome: CopyOutcome, configDir: string): { 
  * sentence, or undefined when the line was written (or there is nothing to record).
  */
 export function recordCopyAudit(configDir: string, outcome: CopyOutcome, adminKeyId: string, nowSeconds: number): string | undefined {
-  if (outcome.kind === 'already-here') return undefined;
+  if (outcome.kind === 'already-here') {
+    return undefined;
+  }
   const event = outcome.kind === 'stored' ? 'admin-key-copy-received' : outcome.kind === 'absent' ? 'admin-key-copy-absent' : 'admin-key-copy-refused';
   const entry = { ts: new Date(nowSeconds * 1000).toISOString(), event, via: 'enrollment', adminKeyId, result: outcome.kind } as Record<string, Json>;
   const daemon = readDaemonState(configDir);
@@ -152,7 +164,9 @@ export function adminKeyCopyStatus(configDir: string): CopyStatus | undefined {
   const file = adminKeyFile(configDir);
   const hasFile = existsSync(file);
   if (!existsSync(adminPinFile(configDir))) {
-    if (!hasFile) return undefined;
+    if (!hasFile) {
+      return undefined;
+    }
     return { state: 'unpinned', text: `[warn] admin key copy: ${file} exists but no admin key is pinned on this machine, so it cannot be checked: pin the admin key (machine admin pin) or remove the file` };
   }
   let pin: AdminPin;

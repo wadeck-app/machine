@@ -21,7 +21,9 @@ const no = async () => 'n';
 const runJoinCli = (args: string[] = [], io: Parameters<typeof cli>[3] = {}) => cli(cand, ['join', '12345678', '--relay', relay.url, ...args], undefined, io);
 const approveOnFirstSleep = (approval: unknown) =>
   fakeTiming((_ms, n) => {
-    if (n === 1) relay.approve(relay.pendingIds()[0] as string, approval);
+    if (n === 1) {
+      relay.approve(relay.pendingIds()[0] as string, approval);
+    }
   });
 const approvalWithCopy = () => buildApproval(admin, cand, { adminKeyFile: 'own' });
 const adminFileText = () => readFileSync(adminKeyFile(adminDir), 'utf8');

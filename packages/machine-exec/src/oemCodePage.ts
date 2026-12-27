@@ -14,15 +14,23 @@ let cached: number | undefined;
  * no SystemRoot, reg.exe missing or failing, unparsable output. A failure is not cached, the next call tries again.
  */
 export async function detectOemCodePage(env: Record<string, string | undefined>): Promise<number | undefined> {
-  if (process.platform !== 'win32') return undefined;
+  if (process.platform !== 'win32') {
+    return undefined;
+  }
   const root = windowsSystemRoot(env);
-  if (!root) return undefined;
-  if (cached !== undefined) return cached;
+  if (!root) {
+    return undefined;
+  }
+  if (cached !== undefined) {
+    return cached;
+  }
   const page = await new Promise<number | undefined>((resolve) => {
     let out = '';
     let settled = false;
     const done = (value: number | undefined) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       resolve(value);
@@ -37,6 +45,8 @@ export async function detectOemCodePage(env: Record<string, string | undefined>)
     child.on('error', () => done(undefined));
     child.on('close', (code) => done(code === 0 ? parseOemCodePage(out) : undefined));
   });
-  if (page !== undefined) cached = page;
+  if (page !== undefined) {
+    cached = page;
+  }
   return page;
 }

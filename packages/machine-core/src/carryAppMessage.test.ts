@@ -47,7 +47,9 @@ describe('carrier holds an app-message', () => {
     expect(handed).toBe(m);
     const r = verifyAppMessage(handed, { selfUuid: ADDRESSEE, identityPrivateKeyPkcs8: addressee.privateKeyPkcs8, now: NOW, resolveOrigin: (u) => ({ publicKey: keys[u]!, serial: 1 }), isAllowed: () => true });
     expect(r.ok).toBe(true);
-    if (r.ok) expect(new TextDecoder().decode(r.payload)).toBe('secret payload');
+    if (r.ok) {
+      expect(new TextDecoder().decode(r.payload)).toBe('secret payload');
+    }
   });
 
   it('still holds admin documents through the same store', () => {

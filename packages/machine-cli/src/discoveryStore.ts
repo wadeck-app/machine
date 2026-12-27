@@ -15,7 +15,9 @@ const HINTS_PER_PEER = 4;
 
 export function readDiscoveryMode(configDir: string): DiscoveryMode {
   const file = discoveryFile(configDir);
-  if (!existsSync(file)) return 'auto';
+  if (!existsSync(file)) {
+    return 'auto';
+  }
   const fix = `run \`machine discovery enable\` or \`machine discovery disable\` to write it again, or delete the file to go back to auto`;
   let raw: unknown;
   try {
@@ -24,8 +26,12 @@ export function readDiscoveryMode(configDir: string): DiscoveryMode {
     throw new Error(`${file} cannot be used (${(e as Error).name === 'SyntaxError' ? 'not valid JSON' : (e as Error).message}): ${fix}`);
   }
   const record = raw as { v?: unknown; mode?: unknown } | null;
-  if (record === null || typeof record !== 'object' || record.v !== 1) throw new Error(`${file} cannot be used (unsupported version ${JSON.stringify((record as { v?: unknown } | null)?.v)}): ${fix}`);
-  if (record.mode !== 'auto' && record.mode !== 'on' && record.mode !== 'off') throw new Error(`${file} cannot be used (mode must be auto, on or off, got ${JSON.stringify(record.mode)}): ${fix}`);
+  if (record === null || typeof record !== 'object' || record.v !== 1) {
+    throw new Error(`${file} cannot be used (unsupported version ${JSON.stringify((record as { v?: unknown } | null)?.v)}): ${fix}`);
+  }
+  if (record.mode !== 'auto' && record.mode !== 'on' && record.mode !== 'off') {
+    throw new Error(`${file} cannot be used (mode must be auto, on or off, got ${JSON.stringify(record.mode)}): ${fix}`);
+  }
   return record.mode;
 }
 
@@ -55,7 +61,9 @@ export function writeDiscovered(configDir: string, hints: StoredHint[]): void {
 /** Never throws: a cache that cannot be read costs nothing but a `problem` the caller prints. Every hint is re-checked here (T-33 destination rules, 10 minutes, 4 per peer). */
 export function readDiscovered(configDir: string, nowMs: number): { hints: StoredHint[]; problems: string[] } {
   const file = discoveredFile(configDir);
-  if (!existsSync(file)) return { hints: [], problems: [] };
+  if (!existsSync(file)) {
+    return { hints: [], problems: [] };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -63,7 +71,9 @@ export function readDiscovered(configDir: string, nowMs: number): { hints: Store
     return { hints: [], problems: [`${file} is not usable (${(e as Error).message}): delete it, the daemon writes it again`] };
   }
   const list = (raw as { v?: unknown; hints?: unknown } | null)?.hints;
-  if ((raw as { v?: unknown } | null)?.v !== 1 || !Array.isArray(list)) return { hints: [], problems: [`${file} has an unexpected shape: delete it, the daemon writes it again`] };
+  if ((raw as { v?: unknown } | null)?.v !== 1 || !Array.isArray(list)) {
+    return { hints: [], problems: [`${file} has an unexpected shape: delete it, the daemon writes it again`] };
+  }
   const problems: string[] = [];
   const hints: StoredHint[] = [];
   const perPeer = new Map<string, number>();
@@ -77,10 +87,14 @@ export function readDiscovered(configDir: string, nowMs: number): { hints: Store
       problems.push(`${file}: ignored ${item.host}: ${why}`);
       continue;
     }
-    if (nowMs - item.seenAt > HINT_LIFE_MS) continue;
+    if (nowMs - item.seenAt > HINT_LIFE_MS) {
+      continue;
+    }
     const n = (perPeer.get(item.uuid) ?? 0) + 1;
     perPeer.set(item.uuid, n);
-    if (n > HINTS_PER_PEER) continue;
+    if (n > HINTS_PER_PEER) {
+      continue;
+    }
     hints.push({ uuid: item.uuid, host: item.host, port: item.port, seenAt: item.seenAt });
   }
   return { hints, problems };

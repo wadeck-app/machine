@@ -10,10 +10,14 @@ import { appVersion } from './version.js';
 /** The sets this machine holds for itself, read by the daemon when it runs (it owns the file lock order and the audit chain), in-process otherwise. */
 export async function localSets(configDir: string): Promise<AdminSetView[]> {
   const answer = await localCommand(configDir, { op: 'open' });
-  if (!answer.ok || answer.op !== 'open') throw new Error(answer.ok ? 'unexpected answer' : answer.message);
+  if (!answer.ok || answer.op !== 'open') {
+    throw new Error(answer.ok ? 'unexpected answer' : answer.message);
+  }
   return answer.sets.flatMap((v) => {
     const parsed = parseSetView(v);
-    if (parsed === undefined) throw new Error('this machine holds a set it cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
+    if (parsed === undefined) {
+      throw new Error('this machine holds a set it cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
+    }
     return [parsed];
   });
 }
@@ -25,8 +29,12 @@ export async function localCommand(configDir: string, payload: unknown): Promise
 
 export async function resolveLocal(configDir: string, input: { id: string; declined?: number[]; deny?: boolean; reason?: string }): Promise<{ ok: true; ack: Extract<LocalSetsAnswer, { op: 'resolve' }>['ack'] } | { ok: false; reason: string; message: string }> {
   const answer = await localCommand(configDir, { op: 'resolve', ...input });
-  if (!answer.ok) return answer;
-  if (answer.op !== 'resolve') return { ok: false, reason: 'unexpected-answer', message: 'unexpected answer of the daemon' };
+  if (!answer.ok) {
+    return answer;
+  }
+  if (answer.op !== 'resolve') {
+    return { ok: false, reason: 'unexpected-answer', message: 'unexpected answer of the daemon' };
+  }
   return { ok: true, ack: answer.ack };
 }
 

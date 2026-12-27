@@ -17,10 +17,14 @@ export interface WakeIds {
 
 export function readWake(configDir: string): WakeIds {
   const file = outboxWakeFile(configDir);
-  if (!existsSync(file)) return { ids: new Set(), problem: undefined };
+  if (!existsSync(file)) {
+    return { ids: new Set(), problem: undefined };
+  }
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { v?: unknown; wake?: unknown };
-    if (raw.v !== 1 || !Array.isArray(raw.wake) || !raw.wake.every((x) => typeof x === 'string')) throw new Error('unexpected shape');
+    if (raw.v !== 1 || !Array.isArray(raw.wake) || !raw.wake.every((x) => typeof x === 'string')) {
+      throw new Error('unexpected shape');
+    }
     return { ids: new Set(raw.wake as string[]), problem: undefined };
   } catch (e) {
     return { ids: new Set(), problem: `${file} is unusable (${(e as Error).message}): no message wakes a machine until it is fixed. Delete it (the messages sent with --wake then no longer wake anything) or restore it` };
@@ -33,19 +37,29 @@ const write = (configDir: string, ids: Iterable<string>): void => writeFileAtomi
 export function markWake(configDir: string, id: string): void {
   withFileLock(outboxWakeFile(configDir), () => {
     const current = readWake(configDir);
-    if (current.problem !== undefined) throw new Error(current.problem);
-    if (current.ids.has(id)) return;
+    if (current.problem !== undefined) {
+      throw new Error(current.problem);
+    }
+    if (current.ids.has(id)) {
+      return;
+    }
     write(configDir, [...current.ids, id]);
   });
 }
 
 /** Forgets the ids that are not in `live` (the messages still in the outbox). A damaged or absent file is left alone. */
 export function pruneWake(configDir: string, live: ReadonlySet<string>): void {
-  if (!existsSync(outboxWakeFile(configDir))) return;
+  if (!existsSync(outboxWakeFile(configDir))) {
+    return;
+  }
   withFileLock(outboxWakeFile(configDir), () => {
     const current = readWake(configDir);
-    if (current.problem !== undefined) return;
+    if (current.problem !== undefined) {
+      return;
+    }
     const kept = [...current.ids].filter((id) => live.has(id));
-    if (kept.length !== current.ids.size) write(configDir, kept);
+    if (kept.length !== current.ids.size) {
+      write(configDir, kept);
+    }
   });
 }

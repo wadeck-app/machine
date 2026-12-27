@@ -153,7 +153,9 @@ describe('store states: deferred with cause and fix, cured when the file is back
     const busy: StoreFs = {
       ...real,
       link: (from, to) => {
-        if (/policy-store\.\d{10}\.json$/.test(to)) throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        if (/policy-store\.\d{10}\.json$/.test(to)) {
+          throw Object.assign(new Error('exists'), { code: 'EEXIST' });
+        }
         real.link(from, to);
       },
     };
@@ -167,7 +169,9 @@ describe('store states: deferred with cause and fix, cured when the file is back
     const denied: StoreFs = {
       ...real,
       link: (from, to) => {
-        if (/policy-store\.\d{10}\.json$/.test(to)) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        if (/policy-store\.\d{10}\.json$/.test(to)) {
+          throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        }
         real.link(from, to);
       },
     };
@@ -183,7 +187,9 @@ describe('store states: deferred with cause and fix, cured when the file is back
     const nolink: StoreFs = {
       ...real,
       link: (from, to) => {
-        if (/policy-store\.\d{10}\.json$/.test(to)) throw Object.assign(new Error('nope'), { code: 'ENOSYS' });
+        if (/policy-store\.\d{10}\.json$/.test(to)) {
+          throw Object.assign(new Error('nope'), { code: 'ENOSYS' });
+        }
         real.link(from, to);
       },
     };

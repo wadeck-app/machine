@@ -61,7 +61,9 @@ const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 /** Op ids are unique in a store; a duplicate id (same document twice) is ONE op, so a duplicate never changes the fold. Sorted by id: the order of arrival is erased. */
 export function sortedOps<T extends { body: PolicyOpBody }>(ops: readonly T[]): T[] {
   const byId = new Map<string, T>();
-  for (const o of ops) if (!byId.has(o.body.id)) byId.set(o.body.id, o);
+  for (const o of ops) if (!byId.has(o.body.id)) {
+    byId.set(o.body.id, o);
+  }
   return [...byId.values()].sort((a, b) => (a.body.id < b.body.id ? -1 : a.body.id > b.body.id ? 1 : 0));
 }
 
@@ -102,11 +104,16 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
         const names: string[] = [];
         if (item.list === 'defaults') {
           names.push('defaults');
-          if ((item.scope ?? 'all') === 'all') names.push(...Object.keys(peers).sort());
+          if ((item.scope ?? 'all') === 'all') {
+            names.push(...Object.keys(peers).sort());
+          }
         } else {
           const peer = item.list.slice('peers.'.length);
-          if (Object.hasOwn(peers, peer)) names.push(peer);
-          else effect.noOwnList = true;
+          if (Object.hasOwn(peers, peer)) {
+            names.push(peer);
+          } else {
+            effect.noOwnList = true;
+          }
         }
         const lists: PolicyEntry[][] = [];
         for (const name of names) {
@@ -115,10 +122,15 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
           const removed = holder.length - kept.length;
           if (removed > 0) {
             effect.removed += removed;
-            if (name !== 'defaults' && item.list === 'defaults') effect.ownLists.push(name);
+            if (name !== 'defaults' && item.list === 'defaults') {
+              effect.ownLists.push(name);
+            }
           }
-          if (name === 'defaults') defaults.splice(0, defaults.length, ...kept);
-          else peers[name] = kept;
+          if (name === 'defaults') {
+            defaults.splice(0, defaults.length, ...kept);
+          } else {
+            peers[name] = kept;
+          }
         }
         reached.push({ effect, item, lists });
         for (const name of names) lists.push(name === 'defaults' ? defaults : (peers[name] as PolicyEntry[]));
@@ -126,13 +138,17 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
         const lines = [item.expanded];
         if (hasAliasMarker(item.text)) {
           const current = expandAliases(item.text, aliases);
-          if (current.ok && current.text !== item.expanded) lines.push(current.text);
+          if (current.ok && current.text !== item.expanded) {
+            lines.push(current.text);
+          }
         }
         for (const line of lines) {
           const entry = denyEntryOf(item.shell, line);
           try {
             const key = denyKey(entry, aliases);
-            if (denyKeys.has(key)) continue;
+            if (denyKeys.has(key)) {
+              continue;
+            }
             denyKeys.add(key);
           } catch (e) {
             return { ok: false, reason: 'fold-invalid', message: `op ${op.id} items[${index}] cannot be folded into a block: ${(e as Error).message}: fix the text and sign the restriction again (a new op)` };
@@ -149,9 +165,13 @@ export function foldRestrictions(base: PolicyBody | null, ops: readonly { body: 
   for (const { effect, item, lists } of reached) {
     const still: string[] = [];
     for (const list of lists) {
-      for (const e of list) if (entryMatches(e, { shell: item.shell, command: item.expanded }, ctx.platform ?? 'windows', aliases)) still.push(entryText(e));
+      for (const e of list) if (entryMatches(e, { shell: item.shell, command: item.expanded }, ctx.platform ?? 'windows', aliases)) {
+        still.push(entryText(e));
+      }
     }
-    if (still.length > 0) effect.stillAllowedBy = [...new Set(still)];
+    if (still.length > 0) {
+      effect.stillAllowedBy = [...new Set(still)];
+    }
   }
 
   if (deny.length > MAX_DENY_ENTRIES) {

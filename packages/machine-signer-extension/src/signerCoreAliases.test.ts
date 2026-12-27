@@ -26,7 +26,9 @@ async function setup() {
   const view = async (): Promise<PopupView> => {
     for (let i = 0; i < 200; i++) {
       const v = await core.view();
-      if (v.pending !== null) return v;
+      if (v.pending !== null) {
+        return v;
+      }
       await settle();
     }
     return core.view();

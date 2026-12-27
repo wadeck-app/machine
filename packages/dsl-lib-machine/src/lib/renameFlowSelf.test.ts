@@ -73,13 +73,19 @@ function stubApi(ctx: unknown = context()): AllowApi & { sent: Sent } {
     async elevate() {},
     async get(path: string) {
       sent.push({ method: 'GET', path });
-      if (path === '/admin-key') return { ok: true, file: keyFile };
-      if (path.startsWith('/rename-context/')) return ctx;
+      if (path === '/admin-key') {
+        return { ok: true, file: keyFile };
+      }
+      if (path.startsWith('/rename-context/')) {
+        return ctx;
+      }
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       return answer;
     },
@@ -123,7 +129,9 @@ describe('signAndRename of the admin machine', () => {
     for (const m of [LAPTOP, SERVER]) {
       const d = posted.documents.find((x) => x.body.to === m.uuid);
       const opened = verifyInboxDocument(d, { adminPublicKey: admin.publicKey, selfUuid: m.uuid, now: NOW, identityPrivateKeyPkcs8: m.identity.privateKeyPkcs8 });
-      if (!opened.ok || opened.kind !== 'peer') throw new Error('peer document expected');
+      if (!opened.ok || opened.kind !== 'peer') {
+        throw new Error('peer document expected');
+      }
       expect(openPairSecret(opened, m.identity.privateKeyPkcs8)).toBe(SECRET.toString('base64url'));
     }
     expect(JSON.stringify(api.sent.slice(1))).not.toContain(PASSPHRASE);

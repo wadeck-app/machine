@@ -47,9 +47,14 @@ export function discoverDetailed(port: number, provider: InterfaceProvider = net
   for (const [name, infos] of Object.entries(provider())) {
     const virtual = VIRTUAL_NAME.test(name);
     for (const info of infos ?? []) {
-      if (info.internal || isUnspecified(info.address)) continue;
-      if (info.family === 'IPv4' && !isIpv4LinkLocal(info.address) && isIPv4(info.address)) v4.push({ host: info.address, virtual, priv: isPrivateV4(info.address), order: order++ });
-      else if (info.family === 'IPv6' && !isIpv6LinkLocal(info.address) && isIPv6(info.address)) v6.push({ host: info.address, virtual, priv: isPrivateV6(info.address), order: order++ });
+      if (info.internal || isUnspecified(info.address)) {
+        continue;
+      }
+      if (info.family === 'IPv4' && !isIpv4LinkLocal(info.address) && isIPv4(info.address)) {
+        v4.push({ host: info.address, virtual, priv: isPrivateV4(info.address), order: order++ });
+      } else if (info.family === 'IPv6' && !isIpv6LinkLocal(info.address) && isIPv6(info.address)) {
+        v6.push({ host: info.address, virtual, priv: isPrivateV6(info.address), order: order++ });
+      }
     }
   }
   const rank = (list: Candidate[]): string[] => [...list].sort((x, y) => Number(x.virtual) - Number(y.virtual) || Number(!x.priv) - Number(!y.priv) || x.order - y.order).map((c) => c.host);
@@ -80,28 +85,40 @@ export function parseAdvertise(values: string[]): AdvertiseSpec[] {
     if (bracketed) {
       host = bracketed[1] as string;
       portText = bracketed[2];
-      if (!isIPv6(host)) refuse('a bracketed host must be an IPv6 address');
+      if (!isIPv6(host)) {
+        refuse('a bracketed host must be an IPv6 address');
+      }
     } else if (isIPv6(text)) {
       host = text;
     } else {
       const plain = /^([^:]+)(?::(\d+))?$/.exec(text);
-      if (!plain) return refuse('not a host, host:port or IPv6 address');
+      if (!plain) {
+        return refuse('not a host, host:port or IPv6 address');
+      }
       host = plain[1] as string;
       portText = plain[2];
     }
     const problem = hostProblem(host) ?? advertisedProblem(host);
-    if (problem !== undefined) refuse(problem);
+    if (problem !== undefined) {
+      refuse(problem);
+    }
     let port: number | undefined;
     if (portText !== undefined) {
       port = Number(portText);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) refuse('the port must be a whole number from 1 to 65535');
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        refuse('the port must be a whole number from 1 to 65535');
+      }
     }
     const key = `${host.toLowerCase()}:${port ?? ''}`;
-    if (seen.has(key)) refuse('the same address is given twice');
+    if (seen.has(key)) {
+      refuse('the same address is given twice');
+    }
     seen.add(key);
     out.push({ host, ...(port !== undefined ? { port } : {}) });
   }
-  if (out.length > MAX_ADDRESSES) throw new Error(`--advertise is given ${out.length} times: at most ${MAX_ADDRESSES} addresses fit in an address record`);
+  if (out.length > MAX_ADDRESSES) {
+    throw new Error(`--advertise is given ${out.length} times: at most ${MAX_ADDRESSES} addresses fit in an address record`);
+  }
   return out;
 }
 

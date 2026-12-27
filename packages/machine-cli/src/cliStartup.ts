@@ -43,7 +43,9 @@ export async function enableAfterJoin(ctx: CommandContext, say: (text: string) =
     const notStarted = daemonFailure(r.daemon, !ctx.args.noStart);
     return notStarted === undefined ? undefined : { message: notStarted, jobRegistered: true };
   } catch (e) {
-    if (e instanceof StartupError) return { message: e.message, jobRegistered: false };
+    if (e instanceof StartupError) {
+      return { message: e.message, jobRegistered: false };
+    }
     throw e;
   }
 }
@@ -65,7 +67,9 @@ export async function runStartupCommand(ctx: CommandContext): Promise<number> {
       for (const d of screen.details) ctx.out.detail(d);
       emit(r, screen.text);
       if (args.json) {
-        for (const line of screen.text.split('\n')) if (line.startsWith('[warn]')) io.stderr(`${line}\n`);
+        for (const line of screen.text.split('\n')) if (line.startsWith('[warn]')) {
+          io.stderr(`${line}\n`);
+        }
         io.stderr(`${ORCH_INSTALL_HINT}\n`);
       }
       // The job is registered either way; a daemon that was asked for and is not up is a failure with its cause and fix.

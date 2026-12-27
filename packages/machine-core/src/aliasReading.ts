@@ -16,10 +16,16 @@ export type ReadNotice = StoredNotice & ExpansionReading & { renewalExpanded?: s
 
 /** The expansion of `command` from `table`, or the note that says why there is none. A command without alias gives `{}`. `undefinedText` words the note of an unknown alias. */
 export function readExpansion(command: string, table: readonly CommandAlias[] | undefined, undefinedText: (name: string) => string): ExpansionReading {
-  if (!hasAliasMarker(command)) return {};
+  if (!hasAliasMarker(command)) {
+    return {};
+  }
   const r = expandAliases(command, table ?? []);
-  if (r.ok) return r.uses.length > 0 ? { expanded: r.text } : {};
-  if (r.kind === 'unknown' && r.alias !== undefined) return { expansionNote: undefinedText(r.alias) };
+  if (r.ok) {
+    return r.uses.length > 0 ? { expanded: r.text } : {};
+  }
+  if (r.kind === 'unknown' && r.alias !== undefined) {
+    return { expansionNote: undefinedText(r.alias) };
+  }
   return { expansionNote: `cannot be expanded: ${r.rule}` };
 }
 

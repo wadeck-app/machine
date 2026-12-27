@@ -33,13 +33,23 @@ export function verifyAcceptedSignature(body: AcceptedBody, signature: string, p
 
 /** True when `signed` is well formed and the signature matches the key registered for `body.by`. */
 export function verifyAccepted(signed: unknown, resolveKey: (id: string) => string | undefined): signed is SignedAccepted {
-  if (typeof signed !== 'object' || signed === null) return false;
+  if (typeof signed !== 'object' || signed === null) {
+    return false;
+  }
   const s = signed as { body?: Partial<AcceptedBody>; signature?: unknown };
   const b = s.body;
-  if (b === undefined || typeof b !== 'object' || b === null || typeof s.signature !== 'string') return false;
-  if (b.v !== 1 || !Number.isSafeInteger(b.slot) || typeof b.valueHash !== 'string' || typeof b.by !== 'string') return false;
-  if (typeof b.ballot !== 'object' || b.ballot === null || !Number.isSafeInteger(b.ballot.counter) || typeof b.ballot.proposer !== 'string') return false;
+  if (b === undefined || typeof b !== 'object' || b === null || typeof s.signature !== 'string') {
+    return false;
+  }
+  if (b.v !== 1 || !Number.isSafeInteger(b.slot) || typeof b.valueHash !== 'string' || typeof b.by !== 'string') {
+    return false;
+  }
+  if (typeof b.ballot !== 'object' || b.ballot === null || !Number.isSafeInteger(b.ballot.counter) || typeof b.ballot.proposer !== 'string') {
+    return false;
+  }
   const key = resolveKey(b.by);
-  if (key === undefined) return false;
+  if (key === undefined) {
+    return false;
+  }
   return verifyAcceptedSignature(b as AcceptedBody, s.signature, key);
 }

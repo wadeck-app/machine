@@ -19,7 +19,9 @@ async function setup(initial: Partial<StoredState> | ((kit: Awaited<ReturnType<t
   const storage = memoryStorage(state);
   const realSave = storage.save.bind(storage);
   storage.save = async s => {
-    if (failSaves.on) throw new Error('disk full');
+    if (failSaves.on) {
+      throw new Error('disk full');
+    }
     await realSave(s);
   };
   let n = 0;
@@ -28,7 +30,9 @@ async function setup(initial: Partial<StoredState> | ((kit: Awaited<ReturnType<t
   const view = async (): Promise<PopupView> => {
     for (let i = 0; i < 200; i++) {
       const v = await core.view();
-      if (v.pending !== null) return v;
+      if (v.pending !== null) {
+        return v;
+      }
       await settle();
     }
     return core.view();
@@ -104,8 +108,11 @@ describe('the baseline of a policy summary', () => {
   it('nothing the page sends is trusted: a baseline carried by the message never changes the summary', async () => {
     const s = await setup();
     const { reply, pending } = await s.ask(s.body(9, 8, ['a1']), { baseline: { body: s.body(8, 7) }, baselineVersion: 8 });
-    if (pending !== null) expect(pending.summary.baseline).toBeNull();
-    else expect(await reply).toMatchObject({ ok: false });
+    if (pending !== null) {
+      expect(pending.summary.baseline).toBeNull();
+    } else {
+      expect(await reply).toMatchObject({ ok: false });
+    }
   });
 
   it('a refused request, or a wrong passphrase, stores nothing', async () => {

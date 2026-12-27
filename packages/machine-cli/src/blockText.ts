@@ -13,7 +13,9 @@ export function blockLine(entry: DenyEntry): string {
 /** The lines of the section "Blocked" of a list, numbered as `--remove --index` takes them; empty when the policy has no block (nothing is shown then). */
 export function blockedSection(body: Pick<PolicyBody, 'deny' | 'aliases'>, indent: string): string[] {
   const blocked = body.deny ?? [];
-  if (blocked.length === 0) return [];
+  if (blocked.length === 0) {
+    return [];
+  }
   return [`${indent}Blocked (wins over every allow, for every peer):`, ...blocked.flatMap((entry, i) => [`${indent}  #${i + 1} ${blockLine(entry)}`, ...expansionLines(entry, body.aliases, `${indent}      `)])];
 }
 
@@ -32,7 +34,9 @@ export function buildBlockEntry(text: string, shell: Shell, reason?: string, ali
   // An exact text no Allow can write can never be matched by a request either (decision 123): a block of it would be a block of nothing. A typed text was parsed above.
   if (!('template' in built)) {
     const never = unallowableCommand(shell, text, aliases);
-    if (never !== undefined) throw new Error(`${never.message}. Nothing was signed`);
+    if (never !== undefined) {
+      throw new Error(`${never.message}. Nothing was signed`);
+    }
   }
   const base = 'template' in built ? { shell, template: built.template } : { shell, command: (built as { command: string }).command };
   return { ...base, ...(reason === undefined ? {} : { reason }) } as DenyEntry;
@@ -56,7 +60,9 @@ export function overlapLines(overlap: DenyOverlap, entry: DenyEntry, nameOf: (li
 
 /** The accepted and refused examples of a typed block, for the review: what the block stops, and what it does not stop. */
 export function typedBlockSummary(entry: DenyEntry, aliases: readonly CommandAlias[] = []): string[] {
-  if (!isTypedDeny(entry)) return [];
+  if (!isTypedDeny(entry)) {
+    return [];
+  }
   const expanded = entryExpansion(entry, aliases);
   const examples = templateExamples(parseTemplate(expanded?.text ?? entry.template, entry.shell), platformOfShell(entry.shell));
   return [
@@ -71,14 +77,18 @@ export function typedBlockSummary(entry: DenyEntry, aliases: readonly CommandAli
 /** The size line of a policy as an admin document, and its warning (DL-13). Throws the refusal text above the cap: nothing is signed. */
 export function sizeLines(body: PolicyBody, machineName: string): string[] {
   const size = checkPolicySize(body, machineName);
-  if (size.over) throw new Error(`${size.error as string}. Nothing was signed`);
+  if (size.over) {
+    throw new Error(`${size.error as string}. Nothing was signed`);
+  }
   return [size.line, ...(size.warning === undefined ? [] : [size.warning])];
 }
 
 /** The note of an install that stores a policy under the deny file name (Q1); empty when the policy has no block. */
 export function storedWithBlocksNote(configDir: string, body: PolicyBody, mode: 'admin' | 'local' = 'admin'): string {
   const n = blockedList(body).length;
-  if (n === 0) return '';
+  if (n === 0) {
+    return '';
+  }
   const files = policyFiles(configDir, mode);
   return `[info] this policy holds ${n} block${n === 1 ? '' : 's'}: it is stored in ${files.denyPolicy} and ${files.policy} is removed. A build older than the deny list (after \`machine cli rollback\`) then finds no policy and refuses every command, instead of running without the blocks\n`;
 }

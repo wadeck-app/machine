@@ -103,8 +103,12 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             expansionMode="multiple"
             renderNode={(_node, ctx) => {
               const row = ctx['row'] as AllowedEntryData;
-              if (variant === 'lean') return <FactLines row={row} canEdit={canEdit} />;
-              if (variant === 'decide') return <DecideDetails row={row} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} />;
+              if (variant === 'lean') {
+                return <FactLines row={row} canEdit={canEdit} />;
+              }
+              if (variant === 'decide') {
+                return <DecideDetails row={row} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} />;
+              }
               return <AllowedEntryDetails row={row} machine={machine} />;
             }}
             {...(variant === 'panel' ? { onRowClick: (r: AllowedEntryData) => setPicked((p) => (p === r.key ? undefined : r.key)) } : {})}

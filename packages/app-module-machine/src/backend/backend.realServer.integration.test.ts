@@ -29,7 +29,9 @@ const UUID = '0b8a7a52-7f0d-4f0e-8a56-2f0d3a1c9e11';
 function findCliEntry(): string {
   const fromEnv = process.env['MACHINE_TEST_APP_CORE_CLI_ENTRY'];
   if (fromEnv !== undefined && fromEnv.length > 0) {
-    if (!existsSync(fromEnv)) throw new Error(`MACHINE_TEST_APP_CORE_CLI_ENTRY points to ${fromEnv}, which does not exist: give the path of a dist/cli.bundle.js`);
+    if (!existsSync(fromEnv)) {
+      throw new Error(`MACHINE_TEST_APP_CORE_CLI_ENTRY points to ${fromEnv}, which does not exist: give the path of a dist/cli.bundle.js`);
+    }
     return fromEnv;
   }
   try {
@@ -66,7 +68,9 @@ async function listen(handler: (url: string, auth: string | undefined) => { stat
   fakes.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return address.port;
 }
 
@@ -150,10 +154,18 @@ describe('the packaged module through a real app-core server', () => {
     candidate = { identityPublicKey: keys.publicKey, random: newCandidacyRandom() };
 
     const daemonPort = await listen((url, auth) => {
-      if (auth !== `Bearer ${DAEMON_TOKEN}`) return { status: 401, body: { error: 'Unauthorized' } };
-      if (url === '/status') return { status: 200, body: { result: { initialized: true, uuid: UUID, name: 'alpha', version: '1', enrolled: true, peers: 1, problems: [], configDir } } };
-      if (url === '/list') return { status: 200, body: { result: { initialized: true, enrolled: true, self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b'] }] } } };
-      if (url === '/requests') return { status: 200, body: { result: requestsAnswer() } };
+      if (auth !== `Bearer ${DAEMON_TOKEN}`) {
+        return { status: 401, body: { error: 'Unauthorized' } };
+      }
+      if (url === '/status') {
+        return { status: 200, body: { result: { initialized: true, uuid: UUID, name: 'alpha', version: '1', enrolled: true, peers: 1, problems: [], configDir } } };
+      }
+      if (url === '/list') {
+        return { status: 200, body: { result: { initialized: true, enrolled: true, self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta', aliases: ['b'] }] } } };
+      }
+      if (url === '/requests') {
+        return { status: 200, body: { result: requestsAnswer() } };
+      }
       return { status: 404, body: { error: 'Unknown command' } };
     });
     writeFileSync(join(configDir, '_secrets_', 'identity.json'), JSON.stringify({ v: 1, uuid: UUID, name: 'alpha', createdAt: 'x', publicKey: 'p', privateKey: 'INTEGRATION-PRIVATE-KEY' }));
@@ -162,8 +174,12 @@ describe('the packaged module through a real app-core server', () => {
 
     const nowSeconds = Math.floor(Date.now() / 1000);
     const relayPort = await listen((url, auth) => {
-      if (url !== '/api/machines/candidacies') return { status: 404, body: { error: 'not_found' } };
-      if (auth !== `Bearer ${ADMIN_TOKEN}`) return { status: 401, body: { error: 'invalid_token' } };
+      if (url !== '/api/machines/candidacies') {
+        return { status: 404, body: { error: 'not_found' } };
+      }
+      if (auth !== `Bearer ${ADMIN_TOKEN}`) {
+        return { status: 401, body: { error: 'invalid_token' } };
+      }
       // The relay also sends a code of its own, wrong on purpose: the module must show the recomputed one.
       return { status: 200, body: { candidacies: [{ id: 'cand-1', name: 'laptop', hostname: 'LAPTOP-01', ...candidate, code: 'AAAA-BBBB-CCCC-DDDD', uuid: UUID, observedIp: '203.0.113.7', createdAt: nowSeconds - 10, expiresAt: nowSeconds + 800, uuidBound: true, boundToCandidateToken: false, boundTokenLabel: 'old laptop' }] } };
     });
@@ -184,7 +200,9 @@ describe('the packaged module through a real app-core server', () => {
     }
     await Promise.all(fakes.map((s) => new Promise<void>((resolve) => s.close(() => resolve()))));
     fakes = [];
-    if (workDir !== undefined) removeTempDir(workDir);
+    if (workDir !== undefined) {
+      removeTempDir(workDir);
+    }
   });
 
   it('the package carries the dsl-lib with the machine components and the Candidacies page uses the table that holds the timeline', () => {

@@ -171,8 +171,12 @@ const forgedAck: Scenario = {
       if (mode === 'evil') {
         return { ...real, ack: signAppMessageAck({ messageId: real.id, origin: ctx.from.uuid, by: ctx.to.uuid, at: ctx.net.nowSec() }, evil) };
       }
-      if (mode === 'other') return { ...real, ack: captured };
-      if (mode === 'altered') return { ...real, ack: { ...real.ack!, body: { ...real.ack!.body, at: real.ack!.body.at + 1 } } };
+      if (mode === 'other') {
+        return { ...real, ack: captured };
+      }
+      if (mode === 'altered') {
+        return { ...real, ack: { ...real.ack!, body: { ...real.ack!.body, at: real.ack!.body.at + 1 } } };
+      }
       const { ack: _ack, ...rest } = real;
       return rest;
     };

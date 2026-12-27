@@ -16,12 +16,16 @@ const proposal = [
 ];
 function manifestOf(entries: unknown[], aliases?: unknown, table?: readonly CommandAlias[]): Manifest {
   const r = parseManifest(doc(entries, aliases), 'sh', table);
-  if (!r.ok) throw new Error(r.errors.map((e) => `${e.field}: ${e.message}`).join(' | '));
+  if (!r.ok) {
+    throw new Error(r.errors.map((e) => `${e.field}: ${e.message}`).join(' | '));
+  }
   return r.manifest;
 }
 const refusal = (json: string, table?: readonly CommandAlias[]): string => {
   const r = parseManifest(json, 'sh', table);
-  if (r.ok) throw new Error('expected a refusal');
+  if (r.ok) {
+    throw new Error('expected a refusal');
+  }
   return r.errors.map((e) => `${e.field}: ${e.message} FIX ${e.fix}`).join(' | ');
 };
 

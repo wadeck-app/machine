@@ -76,10 +76,15 @@ export function resolveTuning(configured: Partial<WakeTuning>): EffectiveTuning 
   const defaulted: WakeTuningField[] = [];
   for (const field of WAKE_TUNING_FIELDS) {
     const v = configured[field];
-    if (v === undefined) defaulted.push(field);
-    else values[field] = v;
+    if (v === undefined) {
+      defaulted.push(field);
+    } else {
+      values[field] = v;
+    }
   }
-  if (values.maxUnicast + values.maxBroadcast < 1) throw new Error('maxUnicast and maxBroadcast are both 0: no packet would ever be sent. Raise one of them (--wake-max-unicast, --wake-max-broadcast)');
+  if (values.maxUnicast + values.maxBroadcast < 1) {
+    throw new Error('maxUnicast and maxBroadcast are both 0: no packet would ever be sent. Raise one of them (--wake-max-unicast, --wake-max-broadcast)');
+  }
   return { values, defaulted };
 }
 
@@ -101,13 +106,22 @@ export function planWakeSteps(options: { canUnicast: boolean; maxUnicast: number
   const steps: WakeStep[] = [];
   let next: WakeMethod = 'broadcast';
   while (unicast + broadcast > 0) {
-    if (next === 'unicast' && unicast === 0) next = 'broadcast';
-    if (next === 'broadcast' && broadcast === 0) next = 'unicast';
+    if (next === 'unicast' && unicast === 0) {
+      next = 'broadcast';
+    }
+    if (next === 'broadcast' && broadcast === 0) {
+      next = 'unicast';
+    }
     const atMs = steps.length * options.probeMs;
-    if (atMs >= options.waitMs) break;
+    if (atMs >= options.waitMs) {
+      break;
+    }
     steps.push({ method: next, atMs });
-    if (next === 'unicast') unicast--;
-    else broadcast--;
+    if (next === 'unicast') {
+      unicast--;
+    } else {
+      broadcast--;
+    }
     next = next === 'unicast' ? 'broadcast' : 'unicast';
   }
   return steps;
@@ -115,9 +129,13 @@ export function planWakeSteps(options: { canUnicast: boolean; maxUnicast: number
 
 /** Seconds left before another wake run is allowed for a peer (0 when none). A last wake in the future (clock moved back) never waits more than the cooldown. */
 export function cooldownRemainingSeconds(lastWakeAt: number | undefined, now: number): number {
-  if (lastWakeAt === undefined) return 0;
+  if (lastWakeAt === undefined) {
+    return 0;
+  }
   const left = lastWakeAt + WAKE_COOLDOWN_SECONDS - now;
-  if (left <= 0) return 0;
+  if (left <= 0) {
+    return 0;
+  }
   return Math.min(left, WAKE_COOLDOWN_SECONDS);
 }
 
@@ -130,7 +148,9 @@ const MAC_FORMAT = 'expected six hexadecimal octets separated by ":" or "-", for
 /** A MAC typed by the user. Normalised to lowercase with colons. */
 export function parseMac(text: string): MacResult {
   const m = /^([0-9a-fA-F]{2})([:-])([0-9a-fA-F]{2})\2([0-9a-fA-F]{2})\2([0-9a-fA-F]{2})\2([0-9a-fA-F]{2})\2([0-9a-fA-F]{2})$/.exec(text);
-  if (!m) return { ok: false, message: `invalid MAC address ${JSON.stringify(text)}: ${MAC_FORMAT}` };
+  if (!m) {
+    return { ok: false, message: `invalid MAC address ${JSON.stringify(text)}: ${MAC_FORMAT}` };
+  }
   const bytes = Uint8Array.from([m[1], m[3], m[4], m[5], m[6], m[7]].map((h) => Number.parseInt(h as string, 16)));
   const mac = formatMac(bytes);
   if (bytes.every((b) => b === 0) || ((bytes[0] as number) & 1) === 1) {
@@ -145,7 +165,9 @@ export function formatMac(bytes: Uint8Array): string {
 
 /** 6 bytes of 0xFF then the MAC 16 times: 102 bytes. */
 export function buildMagicPacket(mac: Uint8Array): Buffer {
-  if (mac.length !== 6) throw new Error(`a MAC address has 6 bytes, got ${mac.length}: no packet was built`);
+  if (mac.length !== 6) {
+    throw new Error(`a MAC address has 6 bytes, got ${mac.length}: no packet was built`);
+  }
   const packet = Buffer.alloc(6 + 16 * 6, 0xff);
   for (let i = 0; i < 16; i++) packet.set(mac, 6 + i * 6);
   return packet;
@@ -154,7 +176,9 @@ export function buildMagicPacket(mac: Uint8Array): Buffer {
 // ---- Subnet checks ----
 
 const ipv4ToInt = (text: string): number | undefined => {
-  if (!isIPv4(text)) return undefined;
+  if (!isIPv4(text)) {
+    return undefined;
+  }
   return text.split('.').reduce((acc, part) => acc * 256 + Number(part), 0);
 };
 
@@ -163,7 +187,9 @@ const intToIpv4 = (n: number): string => [n >>> 24, (n >>> 16) & 255, (n >>> 8) 
 /** Prefix length of a contiguous netmask, or undefined. */
 function prefixOf(netmask: string): number | undefined {
   const m = ipv4ToInt(netmask);
-  if (m === undefined) return undefined;
+  if (m === undefined) {
+    return undefined;
+  }
   let ones = 0;
   while (ones < 32 && ((m >>> (31 - ones)) & 1) === 1) ones++;
   // Contiguous: the rest of the bits are zeros.
@@ -175,7 +201,9 @@ function prefixOf(netmask: string): number | undefined {
 export function directedBroadcast(address: string, netmask: string): string | undefined {
   const a = ipv4ToInt(address);
   const prefix = prefixOf(netmask);
-  if (a === undefined || prefix === undefined || prefix < 1 || prefix > 30) return undefined;
+  if (a === undefined || prefix === undefined || prefix < 1 || prefix > 30) {
+    return undefined;
+  }
   const host = 2 ** (32 - prefix) - 1;
   const network = Math.floor(a / 2 ** (32 - prefix)) * 2 ** (32 - prefix);
   return intToIpv4(network + host);
@@ -221,21 +249,31 @@ export function selectWakeRoutes(interfaces: readonly LocalInterface[], targetHo
   const routes: WakeRoute[] = [];
   const networks: string[] = [];
   for (const nic of interfaces) {
-    if (nic.internal) continue;
+    if (nic.internal) {
+      continue;
+    }
     const a = ipv4ToInt(nic.address);
     const prefix = prefixOf(nic.netmask);
     const broadcast = directedBroadcast(nic.address, nic.netmask);
-    if (a === undefined || prefix === undefined) continue;
+    if (a === undefined || prefix === undefined) {
+      continue;
+    }
     networks.push(`${nic.address}/${prefix}`);
-    if (broadcast === undefined) continue;
+    if (broadcast === undefined) {
+      continue;
+    }
     // With no known IPv4 address of the target, the explicit broadcast is the proof of the network: it must be one of this machine's own.
     if (targets.length === 0) {
-      if (broadcast !== override) continue;
+      if (broadcast !== override) {
+        continue;
+      }
       routes.push({ interfaceName: nic.name, localAddress: nic.address, broadcast, unicast: [] });
       continue;
     }
     const sharing = targets.filter((t) => sameNetwork(a, t.n, prefix));
-    if (sharing.length === 0) continue;
+    if (sharing.length === 0) {
+      continue;
+    }
     const network = intToIpv4(Math.floor(a / 2 ** (32 - prefix)) * 2 ** (32 - prefix));
     const unicast = sharing.map((t) => t.host).filter((h) => h !== broadcast && h !== network && h !== nic.address);
     routes.push({ interfaceName: nic.name, localAddress: nic.address, broadcast, unicast: [...new Set(unicast)] });
@@ -254,7 +292,9 @@ export function selectWakeRoutes(interfaces: readonly LocalInterface[], targetHo
       message: `this machine is not on the same network as ${label} (known address ${targets.map((t) => t.host).join(', ')}; this machine is on ${networks.join(', ') || 'no IPv4 network'}): a Wake-on-LAN packet only works inside the LAN of the target, so nothing was sent. Run this from a machine on that network (a waker machine for the other cases is not available yet), or fix the pinned address with \`machine peer connect ${label} --address <ipv4>:<port>\``,
     };
   }
-  if (override === undefined) return { ok: true, routes };
+  if (override === undefined) {
+    return { ok: true, routes };
+  }
   const kept = routes.filter((r) => r.broadcast === override);
   if (kept.length === 0) {
     return {
@@ -282,7 +322,9 @@ export interface AnswerReport {
 export function describeAnswer(options: { elapsedMs: number; lastStep: (WakeStep & { n: number }) | undefined; probeMs: number }): AnswerReport {
   const { elapsedMs, lastStep, probeMs } = options;
   const round = (ms: number): number => Math.round(ms / 100) / 10;
-  if (lastStep === undefined) return { followedBy: undefined, window: 0, elapsedSeconds: round(elapsedMs), intoWindowSeconds: round(elapsedMs), tight: false };
+  if (lastStep === undefined) {
+    return { followedBy: undefined, window: 0, elapsedSeconds: round(elapsedMs), intoWindowSeconds: round(elapsedMs), tight: false };
+  }
   const into = Math.max(0, elapsedMs - lastStep.atMs);
   return { followedBy: lastStep.method, window: lastStep.n, elapsedSeconds: round(elapsedMs), intoWindowSeconds: round(into), tight: into > 0.8 * probeMs };
 }

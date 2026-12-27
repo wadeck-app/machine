@@ -69,7 +69,9 @@ describe('the daemon port file (what orch reads to know the daemon is alive)', (
     initMachine(dir, 'desktop');
     const daemon = await startMachineDaemon(dir, { port: 0, peerPort: 0, peerHost: '127.0.0.1', version: 'v' });
     expect(JSON.parse(readFileSync(portFile(), 'utf8'))).toEqual({ pid: process.pid, port: daemon.port, peerPort: daemon.peerPort });
-    if (process.platform !== 'win32') expect(statSync(portFile()).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') {
+      expect(statSync(portFile()).mode & 0o777).toBe(0o600);
+    }
     // No temp file is left next to it.
     expect(readdirSync(dir).filter((f) => f.startsWith('daemon.port.json.'))).toEqual([]);
     await daemon.stop();

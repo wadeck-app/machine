@@ -240,7 +240,9 @@ function checkFields(raw: Record<string, unknown>, type: MessageType): MessageRe
 }
 
 function checkKeyId(field: string, value: unknown): MessageRefusal | undefined {
-  if (typeof value !== 'string' || !KEY_ID.test(value)) return refuse('wrong-type', field, `${field} must be the key id: 32 lowercase hex characters (machine status prints it)`);
+  if (typeof value !== 'string' || !KEY_ID.test(value)) {
+    return refuse('wrong-type', field, `${field} must be the key id: 32 lowercase hex characters (machine status prints it)`);
+  }
   return undefined;
 }
 
@@ -248,9 +250,13 @@ type Walk = { bytes: number };
 
 /** Plain JSON only, bounded in depth and size, with the path of the first problem. */
 function walkBody(value: unknown, path: string, depth: number, state: Walk): MessageRefusal | undefined {
-  if (depth > MAX_DEPTH) return refuse('too-large', path, `${path} is nested deeper than ${MAX_DEPTH} levels: no signed document is that deep, send plain JSON`);
+  if (depth > MAX_DEPTH) {
+    return refuse('too-large', path, `${path} is nested deeper than ${MAX_DEPTH} levels: no signed document is that deep, send plain JSON`);
+  }
   state.bytes += 1;
-  if (state.bytes > 2 * MAX_BODY_BYTES) return refuse('too-large', 'body', `the body is above ${MAX_BODY_BYTES} bytes (64 KiB): remove entries, or split the change into several documents`);
+  if (state.bytes > 2 * MAX_BODY_BYTES) {
+    return refuse('too-large', 'body', `the body is above ${MAX_BODY_BYTES} bytes (64 KiB): remove entries, or split the change into several documents`);
+  }
   switch (typeof value) {
     case 'boolean':
       return undefined;
@@ -258,7 +264,9 @@ function walkBody(value: unknown, path: string, depth: number, state: Walk): Mes
       state.bytes += value.length;
       return undefined;
     case 'number':
-      if (!Number.isSafeInteger(value)) return refuse('wrong-type', path, `${path} must be a whole number (a safe integer); fractions, NaN and Infinity are never signed: round it before sending`);
+      if (!Number.isSafeInteger(value)) {
+        return refuse('wrong-type', path, `${path} must be a whole number (a safe integer); fractions, NaN and Infinity are never signed: round it before sending`);
+      }
       return undefined;
     case 'undefined':
       return refuse('wrong-type', path, `${path} is undefined: remove the key or give it a value`);
@@ -267,32 +275,52 @@ function walkBody(value: unknown, path: string, depth: number, state: Walk): Mes
     default:
       return refuse('wrong-type', path, `${path} is a ${typeof value}, which cannot be signed: send plain JSON`);
   }
-  if (value === null) return undefined;
+  if (value === null) {
+    return undefined;
+  }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
       const problem = walkBody(value[i], `${path}[${i}]`, depth + 1, state);
-      if (problem !== undefined) return problem;
+      if (problem !== undefined) {
+        return problem;
+      }
     }
     return undefined;
   }
   const proto: unknown = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) return refuse('wrong-type', path, `${path} is not a plain JSON object: convert it to plain data before sending`);
+  if (proto !== Object.prototype && proto !== null) {
+    return refuse('wrong-type', path, `${path} is not a plain JSON object: convert it to plain data before sending`);
+  }
   for (const key of Object.keys(value)) {
-    if (key === '__proto__') return refuse('wrong-type', `${path}.__proto__`, `${path} has a "__proto__" key, which is refused: remove it`);
+    if (key === '__proto__') {
+      return refuse('wrong-type', `${path}.__proto__`, `${path} has a "__proto__" key, which is refused: remove it`);
+    }
     state.bytes += key.length;
     const problem = walkBody((value as Record<string, unknown>)[key], `${path}.${key}`, depth + 1, state);
-    if (problem !== undefined) return problem;
+    if (problem !== undefined) {
+      return problem;
+    }
   }
   return undefined;
 }
 
 function checkLabel(raw: Record<string, unknown>): MessageRefusal | undefined {
-  if (!('label' in raw)) return undefined;
+  if (!('label' in raw)) {
+    return undefined;
+  }
   const label = raw.label;
-  if (typeof label !== 'string') return refuse('wrong-type', 'label', 'label must be text (1 to 80 printable ASCII characters), or omitted');
-  if (label.length === 0) return refuse('wrong-type', 'label', `label is empty: write 1 to ${MAX_LABEL_LENGTH} printable ASCII characters, or omit it`);
-  if (label.length > MAX_LABEL_LENGTH) return refuse('too-large', 'label', `label is ${label.length} characters, the limit is ${MAX_LABEL_LENGTH}: shorten it`);
-  if (!PRINTABLE_ASCII.test(label)) return refuse('wrong-type', 'label', 'label must use printable ASCII only (no control or non-ASCII characters): rewrite it');
+  if (typeof label !== 'string') {
+    return refuse('wrong-type', 'label', 'label must be text (1 to 80 printable ASCII characters), or omitted');
+  }
+  if (label.length === 0) {
+    return refuse('wrong-type', 'label', `label is empty: write 1 to ${MAX_LABEL_LENGTH} printable ASCII characters, or omit it`);
+  }
+  if (label.length > MAX_LABEL_LENGTH) {
+    return refuse('too-large', 'label', `label is ${label.length} characters, the limit is ${MAX_LABEL_LENGTH}: shorten it`);
+  }
+  if (!PRINTABLE_ASCII.test(label)) {
+    return refuse('wrong-type', 'label', 'label must use printable ASCII only (no control or non-ASCII characters): rewrite it');
+  }
   return undefined;
 }
 
@@ -303,25 +331,35 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function checkUuid(path: string, value: unknown): MessageRefusal | undefined {
-  if (typeof value !== 'string' || !UUID_V4.test(value)) return refuse('wrong-type', path, `${path} must be a lowercase version 4 UUID (machine status prints it)`);
+  if (typeof value !== 'string' || !UUID_V4.test(value)) {
+    return refuse('wrong-type', path, `${path} must be a lowercase version 4 UUID (machine status prints it)`);
+  }
   return undefined;
 }
 
 /** An object with exactly these fields (a name the page invents is refused, never ignored). */
 function checkShape(path: string, value: unknown, fields: readonly string[]): MessageRefusal | undefined {
-  if (!isPlainObject(value)) return refuse('wrong-type', path, `${path} must be an object with ${fields.join(', ')}`);
+  if (!isPlainObject(value)) {
+    return refuse('wrong-type', path, `${path} must be an object with ${fields.join(', ')}`);
+  }
   for (const key of Object.keys(value)) {
-    if (!fields.includes(key)) return refuse('unknown-field', `${path}.${key}`, `unknown field ${path}.${key} (${excerpt(key)}): remove it (${path} holds ${fields.join(', ')})`);
+    if (!fields.includes(key)) {
+      return refuse('unknown-field', `${path}.${key}`, `unknown field ${path}.${key} (${excerpt(key)}): remove it (${path} holds ${fields.join(', ')})`);
+    }
   }
   for (const key of fields) {
-    if (!(key in value)) return refuse('missing-field', `${path}.${key}`, `${path}.${key} is missing: add it`);
+    if (!(key in value)) {
+      return refuse('missing-field', `${path}.${key}`, `${path}.${key} is missing: add it`);
+    }
   }
   return undefined;
 }
 
 function checkPublicKey(path: string, value: unknown): MessageRefusal | undefined {
   try {
-    if (typeof value !== 'string') throw new Error('not text');
+    if (typeof value !== 'string') {
+      throw new Error('not text');
+    }
     decodeBase64urlStrict(value, 32, 'public key');
     return undefined;
   } catch {
@@ -331,12 +369,18 @@ function checkPublicKey(path: string, value: unknown): MessageRefusal | undefine
 
 function checkMachine(path: string, value: unknown, withRandom: boolean): MessageRefusal | undefined {
   const shape = checkShape(path, value, withRandom ? ['uuid', 'name', 'identityPublicKey', 'random'] : ['uuid', 'name', 'identityPublicKey']);
-  if (shape !== undefined) return shape;
+  if (shape !== undefined) {
+    return shape;
+  }
   const m = value as Record<string, unknown>;
   const badUuid = checkUuid(`${path}.uuid`, m.uuid);
-  if (badUuid !== undefined) return badUuid;
+  if (badUuid !== undefined) {
+    return badUuid;
+  }
   const badKey = checkPublicKey(`${path}.identityPublicKey`, m.identityPublicKey);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   if (withRandom) {
     try {
       decodeBase64urlStrict(m.random as string, 16, 'candidacy random');
@@ -355,14 +399,22 @@ function checkMachine(path: string, value: unknown, withRandom: boolean): Messag
 
 function parseApproveCandidacy(raw: Record<string, unknown>): ParsedMessage {
   const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   const badLabel = checkLabel(raw);
-  if (badLabel !== undefined) return badLabel;
+  if (badLabel !== undefined) {
+    return badLabel;
+  }
   const badCandidate = checkMachine('candidate', raw.candidate, true);
-  if (badCandidate !== undefined) return badCandidate;
+  if (badCandidate !== undefined) {
+    return badCandidate;
+  }
   if (raw.adminMachine !== null) {
     const badAdmin = checkMachine('adminMachine', raw.adminMachine, false);
-    if (badAdmin !== undefined) return badAdmin;
+    if (badAdmin !== undefined) {
+      return badAdmin;
+    }
   }
   const c = raw.candidate as Record<string, string>;
   const a = raw.adminMachine as Record<string, string> | null;
@@ -373,17 +425,23 @@ function parseApproveCandidacy(raw: Record<string, unknown>): ParsedMessage {
     candidate: { uuid: c.uuid as string, name: c.name as string, identityPublicKey: c.identityPublicKey as string, random: c.random as string },
     adminMachine: a === null ? null : { uuid: a.uuid as string, name: a.name as string, identityPublicKey: a.identityPublicKey as string },
   };
-  if ('label' in raw) message.label = raw.label as string;
+  if ('label' in raw) {
+    message.label = raw.label as string;
+  }
   return { ok: true, message };
 }
 
 /** `{ body, signature }` with the body checked by its own validator (the signature itself is verified by the extension against the pinned key). */
 function checkSigned(path: string, value: unknown, assertBody: (body: unknown) => void, what: string): MessageRefusal | undefined {
   const shape = checkShape(path, value, ['body', 'signature']);
-  if (shape !== undefined) return shape;
+  if (shape !== undefined) {
+    return shape;
+  }
   const s = value as { body: unknown; signature: unknown };
   try {
-    if (typeof s.signature !== 'string') throw new Error('not text');
+    if (typeof s.signature !== 'string') {
+      throw new Error('not text');
+    }
     decodeBase64urlStrict(s.signature, 64, 'signature');
   } catch {
     return refuse('wrong-type', `${path}.signature`, `${path}.signature must be the 64-byte signature as unpadded base64url text (86 characters)`);
@@ -398,36 +456,58 @@ function checkSigned(path: string, value: unknown, assertBody: (body: unknown) =
 
 function parseDistribute(raw: Record<string, unknown>): ParsedMessage {
   const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   const badLabel = checkLabel(raw);
-  if (badLabel !== undefined) return badLabel;
+  if (badLabel !== undefined) {
+    return badLabel;
+  }
   const badAdmin = checkUuid('adminUuid', raw.adminUuid);
-  if (badAdmin !== undefined) return badAdmin;
-  if (typeof raw.selfRegistration !== 'boolean') return refuse('wrong-type', 'selfRegistration', 'selfRegistration must be true or false');
-  if (!Array.isArray(raw.others)) return refuse('wrong-type', 'others', 'others must be a list of the signed registrations of the other trusted machines');
+  if (badAdmin !== undefined) {
+    return badAdmin;
+  }
+  if (typeof raw.selfRegistration !== 'boolean') {
+    return refuse('wrong-type', 'selfRegistration', 'selfRegistration must be true or false');
+  }
+  if (!Array.isArray(raw.others)) {
+    return refuse('wrong-type', 'others', 'others must be a list of the signed registrations of the other trusted machines');
+  }
   if (raw.others.length > MAX_DISTRIBUTE_PEERS) {
     return refuse('too-large', 'others', `${raw.others.length} other machines is more than the ${MAX_DISTRIBUTE_PEERS} the extension window can show: run \`machine admin resend <machine>\` in a terminal`);
   }
   // Plain JSON, bounded in depth and size, before anything is looked at: the same walk as the body of a `sign` message.
   for (const field of ['subject', 'others', 'noticeRecipients', 'aliases']) {
     const problem = walkBody(raw[field], field, 0, { bytes: 0 });
-    if (problem !== undefined) return problem;
+    if (problem !== undefined) {
+      return problem;
+    }
   }
   const size = new TextEncoder().encode(canonicalize({ subject: raw.subject, others: raw.others, noticeRecipients: raw.noticeRecipients, aliases: raw.aliases } as Json)).length;
-  if (size > MAX_DISTRIBUTE_BYTES) return refuse('too-large', 'message', `the registrations and lists are ${size} bytes once canonical, above the limit of ${MAX_DISTRIBUTE_BYTES}: run \`machine admin resend <machine>\` in a terminal`);
+  if (size > MAX_DISTRIBUTE_BYTES) {
+    return refuse('too-large', 'message', `the registrations and lists are ${size} bytes once canonical, above the limit of ${MAX_DISTRIBUTE_BYTES}: run \`machine admin resend <machine>\` in a terminal`);
+  }
   const badSubject = checkSigned('subject', raw.subject, assertRegistrationBody, 'the registration');
-  if (badSubject !== undefined) return badSubject;
+  if (badSubject !== undefined) {
+    return badSubject;
+  }
   for (let i = 0; i < raw.others.length; i++) {
     const bad = checkSigned(`others[${i}]`, raw.others[i], assertRegistrationBody, 'the registration');
-    if (bad !== undefined) return bad;
+    if (bad !== undefined) {
+      return bad;
+    }
   }
   if (raw.noticeRecipients !== null) {
     const bad = checkSigned('noticeRecipients', raw.noticeRecipients, assertNoticeRecipientsBody, 'the list of notice recipients');
-    if (bad !== undefined) return bad;
+    if (bad !== undefined) {
+      return bad;
+    }
   }
   if (raw.aliases !== null) {
     const bad = checkSigned('aliases', raw.aliases, assertAliasesBody, 'the list of aliases');
-    if (bad !== undefined) return bad;
+    if (bad !== undefined) {
+      return bad;
+    }
   }
   const message: DistributePageMessage = {
     v: 1,
@@ -440,24 +520,36 @@ function parseDistribute(raw: Record<string, unknown>): ParsedMessage {
     aliases: raw.aliases as SignedAliases | null,
     selfRegistration: raw.selfRegistration,
   };
-  if ('label' in raw) message.label = raw.label as string;
+  if ('label' in raw) {
+    message.label = raw.label as string;
+  }
   return { ok: true, message };
 }
 
 function parseSign(raw: Record<string, unknown>): ParsedMessage {
   const domain = raw.domain;
-  if (typeof domain !== 'string') return refuse('wrong-type', 'domain', `domain must be text: one of ${SIGNER_DOMAINS.join(', ')}`);
+  if (typeof domain !== 'string') {
+    return refuse('wrong-type', 'domain', `domain must be text: one of ${SIGNER_DOMAINS.join(', ')}`);
+  }
   if (!isSignerDomain(domain)) {
     return refuse('unknown-domain', 'domain', `domain ${excerpt(domain)} is not signed by this extension: the 7 domains are ${SIGNER_DOMAINS.join(', ')} (there is no raw-sign)`);
   }
   const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   const badLabel = checkLabel(raw);
-  if (badLabel !== undefined) return badLabel;
+  if (badLabel !== undefined) {
+    return badLabel;
+  }
   const body = raw.body;
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return refuse('wrong-type', 'body', 'body must be a plain JSON object (the unsigned document of the domain)');
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return refuse('wrong-type', 'body', 'body must be a plain JSON object (the unsigned document of the domain)');
+  }
   const problem = walkBody(body, 'body', 0, { bytes: 0 });
-  if (problem !== undefined) return problem;
+  if (problem !== undefined) {
+    return problem;
+  }
   const size = new TextEncoder().encode(canonicalize(body as Json)).length;
   if (size > MAX_BODY_BYTES) {
     return refuse('too-large', 'body', `the body is ${size} bytes once canonical, above the limit of ${MAX_BODY_BYTES} (64 KiB): remove entries, or split the change into several documents`);
@@ -473,7 +565,9 @@ function parseSign(raw: Record<string, unknown>): ParsedMessage {
     return refuse('key-mismatch', 'adminKeyId', 'adminKeyId differs from body.adminKeyId: the document names another admin key than the one the page asks to sign with; rebuild the body with the key id of this machine');
   }
   const message: SignPageMessage = { v: 1, type: 'sign', domain, body: body as Record<string, Json>, adminKeyId: raw.adminKeyId as string };
-  if ('label' in raw) message.label = raw.label as string;
+  if ('label' in raw) {
+    message.label = raw.label as string;
+  }
   return { ok: true, message };
 }
 
@@ -481,26 +575,44 @@ const prefixed = (index: number, r: MessageRefusal): MessageRefusal => refuse(r.
 
 function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: ManyItem[]): { ok: true; item: ManyItem } | MessageRefusal {
   const path = `items[${index}]`;
-  if (!isPlainObject(raw)) return refuse('wrong-type', path, `${path} must be an object: { kind: 'sign', domain, body } or { kind: 'seal', docKind, to, recipientIdentityPublicKey, of }`);
+  if (!isPlainObject(raw)) {
+    return refuse('wrong-type', path, `${path} must be an object: { kind: 'sign', domain, body } or { kind: 'seal', docKind, to, recipientIdentityPublicKey, of }`);
+  }
   if (raw.kind === 'sign') {
     const shape = checkShape(path, raw, ['kind', 'domain', 'body']);
-    if (shape !== undefined) return shape;
+    if (shape !== undefined) {
+      return shape;
+    }
     const parsed = parseSign({ v: 1, type: 'sign', domain: raw.domain, body: raw.body, adminKeyId });
-    if (!parsed.ok) return prefixed(index, parsed);
+    if (!parsed.ok) {
+      return prefixed(index, parsed);
+    }
     const m = parsed.message as SignPageMessage;
     return { ok: true, item: { kind: 'sign', domain: m.domain, body: m.body } };
   }
-  if (raw.kind !== 'seal') return refuse('wrong-type', `${path}.kind`, `${path}.kind must be "sign" or "seal" (there is no raw signature)`);
+  if (raw.kind !== 'seal') {
+    return refuse('wrong-type', `${path}.kind`, `${path}.kind must be "sign" or "seal" (there is no raw signature)`);
+  }
   const byIndex = 'of' in raw;
-  if (!byIndex && !('signed' in raw)) return refuse('missing-field', path, `${path} is a seal and needs "of" (the index of an earlier sign item) or "signed" (a stored, already signed notice list): add one`);
+  if (!byIndex && !('signed' in raw)) {
+    return refuse('missing-field', path, `${path} is a seal and needs "of" (the index of an earlier sign item) or "signed" (a stored, already signed notice list): add one`);
+  }
   const shape = checkShape(path, raw, ['kind', 'docKind', 'to', 'recipientIdentityPublicKey', byIndex ? 'of' : 'signed']);
-  if (shape !== undefined) return shape;
-  if (raw.docKind !== 'policy' && raw.docKind !== 'notice-recipients') return refuse('wrong-type', `${path}.docKind`, `${path}.docKind must be "policy" or "notice-recipients": the extension seals nothing else`);
+  if (shape !== undefined) {
+    return shape;
+  }
+  if (raw.docKind !== 'policy' && raw.docKind !== 'notice-recipients') {
+    return refuse('wrong-type', `${path}.docKind`, `${path}.docKind must be "policy" or "notice-recipients": the extension seals nothing else`);
+  }
   const docKind = raw.docKind;
   const badTo = checkUuid(`${path}.to`, raw.to);
-  if (badTo !== undefined) return badTo;
+  if (badTo !== undefined) {
+    return badTo;
+  }
   const badKey = checkPublicKey(`${path}.recipientIdentityPublicKey`, raw.recipientIdentityPublicKey);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   const item: ManySealItem = { kind: 'seal', docKind, to: raw.to as string, recipientIdentityPublicKey: raw.recipientIdentityPublicKey as string };
   if (byIndex) {
     const of = raw.of;
@@ -514,11 +626,17 @@ function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: M
     }
     item.of = of as number;
   } else {
-    if (docKind !== 'notice-recipients') return refuse('bad-body', `${path}.docKind`, `${path}.docKind: only a notice list can be sealed from a stored signature; a policy is sealed from the item that signs it ("of")`);
+    if (docKind !== 'notice-recipients') {
+      return refuse('bad-body', `${path}.docKind`, `${path}.docKind: only a notice list can be sealed from a stored signature; a policy is sealed from the item that signs it ("of")`);
+    }
     const problem = walkBody(raw.signed, `${path}.signed`, 0, { bytes: 0 });
-    if (problem !== undefined) return problem;
+    if (problem !== undefined) {
+      return problem;
+    }
     const bad = checkSigned(`${path}.signed`, raw.signed, assertNoticeRecipientsBody, 'the list of notice recipients');
-    if (bad !== undefined) return bad;
+    if (bad !== undefined) {
+      return bad;
+    }
     item.signed = raw.signed as ManySealItem['signed'];
   }
   return { ok: true, item };
@@ -526,24 +644,38 @@ function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: M
 
 function parseSignMany(raw: Record<string, unknown>): ParsedMessage {
   const badKey = checkKeyId('adminKeyId', raw.adminKeyId);
-  if (badKey !== undefined) return badKey;
+  if (badKey !== undefined) {
+    return badKey;
+  }
   const badLabel = checkLabel(raw);
-  if (badLabel !== undefined) return badLabel;
-  if (!Array.isArray(raw.items)) return refuse('wrong-type', 'items', 'items must be a list of the documents to sign (and the seals to build) for ONE user action');
-  if (raw.items.length === 0) return refuse('missing-field', 'items', 'items is empty: nothing to sign');
+  if (badLabel !== undefined) {
+    return badLabel;
+  }
+  if (!Array.isArray(raw.items)) {
+    return refuse('wrong-type', 'items', 'items must be a list of the documents to sign (and the seals to build) for ONE user action');
+  }
+  if (raw.items.length === 0) {
+    return refuse('missing-field', 'items', 'items is empty: nothing to sign');
+  }
   if (raw.items.length > MAX_MANY_ITEMS) {
     return refuse('too-large', 'items', `${raw.items.length} items is more than the ${MAX_MANY_ITEMS} the extension window can account for: split the action, or use the command line`);
   }
   const items: ManyItem[] = [];
   for (let i = 0; i < raw.items.length; i++) {
     const r = parseManyItem(raw.items[i], i, raw.adminKeyId as string, items);
-    if (!r.ok) return r;
+    if (!r.ok) {
+      return r;
+    }
     items.push(r.item);
   }
   const size = new TextEncoder().encode(canonicalize(items as unknown as Json)).length;
-  if (size > MAX_MANY_BYTES) return refuse('too-large', 'items', `the items are ${size} bytes once canonical, above the limit of ${MAX_MANY_BYTES}: split the action, or use the command line`);
+  if (size > MAX_MANY_BYTES) {
+    return refuse('too-large', 'items', `the items are ${size} bytes once canonical, above the limit of ${MAX_MANY_BYTES}: split the action, or use the command line`);
+  }
   const message: SignManyPageMessage = { v: 2, type: 'sign-many', adminKeyId: raw.adminKeyId as string, items };
-  if ('label' in raw) message.label = raw.label as string;
+  if ('label' in raw) {
+    message.label = raw.label as string;
+  }
   return { ok: true, message };
 }
 
@@ -553,12 +685,18 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
     return refuse('bad-message', 'message', 'the message must be an object { v: 1, type, ... }: send an object, not text, a list or null');
   }
   const m = raw as Record<string, unknown>;
-  if (!('v' in m)) return refuse('missing-field', 'v', `"v" is missing: send v: ${SIGNER_PROTOCOL_VERSION} (the version of this message format)`);
+  if (!('v' in m)) {
+    return refuse('missing-field', 'v', `"v" is missing: send v: ${SIGNER_PROTOCOL_VERSION} (the version of this message format)`);
+  }
   if (m.v !== SIGNER_PROTOCOL_VERSION && m.v !== SIGNER_PROTOCOL_VERSION_MANY) {
     return refuse('bad-version', 'v', `v must be the number ${SIGNER_PROTOCOL_VERSION} (got ${excerpt(m.v)}): update the extension or the module so that both speak version ${SIGNER_PROTOCOL_VERSION}`);
   }
-  if (!('type' in m)) return refuse('missing-field', 'type', `"type" is missing: one of ${MESSAGE_TYPES.join(', ')}`);
-  if (typeof m.type !== 'string') return refuse('wrong-type', 'type', `type must be text: one of ${MESSAGE_TYPES.join(', ')}`);
+  if (!('type' in m)) {
+    return refuse('missing-field', 'type', `"type" is missing: one of ${MESSAGE_TYPES.join(', ')}`);
+  }
+  if (typeof m.type !== 'string') {
+    return refuse('wrong-type', 'type', `type must be text: one of ${MESSAGE_TYPES.join(', ')}`);
+  }
   if (!(MESSAGE_TYPES as readonly string[]).includes(m.type)) {
     return refuse('unknown-type', 'type', `type ${excerpt(m.type)} is not known: the types are ${MESSAGE_TYPES.join(', ')} (there is no raw-sign: only the 7 documents of the signing domains)`);
   }
@@ -568,7 +706,9 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
     return refuse('bad-version', 'v', `a "${type}" message must have v: ${wanted} (got ${excerpt(m.v)}): ${type === 'sign-many' ? 'sign-many is protocol 2' : 'every other message is protocol 1'}; update the extension or the module so that both speak the same version`);
   }
   const fieldProblem = checkFields(m, type);
-  if (fieldProblem !== undefined) return fieldProblem;
+  if (fieldProblem !== undefined) {
+    return fieldProblem;
+  }
   switch (type) {
     case 'status':
       return { ok: true, message: { v: 1, type: 'status' } };
@@ -582,16 +722,24 @@ export function parsePageMessage(raw: unknown): ParsedMessage {
     }
     case 'pair': {
       const badId = checkKeyId('adminKeyId', m.adminKeyId);
-      if (badId !== undefined) return badId;
+      if (badId !== undefined) {
+        return badId;
+      }
       try {
-        if (typeof m.adminPublicKey !== 'string') throw new Error('not text');
+        if (typeof m.adminPublicKey !== 'string') {
+          throw new Error('not text');
+        }
         decodeBase64urlStrict(m.adminPublicKey, 32, 'public key');
       } catch {
         return refuse('wrong-type', 'adminPublicKey', 'adminPublicKey must be the 32-byte public key as unpadded base64url text (43 characters)');
       }
       if (m.keyFile !== undefined) {
-        if (typeof m.keyFile !== 'string') return refuse('wrong-type', 'keyFile', 'keyFile must be text: the content of the encrypted admin key file, or omit it');
-        if (m.keyFile.length > MAX_KEY_FILE_CHARS) return refuse('too-large', 'keyFile', 'keyFile is above 64 KiB: only the encrypted admin key file written by `machine admin init` is sent');
+        if (typeof m.keyFile !== 'string') {
+          return refuse('wrong-type', 'keyFile', 'keyFile must be text: the content of the encrypted admin key file, or omit it');
+        }
+        if (m.keyFile.length > MAX_KEY_FILE_CHARS) {
+          return refuse('too-large', 'keyFile', 'keyFile is above 64 KiB: only the encrypted admin key file written by `machine admin init` is sent');
+        }
         return { ok: true, message: { v: 1, type: 'pair', adminKeyId: m.adminKeyId as string, adminPublicKey: m.adminPublicKey as string, keyFile: m.keyFile } };
       }
       return { ok: true, message: { v: 1, type: 'pair', adminKeyId: m.adminKeyId as string, adminPublicKey: m.adminPublicKey as string } };

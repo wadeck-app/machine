@@ -106,12 +106,22 @@ const ok = <T>(body: T): RouteAnswer<T> => ({ status: 200, body });
 
 /** "now", "45 s", "10 min", "3 h", "3 days" (backend `candidacies.ts` ageText). */
 export function ageText(seconds: number | undefined): string {
-  if (seconds === undefined || !Number.isFinite(seconds)) return 'unknown';
+  if (seconds === undefined || !Number.isFinite(seconds)) {
+    return 'unknown';
+  }
   const abs = Math.max(0, Math.round(seconds));
-  if (abs < 5) return 'now';
-  if (abs < 120) return `${abs} s`;
-  if (abs < 120 * 60) return `${Math.round(abs / 60)} min`;
-  if (abs < 48 * 3600) return `${Math.round(abs / 3600)} h`;
+  if (abs < 5) {
+    return 'now';
+  }
+  if (abs < 120) {
+    return `${abs} s`;
+  }
+  if (abs < 120 * 60) {
+    return `${Math.round(abs / 60)} min`;
+  }
+  if (abs < 48 * 3600) {
+    return `${Math.round(abs / 3600)} h`;
+  }
   return `${Math.round(abs / 86_400)} days`;
 }
 
@@ -203,7 +213,9 @@ const fresh = (list: KeptApproval[], now: number): KeptApproval[] =>
 function timelineOf(rows: CandidacyRow[], now: number, kept: KeptApproval[], steps: CandidaciesState['timelineSteps']): { steps: TimelineStepRow[]; note: string } {
   const live = rows.filter((v) => isPending(v) && !isExpired(v, now));
   const followed = [...(live.length > 0 ? live : rows)].sort((a, b) => (a.createdAt ?? Infinity) - (b.createdAt ?? Infinity) || 0)[0];
-  if (followed === undefined) return { steps: steps.map((s) => ({ ...s, status: 'todo' as const })), note: '' };
+  if (followed === undefined) {
+    return { steps: steps.map((s) => ({ ...s, status: 'todo' as const })), note: '' };
+  }
   let done: string[];
   let current: string | undefined;
   // The step may well be done but nothing this page holds proves it: not "to do" (backend `candidacyTimeline.ts`).
@@ -238,7 +250,9 @@ function timelineOf(rows: CandidacyRow[], now: number, kept: KeptApproval[], ste
 
 /** `GET /candidacies`. */
 export function listCandidacies(state: CandidaciesState): Step<CandidaciesAnswer> {
-  if (state.relayError !== null) return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  if (state.relayError !== null) {
+    return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  }
   const rows = state.candidacies.map((c) => rowOf(c, state.now));
   const kept = fresh(state.approvals, state.now);
   const { steps, note } = timelineOf(rows, state.now, kept, state.timelineSteps);
@@ -267,7 +281,9 @@ export function adminIdentity(state: CandidaciesState): Step<{ adminKeyId: strin
 
 /** `GET /approve-context/:uuid`. */
 export function approveContext(state: CandidaciesState, uuid: string): Step<ApproveContextAnswer> {
-  if (!UUID.test(uuid)) return { state, answer: fail(400, 'bad_request', 'expected the uuid of the candidacy in the path: /approve-context/<uuid>') };
+  if (!UUID.test(uuid)) {
+    return { state, answer: fail(400, 'bad_request', 'expected the uuid of the candidacy in the path: /approve-context/<uuid>') };
+  }
   const known = state.trusted.find((r) => r.body.uuid === uuid);
   const revokedSerial = state.revoked[uuid];
   return {
@@ -289,15 +305,29 @@ const BODY_RULE = 'expected exactly {"approval": {"v": 2, "random": "...", "seal
 
 /** The sentence that says why `body` is not an approval request (backend `candidacyApprove.ts` parseBody), or undefined. */
 function approveBodyProblem(body: unknown): string | undefined {
-  if (!isObject(body) || Object.keys(body).some((k) => k !== 'approval' && k !== 'adminImport')) return BODY_RULE;
-  if (!isObject(body['approval'])) return `"approval" is missing or not an object: ${BODY_RULE}`;
-  if (!('adminImport' in body)) return `"adminImport" is missing (null when there is nothing to import): ${BODY_RULE}`;
+  if (!isObject(body) || Object.keys(body).some((k) => k !== 'approval' && k !== 'adminImport')) {
+    return BODY_RULE;
+  }
+  if (!isObject(body['approval'])) {
+    return `"approval" is missing or not an object: ${BODY_RULE}`;
+  }
+  if (!('adminImport' in body)) {
+    return `"adminImport" is missing (null when there is nothing to import): ${BODY_RULE}`;
+  }
   const approval = body['approval'];
-  if (Object.keys(approval).some((k) => k !== 'v' && k !== 'random' && k !== 'sealed')) return `"approval" has a field other than v, random and sealed: ${BODY_RULE}`;
-  if (approval['v'] !== 2) return `the approval has envelope version ${String(approval['v'])}, only version 2 (sealed) is accepted: update the page and approve again`;
-  if (typeof approval['random'] !== 'string' || approval['random'].length === 0 || typeof approval['sealed'] !== 'string' || approval['sealed'].length === 0) return `"approval" needs a text "random" and a text "sealed": ${BODY_RULE}`;
+  if (Object.keys(approval).some((k) => k !== 'v' && k !== 'random' && k !== 'sealed')) {
+    return `"approval" has a field other than v, random and sealed: ${BODY_RULE}`;
+  }
+  if (approval['v'] !== 2) {
+    return `the approval has envelope version ${String(approval['v'])}, only version 2 (sealed) is accepted: update the page and approve again`;
+  }
+  if (typeof approval['random'] !== 'string' || approval['random'].length === 0 || typeof approval['sealed'] !== 'string' || approval['sealed'].length === 0) {
+    return `"approval" needs a text "random" and a text "sealed": ${BODY_RULE}`;
+  }
   const adminImport = body['adminImport'];
-  if (adminImport !== null && !isObject(adminImport)) return `"adminImport" must be an object or null: ${BODY_RULE}`;
+  if (adminImport !== null && !isObject(adminImport)) {
+    return `"adminImport" must be an object or null: ${BODY_RULE}`;
+  }
   return undefined;
 }
 
@@ -307,19 +337,35 @@ const unknownToApprove = 'the relay does not list this candidacy any more (it ex
 /** `POST /candidacies/:id/approve`: pending -> approved, the candidate is trusted here, a revocation of it is forgotten. */
 export function approveCandidacy(state: CandidaciesState, id: string, body: ApproveRequest): Step<ApproveAnswer> {
   const refuse = (status: number, kind: string, error: string): Step<ApproveAnswer> => ({ state, answer: fail(status, kind, error) });
-  if (!CANDIDACY_ID.test(id)) return refuse(400, 'bad_request', 'the candidacy id must be 1 to 128 letters, digits, "-" or "_" (it is the id the relay listed): reload the page and approve the candidacy of the row again');
+  if (!CANDIDACY_ID.test(id)) {
+    return refuse(400, 'bad_request', 'the candidacy id must be 1 to 128 letters, digits, "-" or "_" (it is the id the relay listed): reload the page and approve the candidacy of the row again');
+  }
   const problem = approveBodyProblem(body);
-  if (problem !== undefined) return refuse(400, 'bad_request', problem);
-  if (state.relayError !== null) return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  if (problem !== undefined) {
+    return refuse(400, 'bad_request', problem);
+  }
+  if (state.relayError !== null) {
+    return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  }
   const index = state.candidacies.findIndex((c) => c.id === id);
   const c = state.candidacies[index];
-  if (c === undefined) return refuse(404, 'not_found', unknownToApprove);
-  if (c.status !== 'pending') return refuse(409, 'not_pending', `the relay says this candidacy is no longer pending (its status is "${c.status}"): nothing was approved. ${NOT_PENDING_AFTER}`);
+  if (c === undefined) {
+    return refuse(404, 'not_found', unknownToApprove);
+  }
+  if (c.status !== 'pending') {
+    return refuse(409, 'not_pending', `the relay says this candidacy is no longer pending (its status is "${c.status}"): nothing was approved. ${NOT_PENDING_AFTER}`);
+  }
   const problems = rowOf(c, state.now).problems;
-  if (problems.length > 0) return refuse(409, 'not_pending', `this candidacy cannot be approved: ${problems.join('; ')}. Nothing was approved; reject it, or ask the candidate to run \`machine join --resume\``);
-  if (body.approval.random !== c.random) return refuse(409, 'random_mismatch', 'the approval answers another candidacy than the one the relay lists now (its random differs): nothing was imported or approved. Reload the page and approve again');
+  if (problems.length > 0) {
+    return refuse(409, 'not_pending', `this candidacy cannot be approved: ${problems.join('; ')}. Nothing was approved; reject it, or ask the candidate to run \`machine join --resume\``);
+  }
+  if (body.approval.random !== c.random) {
+    return refuse(409, 'random_mismatch', 'the approval answers another candidacy than the one the relay lists now (its random differs): nothing was imported or approved. Reload the page and approve again');
+  }
   if (body.adminImport === null) {
-    if (c.uuid !== state.admin.uuid) return refuse(409, 'import_required', 'this approval carries no import for the admin machine, and the candidate is not the admin machine itself: without the import this machine would not trust it. Nothing was approved; reload the page and approve again');
+    if (c.uuid !== state.admin.uuid) {
+      return refuse(409, 'import_required', 'this approval carries no import for the admin machine, and the candidate is not the admin machine itself: without the import this machine would not trust it. Nothing was approved; reload the page and approve again');
+    }
   } else if (body.adminImport['candidateUuid'] !== c.uuid || body.adminImport['random'] !== c.random) {
     return refuse(409, 'import_mismatch', 'the import for the admin machine is not for the candidate and candidacy the relay lists now (uuid or random differ): nothing was imported or approved. Reload the page and approve again');
   }
@@ -350,14 +396,20 @@ export function approveCandidacy(state: CandidaciesState, id: string, body: Appr
 /** `POST /candidacies/:id/reject`: the row is gone from the list. */
 export function rejectCandidacy(state: CandidaciesState, id: string, name?: string): Step<RejectAnswer> {
   const refuse = (status: number, kind: string, error: string): Step<RejectAnswer> => ({ state, answer: fail(status, kind, error) });
-  if (!CANDIDACY_ID.test(id)) return refuse(400, 'bad_request', 'the candidacy id must be 1 to 128 letters, digits, "-" or "_" (it is the id the relay listed): reload the page and press Reject on the row again');
-  if (state.relayError !== null) return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  if (!CANDIDACY_ID.test(id)) {
+    return refuse(400, 'bad_request', 'the candidacy id must be 1 to 128 letters, digits, "-" or "_" (it is the id the relay listed): reload the page and press Reject on the row again');
+  }
+  if (state.relayError !== null) {
+    return { state, answer: { status: state.relayError.status, body: { ...state.relayError } } };
+  }
   const c = state.candidacies.find((x) => x.id === id);
   // MOCK: the relay purges an expired candidacy, so rejecting it is "unknown" (the backend only relays whatever status the real relay answers).
   if (c === undefined || (c.status === 'pending' && c.expiresAt <= state.now)) {
     return refuse(404, 'not_found', 'the relay does not know this candidacy (it expired, 15 minutes after it was posted, or the relay restarted): nothing was rejected. The candidate can run `machine join --resume` to post a new one');
   }
-  if (c.status !== 'pending') return refuse(409, 'not_pending', 'the candidacy is no longer pending (it was already approved or rejected, or it expired): nothing was changed here. Reload the page to see its current state');
+  if (c.status !== 'pending') {
+    return refuse(409, 'not_pending', 'the candidacy is no longer pending (it was already approved or rejected, or it expired): nothing was changed here. Reload the page to see its current state');
+  }
   return {
     state: { ...state, candidacies: state.candidacies.filter((x) => x.id !== id) },
     // The page sends the name of the machine: the message says "mac-m2 rejected" like the real route, the id otherwise.
@@ -369,19 +421,31 @@ const CODE_RULE = 'expected exactly {"uuid": "<uuid of the approved machine>", "
 
 /** The sentence that says why `body` is not a code to keep (backend `approvalCodes.ts` parseApprovalCode), or undefined. */
 function codeProblem(body: unknown): string | undefined {
-  if (!isObject(body)) return CODE_RULE;
+  if (!isObject(body)) {
+    return CODE_RULE;
+  }
   const keys = Object.keys(body);
-  if (keys.length !== 3 || !keys.every((k) => k === 'uuid' || k === 'name' || k === 'code')) return CODE_RULE;
-  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) return `"uuid" is not the uuid of a machine: ${CODE_RULE}`;
-  if (typeof body['name'] !== 'string' || body['name'].length < 1 || body['name'].length > 64 || CONTROL.test(body['name'])) return `"name" must be 1 to 64 printable characters: ${CODE_RULE}`;
-  if (typeof body['code'] !== 'string' || !CODE.test(body['code'])) return `"code" must be five groups of five digits: ${CODE_RULE}`;
+  if (keys.length !== 3 || !keys.every((k) => k === 'uuid' || k === 'name' || k === 'code')) {
+    return CODE_RULE;
+  }
+  if (typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) {
+    return `"uuid" is not the uuid of a machine: ${CODE_RULE}`;
+  }
+  if (typeof body['name'] !== 'string' || body['name'].length < 1 || body['name'].length > 64 || CONTROL.test(body['name'])) {
+    return `"name" must be 1 to 64 printable characters: ${CODE_RULE}`;
+  }
+  if (typeof body['code'] !== 'string' || !CODE.test(body['code'])) {
+    return `"code" must be five groups of five digits: ${CODE_RULE}`;
+  }
   return undefined;
 }
 
 /** `POST /approval-codes`: keeps the code (replacing the one of the same machine), so it is listed and shown again on the last step. */
 export function keepApprovalCode(state: CandidaciesState, body: ApprovalCodeRequest): Step<OkAnswer> {
   const problem = codeProblem(body);
-  if (problem !== undefined) return { state, answer: fail(400, 'bad_request', problem) };
+  if (problem !== undefined) {
+    return { state, answer: fail(400, 'bad_request', problem) };
+  }
   const kept: KeptApproval = { uuid: body.uuid, name: body.name, code: body.code, at: state.now };
   return { state: { ...state, approvals: fresh([kept, ...state.approvals.filter((e) => e.uuid !== body.uuid)], state.now) }, answer: ok({ ok: true }) };
 }
@@ -393,18 +457,30 @@ export function distribute(state: CandidaciesState, body: DistributeRequest): St
   const refuse = (status: number, kind: string, error: string): Step<DistributeAnswer> => ({ state, answer: fail(status, kind, error) });
   // `introductionId`: the machine was approved through the acceptance window of this machine ("Add a machine"): its documents ride its introduction session.
   const withId = isObject(body) && 'introductionId' in body;
-  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) return refuse(400, 'bad_request', DISTRIBUTE_RULE);
-  if (withId && (typeof body.introductionId !== 'string' || !CANDIDACY_ID.test(body.introductionId))) return refuse(400, 'bad_request', `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`);
+  if (!isObject(body) || Object.keys(body).length !== (withId ? 4 : 3) || !('candidateUuid' in body) || !('documents' in body) || !('noticeRecipients' in body)) {
+    return refuse(400, 'bad_request', DISTRIBUTE_RULE);
+  }
+  if (withId && (typeof body.introductionId !== 'string' || !CANDIDACY_ID.test(body.introductionId))) {
+    return refuse(400, 'bad_request', `"introductionId" must be the id of the machine that joined (1 to 128 letters, digits, "-" or "_"): ${DISTRIBUTE_RULE}`);
+  }
   const { candidateUuid, documents, noticeRecipients } = body;
-  if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) return refuse(400, 'bad_request', `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`);
-  if (!Array.isArray(documents) || !documents.every(isObject)) return refuse(400, 'bad_request', `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`);
-  if (noticeRecipients !== null && !isObject(noticeRecipients)) return refuse(400, 'bad_request', `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`);
+  if (typeof candidateUuid !== 'string' || !UUID.test(candidateUuid)) {
+    return refuse(400, 'bad_request', `"candidateUuid" is not the uuid of the approved machine: ${DISTRIBUTE_RULE}`);
+  }
+  if (!Array.isArray(documents) || !documents.every(isObject)) {
+    return refuse(400, 'bad_request', `"documents" must be a list of signed documents: ${DISTRIBUTE_RULE}`);
+  }
+  if (noticeRecipients !== null && !isObject(noticeRecipients)) {
+    return refuse(400, 'bad_request', `"noticeRecipients" must be a signed list or null: ${DISTRIBUTE_RULE}`);
+  }
   if (!state.trusted.some((r) => r.body.uuid === candidateUuid) && candidateUuid !== state.admin.uuid) {
     return refuse(409, 'not-imported', `machine ${candidateUuid} is not a trusted peer of this machine: the approval was not imported here, so there is nothing to tell the others about. Nothing was delivered; approve the candidacy again, or run \`machine admin approve\``);
   }
   const planned = state.distributions[candidateUuid];
   // MOCK: a scenario that plans no delivery fails loudly instead of inventing one.
-  if (planned === undefined) return refuse(502, 'mock_no_delivery', `the mock scenario plans no delivery for machine ${candidateUuid}: add its answer to "distributions" of the seed`);
+  if (planned === undefined) {
+    return refuse(502, 'mock_no_delivery', `the mock scenario plans no delivery for machine ${candidateUuid}: add its answer to "distributions" of the seed`);
+  }
   // The daemon keeps the documents of a delivery that failed (in memory) for the retry; a delivery that did not fail leaves nothing.
   const { [candidateUuid]: _forgotten, ...others } = state.retained ?? {};
   // A machine that ANSWERED with a refusal (older build) is kept too: the same documents go straight to it once it is updated. So is an OFFLINE machine (no relay): the retry delivers it once it is online.
@@ -415,9 +491,13 @@ export function distribute(state: CandidaciesState, body: DistributeRequest): St
 /** `POST /delivery-retry`: the first retry after a failed delivery delivers everything; with nothing retained the daemon refuses (409, same words). */
 export function retryDelivery(state: CandidaciesState, body: unknown): Step<DistributeAnswer> {
   const parsed = retryUuid(body);
-  if (!('uuid' in parsed)) return { state, answer: parsed };
+  if (!('uuid' in parsed)) {
+    return { state, answer: parsed };
+  }
   const planned = state.distributions[parsed.uuid];
-  if (planned === undefined || state.retained?.[parsed.uuid] !== true) return { state, answer: nothingRetained(parsed.uuid) };
+  if (planned === undefined || state.retained?.[parsed.uuid] !== true) {
+    return { state, answer: nothingRetained(parsed.uuid) };
+  }
   const { [parsed.uuid]: _delivered, ...rest } = state.retained;
   return { state: { ...state, retained: rest }, answer: ok(retriedAnswer(planned)) };
 }

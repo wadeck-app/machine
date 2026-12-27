@@ -46,7 +46,9 @@ export function groupSelection(rows: BatchRow[], aliasPicks: readonly AliasPick[
     }
     group.rows.push(r);
     for (const d of r.aliasDefs ?? []) {
-      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) group.aliases.push(d);
+      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) {
+        group.aliases.push(d);
+      }
     }
     // A renewal is named by the entry it renews: two requests answered by one entry are ONE entry (it is renewed once).
     const text = r.renewal?.entry ?? r.command;
@@ -55,14 +57,18 @@ export function groupSelection(rows: BatchRow[], aliasPicks: readonly AliasPick[
     }
   }
   for (const p of aliasPicks) {
-    if (p.aliases.length === 0) continue;
+    if (p.aliases.length === 0) {
+      continue;
+    }
     let group = groups.get(p.machine.uuid);
     if (group === undefined) {
       group = { machine: p.machine, rows: [], entries: [], aliases: [] };
       groups.set(p.machine.uuid, group);
     }
     for (const d of p.aliases) {
-      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) group.aliases.push(d);
+      if (!group.aliases.some((x) => x.name === d.name && x.text === d.text)) {
+        group.aliases.push(d);
+      }
     }
   }
   for (const g of groups.values()) g.aliases.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.text < b.text ? -1 : 1));

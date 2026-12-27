@@ -133,7 +133,9 @@ describe('nextCommandAliasBody: set and remove', () => {
     delete (plain as { aliases?: unknown }).aliases;
     const edit = nextCommandAliasBody(plain, ctx, { kind: 'set', name: 'sbx', text: '/usr/bin/sbx' });
     expect(edit.changed).toBe(true);
-    if (!edit.changed) return;
+    if (!edit.changed) {
+      return;
+    }
     expect(edit.body.v).toBe(5);
     expect(edit.body.aliases).toEqual([{ name: 'sbx', text: '/usr/bin/sbx' }]);
     expect(edit.body.version).toBe(5);
@@ -153,7 +155,9 @@ describe('nextCommandAliasBody: set and remove', () => {
     const c = current({ deny: [{ shell: 'sh', command: '<@sbx> rm' }], defaults: [exact('<@sbx> list'), typed('<@flow> show <id:name>'), exact('uptime'), exact('<@sbx> stop')] });
     const edit = nextCommandAliasBody(c, ctx, { kind: 'set', name: 'sbx', text: '/opt/new/sbx --flag' });
     expect(edit.changed).toBe(true);
-    if (!edit.changed) return;
+    if (!edit.changed) {
+      return;
+    }
     expect(edit.widens).toBe(true);
     expect(edit.before).toBe('/usr/bin/sbx');
     expect(edit.after).toBe('/opt/new/sbx --flag');
@@ -199,7 +203,9 @@ describe('nextCommandAliasBody: set and remove', () => {
   it('refuses to remove an alias that is used, naming every entry (no cascade)', () => {
     const edit = nextCommandAliasBody(current(), ctx, { kind: 'remove', name: 'sbx' });
     expect(edit.changed).toBe(false);
-    if (edit.changed || edit.reason !== 'in-use') throw new Error('expected in-use');
+    if (edit.changed || edit.reason !== 'in-use') {
+      throw new Error('expected in-use');
+    }
     expect(edit.uses.map((u) => [u.list, u.index, u.text])).toEqual([
       ['defaults', 1, '<@sbx> list'],
       [PEER, 1, '<@sbx> ps'],
@@ -227,7 +233,9 @@ describe('an entry never comes before its alias', () => {
     expect(() => nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')])).toThrow(/unknown command alias <@flow>/);
     expect(() => nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')], [{ name: 'sbx', text: '/usr/bin/sbx' }])).toThrow(/unknown command alias <@flow>/);
     const same = nextPolicyBodyMany(base(), ctx, [exact('<@flow> status')], [FLOW_DEF]);
-    if (!same.changed) throw new Error('expected a change');
+    if (!same.changed) {
+      throw new Error('expected a change');
+    }
     expect(same.body.aliases?.map((a) => a.name)).toEqual(['flow', 'sbx']);
     expect(same.body.defaults.map((e) => (e as { command?: string }).command)).toContain('<@flow> status');
     expect(() => assertPolicyBody(same.body)).not.toThrow();

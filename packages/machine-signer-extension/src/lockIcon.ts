@@ -12,6 +12,8 @@ export interface LockAppearance {
 }
 
 export function lockAppearance(unlocked: boolean, version: string): LockAppearance {
-  if (typeof unlocked !== 'boolean') throw new Error(`lockAppearance: unlocked must be a boolean, got ${typeof unlocked}`);
+  if (typeof unlocked !== 'boolean') {
+    throw new Error(`lockAppearance: unlocked must be a boolean, got ${typeof unlocked}`);
+  }
   return { path: unlocked ? ICONS : LOCKED_ICONS, title: `Machine signer ${version}: ${unlocked ? 'unlocked' : 'locked'}` };
 }

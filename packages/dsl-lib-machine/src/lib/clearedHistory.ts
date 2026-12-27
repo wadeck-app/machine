@@ -21,17 +21,24 @@ export function readCleared(storage: ClearedStorage, machineUuid: string): { bef
   } catch (e) {
     return { before: null, problem: `the browser storage cannot be read (${(e as Error).message}): the cleared history is not remembered; ${FIX}` };
   }
-  if (raw === null) return { before: null };
+  if (raw === null) {
+    return { before: null };
+  }
   const n = Number(raw);
-  if (/^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(n)) return { before: n };
+  if (/^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(n)) {
+    return { before: n };
+  }
   return { before: null, problem: `the stored marker "${raw.slice(0, 20)}" is not a time: the whole history is shown; press Clear history to replace it` };
 }
 
 /** Undefined when stored (`null` removes the marker); else the sentence to show. */
 export function writeCleared(storage: ClearedStorage, machineUuid: string, before: number | null): string | undefined {
   try {
-    if (before === null) storage.removeItem(clearedKey(machineUuid));
-    else storage.setItem(clearedKey(machineUuid), String(before));
+    if (before === null) {
+      storage.removeItem(clearedKey(machineUuid));
+    } else {
+      storage.setItem(clearedKey(machineUuid), String(before));
+    }
     return undefined;
   } catch (e) {
     return `the browser storage refused the choice (${(e as Error).message}): the history stays cleared for this page only; ${FIX}`;

@@ -12,15 +12,21 @@ export function encodeBase64url(data: Uint8Array): string {
     const b2 = data[i + 2];
     out += ALPHABET[b0 >> 2];
     out += ALPHABET[((b0 & 3) << 4) | ((b1 ?? 0) >> 4)];
-    if (b1 !== undefined) out += ALPHABET[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
-    if (b2 !== undefined) out += ALPHABET[b2 & 63];
+    if (b1 !== undefined) {
+      out += ALPHABET[((b1 & 15) << 2) | ((b2 ?? 0) >> 6)];
+    }
+    if (b2 !== undefined) {
+      out += ALPHABET[b2 & 63];
+    }
   }
   return out;
 }
 
 /** Decodes any length; refuses every spelling that is not the canonical one. `label` names the value in the error. */
 export function decodeBase64urlAny(text: unknown, label: string): Uint8Array {
-  if (typeof text !== 'string') throw new Error(`${label} must be unpadded base64url text (got a ${typeof text})`);
+  if (typeof text !== 'string') {
+    throw new Error(`${label} must be unpadded base64url text (got a ${typeof text})`);
+  }
   if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) {
     throw new Error(`${label} must be unpadded base64url; this string is not the canonical encoding (padding, wrong alphabet or wrong length)`);
   }
@@ -37,18 +43,24 @@ export function decodeBase64urlAny(text: unknown, label: string): Uint8Array {
       acc &= (1 << bits) - 1;
     }
   }
-  if (acc !== 0) throw new Error(`${label} must be unpadded base64url; this string is not the canonical encoding (non-zero trailing bits)`);
+  if (acc !== 0) {
+    throw new Error(`${label} must be unpadded base64url; this string is not the canonical encoding (non-zero trailing bits)`);
+  }
   return out;
 }
 
 export function decodeBase64urlStrict(text: unknown, expectedBytes: number, label: string): Uint8Array {
-  if (typeof text !== 'string') throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got a ${typeof text})`);
+  if (typeof text !== 'string') {
+    throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got a ${typeof text})`);
+  }
   let bytes: Uint8Array;
   try {
     bytes = decodeBase64urlAny(text, label);
   } catch {
     throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url; this string is not the canonical encoding`);
   }
-  if (bytes.length !== expectedBytes) throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got ${bytes.length} bytes)`);
+  if (bytes.length !== expectedBytes) {
+    throw new Error(`${label} must be ${expectedBytes} bytes as unpadded base64url (got ${bytes.length} bytes)`);
+  }
   return bytes;
 }

@@ -307,7 +307,9 @@ describe('machines-aliases.json', () => {
   it('is what the builder signs (rewrite it with WRITE_SEEDS=1 npm test --workspace=packages/app-module-machine -- machinesActionsMock)', () => {
     const path = fileURLToPath(new URL('../../commons/scenarioSeeds/machines-aliases.json', import.meta.url));
     const built = `${JSON.stringify(buildMachinesAliases(), null, 2)}\n`;
-    if (process.env['WRITE_SEEDS'] === '1') writeFileSync(path, built);
+    if (process.env['WRITE_SEEDS'] === '1') {
+      writeFileSync(path, built);
+    }
     expect(readFileSync(path, 'utf8').replace(/\r\n/g, '\n')).toBe(built);
   });
 });

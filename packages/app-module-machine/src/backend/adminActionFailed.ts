@@ -34,7 +34,9 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export function registerAdminActionFailedRoute(ctx: RouteContext, deps: AdminActionFailedDeps): void {
   ctx.registerRoute('POST', '/admin-action-failed', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const body = isObject(req) ? req['body'] : undefined;
     if (isObject(body) && JSON.stringify(body).length > MAX_BODY_BYTES) {
       return reply.code(400).send(errorBody(400, 'bad_request', `the report is too large (more than ${MAX_BODY_BYTES / 1024} KiB): a report holds the command and the message of the refusal, nothing else`));

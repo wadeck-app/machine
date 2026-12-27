@@ -30,9 +30,13 @@ const HOW_TO_GET_ONE = 'run `machine admin invite` on a machine that already bel
 export function newIntroductionPin(random: (n: number) => Buffer = randomBytes): string {
   for (let i = 0; i < PIN_MAX_DRAWS; i++) {
     const draw = random(2);
-    if (draw.length !== 2) throw new Error(`the random source gave ${draw.length} bytes instead of 2: no PIN was made`);
+    if (draw.length !== 2) {
+      throw new Error(`the random source gave ${draw.length} bytes instead of 2: no PIN was made`);
+    }
     const value = draw.readUInt16BE(0);
-    if (value < PIN_DRAW_LIMIT) return String(value % 10_000).padStart(PIN_DIGITS, '0');
+    if (value < PIN_DRAW_LIMIT) {
+      return String(value % 10_000).padStart(PIN_DIGITS, '0');
+    }
   }
   throw new Error(`the random source gave ${PIN_MAX_DRAWS} unusable draws in a row: it is not random, no PIN was made`);
 }
@@ -56,14 +60,18 @@ export function parseIntroductionPin(text: string): IntroductionPinParse {
  */
 export function introductionPairSecret(pin: string): Buffer {
   const parsed = parseIntroductionPin(pin);
-  if (!parsed.ok) throw new Error(`not an introduction PIN: ${parsed.message}`);
+  if (!parsed.ok) {
+    throw new Error(`not an introduction PIN: ${parsed.message}`);
+  }
   return Buffer.from(hkdfSync('sha256', Buffer.from(parsed.pin, 'ascii'), Buffer.alloc(0), INTRODUCTION_DOMAIN, 32));
 }
 
 export type MinutesResult = { ok: true; minutes: number } | { ok: false; message: string };
 
 export function introductionMinutes(requested: number | undefined): MinutesResult {
-  if (requested === undefined) return { ok: true, minutes: INTRODUCTION_DEFAULT_MINUTES };
+  if (requested === undefined) {
+    return { ok: true, minutes: INTRODUCTION_DEFAULT_MINUTES };
+  }
   if (!Number.isInteger(requested) || requested < 1 || requested > INTRODUCTION_MAX_MINUTES) {
     return { ok: false, message: `--minutes must be a whole number from 1 to ${INTRODUCTION_MAX_MINUTES} (default ${INTRODUCTION_DEFAULT_MINUTES}, the longest a PIN lives; --minutes can only shorten it), got ${Number.isNaN(requested) ? 'something that is not a number' : requested}: the window stays open that long for a stranger to knock, keep it short` };
   }
@@ -94,19 +102,33 @@ const FRAME_FIELDS = new Set(['type', 'name', 'hostname', 'identityPublicKey', '
  */
 export function parseCandidacyFrame(raw: unknown, tlsPublicKey: string): CandidacyFrameParse {
   const refuse = (message: string): CandidacyFrameParse => ({ ok: false, message });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return refuse('the candidacy is not an object: the candidate runs an incompatible version of machine');
-  if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > CANDIDACY_FRAME_MAX_BYTES) return refuse(`the candidacy is larger than ${CANDIDACY_FRAME_MAX_BYTES} bytes: refused, run \`machine join\` again from an up to date machine`);
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return refuse('the candidacy is not an object: the candidate runs an incompatible version of machine');
+  }
+  if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > CANDIDACY_FRAME_MAX_BYTES) {
+    return refuse(`the candidacy is larger than ${CANDIDACY_FRAME_MAX_BYTES} bytes: refused, run \`machine join\` again from an up to date machine`);
+  }
   const o = raw as Record<string, unknown>;
   for (const field of Object.keys(o)) {
-    if (!FRAME_FIELDS.has(field)) return refuse('the candidacy has a field this machine does not know: the candidate runs another version of machine, update both and join again');
+    if (!FRAME_FIELDS.has(field)) {
+      return refuse('the candidacy has a field this machine does not know: the candidate runs another version of machine, update both and join again');
+    }
   }
-  if (o['type'] !== 'candidacy') return refuse('the first message of a guest must be a candidacy: nothing else is accepted from a machine that is not yet part of the network');
+  if (o['type'] !== 'candidacy') {
+    return refuse('the first message of a guest must be a candidacy: nothing else is accepted from a machine that is not yet part of the network');
+  }
   for (const field of ['name', 'hostname', 'identityPublicKey', 'random', 'uuid'] as const) {
-    if (typeof o[field] !== 'string' || (o[field] as string).length === 0) return refuse(`the candidacy has no usable "${field}" (a text is expected): run \`machine join\` again on the candidate`);
+    if (typeof o[field] !== 'string' || (o[field] as string).length === 0) {
+      return refuse(`the candidacy has no usable "${field}" (a text is expected): run \`machine join\` again on the candidate`);
+    }
   }
   const hostname = o['hostname'] as string;
-  if (hostname.length > 64 || /[^\x20-\x7e]/.test(hostname)) return refuse('the candidacy hostname is longer than 64 characters or not printable ASCII: run `machine join` again on the candidate');
-  if (o['policyMode'] !== undefined && !(typeof o['policyMode'] === 'string' && (POLICY_MODES as readonly string[]).includes(o['policyMode']))) return refuse('the candidacy declares an allow-list type that is neither "admin" nor "local": run `machine join` again on the candidate');
+  if (hostname.length > 64 || /[^\x20-\x7e]/.test(hostname)) {
+    return refuse('the candidacy hostname is longer than 64 characters or not printable ASCII: run `machine join` again on the candidate');
+  }
+  if (o['policyMode'] !== undefined && !(typeof o['policyMode'] === 'string' && (POLICY_MODES as readonly string[]).includes(o['policyMode']))) {
+    return refuse('the candidacy declares an allow-list type that is neither "admin" nor "local": run `machine join` again on the candidate');
+  }
   // The very checks of the relay candidacy (name rules, key syntax, random, lower-case uuid). The dates and the id are the ones of this machine, so they are valid by construction.
   const review = reviewCandidacy({ id: 'frame', name: o['name'], hostname, identityPublicKey: o['identityPublicKey'], random: o['random'], uuid: o['uuid'], createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER }, 0);
   const problem = review.problems[0];
@@ -114,7 +136,9 @@ export function parseCandidacyFrame(raw: unknown, tlsPublicKey: string): Candida
     const what = problem.kind === 'bad-name' ? `the name is refused (${problem.detail})` : problem.kind === 'bad-key' ? 'the key is not an Ed25519 public key' : problem.kind === 'code-uncomputable' ? 'the key or the random has the wrong size' : problem.kind === 'uuid-invalid' ? 'the uuid is not a lower-case v4 uuid' : `the field ${'field' in problem ? problem.field : problem.kind} is not usable`;
     return refuse(`the candidacy is refused: ${what}. Run \`machine join\` again on the candidate (it builds a new one)`);
   }
-  if (o['identityPublicKey'] !== tlsPublicKey) return refuse('the candidacy names a key that is not the one of the TLS session it came over: refused (a candidate can only introduce the key it holds). Run `machine join` again on the candidate');
+  if (o['identityPublicKey'] !== tlsPublicKey) {
+    return refuse('the candidacy names a key that is not the one of the TLS session it came over: refused (a candidate can only introduce the key it holds). Run `machine join` again on the candidate');
+  }
   return {
     ok: true,
     frame: {
@@ -189,8 +213,12 @@ export class IntroductionWindow {
   /** Before the proof: may this unknown key knock from this address? It holds nothing yet: only a VERIFIED key takes the slot. */
   admit(address: string, clientKey: string): AdmitResult {
     this.expire();
-    if (this.reason !== undefined) return { ok: false, reason: 'closed' };
-    if (this.slotKey !== undefined && this.slotKey !== clientKey) return { ok: false, reason: 'slot-taken' };
+    if (this.reason !== undefined) {
+      return { ok: false, reason: 'closed' };
+    }
+    if (this.slotKey !== undefined && this.slotKey !== clientKey) {
+      return { ok: false, reason: 'slot-taken' };
+    }
     return { ok: true };
   }
 
@@ -199,24 +227,32 @@ export class IntroductionWindow {
     this.expire();
     this.total += 1;
     const closed = this.total >= INTRODUCTION_FAILURES_TOTAL && this.reason === undefined;
-    if (closed) this.reason = 'failure-cap';
+    if (closed) {
+      this.reason = 'failure-cap';
+    }
     return { total: this.total, closed };
   }
 
   /** The proof verified: this key holds the slot (the same key may come back, another one is refused until the window closes). */
   proofVerified(address: string, clientKey: string): AdmitResult {
     const admitted = this.admit(address, clientKey);
-    if (!admitted.ok) return admitted;
+    if (!admitted.ok) {
+      return admitted;
+    }
     this.slotKey = clientKey;
     return { ok: true };
   }
 
   /** The machine that held the slot is gone before any decision (Ctrl-C, network drop): the slot is free at once, so a retry is never told that another machine holds it. The PIN stays the only way in. */
   releaseSlot(clientKey: string): void {
-    if (this.slotKey === clientKey) this.slotKey = undefined;
+    if (this.slotKey === clientKey) {
+      this.slotKey = undefined;
+    }
   }
 
   private expire(): void {
-    if (this.reason === undefined && this.options.nowMs() >= this.expiresAtMs) this.reason = 'timeout';
+    if (this.reason === undefined && this.options.nowMs() >= this.expiresAtMs) {
+      this.reason = 'timeout';
+    }
   }
 }

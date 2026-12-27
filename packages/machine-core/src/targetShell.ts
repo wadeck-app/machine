@@ -51,7 +51,9 @@ export function resolveTargetShell(i: TargetShellInput): TargetShellResult {
     return { ok: true, shell, said: `shell "${shell}": the default of "${i.targetName}" on this machine (machine peer connect ${i.reference} --shell); --shell overrides it` };
   }
 
-  if (known === undefined || platformOfShell(i.explicit) === known.platform) return { ok: true, shell: i.explicit };
+  if (known === undefined || platformOfShell(i.explicit) === known.platform) {
+    return { ok: true, shell: i.explicit };
+  }
   const typedName = known.platform === 'windows' ? 'Linux/macOS' : 'Windows';
   if (i.toSelf) {
     const suggested: Shell = known.platform === 'windows' ? 'cmd' : 'sh';

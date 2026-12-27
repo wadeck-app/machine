@@ -151,7 +151,9 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<
   const rewritten = rewrite.replaced.length > 0 || rewrite.dropped.length > 0;
   const checks = rewrite.replaced.map((r) => aliasChecks(r));
   const refusals = checks.flatMap((c) => c.refusals);
-  if (refusals.length > 0) throw new Error(refusals.join('\n'));
+  if (refusals.length > 0) {
+    throw new Error(refusals.join('\n'));
+  }
   // A text that differs from the signed one and that --replace-alias does not name stays refused (planSetEntries): the way out is the flag.
   const unreplaced = proposalConflicts(manifest.aliases, start?.aliases).map((c) => c.name);
   const flagHint = unreplaced.length === 0 ? '' : `. <@${unreplaced.join('>, <@')}> is signed here with another text than the manifest gives: add ${unreplaced.map((n) => `--replace-alias ${n}`).join(' ')} to replace it (the review then shows every entry that uses it, before and after)`;
@@ -174,9 +176,13 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<
   const many = entries.length === 0 && defined.length === 0 ? undefined : nextPolicyBodyMany(start, ctx, entries, defined);
   // Only aliases changed: the policy itself, one version up (nextPolicyBodyMany has nothing to add).
   const edit: PolicyEditMany | undefined = many?.changed === true ? many : rewritten && start !== undefined ? { changed: true, body: { ...start, version: start.version + 1, baseVersion: start.version }, added: [], renewed: [], skipped: [], addedAliases: [], peersWithOwnList: Object.keys(start.peers), prunedExpired: 0, prunedEntries: [] } : undefined;
-  if (edit?.changed !== true) return { kind: 'unchanged' };
+  if (edit?.changed !== true) {
+    return { kind: 'unchanged' };
+  }
   const size = checkPolicySize(edit.body, name);
-  if (size.over) return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(name)}\``);
+  if (size.over) {
+    return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(name)}\``);
+  }
   return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed'), rewrite, warnings: checks.flatMap((c) => c.warnings), unreplaced };
 }
 
@@ -188,9 +194,13 @@ function parseAliasDefs(text: string, names: string[]): Record<string, unknown> 
   } catch (e) {
     throw new Error(`--alias-defs is not valid JSON (${(e as Error).message}): write { "<machine>": [ { "name": "flow", "text": "/opt/bin/flow" } ] }. Nothing was signed`);
   }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) throw new Error('--alias-defs must be a JSON object { "<machine>": [ { "name": ..., "text": ... } ] }. Nothing was signed');
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
+    throw new Error('--alias-defs must be a JSON object { "<machine>": [ { "name": ..., "text": ... } ] }. Nothing was signed');
+  }
   const unknown = Object.keys(doc).filter((k) => !names.includes(k));
-  if (unknown.length > 0) throw new Error(`--alias-defs names ${unknown.map((k) => JSON.stringify(k)).join(', ')}, not a trusted machine (${names.join(', ')}): write the names that \`machine list\` prints. Nothing was signed`);
+  if (unknown.length > 0) {
+    throw new Error(`--alias-defs names ${unknown.map((k) => JSON.stringify(k)).join(', ')}, not a trusted machine (${names.join(', ')}): write the names that \`machine list\` prints. Nothing was signed`);
+  }
   return doc as Record<string, unknown>;
 }
 
@@ -203,7 +213,9 @@ function withAliases(manifest: string, mine: unknown): string {
     // Not JSON: parseManifest names the problem.
     return manifest;
   }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return manifest;
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
+    return manifest;
+  }
   const { aliases: _replaced, ...rest } = doc as Record<string, unknown>;
   return JSON.stringify(mine === undefined ? rest : { ...rest, aliases: mine });
 }
@@ -215,31 +227,45 @@ function prepareRow(configDir: string, ref: string, base: AdminEditBase, defs: R
   try {
     shell = chooseTargetShell(configDir, { verb: 'allow', reference: ref, say: o.detail ?? (() => undefined), warn: o.warn }, base.target, base.toSelf);
   } catch (e) {
-    if (!(e instanceof ShellChoiceError)) throw e;
+    if (!(e instanceof ShellChoiceError)) {
+      throw e;
+    }
     return { ...row, verdict: skip(e.cause, e.fix) };
   }
   const name = base.target.name;
   const parsed = parseManifest(defs === undefined ? o.manifest : withAliases(o.manifest, defs[name]), shell);
-  if (!parsed.ok) throw new Error(`manifest not valid (read for the shell "${shell}" of ${name}${defs === undefined ? '' : ` with its --alias-defs`}): ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((x) => `  - ${formatManifestError(x)}`).join('\n')}\nNothing was signed`);
+  if (!parsed.ok) {
+    throw new Error(`manifest not valid (read for the shell "${shell}" of ${name}${defs === undefined ? '' : ` with its --alias-defs`}): ${parsed.errors.length} ${parsed.errors.length === 1 ? 'problem' : 'problems'}\n${parsed.errors.map((x) => `  - ${formatManifestError(x)}`).join('\n')}\nNothing was signed`);
+  }
   if (defs !== undefined) {
     // The definitions of THIS machine are all there is: the program of each can match (the rule of `cmd-alias set`), and every alias the entries use has one, here or already on the machine.
     for (const d of parsed.manifest.aliases ?? []) {
       const why = aliasProgramProblem(d.text);
-      if (why !== undefined) throw new Error(`--alias-defs ${name}: <@${d.name}>: ${why}. Nothing was signed`);
+      if (why !== undefined) {
+        throw new Error(`--alias-defs ${name}: <@${d.name}>: ${why}. Nothing was signed`);
+      }
     }
     const known = (base.toSelf ? base.current : readPolicyRecord(configDir, base.target.uuid, base.pin.adminPublicKey)?.body)?.aliases ?? [];
     const missing = [...new Set(parsed.manifest.entries.flatMap((e) => e.aliases ?? []))].filter((n) => ![...(parsed.manifest.aliases ?? []), ...known].some((d) => d.name === n));
-    if (missing.length > 0) return { ...row, verdict: skip(`the entries use ${missing.map((n) => `<@${n}>`).join(', ')} and --alias-defs gives ${name} no definition (the last policy held here has none either)`, `add "${name}": [${missing.map((n) => `{"name":"${n}","text":"<path on ${name}>"}`).join(',')}] to --alias-defs (or \`machine admin cmd-alias set ${name} ${missing[0]} "<text>"\`), then \`${RERUN(name)}\``) };
+    if (missing.length > 0) {
+      return { ...row, verdict: skip(`the entries use ${missing.map((n) => `<@${n}>`).join(', ')} and --alias-defs gives ${name} no definition (the last policy held here has none either)`, `add "${name}": [${missing.map((n) => `{"name":"${n}","text":"<path on ${name}>"}`).join(',')}] to --alias-defs (or \`machine admin cmd-alias set ${name} ${missing[0]} "<text>"\`), then \`${RERUN(name)}\``) };
+    }
   }
   const lifetimes = parsed.manifest.entries.map((entry) => {
     const life = setEntryLifetime(entry, o.lifetime);
-    if (!life.ok) throw new Error(life.message);
+    if (!life.ok) {
+      throw new Error(life.message);
+    }
     return life;
   });
   for (const e of first ? parsed.manifest.entries : []) {
     const guard = msysGuard(e.text, { verb: 'allow-set', reference: '--manifest', acknowledged: o.allowMsysPaths === true });
-    if (guard.kind === 'refuse') throw new Error(`entry ${e.index} (${e.id}): ${guard.cause}. Fix: ${guard.fix}`);
-    if (guard.kind === 'warn') o.warn(`entry ${e.index} (${e.id}): ${guard.text}`);
+    if (guard.kind === 'refuse') {
+      throw new Error(`entry ${e.index} (${e.id}): ${guard.cause}. Fix: ${guard.fix}`);
+    }
+    if (guard.kind === 'warn') {
+      o.warn(`entry ${e.index} (${e.id}): ${guard.text}`);
+    }
   }
   return { ...row, manifest: parsed.manifest, lifetimes };
 }
@@ -250,8 +276,12 @@ const count = (n: number, one: string, many: string): string => `${n} ${n === 1 
 function reviewLines(row: Row, now: number): string[] {
   const name = row.base.target.name;
   const v = row.verdict as Verdict;
-  if (v.kind === 'skip') return [`${name}  SKIPPED: ${v.cause}. Fix: ${v.fix}`];
-  if (v.kind === 'unchanged') return [`${name}  nothing to sign: every entry is already allowed`];
+  if (v.kind === 'skip') {
+    return [`${name}  SKIPPED: ${v.cause}. Fix: ${v.fix}`];
+  }
+  if (v.kind === 'unchanged') {
+    return [`${name}  nothing to sign: every entry is already allowed`];
+  }
   const { body, added, renewed, addedAliases, peersWithOwnList } = v.edit;
   const { replaced, dropped } = v.rewrite;
   const droppedEntries = dropped.reduce((n, d) => n + d.uses.length, 0);
@@ -278,13 +308,19 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   const now = o.now();
   const rightsOnly = o.manifest === undefined;
   if (rightsOnly) {
-    if ((o.messageRights ?? []).length === 0) throw new Error('allow-set-all needs --manifest <file|-> or --message-right <topic>:<origin>:<receiver>. Nothing was signed');
+    if ((o.messageRights ?? []).length === 0) {
+      throw new Error('allow-set-all needs --manifest <file|-> or --message-right <topic>:<origin>:<receiver>. Nothing was signed');
+    }
     // Flags that act on the policies of a manifest would silently do nothing: refuse them.
     const stray = [['--alias-defs', o.aliasDefs !== undefined], ['--replace-alias', (o.replaceAlias ?? []).length > 0], ['--drop-alias', (o.dropAlias ?? []).length > 0], ['--machines', o.machines !== undefined], ['--times/--for/--until', Object.keys(o.lifetime).length > 0]].filter(([, used]) => used).map(([flag]) => flag as string);
-    if (stray.length > 0) throw new Error(`${stray.join(', ')} acts on the policies of a manifest and no --manifest is given (only --message-right is signed). Fix: add --manifest <file|->, or remove ${stray.length === 1 ? 'that flag' : 'those flags'}. Nothing was signed`);
+    if (stray.length > 0) {
+      throw new Error(`${stray.join(', ')} acts on the policies of a manifest and no --manifest is given (only --message-right is signed). Fix: add --manifest <file|->, or remove ${stray.length === 1 ? 'that flag' : 'those flags'}. Nothing was signed`);
+    }
   }
   const both = (o.dropAlias ?? []).filter((n) => o.replaceAlias?.includes(n) === true);
-  if (both.length > 0) throw new Error(`<@${both.join('>, <@')}> is named by both --replace-alias and --drop-alias: choose one. Nothing was signed`);
+  if (both.length > 0) {
+    throw new Error(`<@${both.join('>, <@')}> is named by both --replace-alias and --drop-alias: choose one. Nothing was signed`);
+  }
   // The current signed rights are read and verified HERE, before any passphrase: a document that does not verify, or a bad reference, stops the command with the fix.
   const rights = (o.messageRights ?? []).length === 0 ? undefined : planMessageRightsAdd(configDir, o.messageRights as string[], now);
   const trusted = [exportMachineInfo(configDir).name, ...loadNetwork(configDir, now).directory.machines().map((m) => m.name)];
@@ -296,14 +332,20 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   // A typo must not leave the flag doing nothing: a replaced alias needs a definition (manifest or --alias-defs) on at least one machine, before any passphrase.
   const defined = new Set(rows.flatMap((r) => (r.manifest?.aliases ?? []).map((d) => d.name)));
   const lost = (o.replaceAlias ?? []).filter((n) => !defined.has(n));
-  if (lost.length > 0 && rows.some((r) => r.manifest !== undefined)) throw new Error(`--replace-alias ${lost.join(', ')}: no machine has a definition for ${lost.length === 1 ? 'it' : 'them'} in the manifest "aliases" or in --alias-defs, so there is no new text to sign. Give the definition, or remove the flag. Nothing was signed`);
+  if (lost.length > 0 && rows.some((r) => r.manifest !== undefined)) {
+    throw new Error(`--replace-alias ${lost.join(', ')}: no machine has a definition for ${lost.length === 1 ? 'it' : 'them'} in the manifest "aliases" or in --alias-defs, so there is no new text to sign. Give the definition, or remove the flag. Nothing was signed`);
+  }
   const needsRead = !o.check && rows.some((r) => r.verdict === undefined && !r.base.toSelf);
 
   // Phase 2: ONE unlock (it signs every read and every policy), then the base of every machine and its plan.
-  if (needsRead) o.warn(`Reading the policy of ${count(rows.filter((r) => r.verdict === undefined && !r.base.toSelf).length, 'machine', 'machines')} (nothing is run or changed): the admin passphrase also signs the policies below.\n`);
+  if (needsRead) {
+    o.warn(`Reading the policy of ${count(rows.filter((r) => r.verdict === undefined && !r.base.toSelf).length, 'machine', 'machines')} (nothing is run or changed): the admin passphrase also signs the policies below.\n`);
+  }
   const pair = !o.check && (rows.some((r) => r.verdict === undefined) || (rights?.added ?? 0) > 0) ? await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.warn)) : undefined;
   for (const row of rows) {
-    if (row.verdict !== undefined) continue;
+    if (row.verdict !== undefined) {
+      continue;
+    }
     const { base } = row;
     const name = base.target.name;
     if (base.toSelf ? base.network.policyMode === 'local' : false) {
@@ -340,15 +382,21 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   // --drop-alias of a name that no machine holds is a typo, not a no-op: nothing is reviewed or signed.
   const planned = rows.filter((r) => r.rewrite !== undefined);
   const nothing = (o.dropAlias ?? []).filter((n) => planned.length > 0 && !planned.some((r) => r.rewrite?.dropped.some((d) => d.name === n) === true));
-  if (nothing.length > 0) throw new Error(`--drop-alias ${nothing.join(', ')}: no machine read here defines ${nothing.length === 1 ? 'it' : 'them'} (${planned.map((r) => r.base.target.name).join(', ')}): check the name with \`machine admin cmd-alias list <machine>\`. Nothing was signed`);
+  if (nothing.length > 0) {
+    throw new Error(`--drop-alias ${nothing.join(', ')}: no machine read here defines ${nothing.length === 1 ? 'it' : 'them'} (${planned.map((r) => r.base.target.name).join(', ')}): check the name with \`machine admin cmd-alias list <machine>\`. Nothing was signed`);
+  }
 
   // Phase 3: the review, one block per machine.
   const changes = rows.filter((r) => r.verdict?.kind === 'change');
   const first = rows.find((r) => r.manifest !== undefined)?.manifest;
   const hints = rows.some((r) => r.lifetimes?.some((l) => l.source === 'hint') === true);
-  if (!rightsOnly) o.say(`Allow "${first?.name ?? 'the manifest'}"${first?.tool === undefined ? '' : ` (${first.tool})`} on ${count(rows.length, 'machine', 'machines')}: ${rows.map((r) => r.base.target.name).join(', ')}${hints ? '. Each lifetime is the hint of the tool (--times, --for or --until replace it for every entry)' : ''}\n`);
+  if (!rightsOnly) {
+    o.say(`Allow "${first?.name ?? 'the manifest'}"${first?.tool === undefined ? '' : ` (${first.tool})`} on ${count(rows.length, 'machine', 'machines')}: ${rows.map((r) => r.base.target.name).join(', ')}${hints ? '. Each lifetime is the hint of the tool (--times, --for or --until replace it for every entry)' : ''}\n`);
+  }
   for (const row of rows) o.say(`${reviewLines(row, o.now()).join('\n')}\n`);
-  if (rights !== undefined) o.say(rightsReview(rights));
+  if (rights !== undefined) {
+    o.say(rightsReview(rights));
+  }
   const machine = (row: Row, state: AllowSetAllState, extra: Partial<AllowSetAllMachine> = {}): AllowSetAllMachine => {
     const v = row.verdict;
     return { name: row.base.target.name, uuid: row.base.target.uuid, state, ...(v?.kind === 'change' ? { version: v.edit.body.version } : {}), ...(v?.kind === 'skip' ? { cause: v.cause, fix: v.fix } : {}), ...extra };
@@ -359,9 +407,13 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   }
   const done = rows.map((r) => (r.verdict?.kind === 'change' ? undefined : machine(r, r.verdict?.kind === 'unchanged' ? 'unchanged' : 'skipped')));
   const rightsToSign = rights !== undefined && rights.added > 0 ? rights : undefined;
-  if (rights !== undefined && rightsToSign === undefined) o.say('[ok] message rights: every right is already signed, nothing to sign\n');
+  if (rights !== undefined && rightsToSign === undefined) {
+    o.say('[ok] message rights: every right is already signed, nothing to sign\n');
+  }
   const unchangedRights = rights === undefined || rightsToSign !== undefined ? {} : { messageRights: { state: 'unchanged' as const, signed: false, rows: rights.rows } };
-  if (changes.length === 0 && rightsToSign === undefined) return { kind: 'allow-set-all', checked: false, machines: done as AllowSetAllMachine[], ...unchangedRights };
+  if (changes.length === 0 && rightsToSign === undefined) {
+    return { kind: 'allow-set-all', checked: false, machines: done as AllowSetAllMachine[], ...unchangedRights };
+  }
 
   // Phase 4: one question for all, then each policy is signed and sent on its own.
   let answer: string;
@@ -369,17 +421,23 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
     const what = [...(changes.length > 0 ? [`${count(changes.length, 'policy', 'policies')} (one per machine marked "sign" above)`] : []), ...(rightsToSign === undefined ? [] : [`the message rights (${count(rightsToSign.added, 'right', 'rights')} added, listed above)`])].join(' and ');
     answer = await o.ask(`Sign ${what} and send ${changes.length + (rightsToSign === undefined ? 0 : 1) === 1 ? 'it' : 'them'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error('no terminal to confirm the policies: run `machine admin allow-set-all ...` in a terminal window. Nothing was signed');
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) throw new Error('not confirmed: nothing was confirmed. Nothing was signed or sent');
+  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    throw new Error('not confirmed: nothing was confirmed. Nothing was signed or sent');
+  }
   o.say('Signing...\n');
   const key = (pair as NonNullable<typeof pair>).privateKeyPkcs8;
   const access = adminRelayAccess(configDir, undefined);
   const results = rows.map((r, i) => done[i]);
   for (const [i, row] of rows.entries()) {
     const v = row.verdict;
-    if (v?.kind !== 'change') continue;
+    if (v?.kind !== 'change') {
+      continue;
+    }
     const { target, toSelf } = row.base;
     try {
       const signed = signPolicy(v.edit.body, key);
@@ -399,7 +457,9 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
         install: () => installPolicy(configDir, signed, { now: o.now() }),
       });
       o.say(sent.out);
-      if (sent.err !== '') o.warn(sent.err);
+      if (sent.err !== '') {
+        o.warn(sent.err);
+      }
       const state: AllowSetAllState = sent.failed || sent.delivery === 'file' ? 'failed' : sent.delivery === 'inbox' || sent.delivery === 'offline' ? 'queued' : 'installed';
       results[i] = machine(row, state, state === 'failed' ? { cause: sent.err.trim() || 'the policy was written to a file only, nothing was sent', fix: `\`machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}\` sends the signed policy again` } : {});
     } catch (e) {
@@ -453,18 +513,30 @@ async function signRights(configDir: string, plan: MessageRightsAddPlan, key: Pa
 /** `machine admin allow-set-all`: exit 0 when every machine is installed, queued or already allowed (and for --check); 1 when one is skipped or failed. */
 export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (label: string) => Promise<string>): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
-  if (rest.length > 1) return usageFail(ctx, arityProblem('admin allow-set-all', '--manifest <file|->', undefined, rest[1], DETAIL));
-  if (args.manifest === undefined && (args.messageRight ?? []).length === 0) return usageFail(ctx, problem('`machine admin allow-set-all` needs --manifest <file|-> and/or --message-right <topic>:<origin>:<receiver>.', 'machine admin allow-set-all --manifest manifest.json --message-right flow-request:yoga6:mac-m2 --check', DETAIL));
+  if (rest.length > 1) {
+    return usageFail(ctx, arityProblem('admin allow-set-all', '--manifest <file|->', undefined, rest[1], DETAIL));
+  }
+  if (args.manifest === undefined && (args.messageRight ?? []).length === 0) {
+    return usageFail(ctx, problem('`machine admin allow-set-all` needs --manifest <file|-> and/or --message-right <topic>:<origin>:<receiver>.', 'machine admin allow-set-all --manifest manifest.json --message-right flow-request:yoga6:mac-m2 --check', DETAIL));
+  }
   const machines = args.machines?.split(',').map((m) => m.trim());
-  if (machines?.some((m) => m === '') === true) return usageFail(ctx, problem('--machines needs machine names separated by commas.', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server', DETAIL));
+  if (machines?.some((m) => m === '') === true) {
+    return usageFail(ctx, problem('--machines needs machine names separated by commas.', 'machine admin allow-set-all --manifest manifest.json --machines laptop,server', DETAIL));
+  }
   const read = args.manifest === undefined ? undefined : await readManifest(args.manifest, io);
   if (read !== undefined && !read.ok) {
-    if (read.kind === 'usage') return usageFail(ctx, problem(read.message, read.fix.replace('batch-allow <machine>', 'admin allow-set-all'), read.detail));
+    if (read.kind === 'usage') {
+      return usageFail(ctx, problem(read.message, read.fix.replace('batch-allow <machine>', 'admin allow-set-all'), read.detail));
+    }
     return fail(`manifest not valid: ${(read.errors ?? []).map((e) => formatManifestError(e)).join('; ') || read.message}. Nothing was signed`);
   }
-  if (args.aliasDefs === '-' && args.manifest === '-') return usageFail(ctx, problem('--manifest - and --alias-defs - both read the standard input.', 'machine admin allow-set-all --manifest - --alias-defs defs.json', DETAIL));
+  if (args.aliasDefs === '-' && args.manifest === '-') {
+    return usageFail(ctx, problem('--manifest - and --alias-defs - both read the standard input.', 'machine admin allow-set-all --manifest - --alias-defs defs.json', DETAIL));
+  }
   const defs = args.aliasDefs === undefined ? undefined : await readManifest(args.aliasDefs, io, '--alias-defs');
-  if (defs !== undefined && !defs.ok) return usageFail(ctx, problem(defs.message, 'machine admin allow-set-all --manifest <file|-> --alias-defs defs.json --check', 'defs.json is { "<machine>": [ { "name": "flow", "text": "<path on that machine>" } ] }'));
+  if (defs !== undefined && !defs.ok) {
+    return usageFail(ctx, problem(defs.message, 'machine admin allow-set-all --manifest <file|-> --alias-defs defs.json --check', 'defs.json is { "<machine>": [ { "name": "flow", "text": "<path on that machine>" } ] }'));
+  }
   const say = args.json ? io.stderr : io.stdout;
   try {
     const result = await allowSetAll(configDir, {
@@ -488,7 +560,9 @@ export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (
     emit(result, '');
     return result.checked || (result.messageRights?.state !== 'failed' && result.machines.every((m) => m.state === 'installed' || m.state === 'queued' || m.state === 'unchanged')) ? EXIT.ok : EXIT.failure;
   } catch (e) {
-    if (e instanceof UnresolvedReferenceError) return fail(e.message, EXIT.reference);
+    if (e instanceof UnresolvedReferenceError) {
+      return fail(e.message, EXIT.reference);
+    }
     throw e;
   }
 }

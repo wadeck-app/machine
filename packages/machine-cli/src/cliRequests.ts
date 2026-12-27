@@ -26,14 +26,18 @@ export function parseSince(text: string, nowSeconds: number): number {
   const duration = /^(\d{1,6})([mhd])$/.exec(text);
   if (duration !== null) {
     const n = Number(duration[1]);
-    if (n === 0) throw new Error(`--since ${text}: the duration must be at least 1 (${SINCE_FORMS})`);
+    if (n === 0) {
+      throw new Error(`--since ${text}: the duration must be at least 1 (${SINCE_FORMS})`);
+    }
     return nowSeconds - n * ({ m: 60, h: 3600, d: 86_400 }[duration[2] as 'm' | 'h' | 'd']);
   }
   const date = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?$/.exec(text);
   if (date !== null) {
     const [, y, mo, d, h = '0', mi = '0'] = date;
     const parsed = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), 0);
-    if (!Number.isNaN(parsed.getTime()) && parsed.getMonth() === Number(mo) - 1) return Math.floor(parsed.getTime() / 1000);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getMonth() === Number(mo) - 1) {
+      return Math.floor(parsed.getTime() / 1000);
+    }
   }
   throw new Error(`--since ${JSON.stringify(text)} is not understood: use ${SINCE_FORMS}`);
 }
@@ -80,17 +84,25 @@ export function pendingText(v: PendingText): string[] {
 }
 
 function parseLimit(text: string | undefined, flag: string): number | undefined {
-  if (text === undefined) return undefined;
+  if (text === undefined) {
+    return undefined;
+  }
   const n = Number(text);
-  if (!/^\d+$/.test(text) || n < 1 || n > MAX_LIMIT) throw new Error(`${flag} must be a whole number from 1 to ${MAX_LIMIT}, got "${text}"`);
+  if (!/^\d+$/.test(text) || n < 1 || n > MAX_LIMIT) {
+    throw new Error(`${flag} must be a whole number from 1 to ${MAX_LIMIT}, got "${text}"`);
+  }
   return n;
 }
 
 function parseKinds(text: string | undefined): HistoryKind[] | undefined {
-  if (text === undefined) return undefined;
+  if (text === undefined) {
+    return undefined;
+  }
   const kinds = text.split(',').map((k) => k.trim());
   const bad = kinds.find((k) => !(HISTORY_KINDS as readonly string[]).includes(k));
-  if (bad !== undefined) throw new Error(`--event "${bad}" is not an event kind: use ${HISTORY_KINDS.join(', ')} (comma-separated for several)`);
+  if (bad !== undefined) {
+    throw new Error(`--event "${bad}" is not an event kind: use ${HISTORY_KINDS.join(', ')} (comma-separated for several)`);
+  }
   return kinds as HistoryKind[];
 }
 
@@ -101,10 +113,14 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     return await runDeny(ctx, args.deny, args.reason);
   }
   const detail = 'usage: machine requests [--limit <n>] | machine requests --history [--peer <machine>] [--since <30m|2h|3d|date>] [--event refused|run|session|document] [--limit <n>] [--json]';
-  if (rest.length > 0) return usageFail(ctx, arityProblem('requests', '', undefined, rest[0], detail));
+  if (rest.length > 0) {
+    return usageFail(ctx, arityProblem('requests', '', undefined, rest[0], detail));
+  }
   if (args.history !== true) {
     const stray = args.since !== undefined ? '--since' : args.event !== undefined ? '--event' : args.peer !== undefined ? '--peer' : undefined;
-    if (stray !== undefined) return usageFail(ctx, problem(`${stray} only applies to \`machine requests --history\`.`, `machine requests --history ${stray} ${stray === '--since' ? args.since : stray === '--event' ? args.event : args.peer}`, detail));
+    if (stray !== undefined) {
+      return usageFail(ctx, problem(`${stray} only applies to \`machine requests --history\`.`, `machine requests --history ${stray} ${stray === '--since' ? args.since : stray === '--event' ? args.event : args.peer}`, detail));
+    }
   }
   let query: RequestsQuery;
   try {
@@ -119,8 +135,12 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   }
 
   const answer = requestsAnswer(configDir, query, nowSeconds);
-  if (!answer.initialized) return fail(answer.message);
-  if (!answer.ok) return fail(answer.message, EXIT.reference);
+  if (!answer.initialized) {
+    return fail(answer.message);
+  }
+  if (!answer.ok) {
+    return fail(answer.message, EXIT.reference);
+  }
 
   const { summary } = answer;
   // The payload of a held request lives in the memory of the daemon only (decision 114): asked of the daemon that holds it, never read from the log. Without a daemon (or when it
@@ -137,7 +157,9 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (!summary.chain.ok) {
     io.stderr(`[warn] audit log is broken at line ${summary.chain.line}: ${summary.chain.message}. The ${summary.chain.trustedEntries} entries before it are verified; ${summary.chain.unverifiedEntries} after it are shown as [UNVERIFIED] and never listed as pending${summary.chain.unreadableLines > 0 ? `; ${summary.chain.unreadableLines} line(s) cannot be read at all` : ''}. Keep a copy of ${answer.logFile} for the investigation, then move it away to start a new log (the daemon refuses to start on a broken log)\n`);
   }
-  if (summary.skipped > 0) io.stderr(`[warn] ${summary.skipped} verified entr${summary.skipped === 1 ? 'y has' : 'ies have'} no usable time or event name and ${summary.skipped === 1 ? 'is' : 'are'} not shown\n`);
+  if (summary.skipped > 0) {
+    io.stderr(`[warn] ${summary.skipped} verified entr${summary.skipped === 1 ? 'y has' : 'ies have'} no usable time or event name and ${summary.skipped === 1 ? 'is' : 'are'} not shown\n`);
+  }
   // ROT-9: a rotated audit log is read over the last 30 days only; what was left out is said, never silent.
   if (answer.coverage !== undefined && answer.coverage.segmentsRead < answer.coverage.segmentsTotal) {
     io.stderr(`[info] the audit log is cut into ${answer.coverage.segmentsTotal} segments: this view covers the last ${answer.coverage.windowDays ?? 30} days (${answer.coverage.segmentsRead} of ${answer.coverage.segmentsTotal} segments); older refusals: machine requests --all-segments\n`);
@@ -187,7 +209,9 @@ async function runDeny(ctx: CommandContext, id: string, reason: string | undefin
   const client = createDaemonClient({ configDir, commands: makeCommands(configDir, appVersion) });
   const r = (await client.send('deny', { id, ...(reason !== undefined ? { reason } : {}) })) as Awaited<ReturnType<ReturnType<typeof makeCommands>['deny']>>;
   if (!r.ok) {
-    if (r.reason === 'bad-reason' || r.reason === 'too-short' || r.reason === 'ambiguous') return usageFail(ctx, problem(r.message.replace(/\.?$/, '.'), r.reason === 'bad-reason' ? `machine requests --deny ${id} --reason "<reason>"` : 'machine requests'));
+    if (r.reason === 'bad-reason' || r.reason === 'too-short' || r.reason === 'ambiguous') {
+      return usageFail(ctx, problem(r.message.replace(/\.?$/, '.'), r.reason === 'bad-reason' ? `machine requests --deny ${id} --reason "<reason>"` : 'machine requests'));
+    }
     return fail(r.message, EXIT.failure);
   }
   emit(r, `[ok] denied ${r.shell} "${r.command}" from ${r.peer.slice(0, 8)}: its caller is answered refused (denied)${reason !== undefined ? ` with your reason` : ''}
@@ -214,7 +238,9 @@ function localSets(ctx: CommandContext, now: number): { views: AdminSetView[]; t
     const { views, total } = openSetViews(readAllowSets(ctx.configDir), { policy: loadNetwork(ctx.configDir, now).policy, peer: '', now, usage: () => 0 }, REQUESTS_LIST_MAX_SETS);
     const parsed = views.flatMap((v) => {
       const p = parseSetView(v);
-      if (p === undefined) throw new Error('allow-sets.json holds a set this build cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
+      if (p === undefined) {
+        throw new Error('allow-sets.json holds a set this build cannot read: delete <configDir>/allow-sets.json, the callers send their manifest again');
+      }
       return [p];
     });
     return { views: parsed, total };

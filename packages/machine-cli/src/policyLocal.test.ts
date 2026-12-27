@@ -39,7 +39,9 @@ function typed(passphrases: string[], labels: string[] = []): (label: string) =>
   return async (label) => {
     labels.push(label);
     const next = queue.shift();
-    if (next === undefined) throw new Error(`unexpected prompt: ${label}`);
+    if (next === undefined) {
+      throw new Error(`unexpected prompt: ${label}`);
+    }
     return next;
   };
 }

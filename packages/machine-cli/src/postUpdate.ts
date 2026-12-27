@@ -60,7 +60,9 @@ export async function postUpdate(deps: PostUpdateDeps): Promise<PostUpdateResult
   }
   const automatic = deps.automatic === true;
   const legacy = form === 'legacy-launcher' || form === 'legacy-launcher-wrapper';
-  if (legacy && !automatic) await warnMigrationRestart(deps);
+  if (legacy && !automatic) {
+    await warnMigrationRestart(deps);
+  }
   try {
     const r = await deps.startup.enable({ restartIfChanged: !automatic });
     say(`[ok] startup job ${r.action}\n`);
@@ -124,7 +126,9 @@ export async function warnMigrationRestart(deps: Pick<PostUpdateDeps, 'daemon' |
     );
     return;
   }
-  if (running === undefined) return;
+  if (running === undefined) {
+    return;
+  }
   deps.say('[warn] migrating the startup job from the launcher to the node form restarts the daemon now (orch restarts a job whose command changed)\n');
   await warnWhatARestartCuts(deps, running);
 }
@@ -143,7 +147,13 @@ async function warnWhatARestartCuts(deps: Pick<PostUpdateDeps, 'daemon' | 'say'>
     return;
   }
   const parts: string[] = [];
-  if (activity.holds > 0) parts.push(`${activity.holds} caller(s) waiting for approval (each gets "the connection ended while the request was waiting" and must run its command again)`);
-  if (activity.running > 0) parts.push(`${activity.running} running command(s) (killed)`);
-  if (parts.length > 0) deps.say(`[warn] restarting the daemon now cuts ${parts.join(' and ')}\n`);
+  if (activity.holds > 0) {
+    parts.push(`${activity.holds} caller(s) waiting for approval (each gets "the connection ended while the request was waiting" and must run its command again)`);
+  }
+  if (activity.running > 0) {
+    parts.push(`${activity.running} running command(s) (killed)`);
+  }
+  if (parts.length > 0) {
+    deps.say(`[warn] restarting the daemon now cuts ${parts.join(' and ')}\n`);
+  }
 }

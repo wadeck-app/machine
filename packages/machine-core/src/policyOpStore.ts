@@ -67,7 +67,9 @@ export function admitOp(store: OpStore, signed: unknown, ctx: OpAdmissionContext
     ...extra,
   });
   const verified = verifyPolicyOp(signed, { adminPublicKey: ctx.adminPublicKey, targetUuid: ctx.targetUuid, ...(ctx.mode === undefined ? {} : { mode: ctx.mode }) });
-  if (!verified.ok) return done('refused', verified.message, verified.reason);
+  if (!verified.ok) {
+    return done('refused', verified.message, verified.reason);
+  }
   const op = signed as SignedPolicyOp;
   const body = verified.body;
   const digest = policyOpDigest(op);
@@ -75,10 +77,16 @@ export function admitOp(store: OpStore, signed: unknown, ctx: OpAdmissionContext
   const conflict = (): Admission =>
     done('refused', `policy-op: id ${body.id} is already used by another restriction on this machine: ids are never reused; sign the restriction again (a new op gets a new id)`, 'id-conflict');
   const held = store.ops.find((o) => o.body.id === body.id);
-  if (held !== undefined) return policyOpDigest(held) === digest ? done('duplicate', `restriction ${body.id} is already held`) : conflict();
+  if (held !== undefined) {
+    return policyOpDigest(held) === digest ? done('duplicate', `restriction ${body.id} is already held`) : conflict();
+  }
   const covered = store.covered.find((c) => c.id === body.id);
-  if (covered !== undefined) return covered.digest === digest ? done('covered', `restriction ${body.id} was read by a whole policy: nothing to do`) : conflict();
-  if (store.base?.body.reads?.ids.includes(body.id)) return done('covered', `restriction ${body.id} was read by the installed policy: nothing to do`);
+  if (covered !== undefined) {
+    return covered.digest === digest ? done('covered', `restriction ${body.id} was read by a whole policy: nothing to do`) : conflict();
+  }
+  if (store.base?.body.reads?.ids.includes(body.id)) {
+    return done('covered', `restriction ${body.id} was read by the installed policy: nothing to do`);
+  }
 
   if (ctx.now > body.notAfter) {
     return done('refused', `policy-op: the restriction could be applied until ${new Date(body.notAfter * 1000).toISOString()}: sign it again (a new op with a new window)`, 'expired');
@@ -100,10 +108,14 @@ export function admitOp(store: OpStore, signed: unknown, ctx: OpAdmissionContext
 
   // Fold and assert BEFORE keeping: an unloadable state is never written (2.4). The item alone first: an invalid item is refused whatever the state.
   const alone = foldRestrictions(null, [{ body }], { target: ctx.targetUuid, adminKeyId: body.adminKeyId, now: ctx.now });
-  if (!alone.ok) return done('refused', alone.message, 'fold-invalid');
+  if (!alone.ok) {
+    return done('refused', alone.message, 'fold-invalid');
+  }
   const next = [...store.ops, op].sort(sameOrder);
   const folded = foldRestrictions(store.base?.body ?? null, [...retained, op], { target: ctx.targetUuid, adminKeyId: body.adminKeyId, now: ctx.now });
-  if (!folded.ok) return done('deferred', folded.message, folded.reason);
+  if (!folded.ok) {
+    return done('deferred', folded.message, folded.reason);
+  }
 
   if (retained.length + 1 >= soft) {
     warnings.push(`[warn] ${retained.length + 1} restrictions are retained on this machine (soft limit ${soft}, hard limit ${hard}): sign a whole policy that reads them (machine admin policy refresh <machine>)`);
@@ -167,7 +179,9 @@ export function applyPolicyToStore(store: OpStore, signed: SignedPolicy, ctx: St
   const alreadyCtx = { target: ctx.targetUuid, adminKeyId: store.base?.body.adminKeyId ?? '', now: ctx.now };
   if (store.base !== null && typeof signed === 'object' && signed !== null && signed.signature === store.base.signature && sameJson(signed.body, store.base.body)) {
     const folded = foldRestrictions(store.base.body, retainedOps(store), alreadyCtx);
-    if (!folded.ok) return fail(folded.reason, folded.message);
+    if (!folded.ok) {
+      return fail(folded.reason, folded.message);
+    }
     return { ok: true, kind: 'already-installed', store, effective: folded, dropped: [], heldBack: [], warnings: [] };
   }
 
@@ -175,15 +189,21 @@ export function applyPolicyToStore(store: OpStore, signed: SignedPolicy, ctx: St
   const isReset = typeof resets === 'string';
   const state = isReset ? { version: signed.body.baseVersion, highestSeen: signed.body.version - 1 } : { version: store.version, highestSeen: store.highestSeen };
   const applied = applyPolicy(state, signed, ctx);
-  if (!applied.ok) return fail(applied.reason, applied.message);
+  if (!applied.ok) {
+    return fail(applied.reason, applied.message);
+  }
   const body = applied.body;
 
-  if (isReset) return applyReset(store, signed, body, ctx);
+  if (isReset) {
+    return applyReset(store, signed, body, ctx);
+  }
 
   let named: SignedPolicyOp[] = [];
   if (body.reads !== undefined) {
     const checked = checkReads(body.reads, store);
-    if (!checked.ok) return fail(checked.reason, checked.message);
+    if (!checked.ok) {
+      return fail(checked.reason, checked.message);
+    }
     named = checked.named;
   }
   const namedIds = new Set(named.map((o) => o.body.id));
@@ -236,15 +256,25 @@ function applyReset(store: OpStore, signed: SignedPolicy, body: PolicyBody, ctx:
   }
   const pending = reset.pending;
   const stale = (why: string): StoreApply => fail('reset-stale', `reset refused: ${why}: ask this machine for a new reset token (machine admin policy refresh <machine>) and sign again`);
-  if (pending === undefined) return stale('this machine holds no pending reset');
-  if (pending.token !== token) return stale('the token of this policy is not the pending one');
-  if (store.resetsConsumed.includes(token)) return stale('this token was already used');
-  if (pending.fileDigest !== reset.health.fileDigest) return stale('the damaged file changed since the token was issued');
+  if (pending === undefined) {
+    return stale('this machine holds no pending reset');
+  }
+  if (pending.token !== token) {
+    return stale('the token of this policy is not the pending one');
+  }
+  if (store.resetsConsumed.includes(token)) {
+    return stale('this token was already used');
+  }
+  if (pending.fileDigest !== reset.health.fileDigest) {
+    return stale('the damaged file changed since the token was issued');
+  }
   if (body.baseVersion !== pending.resetBase) {
     return fail('stale-base', `policy changed, reload: a reset is edited from version ${pending.resetBase} (the highest version this machine ever saw), the document was edited from version ${body.baseVersion}`);
   }
   const folded = foldRestrictions(body, [], { target: ctx.targetUuid, adminKeyId: body.adminKeyId, now: ctx.now });
-  if (!folded.ok) return fail(folded.reason, `policy refused: ${folded.message}`);
+  if (!folded.ok) {
+    return fail(folded.reason, `policy refused: ${folded.message}`);
+  }
   return {
     ok: true,
     kind: 'installed',

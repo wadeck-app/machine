@@ -29,7 +29,9 @@ export class WatermarkReplica extends BaseReplica implements ReplicaStrategy {
   }
 
   private ref(doc: SimDoc): [string, number] {
-    if (doc.origin === undefined || doc.seq === undefined) throw new Error(`watermark strategy: document ${doc.id} has no origin/seq: this strategy needs the signed-format change (origin and seq in the body)`);
+    if (doc.origin === undefined || doc.seq === undefined) {
+      throw new Error(`watermark strategy: document ${doc.id} has no origin/seq: this strategy needs the signed-format change (origin and seq in the body)`);
+    }
     return [doc.origin, doc.seq];
   }
 
@@ -44,7 +46,9 @@ export class WatermarkReplica extends BaseReplica implements ReplicaStrategy {
       e = { wm: 0, ex: new Map() };
       this.vec.set(origin, e);
     }
-    if (seq <= e.wm || e.ex.has(seq)) return;
+    if (seq <= e.wm || e.ex.has(seq)) {
+      return;
+    }
     e.ex.set(seq, issuedAt);
     this.normalize(e);
   }
@@ -62,7 +66,9 @@ export class WatermarkReplica extends BaseReplica implements ReplicaStrategy {
   }
 
   protected noteAck(ack: Ack): void {
-    if (ack.ref === undefined || ack.iat === undefined) throw new Error(`watermark strategy: ack of ${ack.id} has no ref/iat: this strategy needs them in the ack frame`);
+    if (ack.ref === undefined || ack.iat === undefined) {
+      throw new Error(`watermark strategy: ack of ${ack.id} has no ref/iat: this strategy needs them in the ack frame`);
+    }
     this.markSeen(ack.ref[0], ack.ref[1], ack.iat);
   }
 
@@ -85,10 +91,14 @@ export class WatermarkReplica extends BaseReplica implements ReplicaStrategy {
     let closed = 0;
     for (const e of this.vec.values()) {
       for (;;) {
-        if (e.ex.size === 0) break;
+        if (e.ex.size === 0) {
+          break;
+        }
         const lowest = Math.min(...e.ex.keys());
         const issuedAt = e.ex.get(lowest)!;
-        if (now - this.deps.skew * 2 <= issuedAt + DOCUMENT_RETENTION_SECONDS) break;
+        if (now - this.deps.skew * 2 <= issuedAt + DOCUMENT_RETENTION_SECONDS) {
+          break;
+        }
         e.wm = lowest;
         e.ex.delete(lowest);
         this.normalize(e);
@@ -116,7 +126,9 @@ export class WatermarkReplica extends BaseReplica implements ReplicaStrategy {
 
   diff(theirs: Summary): Outgoing {
     const p = theirs.payload as VectorPayload | undefined;
-    if (p === undefined) return { docs: [], acks: [] };
+    if (p === undefined) {
+      return { docs: [], acks: [] };
+    }
     const origins = Object.keys(p.wm).sort();
     const theirHeld = new Set(p.held.map(([i, s]) => `${origins[i]}:${s}`));
     const seenByThem = (o: string, s: number): boolean => {

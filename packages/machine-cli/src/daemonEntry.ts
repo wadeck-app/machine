@@ -135,7 +135,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   try {
     self = readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) throw new Error(`cannot start the daemon: ${e.message}`);
+    if (e instanceof NotInitializedError) {
+      throw new Error(`cannot start the daemon: ${e.message}`);
+    }
     throw e;
   }
   const log = options.log ?? ((line: string) => process.stderr.write(`[machine] ${line}\n`));
@@ -172,7 +174,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   // Can this machine reach each peer directly (decision 86): probes only while the page or the CLI asked recently.
   let reachability: ReachabilityProbe | undefined;
   const started = (): ReachabilityProbe => {
-    if (reachability === undefined) throw new Error('the daemon is still starting: ask again in a moment');
+    if (reachability === undefined) {
+      throw new Error('the daemon is still starting: ask again in a moment');
+    }
     return reachability;
   };
   // Ends the daemon after the answer of the command that asked: orch starts it again with the new version.
@@ -217,14 +221,18 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       // After an AUTOMATIC update the restart waits for the held requests and the running commands (restartGate.ts).
       restart: { activity: () => ({ holds: holds.list().length, running: listener?.running() ?? 0 }), request: (version) => restartGate.request(version) },
       introduction: () => {
-        if (introduction === undefined) throw new Error('the daemon is still starting: ask again in a moment');
+        if (introduction === undefined) {
+          throw new Error('the daemon is still starting: ask again in a moment');
+        }
         return introduction;
       },
       ...(options.discovery === undefined
         ? {}
         : {
             discovery: () => {
-              if (discovery === undefined) throw new Error('the daemon is still starting: ask again in a moment');
+              if (discovery === undefined) {
+                throw new Error('the daemon is still starting: ask again in a moment');
+              }
               return discovery;
             },
           }),
@@ -233,7 +241,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
       // A failed admin action reported by the page or the CLI (decision 125): ONE line in this audit log, written by the one writer that holds its chain head.
       audit: (entry) => {
-        if (auditLog === undefined) throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+        if (auditLog === undefined) {
+          throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+        }
         auditLog.write(entry);
       },
       // The log of this daemon: one line per policy signed from the page, or refused (MACH-143).
@@ -241,7 +251,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     }),
     // ordered log: the two local commands of the CLI (`submitViaDaemon`, `resultViaDaemon`, log/logClient.ts)
     ...logCommands(() => logNode, (record) => {
-      if (auditLog === undefined) throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+      if (auditLog === undefined) {
+        throw new Error('the daemon is still starting: its audit log is not open yet, ask again in a moment');
+      }
       auditLog.write(record);
     }),
     },
@@ -262,15 +274,21 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         warn: (text) => log(`[warn] ${text}`),
         // An archive is deleted only when the usage stats are durable: a failed write of last-use.json skips the sweep (it would lose the last use of a command).
         beforeSweep: (headSeq) => {
-          if (lastUse === undefined) return undefined;
-          if (!lastUse.flush()) throw new Error(`${join(configDir, 'last-use.json')} could not be written (see the earlier warning), so no archive is deleted until it can: the last use of the allowed commands would be lost`);
+          if (lastUse === undefined) {
+            return undefined;
+          }
+          if (!lastUse.flush()) {
+            throw new Error(`${join(configDir, 'last-use.json')} could not be written (see the earlier warning), so no archive is deleted until it can: the last use of the allowed commands would be lost`);
+          }
           return headSeq;
         },
         // wake-audit.log has the same retention (Q-A3), under its own lock; its failure never touches the audit log or a command.
         afterSweep: (nowMs, atStart) => {
           try {
             const r = sweepWakeAudit(configDir, { nowMs, allowUnusual: atStart, onNotice: (line) => log(`wake ${line}`) });
-            if (r === undefined) return;
+            if (r === undefined) {
+              return;
+            }
             for (const w of [...r.warnings, ...(r.refused === undefined ? [] : [r.refused]), ...(r.unusual === null || r.refused !== undefined ? [] : [r.unusual])]) log(`[warn] wake-audit.log: ${w}`);
           } catch (e) {
             log(`[warn] the retention of ${wakeAuditFile(configDir)} failed (${(e as Error).message}): its archives older than ${AUDIT_RETENTION_DAYS} days are kept and no command is affected; it is retried at the next rotation, start or 24 h.`);
@@ -291,7 +309,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     const peerAudit = {
       write: (entry: Record<string, Json>): void => {
         audit.write(entry);
-        if (entry['event'] === 'accepted') lastUse?.recordAccepted(entry, audit.lastSeq());
+        if (entry['event'] === 'accepted') {
+          lastUse?.recordAccepted(entry, audit.lastSeq());
+        }
       },
     };
     const usage = new FileUsageStore(join(configDir, 'usage.json'));
@@ -302,7 +322,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     const networkCache = createNetworkCache<Network>({
       load: () => {
         const loaded = loadNetwork(configDir, now());
-        for (const problem of loaded.problems) if (!previousNetwork || !previousNetwork.problems.includes(problem)) log(`network: ${problem}`);
+        for (const problem of loaded.problems) if (!previousNetwork || !previousNetwork.problems.includes(problem)) {
+          log(`network: ${problem}`);
+        }
         previousNetwork = loaded;
         return loaded;
       },
@@ -365,7 +387,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
         network: () => network(),
         adminPublicKey: () => {
-          if (!existsSync(adminPinFile(configDir))) return undefined;
+          if (!existsSync(adminPinFile(configDir))) {
+            return undefined;
+          }
           try {
             return readAdminPin(configDir).adminPublicKey;
           } catch (e) {
@@ -429,7 +453,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
       connect: async (uuid) => {
         const p = network().directory.find(uuid);
-        if (p === undefined) throw new Error(`machine ${uuid} is not registered on this machine`);
+        if (p === undefined) {
+          throw new Error(`machine ${uuid} is not registered on this machine`);
+        }
         return connectPeer(p);
       },
     });
@@ -556,7 +582,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         log: (line) => log(line),
         persist: (hints) => writeDiscovered(configDir, hints),
       });
-      if (options.discovery.pollMs !== 0) discovery.start();
+      if (options.discovery.pollMs !== 0) {
+        discovery.start();
+      }
     }
     // The outbox of app-messages is flushed on contact triggers only (start, sleep, network change, a connecting peer) and on its retry schedule; never otherwise.
     {

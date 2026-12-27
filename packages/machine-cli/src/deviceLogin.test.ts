@@ -152,8 +152,11 @@ describe('machine join by device login', () => {
     const admin = makeAdmin(join(root, 'admin'));
     const approval = await buildApproval(admin, dir);
     const timing = fakeTiming((_ms, n) => {
-      if (n === 2) relay.deviceApprove();
-      else if (n > 2 && relay.pendingIds().length > 0) relay.approve(relay.pendingIds()[0] as string, approval);
+      if (n === 2) {
+        relay.deviceApprove();
+      } else if (n > 2 && relay.pendingIds().length > 0) {
+        relay.approve(relay.pendingIds()[0] as string, approval);
+      }
     });
     const first = await join_([], { timing, ask: async () => 'y' });
     expect(first.code, first.err).toBe(0);

@@ -207,13 +207,17 @@ describe('readsFromFetched (the only way from a read to `reads`)', () => {
     const ops = [op(1), op(2)];
     const p = buildPolicyReadPage({ id: B, now: NOW, maxBytes: 1_000_000, line, ops: { state: 'ok', opsLevel: 1, gen: 1, retained: ops }, cursor: 0 });
     const fetched = verifyFetchedOps([p], ctx);
-    if (!fetched.ok) throw new Error(fetched.message);
+    if (!fetched.ok) {
+      throw new Error(fetched.message);
+    }
     expect(readsFromFetched(fetched)?.named).toEqual(ops.map((o) => o.body.id));
   });
   it('no retained op: no reads', () => {
     const p = buildPolicyReadPage({ id: B, now: NOW, maxBytes: 1_000_000, line, ops: { state: 'ok', opsLevel: 1, gen: 1, retained: [] }, cursor: 0 });
     const fetched = verifyFetchedOps([p], ctx);
-    if (!fetched.ok) throw new Error(fetched.message);
+    if (!fetched.ok) {
+      throw new Error(fetched.message);
+    }
     expect(readsFromFetched(fetched)).toBeUndefined();
   });
 });

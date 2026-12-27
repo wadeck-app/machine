@@ -77,7 +77,9 @@ describe('buildRevocation: the documents', () => {
     for (const other of s.others) {
       const doc = docs.find((d) => d.body.to === other.uuid)!;
       const opened = open(s.adminPair.publicKey, other, doc);
-      if (!opened.ok || opened.kind !== 'revocation') throw new Error(`not a revocation document: ${JSON.stringify(opened)}`);
+      if (!opened.ok || opened.kind !== 'revocation') {
+        throw new Error(`not a revocation document: ${JSON.stringify(opened)}`);
+      }
       expect(opened.revocation).toEqual(built.signed);
       expect(doc.body.id).toBe(coreDocumentId(`v2:revocation:${other.uuid}:${built.signed.signature}`));
       expect(doc.body.issuedAt).toBe(built.signed.body.issuedAt);
@@ -102,7 +104,9 @@ describe('buildRevocation: the documents', () => {
     const built = await buildRevocation({ ...s.input, noticeRecipients: stored as never });
     expect(built.noticeRecipients).toBeNull();
     const opened = open(s.adminPair.publicKey, s.others[0]!, built.documents.find((d) => d.body.kind === 'notice-recipients'));
-    if (!opened.ok || opened.kind !== 'notice-recipients') throw new Error('not a list');
+    if (!opened.ok || opened.kind !== 'notice-recipients') {
+      throw new Error('not a list');
+    }
     expect(opened.noticeRecipients).toEqual(stored);
   });
 

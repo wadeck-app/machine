@@ -16,7 +16,9 @@ const text = (op: SignedPolicyOp): string => `${JSON.stringify(op, null, 2)}\n`;
 export function recordOp(configDir: string, op: SignedPolicyOp): void {
   const file = opFile(configDir, op.body.target, op.body.id);
   if (existsSync(file)) {
-    if (readFileSync(file, 'utf8') === text(op)) return;
+    if (readFileSync(file, 'utf8') === text(op)) {
+      return;
+    }
     throw new Error(`${file} already holds a different restriction with the id ${op.body.id}: ids are never reused. Nothing was sent; sign the restriction again (a new id is drawn)`);
   }
   mkdirSync(opsDir(configDir, op.body.target), { recursive: true });
@@ -26,7 +28,9 @@ export function recordOp(configDir: string, op: SignedPolicyOp): void {
 /** The ops signed here for `target`, oldest first. An unreadable file is an error naming it (a restriction that silently vanished from the list would look applied or lost). */
 export function listOps(configDir: string, target: string): SignedPolicyOp[] {
   const dir = opsDir(configDir, target);
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
   const ops: SignedPolicyOp[] = [];
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.json') && OP_ID_PATTERN.test(n.slice(0, -'.json'.length)))) {
     const file = join(dir, name);
@@ -38,7 +42,9 @@ export function listOps(configDir: string, target: string): SignedPolicyOp[] {
       throw new Error(`${file} is not valid JSON (${(e as Error).message}): ${fix}`);
     }
     try {
-      if (typeof raw !== 'object' || raw === null || typeof (raw as { signature?: unknown }).signature !== 'string') throw new Error('no signature');
+      if (typeof raw !== 'object' || raw === null || typeof (raw as { signature?: unknown }).signature !== 'string') {
+        throw new Error('no signature');
+      }
       assertPolicyOpBody((raw as { body: unknown }).body, { allowWrites: true });
     } catch (e) {
       throw new Error(`${file} is not a valid restriction (${(e as Error).message}): ${fix}`);

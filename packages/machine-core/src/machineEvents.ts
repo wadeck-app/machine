@@ -181,7 +181,9 @@ type PolicyChangeEvent = Extract<MachineEvent, { payload: PolicyChangeFields }>;
 /** An allow or the unblock of a deny entry widens (`machine.allow.signed`); everything else restricts (`machine.allow.revoked`). */
 function decisionOf(item: { list: string; action: string }): { name: PolicyChangeEvent['name']; decision: string } {
   const deny = item.list === 'deny';
-  if (item.action === 'put') return deny ? { name: 'machine.allow.revoked', decision: 'deny' } : { name: 'machine.allow.signed', decision: 'allow' };
+  if (item.action === 'put') {
+    return deny ? { name: 'machine.allow.revoked', decision: 'deny' } : { name: 'machine.allow.signed', decision: 'allow' };
+  }
   return deny ? { name: 'machine.allow.signed', decision: 'unblock' } : { name: 'machine.allow.revoked', decision: 'revoke' };
 }
 
@@ -193,10 +195,14 @@ export function policyOpEvents(ctx: ChangeContext, items: readonly { list: strin
   const seen = new Set<string>();
   const events: PolicyChangeEvent[] = [];
   items.forEach((item, index) => {
-    if (took !== undefined && !took.has(index)) return;
+    if (took !== undefined && !took.has(index)) {
+      return;
+    }
     const { name, decision } = decisionOf(item);
     const key = `${name}|${item.list}|${decision}`;
-    if (seen.has(key)) return;
+    if (seen.has(key)) {
+      return;
+    }
     seen.add(key);
     events.push({ name, payload: { machine: ctx.machine, peer: item.list, id: ctx.id, decision, version: null, at: isoAt(ctx.at) } });
   });

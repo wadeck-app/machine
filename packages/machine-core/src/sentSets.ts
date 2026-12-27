@@ -48,24 +48,54 @@ const isEpoch = (v: unknown): v is number => typeof v === 'number' && Number.isS
 
 /** The content of `sent-sets.json`, checked as strictly as the file of the sets a machine holds. Throws with the fix. */
 export function parseSentSetsData(raw: unknown): SentSetsData {
-  if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['sent'])) throw unusable('unexpected content');
-  if (Object.keys(raw).length !== 2) throw unusable('unknown field next to v and sent');
-  if (raw['sent'].length > MAX_SENT_SETS) throw unusable(`${raw['sent'].length} records, at most ${MAX_SENT_SETS}`);
+  if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['sent'])) {
+    throw unusable('unexpected content');
+  }
+  if (Object.keys(raw).length !== 2) {
+    throw unusable('unknown field next to v and sent');
+  }
+  if (raw['sent'].length > MAX_SENT_SETS) {
+    throw unusable(`${raw['sent'].length} records, at most ${MAX_SENT_SETS}`);
+  }
   const sent = (raw['sent'] as unknown[]).map((item, i): SentSet => {
     const at = `record ${i + 1}`;
-    if (!isObject(item)) throw unusable(`${at} is not an object`);
-    for (const key of Object.keys(item)) if (!KEYS.includes(key) && !OPTIONAL.includes(key)) throw unusable(`${at} has an unknown field "${key.slice(0, 40)}"`);
-    for (const key of KEYS) if (!(key in item)) throw unusable(`${at} lacks "${key}"`);
-    if (typeof item['id'] !== 'string' || !isUuid(item['id']) || typeof item['target'] !== 'string' || !isUuid(item['target'])) throw unusable(`${at} has an id or a target that is not a UUID`);
-    if (typeof item['targetName'] !== 'string' || item['targetName'].length === 0 || item['targetName'].length > 100) throw unusable(`${at} has a bad targetName`);
-    if (item['state'] !== 'pending-delivery' && item['state'] !== 'delivered') throw unusable(`${at} has a state that is neither pending-delivery nor delivered`);
-    if (item['setId'] !== undefined && (typeof item['setId'] !== 'string' || !isUuid(item['setId']))) throw unusable(`${at} has a setId that is not a UUID`);
-    if (item['why'] !== undefined && typeof item['why'] !== 'string') throw unusable(`${at} has a why that is not a text`);
-    if (!isEpoch(item['sentAt']) || !isEpoch(item['expiresAt']) || (item['deliveredAt'] !== undefined && !isEpoch(item['deliveredAt']))) throw unusable(`${at} has bad dates`);
+    if (!isObject(item)) {
+      throw unusable(`${at} is not an object`);
+    }
+    for (const key of Object.keys(item)) if (!KEYS.includes(key) && !OPTIONAL.includes(key)) {
+      throw unusable(`${at} has an unknown field "${key.slice(0, 40)}"`);
+    }
+    for (const key of KEYS) if (!(key in item)) {
+      throw unusable(`${at} lacks "${key}"`);
+    }
+    if (typeof item['id'] !== 'string' || !isUuid(item['id']) || typeof item['target'] !== 'string' || !isUuid(item['target'])) {
+      throw unusable(`${at} has an id or a target that is not a UUID`);
+    }
+    if (typeof item['targetName'] !== 'string' || item['targetName'].length === 0 || item['targetName'].length > 100) {
+      throw unusable(`${at} has a bad targetName`);
+    }
+    if (item['state'] !== 'pending-delivery' && item['state'] !== 'delivered') {
+      throw unusable(`${at} has a state that is neither pending-delivery nor delivered`);
+    }
+    if (item['setId'] !== undefined && (typeof item['setId'] !== 'string' || !isUuid(item['setId']))) {
+      throw unusable(`${at} has a setId that is not a UUID`);
+    }
+    if (item['why'] !== undefined && typeof item['why'] !== 'string') {
+      throw unusable(`${at} has a why that is not a text`);
+    }
+    if (!isEpoch(item['sentAt']) || !isEpoch(item['expiresAt']) || (item['deliveredAt'] !== undefined && !isEpoch(item['deliveredAt']))) {
+      throw unusable(`${at} has bad dates`);
+    }
     const parsed = manifestOfWire(item['manifest']);
-    if (!parsed.ok) throw unusable(`${at}: ${parsed.message}`);
-    if (allowSetDigest(parsed.manifest) !== item['digest']) throw unusable(`${at}: its digest does not match its manifest`);
-    if (item['name'] !== parsed.manifest.name) throw unusable(`${at}: its name does not match its manifest`);
+    if (!parsed.ok) {
+      throw unusable(`${at}: ${parsed.message}`);
+    }
+    if (allowSetDigest(parsed.manifest) !== item['digest']) {
+      throw unusable(`${at}: its digest does not match its manifest`);
+    }
+    if (item['name'] !== parsed.manifest.name) {
+      throw unusable(`${at}: its name does not match its manifest`);
+    }
     return {
       id: item['id'],
       target: item['target'],
@@ -121,7 +151,9 @@ export function recordSentSet(data: SentSetsData, input: RecordSentInput): SentS
 
 /** The peer answered the request `requestId`: the record is delivered (with the set id the peer gave it, when it stored one). Another id changes nothing (a newer ask replaced the record). */
 export function markSentSetDelivered(data: SentSetsData, input: { requestId: string; setId?: string; now: number }): SentSetsData {
-  if (!data.sent.some((s) => s.id === input.requestId)) return data;
+  if (!data.sent.some((s) => s.id === input.requestId)) {
+    return data;
+  }
   return { v: 1, sent: data.sent.map((s) => (s.id === input.requestId ? { ...s, state: 'delivered' as const, deliveredAt: input.now, ...(input.setId === undefined ? {} : { setId: input.setId }) } : s)) };
 }
 

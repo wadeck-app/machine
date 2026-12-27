@@ -73,8 +73,12 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     const wire: LogWire = {
       send: async (to, topic, payload) => {
         cluster.sent.push({ from: id, to, topic });
-        if (asleep.has(id)) return;
-        if (asleep.has(to)) return;
+        if (asleep.has(id)) {
+          return;
+        }
+        if (asleep.has(to)) {
+          return;
+        }
         await new Promise((r) => setImmediate(r));
         await machines.get(to)!.node.handle(topic, id, payload);
       },
@@ -110,14 +114,20 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     machines.set(id, { id, node: undefined as unknown as LogNode, applied, appliedStore, stores });
     machines.get(id)!.node = build(id, i, stores);
   });
-  if (options.startAll !== false) for (const id of ids) if (!asleep.has(id)) machines.get(id)!.node.start();
+  if (options.startAll !== false) {
+    for (const id of ids) if (!asleep.has(id)) {
+      machines.get(id)!.node.start();
+    }
+  }
   return cluster;
 }
 
 export async function waitFor(check: () => boolean, what: string, timeoutMs = 8000): Promise<void> {
   const start = Date.now();
   while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error(`timeout after ${timeoutMs} ms waiting for: ${what}`);
+    if (Date.now() - start > timeoutMs) {
+      throw new Error(`timeout after ${timeoutMs} ms waiting for: ${what}`);
+    }
     await new Promise((r) => setTimeout(r, 5));
   }
 }

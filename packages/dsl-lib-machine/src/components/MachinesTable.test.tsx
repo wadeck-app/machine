@@ -63,17 +63,27 @@ beforeEach(() => {
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown, headers?: Record<string, string>) => {
     calls.push({ url, body, headers });
     if (url === `GET /api/modules/machine/revoke-context/${LAPTOP.uuid}`) {
-      if (answers.context instanceof Error) throw answers.context;
+      if (answers.context instanceof Error) {
+        throw answers.context;
+      }
       return answers.context;
     }
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
     if (url === 'POST /api/modules/machine/revoke') {
-      if (answers.revoke instanceof Error) throw answers.revoke;
+      if (answers.revoke instanceof Error) {
+        throw answers.revoke;
+      }
       return answers.revoke;
     }
     if (url === 'POST /api/modules/machine/delivery-retry') {
-      if (answers.retry instanceof Error) throw answers.retry;
-      if (answers.retry === undefined) throw new Error('unexpected call POST /delivery-retry');
+      if (answers.retry instanceof Error) {
+        throw answers.retry;
+      }
+      if (answers.retry === undefined) {
+        throw new Error('unexpected call POST /delivery-retry');
+      }
       return answers.retry;
     }
     throw new Error(`unexpected call ${url}`);

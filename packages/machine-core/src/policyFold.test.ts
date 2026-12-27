@@ -31,7 +31,9 @@ const block = (text: string, over: Partial<OpItem> = {}) => item('put', 'deny', 
 
 const fold = (b: PolicyBody | null, ops: { body: PolicyOpBody }[]) => {
   const r = foldRestrictions(b, ops, ctx);
-  if (!r.ok) throw new Error(`fold failed: ${r.reason}: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`fold failed: ${r.reason}: ${r.message}`);
+  }
   return r;
 };
 const texts = (list: PolicyEntry[]) => list.map((e) => e.command ?? e.template);

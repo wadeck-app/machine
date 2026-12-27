@@ -14,7 +14,9 @@ const START = 1_800_000_000_000;
 
 function call(routes: ReturnType<typeof requestsRoutes>, route: string, input: { params?: Record<string, string>; body?: unknown } = {}) {
   const handler = routes[route.replace(' ', ` ${P}`)];
-  if (handler === undefined) throw new Error(`no route ${route}`);
+  if (handler === undefined) {
+    throw new Error(`no route ${route}`);
+  }
   return handler({ params: input.params ?? {}, body: input.body }) as { status?: number; body: any };
 }
 const routesOf = (name: (typeof REQUESTS_SETS_SEED_NAMES)[number], now = { ms: START }) => ({ now, routes: requestsRoutes(requestsSetsSeed(name, START), () => now.ms) });

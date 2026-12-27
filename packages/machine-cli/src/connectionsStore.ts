@@ -19,7 +19,9 @@ export class ConnectionsError extends Error {}
 /** The active network: "default" when nobody chose one (a configuration written before networks existed). */
 export function readActiveNetwork(configDir: string): string {
   const file = activeNetworkFile(configDir);
-  if (!existsSync(file)) return DEFAULT_NETWORK;
+  if (!existsSync(file)) {
+    return DEFAULT_NETWORK;
+  }
   const bad = (why: string): ConnectionsError => new ConnectionsError(`${file} cannot be used (${why}): it holds the name of the active network. Choose one with \`machine network use <name>\` (\`machine network list\` shows them), or delete the file to use the default network (connections.json)`);
   let raw: unknown;
   try {
@@ -28,15 +30,21 @@ export function readActiveNetwork(configDir: string): string {
     throw bad('not valid JSON');
   }
   const o = raw as { v?: unknown; network?: unknown } | null;
-  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.network !== 'string') throw bad('expected { "v": 1, "network": "<name>" }');
+  if (typeof o !== 'object' || o === null || o.v !== 1 || typeof o.network !== 'string') {
+    throw bad('expected { "v": 1, "network": "<name>" }');
+  }
   const problem = networkNameProblem(o.network);
-  if (problem !== undefined) throw bad(problem);
+  if (problem !== undefined) {
+    throw bad(problem);
+  }
   return o.network;
 }
 
 export function writeActiveNetwork(configDir: string, network: string): void {
   const problem = networkNameProblem(network);
-  if (problem !== undefined) throw new ConnectionsError(problem);
+  if (problem !== undefined) {
+    throw new ConnectionsError(problem);
+  }
   writeFileAtomic(activeNetworkFile(configDir), `${JSON.stringify({ v: 1, network }, null, 2)}\n`, 0o644);
 }
 
@@ -68,7 +76,9 @@ const unusable = (file: string, why: string): ConnectionsError =>
 export function readConnections(configDir: string, network?: string): Connections {
   const { network: name, file, explicit } = target(configDir, network);
   if (!existsSync(file)) {
-    if (name !== DEFAULT_NETWORK && !explicit) throw missingActive(name, configDir);
+    if (name !== DEFAULT_NETWORK && !explicit) {
+      throw missingActive(name, configDir);
+    }
     return { v: 1, peers: {} };
   }
   let raw: unknown;
@@ -105,7 +115,9 @@ export function removeConnection(configDir: string, uuid: string, network?: stri
   const { file } = target(configDir, network);
   return withFileLock(file, () => {
     const all = readConnections(configDir, network);
-    if (!(uuid in all.peers)) return false;
+    if (!(uuid in all.peers)) {
+      return false;
+    }
     const { [uuid]: _removed, ...rest } = all.peers;
     writeFileAtomic(file, serializeConnections({ v: 1, peers: rest }), 0o644);
     return true;
@@ -116,9 +128,13 @@ export function removeConnection(configDir: string, uuid: string, network?: stri
 export function networksWithPeer(configDir: string, uuid: string, except: string): string[] {
   const found: string[] = [];
   for (const network of listNetworks(configDir)) {
-    if (network === except) continue;
+    if (network === except) {
+      continue;
+    }
     try {
-      if (uuid in readConnections(configDir, network).peers) found.push(network);
+      if (uuid in readConnections(configDir, network).peers) {
+        found.push(network);
+      }
     } catch {
       // reported by `machine network list`
     }

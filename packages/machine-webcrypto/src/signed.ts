@@ -18,7 +18,9 @@ export function isKeyLocked(key: CryptoKey): boolean {
 }
 
 export function assertSigningKey(key: CryptoKey): void {
-  if (locked.has(key)) throw new Error('the admin key is locked: unlock it again with the passphrase before signing');
+  if (locked.has(key)) {
+    throw new Error('the admin key is locked: unlock it again with the passphrase before signing');
+  }
   if (typeof key !== 'object' || key === null || key.type !== 'private' || !key.usages.includes('sign') || key.algorithm.name !== 'Ed25519') {
     throw new Error('the key is not an Ed25519 signing key: pass the privateKey returned by unlockAdminKey');
   }
@@ -58,7 +60,9 @@ export type AdminSigner = CryptoKey | BodySigner;
 export const isBodySigner = (signer: AdminSigner): signer is BodySigner => (signer as { kind?: unknown }).kind === 'body-signer';
 
 export async function signBody<T extends Json>(domain: string, body: T, privateKey: AdminSigner): Promise<SignedBody<T>> {
-  if (isBodySigner(privateKey)) return privateKey.signBody(domain, body);
+  if (isBodySigner(privateKey)) {
+    return privateKey.signBody(domain, body);
+  }
   const signature = await signRaw(privateKey, signingInput(domain, body));
   return { body, signature: encodeBase64url(signature) };
 }
@@ -71,7 +75,9 @@ export async function verifyBody(domain: string, signed: SignedBody<Json>, publi
   await requireEd25519();
   try {
     const raw = typeof publicKey === 'string' ? rawPublicKeyBytes(publicKey) : publicKey;
-    if (raw.length !== 32) return false;
+    if (raw.length !== 32) {
+      return false;
+    }
     const signature = decodeBase64urlStrict(signed.signature, 64, 'signature');
     const key = await subtle().importKey('raw', buf(raw), 'Ed25519', false, ['verify']);
     return await subtle().verify('Ed25519', key, buf(signature), buf(signingInput(domain, signed.body)));

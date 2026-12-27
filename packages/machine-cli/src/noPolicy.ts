@@ -45,9 +45,13 @@ export interface PendingPolicyInput {
  */
 export function pendingPolicyNote(i: PendingPolicyInput): string | undefined {
   const explains = i.reason === 'no-policy' || (i.reason === 'not-listed' && i.recordAllowsCommand === true);
-  if (!explains) return undefined;
+  if (!explains) {
+    return undefined;
+  }
   const age = i.now - i.issuedAt;
-  if (age < 0 || age > PENDING_NOTE_MAX_AGE_SECONDS) return undefined;
+  if (age < 0 || age > PENDING_NOTE_MAX_AGE_SECONDS) {
+    return undefined;
+  }
   const when = relativeText(i.issuedAt, i.now);
   const retry = Math.max(10, Math.round(NORMAL_POLL_MS / 1000) - age);
   return `a policy (version ${i.version}) for ${i.machine} was signed here ${when === 'now' ? 'just now' : when} and sent through the relay: it is not installed yet; retry in about ${retry} s`;
@@ -67,10 +71,14 @@ export interface PollDelayInput {
 
 /** Delay before the next round. A failing relay always backs off (doubling, capped), whatever is needed. */
 export function pollDelayMs(i: PollDelayInput): number {
-  if (i.failures > 0) return Math.min(i.normalMs * 2 ** i.failures, MAX_BACKOFF_MS);
+  if (i.failures > 0) {
+    return Math.min(i.normalMs * 2 ** i.failures, MAX_BACKOFF_MS);
+  }
   if (i.holdActive === true) {
     return Math.min(HOLD_POLL_MS, i.normalMs);
   }
-  if (i.needsPolicy && i.elapsedMs < FAST_POLL_WINDOW_MS) return Math.min(FAST_POLL_MS, i.normalMs);
+  if (i.needsPolicy && i.elapsedMs < FAST_POLL_WINDOW_MS) {
+    return Math.min(FAST_POLL_MS, i.normalMs);
+  }
   return i.normalMs;
 }

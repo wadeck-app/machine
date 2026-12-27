@@ -81,10 +81,18 @@ function allowedBy(ch: string, union: ReadonlySet<InputCharName>): boolean {
 
 /** The family that would allow a character, written for the fix of a refusal. */
 function familyFor(ch: string): string {
-  if (LETTER.test(ch)) return 'letters';
-  if (ch >= '0' && ch <= '9') return 'digits';
-  if (ch === ' ' || ch === '\n') return 'space';
-  if (PUNCT.has(ch)) return 'punct';
+  if (LETTER.test(ch)) {
+    return 'letters';
+  }
+  if (ch >= '0' && ch <= '9') {
+    return 'digits';
+  }
+  if (ch === ' ' || ch === '\n') {
+    return 'space';
+  }
+  if (PUNCT.has(ch)) {
+    return 'punct';
+  }
   return NAME_OF_CHAR.get(ch) ?? 'utf8-text';
 }
 
@@ -228,9 +236,15 @@ export function displayInput(payload: Uint8Array, limit: number = INPUT_DISPLAY_
   }
   const esc = (ch: string): string => {
     const cp = ch.codePointAt(0) as number;
-    if (ch === '\\') return '\\\\';
-    if (ch === '\n') return '\\n';
-    if (CONTROL.test(ch) || isBidi(cp) || cp === 0xfeff) return `\\u${cp.toString(16).padStart(4, '0')}`;
+    if (ch === '\\') {
+      return '\\\\';
+    }
+    if (ch === '\n') {
+      return '\\n';
+    }
+    if (CONTROL.test(ch) || isBidi(cp) || cp === 0xfeff) {
+      return `\\u${cp.toString(16).padStart(4, '0')}`;
+    }
     return ch;
   };
   if (text !== undefined) {

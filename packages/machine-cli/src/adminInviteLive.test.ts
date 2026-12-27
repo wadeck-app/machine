@@ -16,7 +16,9 @@ async function run(polls: Array<Record<string, unknown>>) {
   const queue = [...polls];
   const timing = { pollIntervalMs: 1, nowMs: () => T0, sleep: async () => undefined };
   const call = (async (_dir: string, command: string, payload?: unknown) => {
-    if (command === 'introductionOpen') return { ok: true, pin: '4821', minutes: 15, expiresAt: 1, addresses: ['192.168.1.20:47921'] };
+    if (command === 'introductionOpen') {
+      return { ok: true, pin: '4821', minutes: 15, expiresAt: 1, addresses: ['192.168.1.20:47921'] };
+    }
     if (command === 'introductionStatus') {
       sinceSeen.push(payload);
       return queue.shift() ?? { ok: true, open: false, closedBecause: 'closed' };

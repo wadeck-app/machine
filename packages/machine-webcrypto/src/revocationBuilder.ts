@@ -53,7 +53,9 @@ function union(...lists: RevocationEntry[][]): RevocationEntry[] {
   const highest = new Map<string, number>();
   for (const list of lists) {
     for (const { uuid, serial } of list) {
-      if ((highest.get(uuid) ?? 0) < serial) highest.set(uuid, serial);
+      if ((highest.get(uuid) ?? 0) < serial) {
+        highest.set(uuid, serial);
+      }
     }
   }
   return [...highest.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([uuid, serial]) => ({ uuid, serial }));
@@ -68,8 +70,12 @@ export async function buildRevocation(input: BuildRevocationInput): Promise<Buil
     throw new Error(`the serial of the machine to revoke (${String(revoked.serial)}) is not a positive integer: reload the page and revoke again. Nothing was signed`);
   }
   for (const to of recipients) {
-    if (to.body.uuid === revoked.uuid) throw new Error(`the peers to inform include the revoked machine "${to.body.name}" itself: reload the page and revoke again. Nothing was signed`);
-    if (to.body.uuid === input.adminUuid) throw new Error(`the peers to inform include the admin machine "${to.body.name}": it installs the list itself. Reload the page and revoke again. Nothing was signed`);
+    if (to.body.uuid === revoked.uuid) {
+      throw new Error(`the peers to inform include the revoked machine "${to.body.name}" itself: reload the page and revoke again. Nothing was signed`);
+    }
+    if (to.body.uuid === input.adminUuid) {
+      throw new Error(`the peers to inform include the admin machine "${to.body.name}": it installs the list itself. Reload the page and revoke again. Nothing was signed`);
+    }
     // The daemon serves these registrations through a backend the page does not trust: a registration is used (its identity key seals the document) only when the admin key signed it.
     if (!(await verifyBody(REGISTRATION_DOMAIN, to as unknown as { body: Json; signature: string }, input.adminPublicKey))) {
       throw new Error(

@@ -26,7 +26,9 @@ export function readCopyLedger(configDir: string): CopyRecord[] {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return [];
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}. It records which machines were sent a copy of the admin key: fix its permissions`);
   }
   let raw: unknown;

@@ -13,7 +13,9 @@ export const EXTENSION_CHIP_TIP = 'The extension holds the key and its unlock ti
 export function ExtensionKeyChip() {
   const { detection, enabled } = useSignerRoute();
   useEffect(() => {
-    if (enabled && detection === null) void signerRoute.check();
+    if (enabled && detection === null) {
+      void signerRoute.check();
+    }
   }, [enabled, detection]);
   if (!enabled || detection?.state !== 'present' || detection.status?.unlocked !== true) {
     return null;

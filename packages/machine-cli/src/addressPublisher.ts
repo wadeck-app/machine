@@ -51,7 +51,9 @@ const safe = (text: string, max = 600): string => text.replace(/[^\x20-\x7e]/g, 
 
 function readSeq(configDir: string): number {
   const file = addressStateFile(configDir);
-  if (!existsSync(file)) return 0;
+  if (!existsSync(file)) {
+    return 0;
+  }
   const corrupt = (why: string) =>
     new Error(
       `${file} is corrupt or invalid (${why}): it holds the counter of the address record, which must never go back. Delete it to start again: this machine then continues after the seq of the record the relay holds, and the record is published as soon as it is fixed`,
@@ -63,7 +65,9 @@ function readSeq(configDir: string): number {
     throw corrupt('not valid JSON');
   }
   const o = raw as { v?: unknown; seq?: unknown } | null;
-  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.seq !== 'number' || !Number.isSafeInteger(o.seq) || o.seq < 0) throw corrupt('unexpected shape');
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.seq !== 'number' || !Number.isSafeInteger(o.seq) || o.seq < 0) {
+    throw corrupt('unexpected shape');
+  }
   return o.seq;
 }
 
@@ -87,12 +91,16 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
   let notRegistered = false;
 
   const notice = (key: string, line: string): void => {
-    if (noticed.has(key)) return;
+    if (noticed.has(key)) {
+      return;
+    }
     noticed.add(key);
     o.log(line);
   };
   const warnOnce = (message: string): void => {
-    if (warned.add(message)) o.log(`address record: ${safe(message)}`);
+    if (warned.add(message)) {
+      o.log(`address record: ${safe(message)}`);
+    }
   };
 
   /** Reads what the relay holds: the etag to send, and the seq to continue after (only when the record is signed by THIS machine). */
@@ -117,11 +125,15 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
   };
 
   const recordFor = (key: string, addresses: AddressEntry[]): SignedAddressRecord => {
-    if (pending !== undefined && pending.key === key && pending.record.body.seq > relaySeq) return pending.record;
+    if (pending !== undefined && pending.key === key && pending.record.body.seq > relaySeq) {
+      return pending.record;
+    }
     // Above the clock too: a lost state starts above anything this machine ever published (a seq never exceeds the time of its
     // publication, publications being far rarer than one per second), so peers, which keep the highest seq they saw, accept the new record.
     const seq = Math.max(readSeq(o.configDir), relaySeq, o.now()) + 1;
-    if (!Number.isSafeInteger(seq)) throw new Error('the address record counter is out of range: delete address-state.json and contact the relay owner');
+    if (!Number.isSafeInteger(seq)) {
+      throw new Error('the address record counter is out of range: delete address-state.json and contact the relay owner');
+    }
     // Built (and size checked) first: a record that cannot be built burns no seq. The seq is written BEFORE the PUT, so it is never used twice.
     const record = buildAddressRecord({ uuid, addresses, seq, issuedAt: o.now() }, o.self.identity.privateKeyPkcs8);
     writeFileAtomic(addressStateFile(o.configDir), `${JSON.stringify({ v: 1, seq })}\n`, 0o600);
@@ -132,7 +144,9 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
   const send = async (key: string, addresses: AddressEntry[]): Promise<void> => {
     // A damaged counter stops everything before the relay is asked anything.
     readSeq(o.configDir);
-    if (!knowsRelay) await refresh();
+    if (!knowsRelay) {
+      await refresh();
+    }
     for (let attempt = 0; ; attempt++) {
       const record = recordFor(key, addresses);
       try {
@@ -172,12 +186,16 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
     }
     if (wanted.addresses.length === 0) {
       const problem = wanted.problem ?? 'there is no address to publish';
-      if (warned.add(`none:${problem}`)) o.log(`address record NOT published: ${safe(problem)}. The record already on the relay, if any, is left as it is`);
+      if (warned.add(`none:${problem}`)) {
+        o.log(`address record NOT published: ${safe(problem)}. The record already on the relay, if any, is left as it is`);
+      }
       return;
     }
     const key = JSON.stringify(wanted.addresses);
     const due = published === undefined || published.key !== key || o.now() - published.issuedAt >= REFRESH_SECONDS;
-    if (!due || o.now() < blockedUntil) return;
+    if (!due || o.now() < blockedUntil) {
+      return;
+    }
     try {
       await send(key, wanted.addresses);
     } catch (e) {

@@ -11,7 +11,9 @@ const testNotes = (): { effects: string[]; applier: LogApplier } => {
     applier: {
       idempotent: true,
       apply: (cmd) => {
-        if (!effects.includes(cmd.proposalId)) effects.push(cmd.proposalId);
+        if (!effects.includes(cmd.proposalId)) {
+          effects.push(cmd.proposalId);
+        }
       },
     },
   };

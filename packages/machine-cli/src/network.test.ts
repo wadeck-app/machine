@@ -112,7 +112,9 @@ describe('manual enrollment (file based, before the relay exists)', () => {
       importPeer(adminDir, bundle, { now: NOW });
       expect(readFileSync(join(adminDir, '_secrets_', 'peers.json'), 'utf8')).toContain(bundle.pairSecret);
       for (const f of ['state.json', 'admin.json']) {
-        if (existsSync(join(adminDir, f))) expect(readFileSync(join(adminDir, f), 'utf8')).not.toContain(bundle.pairSecret);
+        if (existsSync(join(adminDir, f))) {
+          expect(readFileSync(join(adminDir, f), 'utf8')).not.toContain(bundle.pairSecret);
+        }
       }
     } finally {
       rmSync(adminDir, { recursive: true, force: true });

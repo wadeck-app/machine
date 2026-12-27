@@ -27,7 +27,9 @@ const stub = (...posts: Array<unknown | Error>) => {
     post: async (path, body) => {
       sent.push({ path, body });
       const next = queue.shift();
-      if (next instanceof Error) throw next;
+      if (next instanceof Error) {
+        throw next;
+      }
       return next;
     },
   };

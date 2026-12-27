@@ -60,7 +60,9 @@ export function candidaciesRoutes(seed: CandidaciesState, clock: () => number, o
     // Only the scenario with no admin relay token can log in: anywhere else the daemon would refuse (a token is never replaced from the page).
     const out = step(now, state.relayError?.kind === 'relay_not_configured');
     login = out.login;
-    if (out.tokenSaved) state = { ...state, relayError: null };
+    if (out.tokenSaved) {
+      state = { ...state, relayError: null };
+    }
     return { status: out.answer.status, body: out.answer.body, delayMs };
   };
 

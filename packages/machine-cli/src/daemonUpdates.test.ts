@@ -27,8 +27,11 @@ beforeEach(() => {
 afterEach(async () => {
   while (stoppers.length > 0) await stoppers.pop()?.();
   for (const [name, value] of [['MACHINE_CONFIG_DIR', saved.dir], ['MACHINE_UPDATER_FROM_DAEMON', saved.fromDaemon], ['UPDATER_FORCE', saved.force]] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
   }
   rmSync(dir, { recursive: true, force: true });
 });

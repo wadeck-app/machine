@@ -29,10 +29,16 @@ export const emptyOpsCapability = (): OpsCapabilityRecord => ({ v: 1, targets: {
 /** A newer answer replaces an older one, a lower level too (a downgrade that was seen); an OLDER answer (a late retry) never replaces a newer one. */
 /** `writes`: true = the target said it takes allow writes; false = it said it does not (drops a recorded one); undefined = not said, the recorded value stays. */
 export function recordOpsCapability(record: OpsCapabilityRecord, input: { target: string; level: number; source: OpsCapabilitySource; now: number; writes?: boolean }): OpsCapabilityRecord {
-  if (!isUuid(input.target)) throw new Error(`ops capability: "${String(input.target).slice(0, 40)}" is not a machine uuid`);
-  if (!Number.isSafeInteger(input.level) || input.level < 0) throw new Error(`ops capability: level must be a non-negative integer (got ${String(input.level)})`);
+  if (!isUuid(input.target)) {
+    throw new Error(`ops capability: "${String(input.target).slice(0, 40)}" is not a machine uuid`);
+  }
+  if (!Number.isSafeInteger(input.level) || input.level < 0) {
+    throw new Error(`ops capability: level must be a non-negative integer (got ${String(input.level)})`);
+  }
   const known = record.targets[input.target];
-  if (known !== undefined && known.at > input.now) return { v: 1, targets: { ...record.targets } };
+  if (known !== undefined && known.at > input.now) {
+    return { v: 1, targets: { ...record.targets } };
+  }
   const writes = input.writes === undefined ? known?.writes === true : input.writes;
   return { v: 1, targets: { ...record.targets, [input.target]: { level: input.level, source: input.source, at: input.now, ...(writes && input.level > 0 ? { writes: true as const } : {}) } } };
 }
@@ -73,22 +79,44 @@ export type ParsedOpsCapability = { ok: true; record: OpsCapabilityRecord } | { 
 /** Strict: a hand-edited or damaged record is refused, never half-read. */
 export function parseOpsCapability(raw: unknown): ParsedOpsCapability {
   const bad = (why: string): ParsedOpsCapability => ({ ok: false, message: why });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return bad('not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return bad('not an object');
+  }
   const r = raw as Record<string, unknown>;
-  if (r['v'] !== 1) return bad(`unsupported version ${String(r['v'])}`);
-  for (const key of Object.keys(r)) if (key !== 'v' && key !== 'targets') return bad(`unknown field "${key.slice(0, 40)}"`);
+  if (r['v'] !== 1) {
+    return bad(`unsupported version ${String(r['v'])}`);
+  }
+  for (const key of Object.keys(r)) if (key !== 'v' && key !== 'targets') {
+    return bad(`unknown field "${key.slice(0, 40)}"`);
+  }
   const targets = r['targets'];
-  if (typeof targets !== 'object' || targets === null || Array.isArray(targets)) return bad('targets is not an object');
+  if (typeof targets !== 'object' || targets === null || Array.isArray(targets)) {
+    return bad('targets is not an object');
+  }
   const out: Record<string, OpsCapabilityEntry> = {};
   for (const [uuid, value] of Object.entries(targets)) {
-    if (!isUuid(uuid)) return bad(`"${uuid.slice(0, 40)}" is not a machine uuid`);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return bad(`entry of ${uuid} is not an object`);
+    if (!isUuid(uuid)) {
+      return bad(`"${uuid.slice(0, 40)}" is not a machine uuid`);
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return bad(`entry of ${uuid} is not an object`);
+    }
     const e = value as Record<string, unknown>;
-    if (Object.keys(e).some((k) => !['level', 'source', 'at', 'writes'].includes(k)) || Object.keys(e).length < 3) return bad(`entry of ${uuid} has unexpected fields`);
-    if ('writes' in e && e['writes'] !== true) return bad(`entry of ${uuid}: bad writes`);
-    if (!Number.isSafeInteger(e['level']) || (e['level'] as number) < 0) return bad(`entry of ${uuid}: bad level`);
-    if (typeof e['source'] !== 'string' || !(OPS_CAPABILITY_SOURCES as readonly string[]).includes(e['source'])) return bad(`entry of ${uuid}: bad source`);
-    if (!Number.isSafeInteger(e['at']) || (e['at'] as number) < 0) return bad(`entry of ${uuid}: bad time`);
+    if (Object.keys(e).some((k) => !['level', 'source', 'at', 'writes'].includes(k)) || Object.keys(e).length < 3) {
+      return bad(`entry of ${uuid} has unexpected fields`);
+    }
+    if ('writes' in e && e['writes'] !== true) {
+      return bad(`entry of ${uuid}: bad writes`);
+    }
+    if (!Number.isSafeInteger(e['level']) || (e['level'] as number) < 0) {
+      return bad(`entry of ${uuid}: bad level`);
+    }
+    if (typeof e['source'] !== 'string' || !(OPS_CAPABILITY_SOURCES as readonly string[]).includes(e['source'])) {
+      return bad(`entry of ${uuid}: bad source`);
+    }
+    if (!Number.isSafeInteger(e['at']) || (e['at'] as number) < 0) {
+      return bad(`entry of ${uuid}: bad time`);
+    }
     out[uuid] = { level: e['level'] as number, source: e['source'] as OpsCapabilitySource, at: e['at'] as number, ...(e['writes'] === true ? { writes: true as const } : {}) };
   }
   return { ok: true, record: { v: 1, targets: out } };
@@ -109,7 +137,9 @@ export function queryWritesCapability(record: OpsCapabilityRecord, target: strin
     };
   }
   const base = { known: true, level: entry.level, at: entry.at, source: entry.source };
-  if (entry.writes === true && entry.level > 0) return { ...base, capable: true, message: `${name} takes allows without a read (learned from ${entry.source})` };
+  if (entry.writes === true && entry.level > 0) {
+    return { ...base, capable: true, message: `${name} takes allows without a read (learned from ${entry.source})` };
+  }
   return {
     ...base,
     capable: false,

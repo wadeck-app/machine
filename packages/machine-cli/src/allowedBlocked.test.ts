@@ -66,11 +66,15 @@ describe('machine allowed <machine>', () => {
 describe('the daemon answer of the Allowed page', () => {
   it('carries the blocks of a policy next to its lists, and nothing for a policy without a block (optional field)', async () => {
     const plain = allowedAnswer(a, now());
-    if (!plain.initialized) throw new Error(plain.message);
+    if (!plain.initialized) {
+      throw new Error(plain.message);
+    }
     expect(plain.machines.find((m) => m.name === 'laptop')?.policy?.blocked).toBeUndefined();
     expect((await block(['--shell', SHELL, '--reason', 'no way', '--', 'echo blocked'])).code).toBe(0);
     const answer = allowedAnswer(a, now());
-    if (!answer.initialized) throw new Error(answer.message);
+    if (!answer.initialized) {
+      throw new Error(answer.message);
+    }
     const laptop = answer.machines.find((m) => m.name === 'laptop');
     expect(laptop?.policy?.blocked).toEqual([{ index: 1, shell: SHELL, text: 'echo blocked', typed: false, reason: 'no way' }]);
     // The allow rows are not touched: the page selects rows from `lists`, never from the blocks.

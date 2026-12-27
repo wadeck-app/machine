@@ -36,8 +36,12 @@ export function checkAdminKeyCopy(raw: unknown, pinnedPublicKey: string): AdminK
     throw new Error(`admin key copy: larger than ${ADMIN_KEY_COPY_MAX_BYTES} bytes (${size}): a real admin key file is about 400 bytes, so this is not one; nothing was stored`);
   }
   assertKeys(raw, TOP_KEYS, '');
-  if (isObject(raw.kdf)) assertKeys(raw.kdf, KDF_KEYS, 'kdf.');
-  if (isObject(raw.cipher)) assertKeys(raw.cipher, CIPHER_KEYS, 'cipher.');
+  if (isObject(raw.kdf)) {
+    assertKeys(raw.kdf, KDF_KEYS, 'kdf.');
+  }
+  if (isObject(raw.cipher)) {
+    assertKeys(raw.cipher, CIPHER_KEYS, 'cipher.');
+  }
   const envelope = raw as unknown as AdminKeyEnvelope;
   // Version, hint, kdf and cipher names, iteration bounds, salt and iv sizes: the same function the unlock runs before it derives a key.
   assertEnvelopeHeader(envelope);

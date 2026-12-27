@@ -68,7 +68,9 @@ const initial = (seed: IntroductionSeedName, now: number): Window => {
     case 'introduction-expired':
       return { open: false, expiresAt: undefined, closedBecause: 'timeout', failures: 0, candidateAt: undefined, candidate: undefined };
     default:
-      if (OPEN_WITH_CANDIDATE.includes(seed)) return { open: true, expiresAt: now + 600, closedBecause: undefined, failures: 1, candidateAt: undefined, candidate: CANDIDATE };
+      if (OPEN_WITH_CANDIDATE.includes(seed)) {
+        return { open: true, expiresAt: now + 600, closedBecause: undefined, failures: 1, candidateAt: undefined, candidate: CANDIDATE };
+      }
       return { open: false, expiresAt: undefined, closedBecause: undefined, failures: undefined, candidateAt: undefined, candidate: undefined };
   }
 };
@@ -92,7 +94,9 @@ const failedDelivery = (planned: DistributeAnswer): DistributeAnswer => {
 function approvalState(seed: IntroductionSeedName, approval: CandidaciesState, now: number): CandidaciesState {
   const based = rebase(approval, now);
   const first = based.candidacies[0];
-  if (first === undefined) throw new Error('the seed of an approval of "Add a machine" has no candidacy: the first one is the machine that joins');
+  if (first === undefined) {
+    throw new Error('the seed of an approval of "Add a machine" has no candidacy: the first one is the machine that joins');
+  }
   const candidacies = [{ ...first, id: CANDIDATE.id, createdAt: now - 20, expiresAt: now + 3600, status: 'pending' as const, problems: [] }];
   const state: CandidaciesState = { ...based, candidacies };
   const uuid = first.uuid;
@@ -115,10 +119,18 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
 
   // The window as of now: expired when its time is past, the candidate arrived when its time is, the state of the approval follows the clock.
   const advance = (now: number): void => {
-    if (window.open && window.expiresAt !== undefined && now >= window.expiresAt) window = { ...window, open: false, expiresAt: undefined, closedBecause: 'timeout', candidate: undefined, candidateAt: undefined };
-    if (window.open && window.candidate === undefined && window.candidateAt !== undefined && now >= window.candidateAt) window = { ...window, candidate: CANDIDATE, candidateAt: undefined };
-    if (window.open && window.candidate !== undefined && window.reconnectAt !== undefined && now >= window.reconnectAt) window = { ...window, candidate: { ...window.candidate, connected: true }, reconnectAt: undefined };
-    if (cands !== undefined && now > last) cands = advanceClock(cands, now - last).state;
+    if (window.open && window.expiresAt !== undefined && now >= window.expiresAt) {
+      window = { ...window, open: false, expiresAt: undefined, closedBecause: 'timeout', candidate: undefined, candidateAt: undefined };
+    }
+    if (window.open && window.candidate === undefined && window.candidateAt !== undefined && now >= window.candidateAt) {
+      window = { ...window, candidate: CANDIDATE, candidateAt: undefined };
+    }
+    if (window.open && window.candidate !== undefined && window.reconnectAt !== undefined && now >= window.reconnectAt) {
+      window = { ...window, candidate: { ...window.candidate, connected: true }, reconnectAt: undefined };
+    }
+    if (cands !== undefined && now > last) {
+      cands = advanceClock(cands, now - last).state;
+    }
     last = Math.max(last, now);
   };
 
@@ -155,7 +167,9 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
       return { status: 200, body: statusBody(), delayMs: WRITE_MS };
     },
   };
-  if (cands === undefined) return windowRoutes;
+  if (cands === undefined) {
+    return windowRoutes;
+  }
 
   const state = (): CandidaciesState => cands as CandidaciesState;
   const first = state().candidacies[0];
@@ -201,14 +215,18 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
     [key('POST /introduction/candidates/:id/approve')]: (req) => {
       advance(Math.floor(clock()));
       const id = req.params['id'] ?? '';
-      if (!waiting() || id !== CANDIDATE.id) return refuse(404, 'not_found', notListed(), WRITE_MS);
+      if (!waiting() || id !== CANDIDATE.id) {
+        return refuse(404, 'not_found', notListed(), WRITE_MS);
+      }
       const body = req.body as ApproveRequest;
       // The real route: an approval of a machine this one does not trust yet always carries the import signed by the admin key.
       if (typeof body === 'object' && body !== null && 'adminImport' in body && body.adminImport === null) {
         return refuse(400, 'bad_request', 'an approval of a machine of the acceptance window carries the import of its registration (signed by the admin key), "adminImport" is null here: reload the page and approve again', WRITE_MS);
       }
       const out = approveCandidacy(state(), id, body);
-      if (out.answer.status !== 200) return { status: out.answer.status, body: out.answer.body, delayMs: WRITE_MS };
+      if (out.answer.status !== 200) {
+        return { status: out.answer.status, body: out.answer.body, delayMs: WRITE_MS };
+      }
       // The machine is gone when the decision is handed over: nothing was approved, its registration was added here (harmless); it dials in again a few seconds later.
       if (seed === 'introduction-approve-not-connected' && !connectionLost) {
         connectionLost = true;
@@ -228,7 +246,9 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
     [key('POST /introduction/candidates/:id/reject')]: (req) => {
       advance(Math.floor(clock()));
       const id = req.params['id'] ?? '';
-      if (!waiting() || id !== CANDIDATE.id) return refuse(404, 'unknown', `no candidate of this window has the id "${id.slice(0, 40)}": run \`machine admin approve\` to list what is waiting`, WRITE_MS);
+      if (!waiting() || id !== CANDIDATE.id) {
+        return refuse(404, 'unknown', `no candidate of this window has the id "${id.slice(0, 40)}": run \`machine admin approve\` to list what is waiting`, WRITE_MS);
+      }
       decided('rejected');
       const sent = typeof req.body === 'object' && req.body !== null ? (req.body as { name?: unknown }).name : undefined;
       const who = typeof sent === 'string' && sent.length > 0 && sent.length <= 64 ? sent : 'The machine';

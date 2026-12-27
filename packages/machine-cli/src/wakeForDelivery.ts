@@ -49,7 +49,9 @@ class RateStateError extends Error {}
 
 function readRate(configDir: string): RateState {
   const file = rateFile(configDir);
-  if (!existsSync(file)) return { v: 1, peers: {} };
+  if (!existsSync(file)) {
+    return { v: 1, peers: {} };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
@@ -58,7 +60,9 @@ function readRate(configDir: string): RateState {
   }
   const o = raw as { v?: unknown; peers?: unknown } | null;
   const valid = typeof o === 'object' && o !== null && o.v === 1 && typeof o.peers === 'object' && o.peers !== null && !Array.isArray(o.peers) && Object.values(o.peers).every((l) => Array.isArray(l) && l.every((n) => typeof n === 'number' && Number.isFinite(n)));
-  if (!valid) throw new RateStateError(`${file} cannot be used (unexpected shape): it counts the wake attempts of the last hour, nothing secret. Delete it: the count then starts again from nothing`);
+  if (!valid) {
+    throw new RateStateError(`${file} cannot be used (unexpected shape): it counts the wake attempts of the last hour, nothing secret. Delete it: the count then starts again from nothing`);
+  }
   return o as unknown as RateState;
 }
 
@@ -93,20 +97,26 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
       const network = loadNetwork(configDir, at);
       const resolved = resolveMachineRef(target.uuid, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], {});
       const peer = resolved.ok && resolved.uuid !== self.uuid ? network.directory.find(resolved.uuid) : undefined;
-      if (peer === undefined) return { state: 'failed', message: `"${target.name}" (${target.uuid}) is not a trusted peer of this machine, so it cannot be woken: see \`machine list\`` };
+      if (peer === undefined) {
+        return { state: 'failed', message: `"${target.name}" (${target.uuid}) is not a trusted peer of this machine, so it cannot be woken: see \`machine list\`` };
+      }
       const who = { uuid: peer.peerId, name: peer.name };
       let connection: PeerConnection | undefined;
       try {
         connection = readConnections(configDir).peers[peer.peerId];
       } catch (e) {
-        if (e instanceof ConnectionsError) return done(who, { state: 'failed', message: e.message }, { reason: 'connections' });
+        if (e instanceof ConnectionsError) {
+          return done(who, { state: 'failed', message: e.message }, { reason: 'connections' });
+        }
         throw e;
       }
       if (connection?.wake === undefined) {
         return done(who, { state: 'not-configured', message: `no MAC address is configured for "${peer.name}", so this machine does not wake it: run \`machine peer connect ${peer.name} --wake-mac aa:bb:cc:dd:ee:ff\` on this machine once (the MAC is typed by you, never learned from the relay)` });
       }
       const settings = settingsFromConfig(peer.name, connection.wake);
-      if (!settings.ok) return done(who, { state: 'not-configured', message: `${settings.message} Fix: ${settings.fix}` });
+      if (!settings.ok) {
+        return done(who, { state: 'not-configured', message: `${settings.message} Fix: ${settings.fix}` });
+      }
 
       const limit = readWakeDeliverySettings(configDir).wakeRatePerHour;
       const used = attemptsInWindow(readRate(configDir), peer.peerId, at);
@@ -147,7 +157,9 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
         // Budget spent: a plain connection only (settings undefined), so a machine that is awake is still found awake, and nothing is sent.
         const result = await connectWithWake(env, resolvedTarget, exhausted ? undefined : settings.settings);
         result.connected.session.close();
-        if (result.wake === undefined) return done(who, { state: 'awake' });
+        if (result.wake === undefined) {
+          return done(who, { state: 'awake' });
+        }
         let message: string | undefined;
         try {
           await deps.refreshPeer(peer.peerId);
@@ -159,12 +171,18 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
         if (exhausted) {
           return done(who, { state: 'rate-limited', message: `"${peer.name}" does not answer and was already woken ${used} time(s) in the last hour (limit wakeRatePerHour = ${limit}): no packet sent. Wait, or raise the limit in ${wakeDeliverySettingsFile(configDir)} ({"v": 1, "wakeRatePerHour": <n>})` }, { used, limit });
         }
-        if (e instanceof WakeError) return done(who, { state: 'failed', message: e.message });
-        if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) return done(who, { state: 'failed', message: e.message });
+        if (e instanceof WakeError) {
+          return done(who, { state: 'failed', message: e.message });
+        }
+        if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) {
+          return done(who, { state: 'failed', message: e.message });
+        }
         return done(who, { state: 'failed', message: `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}` });
       }
     } catch (e) {
-      if (e instanceof WakeDeliverySettingsError || e instanceof RateStateError || e instanceof WakeAuditError) return { state: 'failed', message: e.message };
+      if (e instanceof WakeDeliverySettingsError || e instanceof RateStateError || e instanceof WakeAuditError) {
+        return { state: 'failed', message: e.message };
+      }
       return { state: 'failed', message: `wake of "${target.name}" failed: ${(e as Error).message}` };
     }
   };

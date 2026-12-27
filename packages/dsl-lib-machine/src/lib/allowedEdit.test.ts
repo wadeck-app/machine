@@ -48,9 +48,13 @@ function stubApi(post: unknown = { ok: true, target: { uuid: TARGET, name: 'desk
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
-      if (path === '/policy-read' && read !== undefined) return read;
+      if (path === '/policy-read' && read !== undefined) {
+        return read;
+      }
       if (post instanceof Error) {
         throw post;
       }

@@ -24,9 +24,13 @@ describe('the signer folder is pure: no browser extension API, no DOM, no Node',
     expect(text).not.toMatch(/\bDate\.now\(|new Date\(\)/);
     for (const line of text.split('\n')) {
       const m = /^\s*(?:import|export)\b.*\bfrom\s+['"]([^'"]+)['"]/.exec(line);
-      if (!m) continue;
+      if (!m) {
+        continue;
+      }
       const spec = m[1] as string;
-      if (spec.startsWith('./') || spec.startsWith('../')) continue;
+      if (spec.startsWith('./') || spec.startsWith('../')) {
+        continue;
+      }
       expect(line, `${file}: a package import must be a type import`).toMatch(/^\s*(?:import|export) type\b/);
       expect(spec).toBe('@wadeck-app/machine-core');
     }

@@ -78,10 +78,14 @@ export async function confirm(io: LocalIo, question: string, whatNotDone: string
   try {
     answer = await io.ask(question);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to confirm: run \`${command}\` in a terminal window. ${whatNotDone}`);
   }
-  if (!isYes(answer)) throw new Error(`not confirmed: ${whatNotDone}`);
+  if (!isYes(answer)) {
+    throw new Error(`not confirmed: ${whatNotDone}`);
+  }
 }
 
 
@@ -109,7 +113,9 @@ function readKeyEnvelope(configDir: string): AdminKeyEnvelope {
   }
   try {
     const parsed = JSON.parse(text) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      throw new Error('not an object');
+    }
     return parsed as AdminKeyEnvelope;
   } catch {
     throw new Error(`${file} is corrupt or invalid (not a key file): restore it from a backup`);
@@ -133,7 +139,9 @@ export async function unlockLocalKey(configDir: string, expectedPublicKey: strin
   } catch (e) {
     const message = `${(e as Error).message} (${file})`;
     // The only cause a new answer can fix: the file is readable, the passphrase does not open it.
-    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) throw new WrongPassphraseError(message);
+    if (/: wrong passphrase or damaged key file$/.test((e as Error).message)) {
+      throw new WrongPassphraseError(message);
+    }
     throw new Error(message);
   }
   if (pair.publicKey !== expectedPublicKey) {
@@ -151,7 +159,9 @@ async function askLocalPassphrase(io: LocalIo & PassphraseIo, hint: string | und
     `The local passphrase protects the key that signs the allow list of THIS machine: whoever has it and a copy of this machine's files decides what peers may run here.\nAt least ${PASSPHRASE_MIN_LENGTH} characters, ${PASSPHRASE_RECOMMENDED_LENGTH} or more recommended. It is asked every time you change the list; nothing is cached, and it cannot be recovered.\n\n`,
   );
   const again = (reason: string, attempt: number, final: string): void => {
-    if (attempt >= PASSPHRASE_ATTEMPTS) throw new Error(final);
+    if (attempt >= PASSPHRASE_ATTEMPTS) {
+      throw new Error(final);
+    }
     io.warn(`[warn] ${reason}. Try again (attempt ${attempt} of ${PASSPHRASE_ATTEMPTS} used)\n`);
   };
   for (let attempt = 1; ; attempt++) {
@@ -159,10 +169,14 @@ async function askLocalPassphrase(io: LocalIo & PassphraseIo, hint: string | und
     try {
       first = await io.prompt(PASSPHRASE_PROMPT);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) throw e;
+      if (e instanceof PromptTimeoutError) {
+        throw e;
+      }
       throw new Error(`${(e as Error).message}; a local policy key needs a passphrase typed at a terminal. Nothing was created`);
     }
-    if (first.length === 0) throw new Error('a passphrase is required: the local policy key cannot be created without one. Nothing was created');
+    if (first.length === 0) {
+      throw new Error('a passphrase is required: the local policy key cannot be created without one. Nothing was created');
+    }
     const check = checkPassphrase(first, LOCAL_FIX);
     if (!check.ok) {
       again(check.message, attempt, `${check.message}. Nothing was created`);
@@ -205,7 +219,9 @@ export async function runLocalEnable(configDir: string, o: LocalIo & { hint?: st
   }
   if (o.hint !== undefined) {
     const early = checkHint(o.hint);
-    if (!early.ok) throw new Error(`--hint: ${early.message}. Nothing was created`);
+    if (!early.ok) {
+      throw new Error(`--hint: ${early.message}. Nothing was created`);
+    }
   }
   const network = loadNetwork(configDir, o.now());
   const inForce = network.policy;
@@ -345,8 +361,12 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, peer, '    ')}\n`);
     // The blocks win over every allow above: shown after them (deny-list.md, section 5).
     const blocked = blockedSection(current, '  ');
-    if (blocked.length > 0) o.say(`${blocked.join('\n')}\n`);
-    if ((current.aliases ?? []).length > 0) o.say(`  Command aliases:\n${aliasListLines(commandAliasView(current), '    ').join('\n')}\n`);
+    if (blocked.length > 0) {
+      o.say(`${blocked.join('\n')}\n`);
+    }
+    if ((current.aliases ?? []).length > 0) {
+      o.say(`  Command aliases:\n${aliasListLines(commandAliasView(current), '    ').join('\n')}\n`);
+    }
     return { kind: 'listed', version: current.version, policyMode: mode.mode, blocked: blockedList(current) };
   }
 
@@ -360,7 +380,9 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   if (o.peer !== undefined) {
     const peers = network.directory.machines();
     const resolved = resolveMachineRef(o.peer, peers, networkAliasMap(configDir));
-    if (!resolved.ok) throw new UnresolvedReferenceError(`${resolved.message} (only a registered peer of this machine can have its own list: \`machine list\`)`);
+    if (!resolved.ok) {
+      throw new UnresolvedReferenceError(`${resolved.message} (only a registered peer of this machine can have its own list: \`machine list\`)`);
+    }
     peerUuid = resolved.uuid;
   }
 
@@ -377,7 +399,9 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   const aliases = current?.aliases ?? [];
   const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
-  if (entry !== undefined) refuseUnsafePathTokens(entry, aliases);
+  if (entry !== undefined) {
+    refuseUnsafePathTokens(entry, aliases);
+  }
   const edit = nextPolicyBody(
     current,
     { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS },
@@ -496,9 +520,13 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   o.detail?.(`policy of this machine "${self.name}" (${self.uuid}): version ${body.baseVersion} -> ${body.version}, ${(body.deny ?? []).length} block(s), ${body.defaults.length} default allow entr${body.defaults.length === 1 ? 'y' : 'ies'}; may be applied until ${clockText(body.notAfter, o.now())} (${relativeText(body.notAfter, o.now())})`);
   if (entry !== undefined) {
     const summary = typedBlockSummary(entry, aliases);
-    if (summary.length > 0) o.say(`${summary.join('\n')}\n\n`);
+    if (summary.length > 0) {
+      o.say(`${summary.join('\n')}\n\n`);
+    }
     const overlap = overlapLines(edit.overlap, entry, nameOf, o.now());
-    if (overlap.length > 0) o.say(`${overlap.join('\n')}\n`);
+    if (overlap.length > 0) {
+      o.say(`${overlap.join('\n')}\n`);
+    }
   } else {
     o.say(`${widensLine('this machine')}\n`);
   }
@@ -515,7 +543,9 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   installPolicy(configDir, signed, { now: o.now() });
   o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
   const stored = storedWithBlocksNote(configDir, body, 'local');
-  if (stored !== '') o.say(stored);
+  if (stored !== '') {
+    o.say(stored);
+  }
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId, blocked: blockedList(body) };
 }
 
@@ -553,13 +583,19 @@ export async function runLocalCmdAlias(configDir: string, o: LocalCmdAliasOption
   const name = o.name as string;
   const edit = nextCommandAliasBody(current, { target: self.uuid, adminKeyId: mode.localKeyId, now: o.now(), machineName: self.name, windowSeconds: DEFAULT_APPLY_WINDOW_SECONDS }, o.mode === 'set' ? { kind: 'set', name, text: o.text as string } : { kind: 'remove', name });
   if (!edit.changed) {
-    if (edit.reason === 'in-use') throw new Error(aliasInUseMessage(name, edit.uses, self.name, 'machine policy', nameOf));
-    if (edit.reason === 'not-defined') throw new Error(`<@${name}> is not defined on this machine: nothing to remove. \`machine policy cmd-alias list\` shows the definitions. Nothing was signed`);
+    if (edit.reason === 'in-use') {
+      throw new Error(aliasInUseMessage(name, edit.uses, self.name, 'machine policy', nameOf));
+    }
+    if (edit.reason === 'not-defined') {
+      throw new Error(`<@${name}> is not defined on this machine: nothing to remove. \`machine policy cmd-alias list\` shows the definitions. Nothing was signed`);
+    }
     o.say(`<@${name}> is already defined on this machine with this exact text: nothing to change, nothing was signed\n`);
     return { kind: 'unchanged', reason: edit.reason };
   }
   const checks = aliasChecks(edit);
-  if (checks.refusals.length > 0) throw new Error(checks.refusals.join('\n'));
+  if (checks.refusals.length > 0) {
+    throw new Error(checks.refusals.join('\n'));
+  }
   const { body } = edit;
   o.say(`${aliasChangeLines(edit, self.name, nameOf).join('\n')}\n`);
   for (const warning of checks.warnings) o.say(warning);

@@ -30,13 +30,17 @@ const policyFor = (w: World, commands: string[], target = U1): Record<string, un
 
 function message(w: World, items: unknown[], extra: Record<string, unknown> = {}): SignManyPageMessage {
   const p = parsePageMessage({ v: 2, type: 'sign-many', adminKeyId: w.adminKeyId, items, ...extra });
-  if (!p.ok || p.message.type !== 'sign-many') throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  if (!p.ok || p.message.type !== 'sign-many') {
+    throw new Error(`fixture refused: ${JSON.stringify(p)}`);
+  }
   return p.message;
 }
 const options = (w: World, over: Record<string, unknown> = {}) => ({ now: NOW, adminKeyId: w.adminKeyId, adminPublicKey: w.admin.publicKey, ...over });
 async function prepare(w: World, m: SignManyPageMessage, over: Record<string, unknown> = {}): Promise<PreparedMany> {
   const r = await prepareMany(m, options(w, over));
-  if (!r.ok) throw new Error(`prepareMany refused: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`prepareMany refused: ${r.message}`);
+  }
   return r.prepared;
 }
 const seal = (of: number, to = U1, key = 'A'.repeat(43)) => ({ kind: 'seal', docKind: 'policy', of, to, recipientIdentityPublicKey: key });
@@ -170,13 +174,17 @@ describe('executeMany: one click, every document', () => {
     expect(reply.v).toBe(2);
     expect(reply.results.map(r => r.kind)).toEqual(['signed', 'sealed', 'signed', 'sealed', 'sealed']);
     const [policy, policyDoc, , listDoc, storedDoc] = reply.results;
-    if (policy?.kind !== 'signed' || policyDoc?.kind !== 'sealed' || listDoc?.kind !== 'sealed' || storedDoc?.kind !== 'sealed') throw new Error('shape');
+    if (policy?.kind !== 'signed' || policyDoc?.kind !== 'sealed' || listDoc?.kind !== 'sealed' || storedDoc?.kind !== 'sealed') {
+      throw new Error('shape');
+    }
     expect(canonicalize(policy.signed.body as Json)).toBe(canonicalize(policyFor(w, ['orch status']) as Json));
     expect(await verifyBody(POLICY_DOMAIN, policy.signed as never, w.admin.publicKey)).toBe(true);
     for (const doc of [policyDoc.document, listDoc.document, storedDoc.document]) expect(await verifyBody(DOCUMENT_DOMAIN_V2, doc as never, w.admin.publicKey)).toBe(true);
     const opened = coreVerifyDocument(policyDoc.document, { adminPublicKey: w.admin.publicKey, selfUuid: U1, now: NOW, identityPrivateKeyPkcs8: w.target.privateKeyPkcs8 });
     expect(opened.ok).toBe(true);
-    if (opened.ok && opened.kind === 'policy') expect(opened.policy).toEqual({ body: policy.signed.body, signature: policy.signed.signature });
+    if (opened.ok && opened.kind === 'policy') {
+      expect(opened.policy).toEqual({ body: policy.signed.body, signature: policy.signed.signature });
+    }
   });
 
   it('refuses a key that is not the pinned admin key, and signs nothing', async () => {

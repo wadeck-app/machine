@@ -76,7 +76,9 @@ describe('requests-list answer from another machine', () => {
   it('keeps the note of a missing alias and the expansion of a renewal entry', () => {
     const answer = buildRequestsListAnswer({ id: 'a1b2c3d4-0000-4000-8000-000000000000', machine: { uuid: SELF.uuid, name: 'target' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 1, allowedNow: 0, waiting: [held({ renewalExpanded: 'echo hello' })], pending: [group({ expansionNote: '<@gone> is not defined in the policy in force' })] }, 1_048_576);
     const parsed = parseRequestsListAnswer(JSON.parse(JSON.stringify(answer)), 'a1b2c3d4-0000-4000-8000-000000000000');
-    if (!parsed.ok) throw new Error(parsed.message);
+    if (!parsed.ok) {
+      throw new Error(parsed.message);
+    }
     expect(parsed.answer.pending[0]?.expansionNote).toBe('<@gone> is not defined in the policy in force');
     expect(parsed.answer.waiting[0]?.renewalExpanded).toBe('echo hello');
   });

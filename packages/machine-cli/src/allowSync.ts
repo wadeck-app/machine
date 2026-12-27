@@ -16,7 +16,9 @@ export interface AllowSyncDeps {
 
 export async function syncAllowViews(d: AllowSyncDeps): Promise<void> {
   const policy = d.policy();
-  if (policy === undefined) return;
+  if (policy === undefined) {
+    return;
+  }
   for (const peer of d.peers()) {
     const payload = packAllowView(allowViewFor(policy, peer.uuid));
     if (payload.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {

@@ -15,10 +15,14 @@ export function splitAliasUse(text: string): AliasUsePart[] {
   let last = 0;
   for (const m of text.matchAll(ALIAS)) {
     const at = m.index as number;
-    if (at > last) parts.push({ kind: 'text', text: text.slice(last, at) });
+    if (at > last) {
+      parts.push({ kind: 'text', text: text.slice(last, at) });
+    }
     parts.push({ kind: 'alias', name: m[1] as string });
     last = at + m[0].length;
   }
-  if (last < text.length) parts.push({ kind: 'text', text: text.slice(last) });
+  if (last < text.length) {
+    parts.push({ kind: 'text', text: text.slice(last) });
+  }
   return parts;
 }

@@ -41,16 +41,22 @@ export const machineHealthCheck: HealthCheck = async (input) => {
       let out = '';
       let done = false;
       const finish = (r: { ok: boolean; output: string }): void => {
-        if (done) return;
+        if (done) {
+          return;
+        }
         done = true;
         clearTimeout(timer);
         resolve(r);
       };
       const collect = (c: string): void => {
-        if (out.length < OUTPUT_CAP) out += c.slice(0, OUTPUT_CAP - out.length);
+        if (out.length < OUTPUT_CAP) {
+          out += c.slice(0, OUTPUT_CAP - out.length);
+        }
       };
       const timer = setTimeout(() => {
-        if (child.pid !== undefined) killProcessTree(child.pid);
+        if (child.pid !== undefined) {
+          killProcessTree(child.pid);
+        }
         child.stdout?.destroy();
         child.stderr?.destroy();
         finish({ ok: false, output: `timed out after ${input.timeoutMs}ms running \`${HEALTH_ARGS.join(' ')}\` (process tree stopped). Output so far: ${out}` });
@@ -61,8 +67,12 @@ export const machineHealthCheck: HealthCheck = async (input) => {
       child.stderr?.on('data', collect);
       child.on('error', (err) => finish({ ok: false, output: `could not start ${input.entry}: ${err.message}` }));
       child.on('close', (code, signal) => {
-        if (code !== 0) return finish({ ok: false, output: `exit ${code ?? `signal ${signal}`}: ${out}` });
-        if (!hasToken(out, input.version)) return finish({ ok: false, output: `exit 0 but the output does not contain the staged version ${input.version} as a whole token: ${out}` });
+        if (code !== 0) {
+          return finish({ ok: false, output: `exit ${code ?? `signal ${signal}`}: ${out}` });
+        }
+        if (!hasToken(out, input.version)) {
+          return finish({ ok: false, output: `exit 0 but the output does not contain the staged version ${input.version} as a whole token: ${out}` });
+        }
         finish({ ok: true, output: out });
       });
     });

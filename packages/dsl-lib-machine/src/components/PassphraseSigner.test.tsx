@@ -28,8 +28,12 @@ const body = (): RegistrationBody => ({
 let reader: (url: string) => Promise<string> = async () => keyFile;
 function stubReader(answer: Response | Error) {
   const read = vi.fn(async (_url: string): Promise<string> => {
-    if (answer instanceof Error) throw answer;
-    if (!answer.ok) throw new Error(`the server answered ${answer.status}`);
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    if (!answer.ok) {
+      throw new Error(`the server answered ${answer.status}`);
+    }
     return answer.clone().text();
   });
   reader = read;

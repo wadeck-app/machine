@@ -128,7 +128,9 @@ export interface Recipient {
 /** A rename tells only the machines this one trusts: the others are named in the report (warning), never silently skipped. */
 export function noteUntoldPeers(configDir: string, now: number, report: DistributionReport): void {
   const untold = untoldPeers(configDir, now);
-  if (untold.length === 0) return;
+  if (untold.length === 0) {
+    return;
+  }
   const names = untold.map((p) => `${p.name} (${p.cause})`).join(', ');
   (report.warnings ??= []).push(`not told: ${names}: this machine does not trust their registration, so they receive nothing. If one should know the new name, enroll it again (\`machine join\` there, then \`machine admin approve\` here)`);
 }
@@ -141,7 +143,9 @@ export function adminMachineIdentity(configDir: string): { uuid: string; name: s
     const info = exportMachineInfo(configDir);
     return { uuid: info.uuid, name: info.name };
   } catch (e) {
-    if (e instanceof NotInitializedError) return null;
+    if (e instanceof NotInitializedError) {
+      return null;
+    }
     throw e;
   }
 }
@@ -158,9 +162,13 @@ type CarryHandOver = Awaited<ReturnType<CarryFanOut['handOver']>>;
 /** The one hand-over to the carriers: asks the fan-out, records what it said in the report. A failure is a warning with its cause, never silent and never a failure of the distribution. */
 async function handToCarriers(sender: DeliveryContext, report: DistributionReport, to: Recipient, kind: DocumentKind, document: SignedDocument, attempt: Extract<Awaited<ReturnType<DirectDelivery>>, { ok: false }>, origin: OriginSidecar | undefined): Promise<CarryHandOver | undefined> {
   const carry = sender.carry ?? carryOf(sender.direct);
-  if (carry === undefined) return undefined;
+  if (carry === undefined) {
+    return undefined;
+  }
   const outcome = carryOutcomeOf(attempt);
-  if (outcome === undefined) return undefined;
+  if (outcome === undefined) {
+    return undefined;
+  }
   let handed: CarryHandOver;
   try {
     handed = await carry.handOver({ to, document, outcome, ...(origin !== undefined ? { sidecar: origin } : {}) });
@@ -168,7 +176,9 @@ async function handToCarriers(sender: DeliveryContext, report: DistributionRepor
     (report.warnings ??= []).push(`could not hand the ${kind} document of ${to.name} to the other machines (${(e as Error).message}): only the relay, if there is one, keeps it`);
     return undefined;
   }
-  if (!handed.carried) return handed;
+  if (!handed.carried) {
+    return handed;
+  }
   (report.held ??= []).push({
     toUuid: to.uuid,
     toName: to.name,
@@ -178,7 +188,9 @@ async function handToCarriers(sender: DeliveryContext, report: DistributionRepor
     refusals: handed.refusals.map((r) => ({ name: r.name, cause: r.cause })),
     ...(handed.noPeer && handed.message !== '' ? { note: handed.message } : {}),
   });
-  if (handed.problem !== undefined) (report.warnings ??= []).push(`this machine could not keep its own copy of the ${kind} document for ${to.name}: ${handed.problem}`);
+  if (handed.problem !== undefined) {
+    (report.warnings ??= []).push(`this machine could not keep its own copy of the ${kind} document for ${to.name}: ${handed.problem}`);
+  }
   return handed;
 }
 
@@ -229,7 +241,9 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
       report.noticeLists = (report.noticeLists ?? 0) + 1;
       (report.noticeNames ??= []).push(to.name);
     }
-    else report.delivered++;
+    else {
+      report.delivered++;
+    }
     return true;
   } catch (raw) {
     if (raw instanceof RelayError && raw.code === 'id_conflict') {
@@ -237,7 +251,9 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
         report.noticeLists = (report.noticeLists ?? 0) + 1;
         (report.noticeNames ??= []).push(to.name);
       }
-      else report.alreadyThere++;
+      else {
+        report.alreadyThere++;
+      }
       return true;
     }
     // No relay (relay-free.md section 10): a machine that could not be dialled is offline, which is not a failure of what was decided; one that answered and refused is.
@@ -246,7 +262,9 @@ export async function put(sender: DeliveryContext, report: DistributionReport, t
       if (tried !== undefined && (tried.code === 'unreachable' || tried.code === 'no-answer')) {
         report.fallbacks.splice(report.fallbacks.lastIndexOf(tried), 1);
         // Another machine said it holds it: not offline, it is reported as held (a claim). Nobody else holds it: today's line, this machine keeps its copy.
-        if (handedOver !== undefined && handedOver.holders.length > 0) return true;
+        if (handedOver !== undefined && handedOver.holders.length > 0) {
+          return true;
+        }
         (report.offline ??= []).push({ toUuid: to.uuid, toName: to.name, kind, cause: tried.cause });
         return true;
       }
@@ -306,8 +324,12 @@ export async function distributeMachine(configDir: string, subjectUuid: string, 
   for (const other of others) {
     const secret = derivePairSecretV2(sender.adminPrivateKeyPkcs8, { uuid: subject.body.uuid, serial: subject.body.serial }, { uuid: other.body.uuid, serial: other.body.serial });
     // About the new machine, to the old one; then about the old one, to the new machine.
-    if (!(await put(sender, report, { uuid: other.body.uuid, name: other.body.name }, 'peer', () => peerDocument(sender, other, subject, secret)))) break;
-    if (!(await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'peer', () => peerDocument(sender, subject, other, secret)))) break;
+    if (!(await put(sender, report, { uuid: other.body.uuid, name: other.body.name }, 'peer', () => peerDocument(sender, other, subject, secret)))) {
+      break;
+    }
+    if (!(await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'peer', () => peerDocument(sender, subject, other, secret)))) {
+      break;
+    }
   }
   if (!report.aborted) {
     await sendNoticeRecipients(sender, report, registrations.map((r) => ({ uuid: r.body.uuid, name: r.body.name })));
@@ -352,7 +374,9 @@ export async function distributeRename(configDir: string, subjectUuid: string, s
   noteUntoldPeers(configDir, sender.now(), report);
   // The renamed machine is one more machine reached: without it a rename of a network of two would say "no other peer to inform".
   report.machines += 1;
-  if (report.aborted) return report;
+  if (report.aborted) {
+    return report;
+  }
   const subject = trustedRegistrations(configDir, sender.now()).find((r) => r.body.uuid === subjectUuid);
   if (subject === undefined) {
     throw new Error(`machine ${subjectUuid} is not a trusted peer of this machine: only a machine this one trusts can be told its new name (see \`machine status\`)`);
@@ -375,9 +399,13 @@ export async function distributeSelfRename(configDir: string, renamed: SignedReg
   report.machines = peers.length;
   for (const peer of peers) {
     const known = directory.find(peer.body.uuid);
-    if (!known) continue;
+    if (!known) {
+      continue;
+    }
     const secret = known.pairSecret.toString('base64url');
-    if (!(await put(sender, report, { uuid: peer.body.uuid, name: peer.body.name }, 'peer', () => peerDocument(sender, peer, renamed, secret)))) break;
+    if (!(await put(sender, report, { uuid: peer.body.uuid, name: peer.body.name }, 'peer', () => peerDocument(sender, peer, renamed, secret)))) {
+      break;
+    }
   }
   return report;
 }
@@ -395,9 +423,13 @@ export async function distributeAdminRenewal(configDir: string, renewed: SignedR
   sender.onPlan?.(peers.filter((p) => p.body.uuid !== sender.adminUuid).map((p) => p.body.name));
   for (const peer of peers) {
     const known = directory.find(peer.body.uuid);
-    if (!known) continue;
+    if (!known) {
+      continue;
+    }
     const secret = known.pairSecret.toString('base64url');
-    if (!(await put(sender, report, { uuid: peer.body.uuid, name: peer.body.name }, 'peer', () => peerDocument(sender, peer, renewed, secret)))) break;
+    if (!(await put(sender, report, { uuid: peer.body.uuid, name: peer.body.name }, 'peer', () => peerDocument(sender, peer, renewed, secret)))) {
+      break;
+    }
   }
   if (!report.aborted) {
     await sendNoticeRecipients(sender, report, peers.map((p) => ({ uuid: p.body.uuid, name: p.body.name })));
@@ -443,7 +475,9 @@ export async function distributeRevocation(configDir: string, revokedUuid: strin
         sender.adminPrivateKeyPkcs8,
       ),
     );
-    if (!next) return report;
+    if (!next) {
+      return report;
+    }
   }
   await sendNoticeRecipients(sender, report, recipients.map((r) => ({ uuid: r.body.uuid, name: r.body.name })));
   await removeRevokedFromRelay(sender.client, report, revokedUuid, revokedName);
@@ -468,7 +502,9 @@ export async function removeRevokedFromRelay(client: RelayClient, report: Distri
   } catch (raw) {
     const e = adminRelayError(raw) as Error;
     report.failures.push({ toUuid: revokedUuid, toName: revokedName, kind: 'machine', id: undefined, message: `could not remove "${revokedName}" from the relay: ${e.message}` });
-    if (raw instanceof RelayError && (raw.status === 401 || raw.status === 0)) report.aborted = true;
+    if (raw instanceof RelayError && (raw.status === 401 || raw.status === 0)) {
+      report.aborted = true;
+    }
   }
 }
 
@@ -480,7 +516,9 @@ export async function distributePolicy(signed: SignedPolicy, sender: Sender): Pr
   await put(sender, report, to, 'policy', () => {
     const issuedAt = signed.body.issuedAt;
     const expiresAt = Math.min(issuedAt + DOCUMENT_RETENTION_SECONDS, signed.body.notAfter);
-    if (expiresAt <= sender.now()) throw new Error(`the policy could be applied until ${new Date(signed.body.notAfter * 1000).toISOString()}, which has passed: sign it again`);
+    if (expiresAt <= sender.now()) {
+      throw new Error(`the policy could be applied until ${new Date(signed.body.notAfter * 1000).toISOString()}, which has passed: sign it again`);
+    }
     return buildDocument(
       {
         kind: 'policy',
@@ -581,7 +619,9 @@ function aliasesDocument(sender: Sender, signed: SignedAliases, target: SignedRe
  * nothing said. The admin machine holds the file itself. A stored list that cannot be read is a failure line naming the file and the fix, never a silent skip.
  */
 async function sendStoredAliases(configDir: string, sender: Sender, report: DistributionReport, subject: SignedRegistration): Promise<void> {
-  if (sender.adminUuid === subject.body.uuid) return;
+  if (sender.adminUuid === subject.body.uuid) {
+    return;
+  }
   let signed: SignedAliases | undefined;
   try {
     signed = readAliasesList(configDir, readAdminPin(configDir).adminPublicKey);
@@ -589,7 +629,9 @@ async function sendStoredAliases(configDir: string, sender: Sender, report: Dist
     report.failures.push({ toUuid: subject.body.uuid, toName: subject.body.name, kind: 'aliases', id: undefined, message: `the network aliases could not be sent to "${subject.body.name}": ${(e as Error).message}` });
     return;
   }
-  if (signed === undefined) return;
+  if (signed === undefined) {
+    return;
+  }
   const list = signed;
   await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'aliases', () => aliasesDocument(sender, list, subject));
 }
@@ -601,7 +643,9 @@ export async function distributeAliases(configDir: string, signed: SignedAliases
   for (const target of targets) {
     const to = { uuid: target.body.uuid, name: target.body.name };
     const next = await put(sender, report, to, 'aliases', () => aliasesDocument(sender, signed, target));
-    if (!next) break;
+    if (!next) {
+      break;
+    }
   }
   return report;
 }
@@ -632,7 +676,9 @@ function messageRightsDocument(sender: Sender, signed: SignedMessageRights, targ
 
 /** The STORED manifest, sealed to `subject` (an approval, `machine admin resend <machine>`): it signs and changes nothing. No stored manifest: nothing to send. An unreadable one is a failure line with the file and the fix. */
 async function sendStoredMessageRights(configDir: string, sender: Sender, report: DistributionReport, subject: SignedRegistration): Promise<void> {
-  if (sender.adminUuid === subject.body.uuid) return;
+  if (sender.adminUuid === subject.body.uuid) {
+    return;
+  }
   let signed: SignedMessageRights | undefined;
   try {
     signed = readMessageRights(configDir, readAdminPin(configDir).adminPublicKey);
@@ -640,7 +686,9 @@ async function sendStoredMessageRights(configDir: string, sender: Sender, report
     report.failures.push({ toUuid: subject.body.uuid, toName: subject.body.name, kind: 'message-rights', id: undefined, message: `the message rights could not be sent to "${subject.body.name}": ${(e as Error).message}` });
     return;
   }
-  if (signed === undefined) return;
+  if (signed === undefined) {
+    return;
+  }
   const manifest = signed;
   await put(sender, report, { uuid: subject.body.uuid, name: subject.body.name }, 'message-rights', () => messageRightsDocument(sender, manifest, subject));
 }
@@ -653,7 +701,9 @@ export async function distributeMessageRights(configDir: string, signed: SignedM
   sender.onPlan?.(targets.map((r) => r.body.name));
   for (const target of targets) {
     const next = await put(sender, report, { uuid: target.body.uuid, name: target.body.name }, 'message-rights', () => messageRightsDocument(sender, signed, target));
-    if (!next) break;
+    if (!next) {
+      break;
+    }
   }
   return report;
 }
@@ -776,7 +826,9 @@ export function requireAdminKeyFile(configDir: string): void {
  * Callers pass it to `formatDistribution` so that the hint appears only in that situation.
  */
 export function joinedRelayWithoutAdminToken(configDir: string): string | undefined {
-  if (readRelayAdminConfig(configDir) !== undefined) return undefined;
+  if (readRelayAdminConfig(configDir) !== undefined) {
+    return undefined;
+  }
   return readRelayConfig(configDir)?.relayUrl;
 }
 
@@ -809,7 +861,9 @@ export function formatForCli(report: DistributionReport, what: string, retry: st
 
 /** Sends the technical facts of a distribution to `out.detail` (daily log, stderr with --verbose); no sink (the page side has no command log): nothing. Returns `formatted` so a call can wrap it. */
 export function sendDetail(formatted: FormattedDistribution, detail: ((text: string) => void) | undefined): FormattedDistribution {
-  if (detail !== undefined) for (const line of formatted.detail ?? []) detail(line);
+  if (detail !== undefined) {
+    for (const line of formatted.detail ?? []) detail(line);
+  }
   return formatted;
 }
 
@@ -824,7 +878,9 @@ export interface DenyContext {
  * (fail closed on the new document, threat model T-80). The admin cannot know a target's build, so the report says it when the refusal looks like that one (a2).
  */
 function predatesDenyList(causes: string[], deny: DenyContext): string {
-  if (!deny.denyPolicy || !causes.some((c) => /malformed|unknown field "deny"/.test(c))) return '';
+  if (!deny.denyPolicy || !causes.some((c) => /malformed|unknown field "deny"/.test(c))) {
+    return '';
+  }
   return `[warn] ${deny.machine} may predate the deny list: run \`machine cli update\` ON ${deny.machine}; the block is NOT in force there until then (its previous list still applies)\n`;
 }
 
@@ -849,8 +905,11 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   const rows = new Map<string, MachineRow>();
   const set = (name: string, state: MachineState, text: string): void => {
     const known = rows.get(name);
-    if (known === undefined || RANK[state] > RANK[known.state]) rows.set(name, { name, state, text });
-    else if (known.state === state && state === 'failed' && !known.text.includes(text)) known.text = `${known.text}; ${text}`;
+    if (known === undefined || RANK[state] > RANK[known.state]) {
+      rows.set(name, { name, state, text });
+    } else if (known.state === state && state === 'failed' && !known.text.includes(text)) {
+      known.text = `${known.text}; ${text}`;
+    }
   };
 
   // Which path every machine was reached by (decision 86): directly, handed over, kept by the relay, offline, or refused.
@@ -859,8 +918,11 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   for (const [name, entries] of direct) {
     const ms = entries.reduce((sum, e) => sum + e.ms, 0);
     detail.push(`${name}: ${entries.length} document(s) taken directly (${[...new Set(entries.map((e) => e.outcome))].join(' and ')}, ${(ms / 1000).toFixed(1)} s)`);
-    if (entries.every((e) => e.handedOver === true)) set(name, 'handed-over', 'handed over: it installs it once its security code is confirmed');
-    else set(name, 'delivered', 'delivered');
+    if (entries.every((e) => e.handedOver === true)) {
+      set(name, 'handed-over', 'handed over: it installs it once its security code is confirmed');
+    } else {
+      set(name, 'delivered', 'delivered');
+    }
   }
   for (const n of report.noticeDirectNames ?? []) set(n, 'delivered', 'delivered');
   for (const f of report.fallbacks ?? []) {
@@ -873,7 +935,9 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   const heldNames = new Map<string, { by: Set<string>; relay: boolean }>();
   for (const h of report.held ?? []) {
     detail.push(`carriers: ${h.toName}: ${h.kind} document ${h.id} ${h.by.length > 0 ? `held by ${h.by.join(', ')} (carry-stored)` : 'held by this machine only'}${h.refusals.length > 0 ? `; not taken by ${h.refusals.map((r) => `${r.name} (${oneLine(r.cause)})`).join(', ')}` : ''}${h.note !== undefined ? `; ${oneLine(h.note)}` : ''}`);
-    if (h.by.length === 0) continue;
+    if (h.by.length === 0) {
+      continue;
+    }
     const known = heldNames.get(h.toName) ?? { by: new Set<string>(), relay: false };
     for (const n of h.by) known.by.add(n);
     known.relay ||= (report.fallbacks ?? []).some((f) => f.toUuid === h.toUuid) && !report.failures.some((f) => f.toUuid === h.toUuid);
@@ -894,22 +958,30 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   const line = (r: MachineRow): string => `  ${r.name.padEnd(width)}${r.text}\n`;
 
   let out = '';
-  if (report.machines === 0 && !failed) out += '[ok] no other peer to inform\n';
+  if (report.machines === 0 && !failed) {
+    out += '[ok] no other peer to inform\n';
+  }
   out += ordered.filter((r) => r.state !== 'failed').map(line).join('');
   // Documents the relay stored for machines the report does not name (no direct channel in use): one line with the count.
   if (report.delivered > 0 || report.alreadyThere > 0) {
     const stored = report.fallbacks !== undefined && report.direct !== undefined ? new Set(report.fallbacks.map((f) => f.toUuid)).size : report.machines;
     const unnamed = report.fallbacks !== undefined && report.direct !== undefined ? 0 : Math.max(0, report.machines - ordered.length);
-    if (unnamed > 0) out += `  stored by the relay for ${unnamed} machine(s): each installs it at its next inbox check\n`;
+    if (unnamed > 0) {
+      out += `  stored by the relay for ${unnamed} machine(s): each installs it at its next inbox check\n`;
+    }
     detail.push(`${report.delivered} document(s) stored by the relay for ${stored} machine(s)${report.alreadyThere > 0 ? `, ${report.alreadyThere} already there` : ''}`);
   }
   out += deny === undefined ? '' : predatesDenyList(report.fallbacks?.map((f) => f.cause) ?? [], deny);
   // The admin cannot know the build of a target: what an older one does is kept for --verbose (distribution.md, "Rollout of sealed documents"); a refusal by an older build names it on its row.
-  if (report.delivered > 0) detail.push(SEALED_NOTICE);
+  if (report.delivered > 0) {
+    detail.push(SEALED_NOTICE);
+  }
 
   // One carrier only: say how to widen it (the admin sees what a loss of that machine would mean).
   for (const [name, h] of heldNames) {
-    if (h.by.size === 1 && !h.relay && rows.get(name)?.state === 'held') out += `[warn] ${name} is held by 1 other machine only (${[...h.by][0]}): run \`machine admin resend ${name}\` when another machine is online\n`;
+    if (h.by.size === 1 && !h.relay && rows.get(name)?.state === 'held') {
+      out += `[warn] ${name} is held by 1 other machine only (${[...h.by][0]}): run \`machine admin resend ${name}\` when another machine is online\n`;
+    }
   }
   const offline = ordered.filter((r) => r.state === 'offline').map((r) => r.name);
   if (offline.length > 0) {
@@ -924,12 +996,18 @@ export function formatDistribution(report: DistributionReport, what: string, ret
   }
   const warned = (report.warnings ?? []).map((w) => `[warn] ${w}\n`).join('');
   // Not every caller prints `err` when nothing failed: a warning rides `out` then, so it is never lost.
-  if (!failed) return { out: `${out}${warned}`, err: '', failed: false, detail };
+  if (!failed) {
+    return { out: `${out}${warned}`, err: '', failed: false, detail };
+  }
 
   const hint = deny === undefined ? '' : predatesDenyList(report.failures.map((f) => f.message), deny);
   const lines = ordered.filter((r) => r.state === 'failed').map((r) => line(r).trimEnd());
-  if (report.aborted) lines.push('[error] the relay or the admin token cannot be used: the remaining machines were not tried');
-  if (hint !== '') lines.push(hint.trimEnd());
+  if (report.aborted) {
+    lines.push('[error] the relay or the admin token cannot be used: the remaining machines were not tried');
+  }
+  if (hint !== '') {
+    lines.push(hint.trimEnd());
+  }
   lines.push(`[error] ${what} stands (nothing was undone); not told: ${ordered.filter((r) => r.state === 'failed').map((r) => r.name).join(', ')}`);
   lines.push(`Fix: fix the cause above, then run \`${retry}\` (safe to run again)`);
   return { out, err: `${warned}${lines.join('\n')}\n`, failed: true, detail };
@@ -937,6 +1015,8 @@ export function formatDistribution(report: DistributionReport, what: string, ret
 
 /** No relay and the target of a policy could not be dialled (`report.offline`): the policy is signed and recorded, and the warning of `formatDistribution` names the command to run when it is online. */
 export function policyOfflineLine(report: DistributionReport, version: number, name: string): string | undefined {
-  if (!(report.offline ?? []).some((o) => o.kind === 'policy')) return undefined;
+  if (!(report.offline ?? []).some((o) => o.kind === 'policy')) {
+    return undefined;
+  }
   return `[ok] policy version ${version} is signed and recorded here; "${name}" is offline, so it does not have it yet (the warning above gives the command to run when it is online)\n`;
 }

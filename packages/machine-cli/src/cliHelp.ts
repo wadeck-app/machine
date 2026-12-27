@@ -621,7 +621,9 @@ export const LOCAL_ALIASES_REMOVED: UsageProblem = {
 /** The usage error of an unknown subcommand: names it, the one-line list of the group and where the help is. */
 export function unknownSubcommandMessage(group: string, sub: string | undefined): string {
   const g = find(group);
-  if (g === undefined) throw new Error(`no help for the command group "${group}"`);
+  if (g === undefined) {
+    throw new Error(`no help for the command group "${group}"`);
+  }
   // `machine peer wake` was renamed `machine wake`: a user of the old form is told, not left with a bare "unknown".
   // `machine admin distribute` was renamed `machine admin resend` (the name now belongs to the top-level `machine distribute`).
   const renamed = group === 'admin' && sub === 'distribute' ? ' (`machine admin distribute` was renamed: use `machine admin resend`)' : group === 'peer' && sub === 'wake' ? ' (`machine peer wake` was renamed: use `machine wake <machine>`)' : '';
@@ -633,8 +635,12 @@ export function unknownSubcommandMessage(group: string, sub: string | undefined)
 export function unknownSubcommandProblem(group: string, sub: string | undefined): UsageProblem {
   const detail = unknownSubcommandMessage(group, sub);
   // `machine peer wake` was renamed `machine wake`: the fix is the new command.
-  if (group === 'admin' && sub === 'distribute') return { cause: 'unknown admin subcommand "distribute": it was renamed.', fix: 'machine admin resend <machine|uuid>', detail };
-  if (group === 'peer' && sub === 'wake') return { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>', detail };
+  if (group === 'admin' && sub === 'distribute') {
+    return { cause: 'unknown admin subcommand "distribute": it was renamed.', fix: 'machine admin resend <machine|uuid>', detail };
+  }
+  if (group === 'peer' && sub === 'wake') {
+    return { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>', detail };
+  }
   return { cause: sub === undefined ? `\`machine ${group}\` needs a subcommand.` : `unknown ${group} subcommand "${sub}".`, fix: `machine ${group} --help`, detail };
 }
 
@@ -661,7 +667,9 @@ function groupText(g: GroupHelp): string {
 
 function subText(g: GroupHelp, s: SubHelp): string {
   const lines = [`machine ${g.name} ${s.usage}`, '', s.text, ''];
-  if (s.options !== undefined && s.options.length > 0) lines.push('Arguments and options:', ...indentLines(s.options, '  '), '');
+  if (s.options !== undefined && s.options.length > 0) {
+    lines.push('Arguments and options:', ...indentLines(s.options, '  '), '');
+  }
   lines.push('Options of every command:', ...indentLines(GLOBAL, '  '), '', 'Examples:', ...indentLines(s.examples, '  '), '', `All subcommands: machine ${g.name} --help`);
   return `${lines.join('\n')}\n`;
 }
@@ -678,14 +686,20 @@ function topic(group: string | undefined, sub: string | undefined): HelpAnswer {
   const g = find(group);
   if (g === undefined) {
     const text = group === undefined ? undefined : HELP_TOPICS[group];
-    if (text !== undefined && Object.hasOwn(HELP_TOPICS, group as string) && sub === undefined) return { kind: 'text', text };
+    if (text !== undefined && Object.hasOwn(HELP_TOPICS, group as string) && sub === undefined) {
+      return { kind: 'text', text };
+    }
     return { kind: 'error', problem: { cause: `unknown help topic "${[group, sub].filter((x) => x !== undefined).join(' ')}".`, fix: 'machine --help', detail: `the command groups are ${GROUP_NAMES.join(', ')}; the topics are ${Object.keys(HELP_TOPICS).join(', ')}` } };
   }
-  if (sub === undefined) return { kind: 'text', text: groupText(g) };
+  if (sub === undefined) {
+    return { kind: 'text', text: groupText(g) };
+  }
   const s = g.subs.find((x) => x.name === sub);
   if (s === undefined) {
     // `machine peer wake` was renamed `machine wake`: a user of the old form is told, not left with a bare "unknown".
-    if (g.name === 'peer' && sub === 'wake') return { kind: 'error', problem: { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>' } };
+    if (g.name === 'peer' && sub === 'wake') {
+      return { kind: 'error', problem: { cause: 'unknown peer subcommand "wake": it was renamed.', fix: 'machine wake <machine>' } };
+    }
     return { kind: 'error', problem: { cause: `unknown ${g.name} subcommand "${sub}".`, fix: `machine ${g.name} --help`, detail: unknownSubcommandMessage(g.name, sub) } };
   }
   return { kind: 'text', text: subText(g, s) };
@@ -694,7 +708,9 @@ function topic(group: string | undefined, sub: string | undefined): HelpAnswer {
 /** The help of a group, for a bare group that has no read-only view of its own. */
 export function groupHelpText(group: string): string {
   const answer = topic(group, undefined);
-  if (answer.kind !== 'text') throw new Error(`no help for the command group "${group}"`);
+  if (answer.kind !== 'text') {
+    throw new Error(`no help for the command group "${group}"`);
+  }
   return answer.text;
 }
 
@@ -705,10 +721,16 @@ export function groupHelpText(group: string): string {
 export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer | undefined {
   const [first, second, third] = positional;
   // `machine alias ...` (any form, `--help` and `help` included) and `machine help alias`: the group was removed, say where aliases are now.
-  if (first === 'alias' || (first === 'help' && second === 'alias')) return { kind: 'error', problem: LOCAL_ALIASES_REMOVED };
-  if (first === 'help') return second === undefined ? { kind: 'global' } : topic(second, third);
+  if (first === 'alias' || (first === 'help' && second === 'alias')) {
+    return { kind: 'error', problem: LOCAL_ALIASES_REMOVED };
+  }
+  if (first === 'help') {
+    return second === undefined ? { kind: 'global' } : topic(second, third);
+  }
   if (find(first) !== undefined) {
-    if (second === 'help') return topic(first, third);
+    if (second === 'help') {
+      return topic(first, third);
+    }
     if (helpFlag) {
       // `machine admin policy ops --help`: a subcommand of two words has its own text.
       const two = second !== undefined && third !== undefined ? find(first)?.subs.find((x) => x.name === `${second} ${third}`) : undefined;
@@ -716,7 +738,9 @@ export function helpRequest(positional: string[], helpFlag: boolean): HelpAnswer
     }
   }
   // `machine ping --help`: the text of that command (a command that is not a group has a topic).
-  if (helpFlag && first !== undefined && Object.hasOwn(HELP_TOPICS, first) && second === undefined) return { kind: 'text', text: HELP_TOPICS[first] as string };
+  if (helpFlag && first !== undefined && Object.hasOwn(HELP_TOPICS, first) && second === undefined) {
+    return { kind: 'text', text: HELP_TOPICS[first] as string };
+  }
   return helpFlag ? { kind: 'global' } : undefined;
 }
 

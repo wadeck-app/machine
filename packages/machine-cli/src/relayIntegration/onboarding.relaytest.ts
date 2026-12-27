@@ -20,7 +20,9 @@ let daemonB: RunningDaemon;
 // The final code of the screen: `Security code   12345 12345 12345 12345 12345` (the same text on the admin and the new machine).
 const securityCode = (text: string): string => {
   const m = /Security code {3}(\d{5}(?: \d{5}){4})/.exec(text);
-  if (m === null) throw new Error(`no security code in:\n${text}`);
+  if (m === null) {
+    throw new Error(`no security code in:\n${text}`);
+  }
   return m[1] as string;
 };
 const relayGet = async (path: string, token: string) => {
@@ -139,7 +141,9 @@ describe('onboarding with the real relay', () => {
       hostname: 'Laptop',
       visible: ['y'],
       onWait: async (_n, out) => {
-        if (approved === undefined && /candidacy posted/.test(out)) approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        if (approved === undefined && /candidacy posted/.test(out)) {
+          approved = await w.run('desktop', a, ['admin', 'approve'], { visible: ['y'] });
+        }
       },
     });
     expect(approved, 'the admin approval ran while the new machine waited').toBeDefined();

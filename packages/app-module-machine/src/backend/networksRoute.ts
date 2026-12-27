@@ -32,7 +32,9 @@ export interface ReachabilityPeer {
 async function reachabilityOf(configDir: string): Promise<{ known: boolean; peers: ReachabilityPeer[]; note?: string }> {
   try {
     const answer = (await callDaemon(configDir, 'reachability')) as ReachabilityLike;
-    if (answer.initialized === false) return { known: false, peers: [], note: 'This machine is not initialized yet: run `machine setup <relay>`, then reachability is shown here.' };
+    if (answer.initialized === false) {
+      return { known: false, peers: [], note: 'This machine is not initialized yet: run `machine setup <relay>`, then reachability is shown here.' };
+    }
     const peers: ReachabilityPeer[] = [];
     for (const m of answer.machines ?? []) {
       if (typeof m.uuid === 'string' && typeof m.state === 'string' && typeof m.text === 'string') {
@@ -41,7 +43,9 @@ async function reachabilityOf(configDir: string): Promise<{ known: boolean; peer
     }
     return { known: true, peers };
   } catch (err) {
-    if (err instanceof DaemonUnreachableError || err instanceof DaemonAuthError) return { known: false, peers: [], note: `Reachability is not shown: ${err.message}` };
+    if (err instanceof DaemonUnreachableError || err instanceof DaemonAuthError) {
+      return { known: false, peers: [], note: `Reachability is not shown: ${err.message}` };
+    }
     if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
       return { known: false, peers: [], note: 'The daemon is older than this module and cannot tell which machines are reachable: update it with `machine cli update` and restart it.' };
     }
@@ -50,7 +54,9 @@ async function reachabilityOf(configDir: string): Promise<{ known: boolean; peer
 }
 
 function failureOf(err: unknown): { status: number; body: ReturnType<typeof errorBody> } {
-  if (err instanceof NetworksError) return { status: err.status, body: errorBody(err.status, err.kind, err.message) };
+  if (err instanceof NetworksError) {
+    return { status: err.status, body: errorBody(err.status, err.kind, err.message) };
+  }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 500, body: errorBody(500, 'internal', message) };
 }
@@ -82,7 +88,9 @@ export function registerNetworksRoutes(ctx: RouteContext, configDir: () => strin
     '/networks/switch',
     (req, reply) => {
       const refusal = checkModuleHeader(req);
-      if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'forbidden', refusal.error));
+      if (refusal !== undefined) {
+        return reply.code(refusal.status).send(errorBody(refusal.status, 'forbidden', refusal.error));
+      }
       try {
         const body = (typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined) as { network?: unknown; from?: unknown } | undefined;
         if (typeof body?.network !== 'string' || typeof body.from !== 'string') {

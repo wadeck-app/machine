@@ -21,7 +21,9 @@ describe('pair and sign with a real admin key file', () => {
     const shown = async () => {
       for (let i = 0; i < 200; i++) {
         const v = await core.view();
-        if (v.pending !== null) return v;
+        if (v.pending !== null) {
+          return v;
+        }
         await wait();
       }
       throw new Error('nothing shown');

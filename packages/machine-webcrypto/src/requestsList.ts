@@ -27,9 +27,15 @@ export interface RequestsListBody {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function newRequestsListBody(input: { source: string; target: string; limit: number; now: number }): RequestsListBody {
-  if (!UUID.test(input.source)) throw new Error('requests-list: source must be the uuid of this machine');
-  if (!UUID.test(input.target)) throw new Error('requests-list: target must be the uuid of the machine to ask');
-  if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > REQUESTS_LIST_MAX_LIMIT) throw new Error(`requests-list: limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_LIMIT}`);
+  if (!UUID.test(input.source)) {
+    throw new Error('requests-list: source must be the uuid of this machine');
+  }
+  if (!UUID.test(input.target)) {
+    throw new Error('requests-list: target must be the uuid of the machine to ask');
+  }
+  if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > REQUESTS_LIST_MAX_LIMIT) {
+    throw new Error(`requests-list: limit must be a whole number from 1 to ${REQUESTS_LIST_MAX_LIMIT}`);
+  }
   const nonce = new Uint8Array(16);
   crypto.getRandomValues(nonce);
   return { v: 1, id: crypto.randomUUID(), nonce: encodeBase64url(nonce), source: input.source, target: input.target, limit: input.limit, issuedAt: input.now, expiresAt: input.now + REQUESTS_LIST_LIFETIME_SECONDS };

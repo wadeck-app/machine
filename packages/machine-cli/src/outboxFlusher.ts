@@ -71,8 +71,12 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
   const queued = new Set<string>();
 
   const say = (key: string, line: string): void => {
-    if (said.has(key)) return;
-    if (said.size > 500) said.clear();
+    if (said.has(key)) {
+      return;
+    }
+    if (said.size > 500) {
+      said.clear();
+    }
     said.add(key);
     o.log(line);
   };
@@ -91,7 +95,9 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
   };
 
   const run = async (trigger: FlushTrigger, flush: FlushOptions): Promise<void> => {
-    if (stopped) return;
+    if (stopped) {
+      return;
+    }
     try {
       const deps = o.senderDeps();
       const beforeDial =
@@ -101,7 +107,9 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
               const name = deps.peer(uuid)?.name ?? uuid;
               try {
                 const w = await (o.wakeForDelivery as WakeForDelivery)({ uuid, name });
-                if (w.state !== 'awake') o.log(`outbox: wake of ${name} before delivery: ${w.state}${w.message === undefined ? '' : ` (${w.message})`}`);
+                if (w.state !== 'awake') {
+                  o.log(`outbox: wake of ${name} before delivery: ${w.state}${w.message === undefined ? '' : ` (${w.message})`}`);
+                }
               } catch (e) {
                 // Never a stop: the dial that follows says whether the machine is reachable.
                 o.log(`[warn] outbox: the wake of ${name} before delivery failed (${(e as Error).message}); the message is sent anyway and stays queued if ${name} does not answer`);
@@ -112,7 +120,9 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
         o.log(`outbox: ${e.topic} message ${e.id} for ${deps.peer(e.to)?.name ?? e.to} expired before it was delivered (it was not acknowledged within its lifetime; nothing to fix)`);
       }
       const wake = o.wakeIds?.();
-      if (wake?.problem !== undefined && wake.problem !== lastWakeProblem) o.log(`[warn] outbox: ${wake.problem}`);
+      if (wake?.problem !== undefined && wake.problem !== lastWakeProblem) {
+        o.log(`[warn] outbox: ${wake.problem}`);
+      }
       lastWakeProblem = wake?.problem;
       const needsWake = (entry: { id: string }): boolean => wake !== undefined && wake.ids.has(entry.id);
       const results = await flushAppMessageOutbox(deps, { ...flush, ...(beforeDial === undefined ? {} : { beforeDial }), needsWake });
@@ -126,13 +136,17 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
     } catch (e) {
       // The same cause is said once (a corrupt file would otherwise repeat at every tick); it is said again when it changes or after it was fixed.
       const message = (e as Error).message;
-      if (message !== lastProblem) o.log(`[warn] outbox: the automatic flush cannot run: ${message}`);
+      if (message !== lastProblem) {
+        o.log(`[warn] outbox: the automatic flush cannot run: ${message}`);
+      }
       lastProblem = message;
     }
   };
 
   const trigger = (kind: FlushTrigger, flush: FlushOptions, key: string): void => {
-    if (stopped || queued.has(key)) return;
+    if (stopped || queued.has(key)) {
+      return;
+    }
     queued.add(key);
     busy += 1;
     tail = tail
@@ -149,7 +163,9 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
   const arm = (): void => {
     handle = o.timer.set(() => {
       handle = undefined;
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       const now = o.nowMs();
       const gap = now - lastCheck;
       lastCheck = now;
@@ -161,9 +177,14 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
         o.log(`[warn] outbox: cannot read the network interfaces (${(e as Error).message}): a network change will not trigger a flush`);
       }
       const changed = current !== undefined && signature !== undefined && current !== signature;
-      if (current !== undefined) signature = current;
-      if (gap > wakeGapMs) kind = 'wake';
-      else if (changed) kind = 'network';
+      if (current !== undefined) {
+        signature = current;
+      }
+      if (gap > wakeGapMs) {
+        kind = 'wake';
+      } else if (changed) {
+        kind = 'network';
+      }
       trigger(kind, kind === 'retry' ? {} : { minIntervalSeconds: minInterval }, kind);
       arm();
     }, checkMs);
@@ -171,7 +192,9 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
 
   return {
     start: () => {
-      if (stopped || handle !== undefined) return;
+      if (stopped || handle !== undefined) {
+        return;
+      }
       lastCheck = o.nowMs();
       try {
         signature = o.interfaces?.();
@@ -184,15 +207,23 @@ export function createOutboxFlusher(o: OutboxFlusherOptions): OutboxFlusher {
     },
     stop: () => {
       stopped = true;
-      if (handle !== undefined) o.timer.clear(handle);
+      if (handle !== undefined) {
+        o.timer.clear(handle);
+      }
       handle = undefined;
     },
     onPeerContact: (uuid) => {
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       const now = o.nowMs();
       const last = lastPeerContact.get(uuid);
-      if (last !== undefined && now - last < minInterval * 1000) return;
-      if (lastPeerContact.size > 256) lastPeerContact.clear();
+      if (last !== undefined && now - last < minInterval * 1000) {
+        return;
+      }
+      if (lastPeerContact.size > 256) {
+        lastPeerContact.clear();
+      }
       lastPeerContact.set(uuid, now);
       trigger('peer', { minIntervalSeconds: minInterval, to: uuid }, `peer:${uuid}`);
     },

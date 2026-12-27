@@ -41,7 +41,9 @@ export async function readPolicyWithOps(session: PeerSession, input: ReadPolicyI
     }
     const body = newPolicyRead({ source: input.source, target: input.target, now: input.now, ops: { cursor } });
     const page: ReadPolicyResult = await sendSignedPolicyRead(session, signPolicyRead(body, input.adminPrivateKeyPkcs8), input.timeoutMs);
-    if (!page.ok) return page;
+    if (!page.ok) {
+      return page;
+    }
     pages.push(page.answer);
     cursor = page.answer.ops?.next;
   }
@@ -71,9 +73,13 @@ export async function sendSignedPolicyRead(session: PeerSession, signed: SignedP
     const refused = answer as { reason?: unknown; message?: unknown };
     const reason = typeof refused.reason === 'string' ? refused.reason : 'refused';
     // An older build refuses any message other than `run` as `unknown-message`: never a fallback to a local record.
-    if (reason === 'unknown-message') return { ok: false, reason: 'peer-too-old', message: PEER_TOO_OLD_POLICY_MESSAGE };
+    if (reason === 'unknown-message') {
+      return { ok: false, reason: 'peer-too-old', message: PEER_TOO_OLD_POLICY_MESSAGE };
+    }
     // An older build knows policy-read but refuses a v 2 body (8 keys, version 2) as malformed.
-    if (reason === 'malformed' && signed.body.v === 2) return { ok: false, reason: 'peer-ops-unsupported', message: PEER_NO_OPS_READ_MESSAGE };
+    if (reason === 'malformed' && signed.body.v === 2) {
+      return { ok: false, reason: 'peer-ops-unsupported', message: PEER_NO_OPS_READ_MESSAGE };
+    }
     // The text comes from the peer: bounded printable ASCII only.
     return { ok: false, reason: printable(reason, 40), message: typeof refused.message === 'string' ? printable(refused.message, 400) : 'the peer refused the request' };
   }

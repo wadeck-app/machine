@@ -14,17 +14,23 @@ const unusable = (file: string, why: string): Error =>
 /** Undefined when no manifest is stored. A file that does not parse, or no longer verifies against the pinned admin key, stops the caller. */
 export function readMessageRights(configDir: string, adminPublicKey: string): SignedMessageRights | undefined {
   const file = messageRightsFile(configDir);
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   let signed: SignedMessageRights;
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { v?: unknown; signed?: unknown };
-    if (typeof raw !== 'object' || raw === null || raw.v !== 1) throw new Error('unexpected content');
+    if (typeof raw !== 'object' || raw === null || raw.v !== 1) {
+      throw new Error('unexpected content');
+    }
     signed = canonicalSignedMessageRights(raw.signed);
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : (e as Error).message);
   }
   const checked = verifyMessageRights(signed, { adminPublicKey });
-  if (!checked.ok) throw unusable(file, `the stored manifest does not verify against the pinned admin key: ${checked.message}`);
+  if (!checked.ok) {
+    throw unusable(file, `the stored manifest does not verify against the pinned admin key: ${checked.message}`);
+  }
   return signed;
 }
 

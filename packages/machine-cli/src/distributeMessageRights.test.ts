@@ -39,7 +39,9 @@ beforeEach(async () => {
   const info = exportMachineInfo(dirOf('laptop'));
   relay.addCandidacy('cand-laptop', { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const approved = await cli(adminDir, ['admin', 'approve', 'cand-laptop', '--relay', relay.url], pass, { ask: async () => 'y' });
-  if (approved.code !== 0) throw new Error(approved.err);
+  if (approved.code !== 0) {
+    throw new Error(approved.err);
+  }
   await ok(dirOf('laptop'), ['admin', 'pin', join(adminDir, 'admin.json')]);
 });
 afterEach(async () => {
@@ -63,7 +65,9 @@ function laptopPeer(): DirectDelivery {
   const apply = createDocumentApplier({ configDir: dirOf('laptop'), self: readMachine(dirOf('laptop')), now: nowSeconds });
   return async (_to, document) => {
     const r = apply(document);
-    if (r.status === 'installed' || r.status === 'already-installed') return { ok: true, outcome: r.status, ms: 5 };
+    if (r.status === 'installed' || r.status === 'already-installed') {
+      return { ok: true, outcome: r.status, ms: 5 };
+    }
     return { ok: false, code: 'refused', cause: `laptop refused the document (${r.status})`, ms: 5 };
   };
 }

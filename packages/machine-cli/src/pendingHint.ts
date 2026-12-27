@@ -21,8 +21,12 @@ export function seeWaiting(machine: string): string {
 export function waitingRequests(configDir: string, nowSeconds: number): { count: number } | { warn: string } {
   try {
     const a = requestsAnswer(configDir, {}, nowSeconds);
-    if (!a.initialized) return { count: 0 };
-    if (!a.ok) return { warn: `[warn] the waiting requests cannot be counted: ${a.message}. \`${REQUESTS_FULL}\` shows the cause` };
+    if (!a.initialized) {
+      return { count: 0 };
+    }
+    if (!a.ok) {
+      return { warn: `[warn] the waiting requests cannot be counted: ${a.message}. \`${REQUESTS_FULL}\` shows the cause` };
+    }
     return { count: a.summary.waiting.length + a.summary.pendingTotal };
   } catch (e) {
     return { warn: `[warn] the waiting requests cannot be counted: ${(e as Error).message}. \`${REQUESTS_FULL}\` shows the cause` };

@@ -10,11 +10,15 @@ const NO_CAUSE = 'the audit line gives no cause';
 /** One row per machine this machine signed a policy for, sorted by name. A record that cannot be read throws with the file and the fix (never skipped). */
 export function signedHereRows(configDir: string, adminPublicKey: string, nameOf: (uuid: string) => string): SignedHereRow[] {
   const dir = policiesDir(configDir);
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
   const uuids = new Set<string>();
   for (const file of readdirSync(dir)) {
     const m = /^([0-9a-f-]{36})(?:\.pending)?\.json$/.exec(file);
-    if (m !== null) uuids.add(m[1] as string);
+    if (m !== null) {
+      uuids.add(m[1] as string);
+    }
   }
   const rows: SignedHereRow[] = [];
   for (const uuid of uuids) {
@@ -22,9 +26,13 @@ export function signedHereRows(configDir: string, adminPublicKey: string, nameOf
     const pending = readPendingPolicy(configDir, uuid, adminPublicKey);
     // A pending policy that is not newer than the cache was confirmed or superseded: only the cache counts.
     const waiting = pending !== undefined && (installed === undefined || pending.body.version > installed.body.version) ? pending : undefined;
-    if (installed === undefined && waiting === undefined) continue;
+    if (installed === undefined && waiting === undefined) {
+      continue;
+    }
     const row: SignedHereRow = { machine: nameOf(uuid) };
-    if (installed !== undefined) row.installedVersion = installed.body.version;
+    if (installed !== undefined) {
+      row.installedVersion = installed.body.version;
+    }
     if (waiting !== undefined) {
       const delivery = deliveryOf(configDir, uuid, waiting.body.version);
       row.pendingVersion = waiting.body.version;

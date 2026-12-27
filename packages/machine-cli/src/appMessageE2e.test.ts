@@ -69,8 +69,11 @@ async function startB(opts: { handler?: (m: ReceivedAppMessage) => void | Promis
   const seen: ReceivedAppMessage[] = [];
   handlers.register('task', async (m) => {
     seen.push(m);
-    if (opts.handler) await opts.handler(m);
-    else await taskInboxHandler(bDir, () => now)(m);
+    if (opts.handler) {
+      await opts.handler(m);
+    } else {
+      await taskInboxHandler(bDir, () => now)(m);
+    }
   });
   const audit: Array<Record<string, Json>> = [];
   const listener = await startPeerListener(
@@ -287,7 +290,9 @@ describe('direct send of an app-message (step 6)', () => {
     const r = await startB({
       handler: () => {
         calls++;
-        if (calls === 1) throw new Error('disk full');
+        if (calls === 1) {
+          throw new Error('disk full');
+        }
       },
     });
     const deps = senderFor(() => r.listener.port);

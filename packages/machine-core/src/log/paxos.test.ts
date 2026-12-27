@@ -18,7 +18,9 @@ async function runOnce(c: Cluster, proposer: string, proposalId: string, reachab
   const value = await nextValue(p, c.clock.now, proposalId);
   const t = c.transport(proposer, reachable);
   const prep = await p.proposer.prepare(value.index, t, value);
-  if (prep.kind !== 'ready') return { prep, acc: undefined, value };
+  if (prep.kind !== 'ready') {
+    return { prep, acc: undefined, value };
+  }
   const acc = await p.proposer.accept(value.index, prep.ballot, prep.value, t);
   return { prep, acc, value };
 }
@@ -28,7 +30,9 @@ describe.each([3, 5])('happy path with %i voters', (n) => {
     const c = makeCluster(n);
     const r1 = await runOnce(c, 'm1', 'm1:a');
     expect(r1.acc?.kind).toBe('decided');
-    if (r1.acc?.kind !== 'decided') return;
+    if (r1.acc?.kind !== 'decided') {
+      return;
+    }
     expect(verifyCertificate(r1.acc.certificate, { votingSet: c.ids, resolveKey: c.resolveKey, value: r1.acc.value })).toEqual({ ok: true, signers: expect.any(Array) });
     await decideEverywhere(c, r1.acc);
     const r2 = await runOnce(c, 'm2', 'm2:b');
@@ -44,7 +48,9 @@ describe('minority', () => {
     const c = makeCluster(5);
     const { prep } = await runOnce(c, 'm1', 'm1:a', ['m1', 'm2']);
     expect(prep.kind).toBe('no-quorum');
-    if (prep.kind !== 'no-quorum') return;
+    if (prep.kind !== 'no-quorum') {
+      return;
+    }
     expect(prep.needed).toBe(3);
     expect(prep.reachable).toBe(2);
     expect(prep.missing).toEqual(['m3', 'm4', 'm5']);
@@ -57,7 +63,9 @@ describe('minority', () => {
     const p = c.node('m1');
     const value = await nextValue(p, c.clock.now, 'm1:a');
     const prep = await p.proposer.prepare(1, c.transport('m1'), value);
-    if (prep.kind !== 'ready') throw new Error('expected ready');
+    if (prep.kind !== 'ready') {
+      throw new Error('expected ready');
+    }
     const acc = await p.proposer.accept(1, prep.ballot, prep.value, c.transport('m1', ['m1', 'm2']));
     expect(acc.kind).toBe('no-quorum');
   });
@@ -70,7 +78,9 @@ describe('adoption', () => {
     const p1 = c.node('m1');
     const v1 = await nextValue(p1, c.clock.now, 'm1:first');
     const prep1 = await p1.proposer.prepare(1, c.transport('m1'), v1);
-    if (prep1.kind !== 'ready') throw new Error('expected ready');
+    if (prep1.kind !== 'ready') {
+      throw new Error('expected ready');
+    }
     const acc1 = await p1.proposer.accept(1, prep1.ballot, prep1.value, c.transport('m1', ['m1']));
     expect(acc1.kind).toBe('no-quorum');
     // P2 wants its own value but reaches m1 and m3: it learns v1 from m1.
@@ -78,12 +88,16 @@ describe('adoption', () => {
     const v2 = await nextValue(p2, c.clock.now, 'm2:second');
     const prep2 = await p2.proposer.prepare(1, c.transport('m2', ['m1', 'm2', 'm3']), v2, { seenCounter: prep1.ballot.counter });
     expect(prep2.kind).toBe('ready');
-    if (prep2.kind !== 'ready') return;
+    if (prep2.kind !== 'ready') {
+      return;
+    }
     expect(prep2.adopted).toBe(true);
     expect(prep2.value.command.proposalId).toBe('m1:first');
     const acc2 = await p2.proposer.accept(1, prep2.ballot, prep2.value, c.transport('m2'));
     expect(acc2.kind).toBe('decided');
-    if (acc2.kind === 'decided') expect(acc2.value.command.proposalId).toBe('m1:first');
+    if (acc2.kind === 'decided') {
+      expect(acc2.value.command.proposalId).toBe('m1:first');
+    }
   });
 
   it('adopts the value of the HIGHEST accepted ballot among the promises', async () => {
@@ -105,7 +119,9 @@ describe('adoption', () => {
     const p4 = c.node('m3');
     const prep = await p4.proposer.prepare(1, c.transport('m3', ['m1', 'm2', 'm3']), await mk('m3', 'own'), { seenCounter: 5 });
     expect(prep.kind).toBe('ready');
-    if (prep.kind === 'ready') expect(prep.value.command.proposalId).toBe('high');
+    if (prep.kind === 'ready') {
+      expect(prep.value.command.proposalId).toBe('high');
+    }
   });
 });
 
@@ -118,18 +134,24 @@ describe('dueling proposers with injected ordering', () => {
     const v2 = await nextValue(p2, c.clock.now, 'm2:y');
     const prep1 = await p1.proposer.prepare(1, c.transport('m1'), v1);
     const prep2 = await p2.proposer.prepare(1, c.transport('m2'), v2, { seenCounter: 1 });
-    if (prep1.kind !== 'ready' || prep2.kind !== 'ready') throw new Error('expected both ready');
+    if (prep1.kind !== 'ready' || prep2.kind !== 'ready') {
+      throw new Error('expected both ready');
+    }
     expect(compareBallots(prep2.ballot, prep1.ballot)).toBeGreaterThan(0);
     // P1's accept arrives AFTER P2's prepare: every voter refuses it.
     const acc1 = await p1.proposer.accept(1, prep1.ballot, prep1.value, c.transport('m1'));
     expect(acc1.kind).toBe('nacked');
-    if (acc1.kind === 'nacked') expect(compareBallots(acc1.highest, prep2.ballot)).toBe(0);
+    if (acc1.kind === 'nacked') {
+      expect(compareBallots(acc1.highest, prep2.ballot)).toBe(0);
+    }
     const acc2 = await p2.proposer.accept(1, prep2.ballot, prep2.value, c.transport('m2'));
     expect(acc2.kind).toBe('decided');
     // P1 retries above what it saw: adoption hands it the decided value (nothing else can be decided).
     const retry = await p1.proposer.prepare(1, c.transport('m1'), v1, { seenCounter: prep2.ballot.counter });
     expect(['ready', 'decided']).toContain(retry.kind);
-    if (retry.kind === 'ready') expect(retry.value.command.proposalId).toBe('m2:y');
+    if (retry.kind === 'ready') {
+      expect(retry.value.command.proposalId).toBe('m2:y');
+    }
   });
 });
 
@@ -146,7 +168,9 @@ describe('persist before reply (crash safety)', () => {
     const restarted = c.restart('m1');
     const low = await restarted.voter.handlePrepare({ slot: 1, ballot: { counter: 4, proposer: 'm3' } });
     expect(low.kind).toBe('nack');
-    if (low.kind === 'nack') expect(low.promised).toEqual(high);
+    if (low.kind === 'nack') {
+      expect(low.promised).toEqual(high);
+    }
   });
 
   it('a failing store means NO reply: the error reaches the caller and nothing is promised', async () => {
@@ -229,7 +253,9 @@ describe('first-accept validation of at', () => {
     const r0 = await c.node('m2').voter.handleAccept({ slot: 1, ballot: { counter: 1, proposer: 'm1' }, value: { ...base, at: GENESIS.at - 1 } });
     expect(r0.kind === 'refuse' && r0.reason).toBe('at-not-monotone');
     const r1 = await runOnce(c, 'm1', 'm1:a');
-    if (r1.acc?.kind !== 'decided') throw new Error('expected decided');
+    if (r1.acc?.kind !== 'decided') {
+      throw new Error('expected decided');
+    }
     await decideEverywhere(c, r1.acc);
     const v2 = await nextValue(c.node('m2'), c.clock.now, 'm2:b');
     const r2 = await c.node('m3').voter.handleAccept({ slot: 2, ballot: { counter: 9, proposer: 'm2' }, value: { ...v2, at: r1.acc.value.at - 1 } });
@@ -241,7 +267,9 @@ describe('proposalId dedupe at accept and other first-accept checks', () => {
   it('refuses a proposalId already decided at another slot', async () => {
     const c = makeCluster(3);
     const r1 = await runOnce(c, 'm1', 'm1:dup');
-    if (r1.acc?.kind !== 'decided') throw new Error('expected decided');
+    if (r1.acc?.kind !== 'decided') {
+      throw new Error('expected decided');
+    }
     await decideEverywhere(c, r1.acc);
     const again = await nextValue(c.node('m2'), c.clock.now, 'm1:dup');
     const r = await c.node('m3').voter.handleAccept({ slot: 2, ballot: { counter: 9, proposer: 'm2' }, value: again });
@@ -253,7 +281,9 @@ describe('proposalId dedupe at accept and other first-accept checks', () => {
     const v = await nextValue(c.node('m1'), c.clock.now, 'm1:a');
     const r = await c.node('m2').voter.handleAccept({ slot: 1, ballot: { counter: 1, proposer: 'm1' }, value: v });
     expect(r.kind === 'refuse' && r.reason).toBe('invalid-command');
-    if (r.kind === 'refuse') expect(r.cause).toContain('origin revoked');
+    if (r.kind === 'refuse') {
+      expect(r.cause).toContain('origin revoked');
+    }
   });
 
   it('refuses a wrong index or a wrong prev', async () => {
@@ -288,7 +318,9 @@ describe('orphan slot', () => {
   it('a voter that accepted at i but lacks the decision refuses slot i+1 until decide(i) is given', async () => {
     const c = makeCluster(3);
     const r1 = await runOnce(c, 'm1', 'm1:a');
-    if (r1.acc?.kind !== 'decided') throw new Error('expected decided');
+    if (r1.acc?.kind !== 'decided') {
+      throw new Error('expected decided');
+    }
     // m1 and m2 learn the decision, m3 accepted at slot 1 (as a voter) but never heard of it
     await c.node('m1').log.decide(1, r1.acc.certificate, r1.acc.value);
     await c.node('m2').log.decide(1, r1.acc.certificate, r1.acc.value);
@@ -310,7 +342,9 @@ describe('orphan slot', () => {
   it('a prepare or accept for an already decided slot is answered with the certificate', async () => {
     const c = makeCluster(3);
     const r1 = await runOnce(c, 'm1', 'm1:a');
-    if (r1.acc?.kind !== 'decided') throw new Error('expected decided');
+    if (r1.acc?.kind !== 'decided') {
+      throw new Error('expected decided');
+    }
     await decideEverywhere(c, r1.acc);
     const p = await c.node('m2').voter.handlePrepare({ slot: 1, ballot: { counter: 50, proposer: 'm3' } });
     expect(p.kind).toBe('decided');

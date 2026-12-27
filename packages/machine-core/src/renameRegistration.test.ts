@@ -50,7 +50,9 @@ describe('buildRenamedRegistration', () => {
   it('the body is accepted by the admin signature path and verifies against the pinned key', () => {
     const { admin, input } = setup();
     const r = buildRenamedRegistration(input());
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     const signed = signRegistration(r.body, admin.privateKeyPkcs8);
     expect(verifyRegistration(signed, { adminPublicKey: admin.publicKey, now: NOW })).toMatchObject({ ok: true });
   });
@@ -169,7 +171,9 @@ describe('a revocation by serial still revokes OLDER serials only', () => {
   it('a revocation of the old serial does not revoke the renamed registration (and the newer one revokes both)', () => {
     const { admin, input, current } = setup();
     const r = buildRenamedRegistration(input());
-    if (!r.ok) throw new Error(r.message);
+    if (!r.ok) {
+      throw new Error(r.message);
+    }
     const signed = signRegistration(r.body, admin.privateKeyPkcs8);
     const oldRevoked = [{ uuid: MAC, serial: current.serial }];
     expect(isRevoked(oldRevoked, MAC, current.serial)).toBe(true);

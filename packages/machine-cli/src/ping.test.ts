@@ -389,7 +389,9 @@ describe('machine ping <machine> (short form)', () => {
       connect: async (t, onAttempt) => {
         n += 1;
         onAttempt(t.addresses[0] as AddressEntry);
-        if (n === 2) throw new Error('cannot reach 192.168.1.30:47921: connect ECONNREFUSED 192.168.1.30:47921');
+        if (n === 2) {
+          throw new Error('cannot reach 192.168.1.30:47921: connect ECONNREFUSED 192.168.1.30:47921');
+        }
         return { session: fakeSession(), address: t.addresses[0] as AddressEntry, failures: [] };
       },
     });
@@ -753,7 +755,9 @@ describe('machine ping <machine> (verbose facts, one by one)', () => {
       count: 3,
       connect: async (t, onAttempt) => {
         n += 1;
-        if (n === 2) throw new Error('cannot reach 192.168.1.30:47921: connect ECONNREFUSED');
+        if (n === 2) {
+          throw new Error('cannot reach 192.168.1.30:47921: connect ECONNREFUSED');
+        }
         onAttempt(t.addresses[0] as AddressEntry);
         return { session: fakeSession(), address: t.addresses[0] as AddressEntry, failures: [] };
       },

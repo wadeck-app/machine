@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { createWakeSender, type WakeSocket } from './wakeSender.js';
 
 const mac = parseMac('aa:bb:cc:dd:ee:01');
-if (!mac.ok) throw new Error('setup');
+if (!mac.ok) {
+  throw new Error('setup');
+}
 const packet = buildMagicPacket(mac.bytes);
 
 const route = (over: Partial<WakeRoute> = {}): WakeRoute => ({ interfaceName: 'eth0', localAddress: '192.168.1.10', broadcast: '192.168.1.255', unicast: ['192.168.1.40'], ...over });
@@ -22,7 +24,9 @@ function fakeSockets(failOn: (to: string) => string | undefined = () => undefine
       setBroadcast: (on) => log.broadcast.push(on),
       send: async (p, port, to) => {
         const failure = failOn(to);
-        if (failure !== undefined) throw new Error(failure);
+        if (failure !== undefined) {
+          throw new Error(failure);
+        }
         log.sent.push({ to, port, bytes: p.length, from });
       },
       close: () => {

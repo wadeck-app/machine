@@ -35,7 +35,9 @@ describe('nextPolicyBody (allow) drops the expired entries', () => {
     const current = policy([expired(1), live(1), exact('uptime'), exact('ls', { maxCalls: 1 })]);
     const r = nextPolicyBody(current, ctx, { kind: 'allow', entry: exact('echo new') });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(commands(r.body.defaults)).toEqual(['echo live 1', 'uptime', 'ls', 'echo new']);
     expect(r.prunedExpired).toBe(1);
   });
@@ -50,7 +52,9 @@ describe('nextPolicyBody (allow) drops the expired entries', () => {
     const current = policy([expired(1), exact('id')], { peers: { [PEER]: [expired(2), exact('ls')] } });
     const r = nextPolicyBody(current, ctx, { kind: 'allow', entry: exact('pwd'), peer: PEER });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(commands(r.body.defaults)).toEqual(['id']);
     expect(commands(r.body.peers[PEER] as PolicyEntry[])).toEqual(['ls', 'pwd']);
     expect(r.prunedExpired).toBe(2);
@@ -65,7 +69,9 @@ describe('nextPolicyBody (allow) drops the expired entries', () => {
   it('a renewal of an expired entry keeps the renewed entry', () => {
     const r = nextPolicyBody(policy([expired(1), expired(2)]), ctx, { kind: 'allow', renew: true, entry: exact(expired(1).command as string, { expiresAt: NOW + 600 }) });
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body.defaults).toHaveLength(1);
     expect(r.body.defaults[0]).toMatchObject({ limits: { expiresAt: NOW + 600, renewals: 1 } });
     expect(r.prunedExpired).toBe(1);
@@ -91,7 +97,9 @@ describe('a policy of 100 expired and 5 live entries that was too large', () => 
     expect(checkPolicySize(many(), 'thinkcentre').over).toBe(true);
     const r = nextPolicyBodyMany(many(), ctx, [exact('echo new')]);
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(r.body.defaults).toHaveLength(6);
     expect(r.prunedExpired).toBe(100);
     expect(checkPolicySize(r.body, 'thinkcentre').over).toBe(false);
@@ -131,7 +139,9 @@ describe('nextPolicyBodyPruneExpired: sign a policy without the expired entries,
     const current = policy([expired(1), exact('uptime'), live(1)], { v: 4, deny, peers: { [PEER]: [exact('ls'), expired(2)] } });
     const r = nextPolicyBodyPruneExpired(current, ctx);
     expect(r.changed).toBe(true);
-    if (!r.changed) return;
+    if (!r.changed) {
+      return;
+    }
     expect(commands(r.body.defaults)).toEqual(['uptime', 'echo live 1']);
     expect(commands(r.body.peers[PEER] as PolicyEntry[])).toEqual(['ls']);
     expect(r.body.deny).toEqual(deny);

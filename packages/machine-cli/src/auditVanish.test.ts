@@ -24,7 +24,9 @@ function rotatedLog(count = 120): void {
 /** What a daemon sweep does to the oldest archive: the file and its sidecar are gone. */
 function removeOldest(): string {
   const oldest = listArchives(auditLayout(auditFile)).archives[0];
-  if (oldest === undefined) throw new Error('the fixture has no archive');
+  if (oldest === undefined) {
+    throw new Error('the fixture has no archive');
+  }
   rmSync(oldest.path);
   rmSync(`${oldest.path}.meta.json`, { force: true });
   return oldest.name;
@@ -44,7 +46,9 @@ describe('readers meet an archive deleted after they listed it', () => {
     const logs = openActivityLogs(dir, createCountCache(), auditFile);
     const name = removeOldest();
     const known = logs.sources.knownRows;
-    if (known === undefined) throw new Error('the sources have no knownRows');
+    if (known === undefined) {
+      throw new Error('the sources have no knownRows');
+    }
     expect(() => known()).not.toThrow();
     expect(logs.notes.join('\n')).not.toContain(name);
   });

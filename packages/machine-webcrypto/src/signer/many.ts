@@ -71,7 +71,9 @@ const cut = (text: string): string => (text.length <= COMMAND_CHARS ? text : `${
  */
 function entryCommand(line: string): string {
   const open = line.indexOf(' "');
-  if (open < 0) return line;
+  if (open < 0) {
+    return line;
+  }
   let i = open + 2;
   while (i < line.length && line[i] !== '"') i += line[i] === '\\' ? 2 : 1;
   const shell = line.slice(0, line.indexOf(' '));
@@ -94,9 +96,13 @@ function sealLines(item: ManySealItem, signedTitle: string | undefined): Summary
 function headlinePart(summary: Summary, target: string, named: boolean): string {
   const b = summary.baseline;
   const where = named ? ` on machine ${short(target)}` : '';
-  if (b === undefined || b === null) return `Allow ${commandsOf(summary.widenCount)}${where}`;
+  if (b === undefined || b === null) {
+    return `Allow ${commandsOf(summary.widenCount)}${where}`;
+  }
   const parts = [b.added > 0 ? `Adds ${commandsOf(b.added)}` : 'Adds no command'];
-  if (b.otherWidened > 0) parts.push(`${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened`);
+  if (b.otherWidened > 0) {
+    parts.push(`${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened`);
+  }
   return `${parts.join(', ')}${where}`;
 }
 
@@ -105,8 +111,12 @@ function headlinePart(summary: Summary, target: string, named: boolean): string 
  */
 export async function prepareMany(message: SignManyPageMessage, options: ManyOptions): Promise<{ ok: true; prepared: PreparedMany } | MessageRefusal> {
   const parsed = parsePageMessage(message);
-  if (!parsed.ok) return parsed;
-  if (parsed.message.type !== 'sign-many') return refuse('unknown-type', 'type', `prepareMany needs a "sign-many" message (got "${parsed.message.type}")`);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  if (parsed.message.type !== 'sign-many') {
+    return refuse('unknown-type', 'type', `prepareMany needs a "sign-many" message (got "${parsed.message.type}")`);
+  }
   const m = parsed.message;
   if (m.adminKeyId !== options.adminKeyId) {
     return refuse('key-mismatch', 'adminKeyId', `adminKeyId ${m.adminKeyId} is not the admin key this extension is paired with (${options.adminKeyId}): use the page of the machine that owns that key`);
@@ -143,9 +153,14 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
     if (item.domain === POLICY_DOMAIN) {
       headlines.push({ summary, target: (item.body as { target: string }).target });
       for (const line of summary.lines) {
-        if (line.kind !== 'entry' || !line.widens) continue;
-        if (commands.length < MAX_VISIBLE_COMMANDS) commands.push({ text: cut(entryCommand(line.text)), widens: true });
-        else moreCommands += 1;
+        if (line.kind !== 'entry' || !line.widens) {
+          continue;
+        }
+        if (commands.length < MAX_VISIBLE_COMMANDS) {
+          commands.push({ text: cut(entryCommand(line.text)), widens: true });
+        } else {
+          moreCommands += 1;
+        }
       }
       // Only what is granted and not on screen: the unchanged, removed and blocked commands that are cut from the details are not "more commands" (MACH-106).
       moreCommands += summary.omittedWidening;
@@ -155,14 +170,20 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
   }
   // The policies carry the sentence of the action; a list that rides along (notice recipients) is in the details. Without a policy, the titles of what is signed.
   const sentences = headlines.map(h => headlinePart(h.summary, h.target, headlines.length > 1));
-  if (sentences.length === 0) sentences.push(...otherTitles);
+  if (sentences.length === 0) {
+    sentences.push(...otherTitles);
+  }
   const headline = sentences.length === 0 ? `Seal ${m.items.length} documents` : sentences.length > 3 ? `${sentences.slice(0, 3).join('; ')}; and ${sentences.length - 3} more` : sentences.join('; ');
   // Each distinct reason once. The first reason of `decide` (widening or not) is replaced by ONE for the whole action.
   const reasons = [widens ? 'This action widens rights: check what is granted before you click Sign' : 'This action grants no right'];
-  for (const d of decisions) for (const r of d.reasons.slice(1)) if (!/granted items? (is|are) not shown/.test(r) && !reasons.includes(r)) reasons.push(r);
+  for (const d of decisions) for (const r of d.reasons.slice(1)) if (!/granted items? (is|are) not shown/.test(r) && !reasons.includes(r)) {
+    reasons.push(r);
+  }
   const omittedWidening = decisions.reduce((n, d) => n + (d.requireFullView ? 1 : 0), 0);
   const hidden = details.reduce((n, d) => n + d.lines.filter(l => l.kind === 'omitted').length, 0);
-  if (omittedWidening > 0) reasons.push(`Some granted items are not shown (${hidden === 0 ? 'cut' : `${hidden} list${hidden === 1 ? '' : 's'} cut`}): show the full list before signing`);
+  if (omittedWidening > 0) {
+    reasons.push(`Some granted items are not shown (${hidden === 0 ? 'cut' : `${hidden} list${hidden === 1 ? '' : 's'} cut`}): show the full list before signing`);
+  }
   const { label, ...inputs } = m;
   const canonical = canonicalize({ ...inputs, now: options.now } as unknown as Json);
   const digest = hex(await sha256(signingInput(SIGN_MANY_DOMAIN, JSON.parse(canonical) as Json)));
@@ -194,7 +215,9 @@ export async function executeMany(prepared: PreparedMany, key: { privateKey: Cry
   for (const item of m.items) {
     if (item.kind === 'sign') {
       const signed = await signBody(item.domain, item.body as Record<string, never>, key.privateKey);
-      if (!(await verifyBody(item.domain, signed as never, options.adminPublicKey))) throw new Error('the signature did not verify with the pinned admin key');
+      if (!(await verifyBody(item.domain, signed as never, options.adminPublicKey))) {
+        throw new Error('the signature did not verify with the pinned admin key');
+      }
       const entry = { body: signed.body as Record<string, Json>, signature: signed.signature };
       signedAt.push(entry);
       results.push({ kind: 'signed', signed: entry });
@@ -202,12 +225,16 @@ export async function executeMany(prepared: PreparedMany, key: { privateKey: Cry
     }
     signedAt.push(undefined);
     const source = item.of === undefined ? item.signed : signedAt[item.of];
-    if (source === undefined) throw new Error('internal: a seal refers to a document that was not signed: nothing is returned');
+    if (source === undefined) {
+      throw new Error('internal: a seal refers to a document that was not signed: nothing is returned');
+    }
     const document: SignedDocument =
       item.docKind === 'policy'
         ? ((await sealedPolicyDocument(source as unknown as SignedPolicy, prepared.now, key.privateKey, item.recipientIdentityPublicKey)) as SignedDocument)
         : ((await sealedNoticeRecipientsDocument(source as unknown as SignedNoticeRecipients, item.to, prepared.now, key.privateKey, item.recipientIdentityPublicKey)) as SignedDocument);
-    if (!(await verifyBody(DOCUMENT_DOMAIN_V2, document as never, options.adminPublicKey))) throw new Error('a sealed document did not verify with the pinned admin key: nothing is returned');
+    if (!(await verifyBody(DOCUMENT_DOMAIN_V2, document as never, options.adminPublicKey))) {
+      throw new Error('a sealed document did not verify with the pinned admin key: nothing is returned');
+    }
     results.push({ kind: 'sealed', document });
   }
   return { v: 2, ok: true, results };

@@ -21,13 +21,17 @@ const bodies: Record<SignerDomain, () => Record<string, unknown>> = {
 
 function message(domain: SignerDomain, body: unknown, extra: Record<string, unknown> = {}): SignPageMessage {
   const parsed = parsePageMessage({ v: 1, type: 'sign', domain, body, adminKeyId: ADMIN_ID, ...extra });
-  if (!parsed.ok || parsed.message.type !== 'sign') throw new Error(`fixture refused: ${JSON.stringify(parsed)}`);
+  if (!parsed.ok || parsed.message.type !== 'sign') {
+    throw new Error(`fixture refused: ${JSON.stringify(parsed)}`);
+  }
   return parsed.message;
 }
 
 const prepare = async (m: SignPageMessage) => {
   const r = await prepareSign(m, { now: NOW });
-  if (!r.ok) throw new Error(`prepareSign refused: ${r.message}`);
+  if (!r.ok) {
+    throw new Error(`prepareSign refused: ${r.message}`);
+  }
   return r.prepared;
 };
 
@@ -84,8 +88,12 @@ describe('a hostile page cannot change what the human reads by changing what is 
 
 // Every leaf of a body changed by one step must change the summary: nothing that is signed is invisible to the human.
 function leaves(value: unknown, path: (string | number)[] = []): (string | number)[][] {
-  if (Array.isArray(value)) return value.flatMap((v, i) => leaves(v, [...path, i]));
-  if (typeof value === 'object' && value !== null) return Object.entries(value).flatMap(([k, v]) => leaves(v, [...path, k]));
+  if (Array.isArray(value)) {
+    return value.flatMap((v, i) => leaves(v, [...path, i]));
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).flatMap(([k, v]) => leaves(v, [...path, k]));
+  }
   return [path];
 }
 
@@ -96,12 +104,15 @@ function mutate(body: unknown, path: (string | number)[], end: 'last' | 'first' 
   for (const key of path.slice(0, -1)) at = at[key];
   const last = path[path.length - 1] as string | number;
   const v = at[last];
-  if (typeof v === 'number') at[last] = v + 1;
-  else if (typeof v === 'boolean') at[last] = !v;
-  else if (typeof v === 'string') {
+  if (typeof v === 'number') {
+    at[last] = v + 1;
+  } else if (typeof v === 'boolean') {
+    at[last] = !v;
+  } else if (typeof v === 'string') {
     // A closed set of words (the document kind) cannot be spelled differently: it is replaced by another member.
-    if (path.join('.') === 'kind') at[last] = v === 'policy' ? 'peer' : 'policy';
-    else {
+    if (path.join('.') === 'kind') {
+      at[last] = v === 'policy' ? 'peer' : 'policy';
+    } else {
       const i = end === 'last' ? v.length - 1 : 0;
       const c = v[i] as string;
       const next = /[0-9]/.test(c) ? (c === '9' ? '8' : String(Number(c) + 1)) : c === 'a' ? 'b' : 'a';
@@ -130,7 +141,9 @@ describe('two different bodies never render the same summary', () => {
     let tested = 0;
     const skipped: string[] = [];
     for (const path of leaves(base)) {
-      if (BLIND_LEAVES[domain]?.includes(path.join('.'))) continue;
+      if (BLIND_LEAVES[domain]?.includes(path.join('.'))) {
+        continue;
+      }
       let text: string | undefined;
       let changed: unknown;
       for (const end of ['last', 'first'] as const) {
@@ -153,8 +166,11 @@ describe('two different bodies never render the same summary', () => {
     // Not vacuous: most leaves are testable. The skipped ones are named so a reader sees what the check did not cover.
     // policy-op/v1: most leaves are closed words or coupled fields (list, shell, action, text = expanded, level, v) that a one character change makes invalid; summary.test.ts
     // changes each of them in turn by a VALID edit, so this blunt mutator may skip them there.
-    if (domain === 'machine/policy-op/v1') expect(tested, `skipped: ${skipped.join(', ')}`).toBeGreaterThanOrEqual(10);
-    else expect(tested, `skipped: ${skipped.join(', ')}`).toBeGreaterThan(skipped.length);
+    if (domain === 'machine/policy-op/v1') {
+      expect(tested, `skipped: ${skipped.join(', ')}`).toBeGreaterThanOrEqual(10);
+    } else {
+      expect(tested, `skipped: ${skipped.join(', ')}`).toBeGreaterThan(skipped.length);
+    }
   });
 
   it('two commands that differ only by a character the eye misses stay different', () => {

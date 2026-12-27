@@ -12,7 +12,9 @@ export function registerFullBanner(): () => void {
   emit();
   let done = false;
   return () => {
-    if (done) return;
+    if (done) {
+      return;
+    }
     done = true;
     mounted -= 1;
     emit();

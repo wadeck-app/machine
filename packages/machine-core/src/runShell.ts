@@ -34,7 +34,9 @@ const ALL = '<cmd|ps|bash|sh>';
  */
 export function resolveCallShell(i: CallShellInput): CallShellResult {
   if (i.explicit !== undefined) {
-    if (!(SHELLS as readonly string[]).includes(i.explicit)) throw new Error(`unknown shell "${i.explicit}": expected one of ${SHELLS.join(', ')}`);
+    if (!(SHELLS as readonly string[]).includes(i.explicit)) {
+      throw new Error(`unknown shell "${i.explicit}": expected one of ${SHELLS.join(', ')}`);
+    }
     return { ok: true, shell: i.explicit as Shell, source: 'explicit', why: '--shell' };
   }
   if (i.peerDefault !== undefined) {

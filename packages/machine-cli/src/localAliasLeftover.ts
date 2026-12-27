@@ -21,7 +21,9 @@ export function readLocalAliasLeftover(configDir: string): LocalAliasLeftover | 
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
     return { file, aliases: [], unreadable: `cannot be read (${(e as Error).message})` };
   }
   let raw: unknown;
@@ -43,7 +45,9 @@ export function readLocalAliasLeftover(configDir: string): LocalAliasLeftover | 
       aliases.push({ alias, uuid });
     }
   }
-  if (aliases.length === 0 && invalid.length === 0) return undefined;
+  if (aliases.length === 0 && invalid.length === 0) {
+    return undefined;
+  }
   aliases.sort((a, b) => (a.alias < b.alias ? -1 : a.alias > b.alias ? 1 : 0));
   return { file, aliases, ...(invalid.length > 0 ? { unreadable: `has entries that are not a valid alias and machine UUID: ${invalid.join(', ')}` } : {}) };
 }
@@ -59,7 +63,9 @@ export function localAliasLeftoverWarning(leftover: LocalAliasLeftover): string 
   if (leftover.aliases.length > 0) {
     lines.push('  To keep an alias for every machine, make it a network alias, on the admin machine (it asks y/N and the admin passphrase):');
     for (const { alias, uuid } of leftover.aliases.slice(0, SHOWN)) lines.push(`    machine admin alias set ${alias} ${uuid}`);
-    if (leftover.aliases.length > SHOWN) lines.push(`    ... and ${leftover.aliases.length - SHOWN} more`);
+    if (leftover.aliases.length > SHOWN) {
+      lines.push(`    ... and ${leftover.aliases.length - SHOWN} more`);
+    }
   }
   lines.push(`  To stop this warning, delete the file once you no longer need it: ${leftover.file} (nothing else is stored there).`);
   return `${lines.join('\n')}\n`;
@@ -68,5 +74,7 @@ export function localAliasLeftoverWarning(leftover: LocalAliasLeftover): string 
 /** At most one warning: called once per command run. */
 export function warnLocalAliasLeftover(configDir: string, stderr: (text: string) => void): void {
   const leftover = readLocalAliasLeftover(configDir);
-  if (leftover !== undefined) stderr(localAliasLeftoverWarning(leftover));
+  if (leftover !== undefined) {
+    stderr(localAliasLeftoverWarning(leftover));
+  }
 }

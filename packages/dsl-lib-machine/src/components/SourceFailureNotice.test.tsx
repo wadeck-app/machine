@@ -27,7 +27,9 @@ function setup() {
     configurable: true,
     value: {
       writeText: async (text: string) => {
-        if (clipboardFails) throw new Error('permission denied');
+        if (clipboardFails) {
+          throw new Error('permission denied');
+        }
         written.push(text);
       },
     },
@@ -54,8 +56,12 @@ function fakeApi(o: { states?: unknown[]; start?: unknown | Error; cancel?: unkn
     },
     post: async (path: string) => {
       calls.push(`POST ${path}`);
-      if (path === '/admin-login/cancel') return o.cancel ?? { ok: true, state: 'idle' };
-      if (o.start instanceof Error) throw o.start;
+      if (path === '/admin-login/cancel') {
+        return o.cancel ?? { ok: true, state: 'idle' };
+      }
+      if (o.start instanceof Error) {
+        throw o.start;
+      }
       return o.start ?? WAITING;
     },
   };
@@ -317,7 +323,9 @@ describe('the Start buttons of the daemon-down notice', () => {
       post: async (path: string, body: unknown) => {
         posts.push({ path, body });
         const a = answers.length > 1 ? answers.shift() : answers[0];
-        if (a instanceof Error) throw a;
+        if (a instanceof Error) {
+          throw a;
+        }
         return a;
       },
     };

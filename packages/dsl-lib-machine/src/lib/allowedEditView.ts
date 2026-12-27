@@ -21,7 +21,9 @@ export function commandLines(rows: AllowedEntryData[], action: EditAction['kind'
 
 /** What a deletion empties, as ONE warning (the default list, the own list of a peer): undefined when it empties nothing. This one matters to the decision, so it is not a grey note. */
 export function emptiedWarning(prepared: EditPrepared | undefined, rows: AllowedEntryData[], machineName: string): string | undefined {
-  if (prepared === undefined) return undefined;
+  if (prepared === undefined) {
+    return undefined;
+  }
   const parts: string[] = [];
   if (prepared.emptiedDefaults) {
     parts.push(`The default list will be EMPTY: every trusted peer without a list of its own is refused every command on ${machineName}.`);

@@ -70,7 +70,9 @@ describe('revocation', () => {
     const local = [{ uuid: A, serial: 2 }, { uuid: B, serial: 1 }].sort((x, y) => (x.uuid < y.uuid ? -1 : 1));
     const result = applyRevocation(local, old, { adminPublicKey: admin.publicKey });
     expect(result).toMatchObject({ ok: true, changed: false });
-    if (result.ok) expect(result.entries).toEqual(local);
+    if (result.ok) {
+      expect(result.entries).toEqual(local);
+    }
   });
 
   it('reports a broken pinned admin key as a result (review finding)', () => {

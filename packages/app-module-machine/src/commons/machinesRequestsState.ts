@@ -222,7 +222,9 @@ export const requestsAdminKey = (state: RequestsState): RequestsStep<unknown> =>
 export function remoteRequests(state: RequestsState, body: unknown, nowMs: number, via: 'signed' | 'peek' = 'signed'): RequestsStep<unknown> {
   const uuid = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
   const peer = state.machines.peers.find((p) => p.registration.body.uuid === uuid || p.registration.body.name === uuid);
-  if (peer === undefined) return { state, answer: err(404, 'unknown-peer', `"${String(uuid)}" is not a trusted peer of this machine: see \`machine list\``) };
+  if (peer === undefined) {
+    return { state, answer: err(404, 'unknown-peer', `"${String(uuid)}" is not a trusted peer of this machine: see \`machine list\``) };
+  }
   const { uuid: peerUuid, name } = peer.registration.body;
   const seed = state.byMachine[peerUuid] as RequestsMachineSeed;
   if (seed.mode === 'unreachable') {
@@ -268,7 +270,9 @@ const readModeOf = (seed: RequestsMachineSeed): NonNullable<RequestsMachineSeed[
 export function policyRead(state: RequestsState, body: unknown): RequestsStep<PolicyReadAnswerWire> {
   const machine = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
   const peer = state.machines.peers.find((p) => p.registration.body.uuid === machine || p.registration.body.name === machine);
-  if (peer === undefined) return { state, answer: err(404, 'unknown-peer', `"${String(machine)}" is not a trusted peer of this machine: see \`machine list\``) };
+  if (peer === undefined) {
+    return { state, answer: err(404, 'unknown-peer', `"${String(machine)}" is not a trusted peer of this machine: see \`machine list\``) };
+  }
   const { uuid, name } = peer.registration.body;
   const seed = state.byMachine[uuid] as RequestsMachineSeed;
   const target = { uuid, name };
@@ -303,7 +307,9 @@ export function resolveAllowSet(state: RequestsState, body: unknown): RequestsSt
 /** `POST /deny`: the request is answered and leaves the list; a target that does not take this machine's denials refuses with its sentence. */
 export function denyRequest(state: RequestsState, body: unknown): RequestsStep<unknown> {
   const { id, machine } = (typeof body === 'object' && body !== null ? body : {}) as { id?: unknown; machine?: unknown };
-  if (typeof id !== 'string') return { state, answer: err(400, 'bad_request', 'expected {"id": "<held request id>"}') };
+  if (typeof id !== 'string') {
+    return { state, answer: err(400, 'bad_request', 'expected {"id": "<held request id>"}') };
+  }
   if (machine !== undefined && state.denyRefused) {
     return { state, answer: err(403, 'not-recipient', 'mac-m2 refused the denial: midgard2 is not one of its notice recipients. Run `machine admin notify-to midgard2 mac-m2` on the admin machine, then deny again') };
   }
@@ -322,8 +328,12 @@ export type SignedPolicyWire = { body: { target: string; version: number; baseVe
 /** The copy of version 3 a scenario with `policyRead.copy: 'held'` keeps on this machine (the previous version of the base), signed by the same key. */
 export function copyOf(state: RequestsState, target: string): SignedPolicyWire | null {
   const kind = state.byMachine[target]?.policyRead?.copy;
-  if (kind === 'current') return BASES[target] ?? null;
-  if (kind !== 'held') return null;
+  if (kind === 'current') {
+    return BASES[target] ?? null;
+  }
+  if (kind !== 'held') {
+    return null;
+  }
   const copy = (readBases.copies as Record<string, SignedPolicyWire>)[target];
   return copy ?? null;
 }
@@ -332,7 +342,9 @@ export function copyOf(state: RequestsState, target: string): SignedPolicyWire |
 export function allowContext(state: RequestsState, machine: string): RequestsStep<unknown> {
   const self = state.machines.admin;
   const peer = state.machines.peers.find((p) => p.registration.body.uuid === machine || p.registration.body.name === machine);
-  if (machine !== SELF_KEY && machine !== self.uuid && peer === undefined) return { state, answer: err(404, 'unknown-machine', `"${machine}" is not a trusted machine: see the Machines page`) };
+  if (machine !== SELF_KEY && machine !== self.uuid && peer === undefined) {
+    return { state, answer: err(404, 'unknown-machine', `"${machine}" is not a trusted machine: see the Machines page`) };
+  }
   const toSelf = peer === undefined;
   const target = toSelf ? { uuid: self.uuid, name: self.name } : { uuid: (peer as NonNullable<typeof peer>).registration.body.uuid, name: (peer as NonNullable<typeof peer>).registration.body.name, identityPublicKey: (peer as NonNullable<typeof peer>).registration.body.identityPublicKey };
   return {
@@ -344,10 +356,14 @@ export function allowContext(state: RequestsState, machine: string): RequestsSte
 /** `POST /allow`: the signed policy is "installed"; the held requests whose command it allows are released (they leave the list). */
 export function submitAllow(state: RequestsState, body: unknown): RequestsStep<unknown> {
   const policy = (typeof body === 'object' && body !== null ? (body as { policy?: { body?: { target?: unknown; defaults?: unknown } } }).policy : undefined)?.body;
-  if (policy === undefined || typeof policy.target !== 'string' || !Array.isArray(policy.defaults)) return { state, answer: err(400, 'bad_request', 'expected {"policy": <signed policy>}') };
+  if (policy === undefined || typeof policy.target !== 'string' || !Array.isArray(policy.defaults)) {
+    return { state, answer: err(400, 'bad_request', 'expected {"policy": <signed policy>}') };
+  }
   const seed = state.byMachine[policy.target];
   const target = policy.target === state.machines.admin.uuid ? state.machines.admin : state.machines.peers.find((p) => p.registration.body.uuid === policy.target)?.registration.body;
-  if (seed === undefined || target === undefined) return { state, answer: err(404, 'unknown-machine', 'the policy is addressed to a machine this one does not trust') };
+  if (seed === undefined || target === undefined) {
+    return { state, answer: err(404, 'unknown-machine', 'the policy is addressed to a machine this one does not trust') };
+  }
   const entries = policy.defaults as Array<{ shell?: unknown; command?: unknown }>;
   // A scenario where the target moved on after the read (a second admin machine signed version 5): the daemon's refusal, in its words.
   if (seed.policyRead?.mode === 'stale' && (policy as { baseVersion?: unknown }).baseVersion === 4) {
@@ -404,9 +420,13 @@ export function submitAllow(state: RequestsState, body: unknown): RequestsStep<u
  */
 export function retryAllowDelivery(state: RequestsState, body: unknown): RequestsStep<RetryDeliveryAnswerWire> {
   const parsed = retryUuid(body);
-  if (!('uuid' in parsed)) return { state, answer: parsed };
+  if (!('uuid' in parsed)) {
+    return { state, answer: parsed };
+  }
   const held = state.retainedPolicies?.[parsed.uuid];
-  if (held === undefined) return { state, answer: nothingRetained(parsed.uuid) };
+  if (held === undefined) {
+    return { state, answer: nothingRetained(parsed.uuid) };
+  }
   const seed = state.byMachine[parsed.uuid];
   const plan = seed?.allowOffline?.retries;
   const steps = Array.isArray(plan) ? plan : [seed?.mode === 'unreachable' ? 'still-offline' : 'delivered'];

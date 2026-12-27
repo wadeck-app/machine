@@ -141,7 +141,9 @@ class ByteStream {
 
   private flush(): void {
     const pending = this.pending;
-    if (!pending || this.buffer.length < pending.n) return;
+    if (!pending || this.buffer.length < pending.n) {
+      return;
+    }
     this.pending = undefined;
     const out = this.buffer.subarray(0, pending.n);
     this.buffer = this.buffer.subarray(pending.n);
@@ -180,7 +182,9 @@ class Session implements PeerSession {
     this.stream.maxBuffered = maxFrameBytes + 4 + readAheadBytes;
     // While the read loop is parked on backpressure it cannot see the close itself; otherwise the stream reports it in order.
     socket.once('close', () => {
-      if (this.onDrained) this.fail(new Error('connection closed'));
+      if (this.onDrained) {
+        this.fail(new Error('connection closed'));
+      }
     });
     void this.readLoop();
   }
@@ -198,10 +202,14 @@ class Session implements PeerSession {
   next(): Promise<unknown> {
     if (this.queue.length > 0) {
       const message = this.queue.shift();
-      if (this.queue.length < MAX_QUEUED_MESSAGES) this.onDrained?.();
+      if (this.queue.length < MAX_QUEUED_MESSAGES) {
+        this.onDrained?.();
+      }
       return Promise.resolve(message);
     }
-    if (this.failure) return Promise.reject(this.failure);
+    if (this.failure) {
+      return Promise.reject(this.failure);
+    }
     return new Promise((resolve, reject) => this.waiters.push({ resolve, reject }));
   }
 
@@ -227,7 +235,9 @@ class Session implements PeerSession {
         }
         const header = await this.stream.take(4);
         const length = header.readUInt32BE(0);
-        if (length === 0) throw new Error('empty frame: the peer does not follow the machine framing (4-byte length then JSON)');
+        if (length === 0) {
+          throw new Error('empty frame: the peer does not follow the machine framing (4-byte length then JSON)');
+        }
         if (length > this.maxFrameBytes) {
           throw new Error(`frame limit exceeded: peer announced ${length} bytes, limit is ${this.maxFrameBytes}; connection dropped`);
         }
@@ -239,8 +249,11 @@ class Session implements PeerSession {
           throw new Error(`frame is not valid JSON (${(e as Error).message}): the peer runs an incompatible version`);
         }
         const waiter = this.waiters.shift();
-        if (waiter) waiter.resolve(message);
-        else this.queue.push(message);
+        if (waiter) {
+          waiter.resolve(message);
+        } else {
+          this.queue.push(message);
+        }
       }
     } catch (e) {
       this.fail(e instanceof Error ? e : new Error(String(e)));
@@ -250,7 +263,9 @@ class Session implements PeerSession {
 
 function peerKeyOf(socket: tls.TLSSocket): string {
   const cert = socket.getPeerCertificate(true) as { raw?: Buffer } | undefined;
-  if (!cert?.raw) throw new Error('peer sent no certificate');
+  if (!cert?.raw) {
+    throw new Error('peer sent no certificate');
+  }
   return publicKeyOfCertificate(cert.raw);
 }
 
@@ -374,13 +389,18 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
     }, timeoutMs);
     let released = false;
     const release = () => {
-      if (released) return;
+      if (released) {
+        return;
+      }
       released = true;
       clearTimeout(timer);
       pending.delete(key);
       const left = (pendingByAddress.get(address) ?? 1) - 1;
-      if (left <= 0) pendingByAddress.delete(address);
-      else pendingByAddress.set(address, left);
+      if (left <= 0) {
+        pendingByAddress.delete(address);
+      } else {
+        pendingByAddress.set(address, left);
+      }
     };
     pending.set(key, { release, stopTimer: () => clearTimeout(timer) });
     raw.on('close', release);
@@ -414,17 +434,24 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       let left = false;
       let ended: (() => void) | undefined;
       const leave = (): void => {
-        if (left) return;
+        if (left) {
+          return;
+        }
         left = true;
         guestsTotal--;
         const n = (guestsByAddress.get(address) ?? 1) - 1;
-        if (n <= 0) guestsByAddress.delete(address);
-        else guestsByAddress.set(address, n);
+        if (n <= 0) {
+          guestsByAddress.delete(address);
+        } else {
+          guestsByAddress.set(address, n);
+        }
         ended?.();
       };
       socket.once('close', leave);
       ended = guest.onWaiting({ drop: () => socket.destroy() });
-      if (left) ended();
+      if (left) {
+        ended();
+      }
       // Exactly the proof and nothing after it: one byte more drops the connection before it is read.
       stream.maxBuffered = PROOF_BYTES;
       let timer: NodeJS.Timeout | undefined;
@@ -441,7 +468,9 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       } catch (e) {
         const why = (e as Error).message;
         // A connection that sent zero proof bytes counts no failure (a probe, a scan candidate, a wrong address): a guess is at least one byte.
-        if (stream.buffered > 0 || /sent more than/.test(why)) guest.onProofFailed(/sent more than/.test(why) ? 'oversize' : /no proof within/.test(why) ? 'late' : 'closed-early', why);
+        if (stream.buffered > 0 || /sent more than/.test(why)) {
+          guest.onProofFailed(/sent more than/.test(why) ? 'oversize' : /no proof within/.test(why) ? 'late' : 'closed-early', why);
+        }
         return reject(`introduction: no valid proof from the guest (${why})`);
       } finally {
         clearTimeout(timer);
@@ -490,8 +519,12 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       const peer = options.resolvePeer(peerPublicKey);
       if (!peer) {
         const guest = options.onUnknownPeer?.({ peerPublicKey, remoteAddress: socket.remoteAddress ?? 'unknown' });
-        if (guest === undefined) return reject(`peer key ${peerPublicKey} is not registered on this machine`);
-        if ('refused' in guest) return reject(guest.refused);
+        if (guest === undefined) {
+          return reject(`peer key ${peerPublicKey} is not registered on this machine`);
+        }
+        if ('refused' in guest) {
+          return reject(guest.refused);
+        }
         return await authenticateGuest(peerPublicKey, guest);
       }
       try {
@@ -523,7 +556,9 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
       // After startup an error (for example running out of file handles) is reported, never an uncaught exception.
       server.on('error', (e) => options.onRejected(`listener error: ${e.message}`));
       const address = server.address();
-      if (!address || typeof address === 'string') return reject(new Error('listener has no TCP address'));
+      if (!address || typeof address === 'string') {
+        return reject(new Error('listener has no TCP address'));
+      }
       resolve({
         port: address.port,
         close: () => {
@@ -607,7 +642,9 @@ export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChanne
     let settled = false;
     let closed = false;
     const fail = (message: string, kind: ConnectFailureKind, code?: string) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       socket.destroy();
@@ -627,7 +664,9 @@ export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChanne
       } catch (e) {
         return fail(`${where} presented an unusable certificate: ${(e as Error).message}`, 'bad-certificate');
       }
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       let proving = false;
@@ -638,9 +677,13 @@ export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChanne
         },
         async prove(introductionSecret: Buffer): Promise<PeerSession> {
           assertPairSecret(introductionSecret);
-          if (proving) throw new Error('the PIN proof was already sent on this connection: open a new one');
+          if (proving) {
+            throw new Error('the PIN proof was already sent on this connection: open a new one');
+          }
           proving = true;
-          if (closed) throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, 'connection closed'), 'auth-closed');
+          if (closed) {
+            throw new ConnectError(GUEST_CLOSED_BEFORE_ANSWER(where, 'connection closed'), 'auth-closed');
+          }
           let ok: boolean;
           let answeredAsRegistered = false;
           let answerTimer: NodeJS.Timeout | undefined;
@@ -710,7 +753,9 @@ function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expecte
     // Before the TLS handshake finishes a silent or refusing host may be asleep; after it, the peer is up.
     let secure = false;
     const fail = (message: string, kind: ConnectFailureKind, code?: string) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       socket.destroy();
@@ -751,7 +796,9 @@ function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expecte
             'pair-proof',
           );
         }
-        if (settled) return;
+        if (settled) {
+          return;
+        }
         settled = true;
         clearTimeout(timer);
         resolve(new Session(socket, stream, presented, presented, maxFrameBytes));

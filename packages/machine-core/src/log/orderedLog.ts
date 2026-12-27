@@ -32,17 +32,25 @@ export class OrderedLog {
 
   /** The `prev` that slot `index` must carry; throws when slot index-1 is not decided here. */
   async hashBefore(index: number): Promise<string> {
-    if (index === 1) return this.deps.genesis.hash;
+    if (index === 1) {
+      return this.deps.genesis.hash;
+    }
     const before = await this.deps.store.get(index - 1);
-    if (before === undefined) throw new Error(`slot ${index - 1} is not decided on this machine: fetch it (decided?(${index - 1})) before working on slot ${index}`);
+    if (before === undefined) {
+      throw new Error(`slot ${index - 1} is not decided on this machine: fetch it (decided?(${index - 1})) before working on slot ${index}`);
+    }
     return hashSlotValue(before.value);
   }
 
   /** The `at` floor of slot `index`: the previous decided slot's `at`, or the genesis `at`. */
   async atFloor(index: number): Promise<number> {
-    if (index === 1) return this.deps.genesis.at;
+    if (index === 1) {
+      return this.deps.genesis.at;
+    }
     const before = await this.deps.store.get(index - 1);
-    if (before === undefined) throw new Error(`slot ${index - 1} is not decided on this machine: fetch it (decided?(${index - 1})) before working on slot ${index}`);
+    if (before === undefined) {
+      throw new Error(`slot ${index - 1} is not decided on this machine: fetch it (decided?(${index - 1})) before working on slot ${index}`);
+    }
     return before.value.at;
   }
 
@@ -54,18 +62,26 @@ export class OrderedLog {
   async decide(index: number, certificate: DecisionCertificate, value: SlotValue): Promise<void> {
     const existing = await this.deps.store.get(index);
     if (existing !== undefined) {
-      if (hashSlotValue(existing.value) === hashSlotValue(value)) return;
+      if (hashSlotValue(existing.value) === hashSlotValue(value)) {
+        return;
+      }
       throw new Error(`SAFETY VIOLATION: slot ${index} is decided here with one value and a certificate presents another: two values for one slot. A voter lost or ignored its persisted state, or a key is compromised. Stop applying, keep both certificates, and revoke the signers found in both (machine admin revoke)`);
     }
     const cursor = await this.deps.store.last();
     if (index !== cursor + 1) {
       throw new Error(`cannot decide slot ${index}: slot ${cursor + 1} is not decided here yet. Fetch the slots in order from ${cursor + 1} (a hole would break the chain)`);
     }
-    if (value.index !== index || certificate.slot !== index) throw new Error(`cannot decide slot ${index}: the value or certificate is for another slot (value ${value.index}, certificate ${certificate.slot})`);
+    if (value.index !== index || certificate.slot !== index) {
+      throw new Error(`cannot decide slot ${index}: the value or certificate is for another slot (value ${value.index}, certificate ${certificate.slot})`);
+    }
     const checked = verifyCertificate(certificate, { votingSet: checkVotingSet(this.deps.votingSetFor(index), index), resolveKey: this.deps.resolveKey, value });
-    if (!checked.ok) throw new Error(`certificate of slot ${index} refused (${checked.reason}): ${checked.message}`);
+    if (!checked.ok) {
+      throw new Error(`certificate of slot ${index} refused (${checked.reason}): ${checked.message}`);
+    }
     const expectedPrev = await this.hashBefore(index);
-    if (value.prev !== expectedPrev) throw new Error(`cannot decide slot ${index}: its prev does not match the hash of slot ${index - 1} held here (the chain forks, or the value was altered)`);
+    if (value.prev !== expectedPrev) {
+      throw new Error(`cannot decide slot ${index}: its prev does not match the hash of slot ${index - 1} held here (the chain forks, or the value was altered)`);
+    }
     await this.deps.store.put(index, { value, certificate });
   }
 }

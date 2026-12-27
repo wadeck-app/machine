@@ -44,7 +44,9 @@ async function waitingId(): Promise<string> {
   for (let i = 0; i < 200; i++) {
     const r = await cli(b, ['requests', '--json']);
     const waiting = (JSON.parse(r.out) as { summary: { waiting: Array<{ id: string }> } }).summary.waiting;
-    if (waiting.length > 0) return waiting[0]?.id as string;
+    if (waiting.length > 0) {
+      return waiting[0]?.id as string;
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error('the request was never held');
@@ -107,7 +109,9 @@ describe('a held payload above the default maximum', () => {
     pending.catch(() => undefined);
     // if the run ended instead of being held, say how (its refusal is the diagnosis)
     const ended = await Promise.race([pending, waitingId().then(() => undefined)]);
-    if (ended !== undefined) throw new Error(`the run ended instead of being held: ${ended.out} ${ended.err}`);
+    if (ended !== undefined) {
+      throw new Error(`the run ended instead of being held: ${ended.out} ${ended.err}`);
+    }
     const json = JSON.parse((await cli(b, ['requests', '--json'])).out) as { summary: { waiting: Array<{ inputPreview?: { text: string; cut: boolean } }> } };
     const preview = json.summary.waiting[0]?.inputPreview;
     expect(preview?.cut).toBe(true);

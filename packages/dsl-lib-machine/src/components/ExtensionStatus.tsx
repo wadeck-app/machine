@@ -18,9 +18,15 @@ import { LabelledStack } from './forks/LabelledStack.js';
 
 // The tooltip says the version in every state (the label stays short): both versions when outdated, "newer" without alarm, why it cannot tell when the module did not say.
 function badgeOf(detection: Detection | null, check: VersionCheck | null, versionProblem: string | undefined): { label: string; variant: BadgeVariant; title?: string } {
-  if (detection === null) return { label: 'Checking', variant: 'default' };
-  if (detection.state !== 'present') return { label: detection.state === 'unknown' ? 'Not answering' : 'Not installed', variant: 'warning' };
-  if (check?.kind === 'outdated') return { label: 'Outdated', variant: 'warning', title: reasonLine(check.detail) };
+  if (detection === null) {
+    return { label: 'Checking', variant: 'default' };
+  }
+  if (detection.state !== 'present') {
+    return { label: detection.state === 'unknown' ? 'Not answering' : 'Not installed', variant: 'warning' };
+  }
+  if (check?.kind === 'outdated') {
+    return { label: 'Outdated', variant: 'warning', title: reasonLine(check.detail) };
+  }
   const title = check === null ? undefined : check.kind === 'ok' ? `Extension ${check.actual}` : check.kind === 'newer' ? reasonLine(check.detail) : reasonLine(`${check.detail}${versionProblem !== undefined ? ` (${versionProblem})` : ''}`);
   const base = detection.status?.paired === false ? { label: 'Installed, not paired', variant: 'info' as const } : { label: 'Paired', variant: 'success' as const };
   return title === undefined ? base : { ...base, title };
@@ -44,12 +50,16 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
   // The Install fold is closed by default.
   const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
-    if (detection === null && !checking) void signerRoute.check();
+    if (detection === null && !checking) {
+      void signerRoute.check();
+    }
   }, [detection, checking]);
   // The module says which extension version this page expects, once the extension answered (Check again asks again).
   const answered = detection?.state === 'present';
   useEffect(() => {
-    if (answered) void signerRoute.loadInstall();
+    if (answered) {
+      void signerRoute.loadInstall();
+    }
   }, [answered]);
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);

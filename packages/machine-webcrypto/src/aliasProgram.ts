@@ -21,7 +21,9 @@ export function aliasProgramProblem(text: string): string | undefined {
     }
   }
   if (why === undefined) {
-    if (PROGRAM_CHARS.test(first)) return undefined;
+    if (PROGRAM_CHARS.test(first)) {
+      return undefined;
+    }
     why = `the path holds characters a fixed word cannot hold (${JSON.stringify([...new Set(first.replace(/[A-Za-z0-9._/:@+-]/g, ''))].join(''))}; a fixed word is letters, digits and . _ / : @ + -)`;
   }
   const windows = DRIVE_PATH.test(program);

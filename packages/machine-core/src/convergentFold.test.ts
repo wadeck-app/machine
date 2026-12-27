@@ -29,10 +29,14 @@ const refusalOf = (r: FoldAdmitResult): string => (r.outcome === 'refused' ? r.r
 
 // Own copy of the order on purpose: the oracle must not share code with the fold.
 const oracleCmp = (a: FoldWrite, b: FoldWrite): number => {
-  if (a.at !== b.at) return a.at - b.at;
+  if (a.at !== b.at) {
+    return a.at - b.at;
+  }
   const ra = a.kind === 'remove' ? 1 : 0;
   const rb = b.kind === 'remove' ? 1 : 0;
-  if (ra !== rb) return ra - rb;
+  if (ra !== rb) {
+    return ra - rb;
+  }
   return a.wid < b.wid ? -1 : a.wid > b.wid ? 1 : 0;
 };
 
@@ -40,10 +44,14 @@ function oracle(docs: FoldDoc[]): string {
   const best = new Map<string, FoldWrite>();
   let base: FoldBase = { version: 0, keys: [] };
   for (const d of docs) {
-    if (d.base !== undefined && d.base.version > base.version) base = d.base;
+    if (d.base !== undefined && d.base.version > base.version) {
+      base = d.base;
+    }
     for (const w of d.writes) {
       const cur = best.get(w.key);
-      if (cur === undefined || oracleCmp(w, cur) > 0) best.set(w.key, w);
+      if (cur === undefined || oracleCmp(w, cur) > 0) {
+        best.set(w.key, w);
+      }
     }
   }
   // Same shape as canonicalState, built by hand so a bug of the fold cannot hide in both.
@@ -186,7 +194,9 @@ describe('convergence: any order, any duplicate, one final state (production fol
       const docs = scenario(seed, 4);
       const finals = new Set<string>();
       for (const order of permutations(4)) finals.add(naiveCanon(docs, order));
-      if (finals.size > 1) diverging++;
+      if (finals.size > 1) {
+        diverging++;
+      }
     }
     expect(diverging).toBeGreaterThan(5);
   });
@@ -201,10 +211,15 @@ describe('merge of two states: commutative, associative, idempotent', () => {
       const [x, y, z] = [part(0, 3), part(3, 6), part(6, 9)];
       const c = (s: FoldState): string => canonicalState(s);
       const whole = c(deliver(docs, [...docs.keys()]));
-      if (c(mergeStates(x!, y!)) !== c(mergeStates(y!, x!))) bad = `commutative ${seed}`;
-      else if (c(mergeStates(x!, x!)) !== c(x!)) bad = `idempotent ${seed}`;
-      else if (c(mergeStates(mergeStates(x!, y!), z!)) !== c(mergeStates(x!, mergeStates(y!, z!)))) bad = `associative ${seed}`;
-      else if (c(mergeStates(mergeStates(x!, y!), z!)) !== whole) bad = `merge differs from delivering everything ${seed}`;
+      if (c(mergeStates(x!, y!)) !== c(mergeStates(y!, x!))) {
+        bad = `commutative ${seed}`;
+      } else if (c(mergeStates(x!, x!)) !== c(x!)) {
+        bad = `idempotent ${seed}`;
+      } else if (c(mergeStates(mergeStates(x!, y!), z!)) !== c(mergeStates(x!, mergeStates(y!, z!)))) {
+        bad = `associative ${seed}`;
+      } else if (c(mergeStates(mergeStates(x!, y!), z!)) !== whole) {
+        bad = `merge differs from delivering everything ${seed}`;
+      }
     }
     expect(bad).toBeUndefined();
   });
@@ -279,11 +294,15 @@ describe('named cases', () => {
   it('a write that beats the current winner reports what it overrode', () => {
     const one = admit(emptyFoldState(), opDoc(W('a', 'put', NOW - 50, 'p1')));
     const two = admit(one.state, opDoc(W('a', 'remove', NOW - 10, 'r1')));
-    if (two.result.outcome !== 'admitted') throw new Error('expected admitted');
+    if (two.result.outcome !== 'admitted') {
+      throw new Error('expected admitted');
+    }
     expect(two.result.shadowed).toEqual([{ key: 'a', direction: 'overrode', write: W('a', 'remove', NOW - 10, 'r1'), against: W('a', 'put', NOW - 50, 'p1') }]);
     // The same write copied by a later whole policy is not shadowed by itself.
     const three = admit(two.state, policyDoc('P', NOW - 5, [W('a', 'remove', NOW - 10, 'r1')]));
-    if (three.result.outcome !== 'admitted') throw new Error('expected admitted');
+    if (three.result.outcome !== 'admitted') {
+      throw new Error('expected admitted');
+    }
     expect(three.result.shadowed).toEqual([]);
   });
 

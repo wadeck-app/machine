@@ -17,14 +17,18 @@ const commandsOf = (n: number): string => plural(n, 'command');
 
 function lifetimeText(entry: PolicyEntry, now: number): string {
   const limits = entry.limits;
-  if (limits === undefined) return 'permanent';
+  if (limits === undefined) {
+    return 'permanent';
+  }
   const base = Object.keys(limits).length === 0 ? 'permanent (empty limits)' : describeLimits(limits, now);
   return limits.renewals === undefined ? base : `${base}, renewed ${plural(limits.renewals, 'time')}`;
 }
 
 function textSegments(text: string): SummarySegment[] {
   return splitTypedText(text).map(seg => {
-    if (seg.kind === 'text') return { kind: 'text', text: seg.text };
+    if (seg.kind === 'text') {
+      return { kind: 'text', text: seg.text };
+    }
     const d = describePlaceholder(seg.spec, 'windows');
     return { kind: 'placeholder', text: seg.text, label: seg.label, accepts: d.accepts, example: d.example };
   });
@@ -37,9 +41,13 @@ const NO_ALIASES: readonly CommandAlias[] = [];
  * body is validated before it is summarized, so an alias that cannot be expanded is a bug or a baseline from another table: fail loudly, never skip.
  */
 function expansionOf(text: string, table: readonly CommandAlias[]): string | undefined {
-  if (!hasAliasMarker(text)) return undefined;
+  if (!hasAliasMarker(text)) {
+    return undefined;
+  }
   const r = expandAliases(text, table);
-  if (!r.ok) throw new Error(`summarize: cannot expand the command aliases of ${esc(text)}: ${r.rule}`);
+  if (!r.ok) {
+    throw new Error(`summarize: cannot expand the command aliases of ${esc(text)}: ${r.rule}`);
+  }
   return r.text;
 }
 
@@ -55,9 +63,13 @@ function addEntry(out: SummaryBuilder, entry: PolicyEntry | DenyEntry, tail: str
   out.add('entry', 1, `${entry.shell} ${typed ? 'typed' : 'exact'} ${esc(text)} | ${tail}`, widens, segments);
   // The full line the entry runs (for a typed entry: the template after expansion): an alias hides the real command behind a name.
   const expanded = expansionOf(text, table);
-  if (expanded !== undefined) out.add('detail', 2, `expands to: ${esc(expanded)}`);
+  if (expanded !== undefined) {
+    out.add('detail', 2, `expands to: ${esc(expanded)}`);
+  }
   for (const seg of segments ?? []) {
-    if (seg.kind === 'placeholder') out.add('detail', 2, `placeholder ${seg.text}: ${seg.accepts} (example: ${seg.example})`);
+    if (seg.kind === 'placeholder') {
+      out.add('detail', 2, `placeholder ${seg.text}: ${seg.accepts} (example: ${seg.example})`);
+    }
   }
 }
 
@@ -88,9 +100,15 @@ interface Counters {
 }
 
 function checkBaseline(body: PolicyBody, baseline: PolicyBody): void {
-  if (baseline.target !== body.target) throw new Error(`summarize: the baseline is for another target (${esc(baseline.target)}), not ${esc(body.target)}`);
-  if (baseline.adminKeyId !== body.adminKeyId) throw new Error('summarize: the baseline was signed by another admin key');
-  if (baseline.version !== body.baseVersion) throw new Error(`summarize: the baseline version ${baseline.version} is not the base version ${body.baseVersion} of the body`);
+  if (baseline.target !== body.target) {
+    throw new Error(`summarize: the baseline is for another target (${esc(baseline.target)}), not ${esc(body.target)}`);
+  }
+  if (baseline.adminKeyId !== body.adminKeyId) {
+    throw new Error('summarize: the baseline was signed by another admin key');
+  }
+  if (baseline.version !== body.baseVersion) {
+    throw new Error(`summarize: the baseline version ${baseline.version} is not the base version ${body.baseVersion} of the body`);
+  }
 }
 
 /** One allow list against the same list of the baseline: added (widening, within the budget), removed, unchanged. */
@@ -133,7 +151,9 @@ const SECTION = (n: number): string => `Command aliases defined for this machine
 
 /** The definitions of the body, each with its full text: an alias is signed text that decides what the entries run. */
 function addAliasDefinitions(out: SummaryBuilder, table: readonly CommandAlias[]): void {
-  if (table.length === 0) return;
+  if (table.length === 0) {
+    return;
+  }
   out.add('section', 0, SECTION(table.length));
   for (const a of table) out.add('entry', 1, `<@${a.name}> = ${esc(a.text)}`);
 }
@@ -149,9 +169,13 @@ function aliasUses(body: PolicyBody, name: string, oldTable: readonly CommandAli
   for (const [where, entries] of lists) {
     entries.forEach((entry, i) => {
       const text = textOf(entry);
-      if (!hasAliasMarker(text)) return;
+      if (!hasAliasMarker(text)) {
+        return;
+      }
       const now = expandAliases(text, table);
-      if (!now.ok || !now.uses.includes(name)) return;
+      if (!now.ok || !now.uses.includes(name)) {
+        return;
+      }
       const before = expandAliases(text, oldTable);
       out.push(`used by ${where} #${i + 1} ${entry.shell} ${entry.template !== undefined ? 'typed' : 'exact'} ${esc(text)}: was ${before.ok ? esc(before.text) : '(not defined before)'}, now ${esc(now.text)}`);
     });
@@ -163,7 +187,9 @@ function aliasUses(body: PolicyBody, name: string, oldTable: readonly CommandAli
 function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBody, c: Counters): void {
   const table = body.aliases ?? NO_ALIASES;
   const oldTable = baseline.aliases ?? NO_ALIASES;
-  if (table.length === 0 && oldTable.length === 0) return;
+  if (table.length === 0 && oldTable.length === 0) {
+    return;
+  }
   const v = baseline.version;
   const before = new Map(oldTable.map(a => [a.name, a.text]));
   out.add('section', 0, SECTION(table.length));
@@ -173,7 +199,9 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
       out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (new since version ${v})`);
       // A definition added with the entries that use it (a set signed from the Requests page, #388): the text and the entries are read together. The entries carry their own WIDENS mark.
       const uses = aliasUses(body, a.name, oldTable, table);
-      if (uses.length === 0) out.add('detail', 2, `no entry uses <@${a.name}> in this policy: it allows nothing by itself`);
+      if (uses.length === 0) {
+        out.add('detail', 2, `no entry uses <@${a.name}> in this policy: it allows nothing by itself`);
+      }
       for (const use of uses) out.add('detail', 2, use);
     } else if (was === a.text) {
       out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (unchanged since version ${v})`);
@@ -182,13 +210,17 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
       c.otherWidened += 1;
       out.add('entry', 1, `<@${a.name}> CHANGED since version ${v}: was ${esc(was)}, now ${esc(a.text)}: every entry that writes <@${a.name}> now runs the new text`, true);
       const uses = aliasUses(body, a.name, oldTable, table);
-      if (uses.length === 0) out.add('detail', 2, `no entry uses <@${a.name}> in this policy`);
+      if (uses.length === 0) {
+        out.add('detail', 2, `no entry uses <@${a.name}> in this policy`);
+      }
       for (const use of uses) out.add('detail', 2, use, true);
     }
   }
   const now = new Set(table.map(a => a.name));
   for (const a of oldTable) {
-    if (!now.has(a.name)) out.add('entry', 1, `<@${a.name}> removed since version ${v} (it was ${esc(a.text)})`);
+    if (!now.has(a.name)) {
+      out.add('entry', 1, `<@${a.name}> removed since version ${v} (it was ${esc(a.text)})`);
+    }
   }
 }
 /**
@@ -223,9 +255,13 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
   out.add('field', 0, `Policy format version ${body.v}`);
   addReadsAndResets(out, body, max);
   // Version 7: the cap of a list. It is signed, so it is on screen; it allows no command by itself (an entry still needs its own signature), so it is not a widening line.
-  if (body.maxEntriesPerList !== undefined) out.add('field', 0, `Cap of a list: ${body.maxEntriesPerList} entries (the default is 500; an older build refuses this policy and keeps its list)`);
+  if (body.maxEntriesPerList !== undefined) {
+    out.add('field', 0, `Cap of a list: ${body.maxEntriesPerList} entries (the default is 500; an older build refuses this policy and keeps its list)`);
+  }
   const table = body.aliases ?? NO_ALIASES;
-  if (options.baseline !== undefined) return summarizeAgainst(out, body, options.baseline, options, max);
+  if (options.baseline !== undefined) {
+    return summarizeAgainst(out, body, options.baseline, options, max);
+  }
   const peerIds = Object.keys(body.peers).sort();
   const total = body.defaults.length + peerIds.reduce((n, id) => n + (body.peers[id] as PolicyEntry[]).length, 0);
   if (total > 0) {
@@ -236,14 +272,18 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
 
   addAliasDefinitions(out, table);
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
-  if (body.defaults.length === 0) out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
+  if (body.defaults.length === 0) {
+    out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
+  }
   addAllowList(out, body.defaults, max, options.now, 'the list for every peer', table);
 
   const shownPeers = peerIds.slice(0, max);
   for (const id of shownPeers) {
     const list = body.peers[id] as PolicyEntry[];
     out.add('section', 0, `Own list for peer ${id} (${commandsOf(list.length)}): this peer gets ONLY this list`);
-    if (list.length === 0) out.add('note', 1, '(empty: this peer is allowed no command)');
+    if (list.length === 0) {
+      out.add('note', 1, '(empty: this peer is allowed no command)');
+    }
     addAllowList(out, list, max, options.now, `the list for peer ${id}`, table);
   }
   const hiddenPeers = peerIds.slice(shownPeers.length);
@@ -267,7 +307,9 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
       out.add('omitted', 1, `+${hidden} more blocked ${hidden === 1 ? 'command' : 'commands'} not shown (blocks only restrict): show the full list before signing`);
     }
   }
-  if (options.noBaselineReason !== undefined) out.baseline = null;
+  if (options.noBaselineReason !== undefined) {
+    out.baseline = null;
+  }
   return out.build(POLICY_DOMAIN, out.widenCount > 0);
 }
 
@@ -280,7 +322,9 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
   out.add('note', 0, `Compared with version ${v}, the last list signed in this extension for this machine (not the page's word): only what is added widens`);
   addAliasDiff(out, body, baseline, c);
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
-  if (body.defaults.length === 0) out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
+  if (body.defaults.length === 0) {
+    out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
+  }
   addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', v, c, table, oldTable);
 
   const peerIds = Object.keys(body.peers).sort();
@@ -288,7 +332,9 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
   for (const id of shownPeers) {
     const list = body.peers[id] as PolicyEntry[];
     out.add('section', 0, `Own list for peer ${id} (${commandsOf(list.length)}): this peer gets ONLY this list`);
-    if (list.length === 0) out.add('note', 1, '(empty: this peer is allowed no command)');
+    if (list.length === 0) {
+      out.add('note', 1, '(empty: this peer is allowed no command)');
+    }
     addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, v, c, table, oldTable);
   }
   const hiddenPeers = peerIds.slice(shownPeers.length);
@@ -304,7 +350,9 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
   }
   // A peer that had its own list and has none now falls back to the list for every peer: that can widen even if no command is added.
   for (const id of Object.keys(baseline.peers).sort()) {
-    if (body.peers[id] !== undefined) continue;
+    if (body.peers[id] !== undefined) {
+      continue;
+    }
     c.otherWidened += 1;
     out.add('section', 0, `Own list of peer ${id} removed since version ${v}: this peer now gets the list for every peer (${commandsOf(body.defaults.length)})`, true);
   }

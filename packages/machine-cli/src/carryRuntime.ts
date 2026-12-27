@@ -73,7 +73,9 @@ export interface CarryRuntime {
 /** The external addresses of the interfaces, sorted: it changes when a link goes up or down or an address changes (loopback is ignored). */
 export function interfaceSignature(shape: Record<string, Array<{ address: string; family: string | number; internal: boolean }> | undefined>): string {
   const lines: string[] = [];
-  for (const [name, infos] of Object.entries(shape)) for (const i of infos ?? []) if (!i.internal) lines.push(`${name}=${i.address}`);
+  for (const [name, infos] of Object.entries(shape)) for (const i of infos ?? []) if (!i.internal) {
+    lines.push(`${name}=${i.address}`);
+  }
   return lines.sort().join(';');
 }
 
@@ -92,7 +94,9 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
 
   const told = new Set<string>();
   const warnOnce = (key: string, line: string): void => {
-    if (told.has(key)) return;
+    if (told.has(key)) {
+      return;
+    }
     told.add(key);
     o.log(line);
   };
@@ -102,7 +106,9 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
     o.onOriginApplied ??
     ((entry: OriginEntry): string[] => {
       const { sidecar, meta } = entry;
-      if (sidecar === undefined) return [];
+      if (sidecar === undefined) {
+        return [];
+      }
       if (sidecar.kind === 'policy') {
         const key = o.adminPublicKey();
         return key === undefined ? [] : clearNoticesAfterPolicyAck(o.configDir, { uuid: meta.to, name: meta.toName }, sidecar.policy, key, o.now());
@@ -116,7 +122,9 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
     });
 
   const adopt = (trigger: boolean): void => {
-    if (deps === undefined || stopped) return;
+    if (deps === undefined || stopped) {
+      return;
+    }
     try {
       let entries: OriginEntry[];
       try {
@@ -126,13 +134,17 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
         return;
       }
       const live = entries.filter((e) => e.applied === undefined && e.document !== undefined);
-      if (live.length === 0) return;
+      if (live.length === 0) {
+        return;
+      }
       if (!holdSwitch().hold) {
         warnOnce('origin-hold', `[warn] carry: ${originFile(o.configDir)} holds ${live.length} document(s) signed on this machine for offline machines, but this machine keeps no documents (the switch is off): run \`machine carry on\` so that they are handed over`);
         return;
       }
       const adminPublicKey = o.adminPublicKey();
-      if (adminPublicKey === undefined) return;
+      if (adminPublicKey === undefined) {
+        return;
+      }
       const closed: string[] = [];
       let fresh = 0;
       for (const e of live) {
@@ -140,11 +152,16 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
         if (r.status === 'stored') {
           fresh += 1;
           deps.onChanged?.();
-          if (trigger) scheduler?.documentStored(e.meta.to);
+          if (trigger) {
+            scheduler?.documentStored(e.meta.to);
+          }
         } else if (r.status === 'refused') {
           // An ack of the addressee (verified when the store took it): the document is applied there. Anything else is said once, and the copy stays.
-          if (r.reason === 'acked') closed.push(e.meta.id);
-          else if (r.reason !== 'expired') warnOnce(`origin:${e.meta.id}:${r.reason}`, `[warn] carry: the copy of the ${e.meta.kind} document for ${e.meta.toName} signed here was not kept (${r.reason}): ${r.message}`);
+          if (r.reason === 'acked') {
+            closed.push(e.meta.id);
+          } else if (r.reason !== 'expired') {
+            warnOnce(`origin:${e.meta.id}:${r.reason}`, `[warn] carry: the copy of the ${e.meta.kind} document for ${e.meta.toName} signed here was not kept (${r.reason}): ${r.message}`);
+          }
         }
       }
       if (fresh > 0) {
@@ -228,7 +245,9 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
           } catch (e) {
             o.log(`[warn] carry: document ${result.id} is installed but its id could not be remembered (${(e as Error).message}): a copy in the relay inbox will be applied again, which changes nothing`);
           }
-          if (result.status === 'installed') o.onInstalled?.();
+          if (result.status === 'installed') {
+            o.onInstalled?.();
+          }
         }
         return result;
       },
@@ -263,11 +282,15 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
   const armWatch = (): void => {
     watch = o.timer.set(() => {
       watch = undefined;
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       // Cheap and local: only the existence of the admin pin is looked at (the opener warns once, not at every look).
       if (o.adminPublicKey() !== undefined && open()) {
         o.log('carry: this machine is enrolled: this machine now keeps documents for other machines');
-        if (started) scheduler?.start();
+        if (started) {
+          scheduler?.start();
+        }
         return;
       }
       armWatch();
@@ -275,13 +298,17 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
   };
 
   open();
-  if (deps === undefined && notEnrolled) armWatch();
+  if (deps === undefined && notEnrolled) {
+    armWatch();
+  }
 
   return {
     deps: () => deps,
     adoptOrigin: () => adopt(started),
     start: () => {
-      if (started) return;
+      if (started) {
+        return;
+      }
       started = true;
       scheduler?.start();
       release();
@@ -291,7 +318,9 @@ export function createCarryRuntime(o: CarryRuntimeOptions): CarryRuntime {
     flush: () => flushStore?.(),
     stop: () => {
       stopped = true;
-      if (watch !== undefined) o.timer.clear(watch);
+      if (watch !== undefined) {
+        o.timer.clear(watch);
+      }
       scheduler?.stop();
       flushStore?.();
       release();

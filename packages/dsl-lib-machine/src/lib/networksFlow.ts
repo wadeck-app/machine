@@ -66,7 +66,9 @@ export function effectLines(data: NetworksData, target: NetworkData): string[] {
   }
   const inTarget = new Set(target.peers.map((p) => p.uuid));
   for (const p of current?.peers ?? []) {
-    if (inTarget.has(p.uuid)) continue;
+    if (inTarget.has(p.uuid)) {
+      continue;
+    }
     lines.push(`${p.name} is pinned only in ${quoted(data.active)} (${p.addresses.join(', ')}): it is reached with ${RELAY_ADDRESS}, until you pin it in ${quoted(target.name)}. Its pin stays in ${quoted(data.active)}.`);
   }
   lines.push('Takes effect at the next connection, with no restart. Nothing is deleted or copied: switch back at any time.');
@@ -115,7 +117,9 @@ export function resultSummary(data: NetworksData, switchedAt: number): ResultSum
     const pinned = active?.peers.find((x) => x.uuid === p.uuid)?.addresses;
     const via = pinned !== undefined && pinned.length > 0 ? pinned.join(', ') : RELAY_ADDRESS;
     const away = off.find((o) => o.uuid === p.uuid);
-    if (away !== undefined) return { uuid: p.uuid, name: p.name, via: `no address pinned in ${quoted(data.active)}`, state: p.state, text: away.text, checked: true };
+    if (away !== undefined) {
+      return { uuid: p.uuid, name: p.name, via: `no address pinned in ${quoted(data.active)}`, state: p.state, text: away.text, checked: true };
+    }
     const checked = checkedAfter(p, switchedAt);
     return { uuid: p.uuid, name: p.name, via, state: checked ? p.state : 'pending', text: checked ? p.text : 'waiting for the daemon to check again', checked };
   });
@@ -137,14 +141,20 @@ export interface OffNetworkPeer {
  * elsewhere, not offline. A machine pinned nowhere is reached through the relay (not listed), a reachable one is fine whatever its pins.
  */
 export function notOnNetwork(data: NetworksData): OffNetworkPeer[] {
-  if (!data.reachability.known) return [];
+  if (!data.reachability.known) {
+    return [];
+  }
   const active = data.networks.find((n) => n.name === data.active);
   const here = new Set((active?.peers ?? []).map((p) => p.uuid));
   const found: OffNetworkPeer[] = [];
   for (const p of data.reachability.peers) {
-    if (p.state === 'direct' || here.has(p.uuid)) continue;
+    if (p.state === 'direct' || here.has(p.uuid)) {
+      continue;
+    }
     const pinnedIn = data.networks.filter((n) => n.name !== data.active && n.peers.some((x) => x.uuid === p.uuid)).map((n) => n.name);
-    if (pinnedIn.length === 0) continue;
+    if (pinnedIn.length === 0) {
+      continue;
+    }
     const switchTo = pinnedIn.length === 1 ? quoted(pinnedIn[0] as string) : `one of ${pinnedIn.map(quoted).join(', ')}`;
     found.push({ uuid: p.uuid, name: p.name, pinnedIn, text: `not on this network (pinned in: ${pinnedIn.join(', ')})`, fix: `Switch to ${switchTo}, or pin it here with:`, command: pinCommand(data.commands, data.active).replace('<machine>', p.name) });
   }

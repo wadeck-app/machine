@@ -63,7 +63,9 @@ export function refreshAbility(deps: Pick<RefreshDeps, 'embedded' | 'repoRoot'>)
 
 function readManifest(folder: string): Record<string, unknown> | undefined {
   const path = join(folder, 'manifest.json');
-  if (!existsSync(path)) return undefined;
+  if (!existsSync(path)) {
+    return undefined;
+  }
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
   } catch (e) {
@@ -87,8 +89,11 @@ const defaultBuild = (request: BuildRequest): Promise<void> =>
     const script = join(request.repoRoot, EXTENSION_BUILD_SCRIPT);
     const args = [script, ...request.origins.flatMap((o) => ['--origin', o]), '--out', request.out];
     execFile(process.execPath, args, { windowsHide: true, cwd: request.repoRoot, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
-      if (error === null) resolveBuild();
-      else reject(new Error(`${stderr.trim() || stdout.trim() || error.message}`.slice(0, 800)));
+      if (error === null) {
+        resolveBuild();
+      } else {
+        reject(new Error(`${stderr.trim() || stdout.trim() || error.message}`.slice(0, 800)));
+      }
     });
   });
 
@@ -96,21 +101,30 @@ function listFiles(root: string, rel = ''): string[] {
   const found: string[] = [];
   for (const name of readdirSync(join(root, rel))) {
     const child = rel === '' ? name : `${rel}/${name}`;
-    if (statSync(join(root, child)).isDirectory()) found.push(...listFiles(root, child));
-    else found.push(child);
+    if (statSync(join(root, child)).isDirectory()) {
+      found.push(...listFiles(root, child));
+    } else {
+      found.push(child);
+    }
   }
   return found;
 }
 
 function refreshFromPrebuilt(out: string, origins: string[], embedded: EmbeddedExtension): void {
   const damaged = (why: string) => new ExtensionRefreshError(500, 'prebuilt_damaged', `the prebuilt extension of this module is damaged (${why}). Fix: update machine (\`machine cli update\`), or reinstall it`);
-  if (typeof embedded.manifest['version_name'] !== 'string' || !isRecord(embedded.manifest['externally_connectable'])) throw damaged('its manifest has no version or no allowed pages');
+  if (typeof embedded.manifest['version_name'] !== 'string' || !isRecord(embedded.manifest['externally_connectable'])) {
+    throw damaged('its manifest has no version or no allowed pages');
+  }
   const root = resolve(out);
   const planned = new Map<string, Buffer>();
   for (const [name, data] of Object.entries(embedded.files)) {
     const target = resolve(root, name);
-    if (name === 'manifest.json' || name.includes('\\') || !target.startsWith(root + sep)) throw damaged(`the file name "${name.slice(0, 60)}" is not allowed`);
-    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw damaged(`the file ${name} is not base64 text`);
+    if (name === 'manifest.json' || name.includes('\\') || !target.startsWith(root + sep)) {
+      throw damaged(`the file name "${name.slice(0, 60)}" is not allowed`);
+    }
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+      throw damaged(`the file ${name} is not base64 text`);
+    }
     planned.set(name, Buffer.from(data, 'base64'));
   }
   const manifest = { ...embedded.manifest, externally_connectable: { matches: origins.map((o) => `${o}/*`) } };
@@ -121,7 +135,9 @@ function refreshFromPrebuilt(out: string, origins: string[], embedded: EmbeddedE
       writeFileSync(join(root, name), data);
     }
     // The files of the old build that the new one does not have go away; the manifest is written LAST, so an interrupted refresh keeps the old manifest.
-    for (const old of listFiles(root)) if (old !== 'manifest.json' && !planned.has(old)) rmSync(join(root, old), { force: true });
+    for (const old of listFiles(root)) if (old !== 'manifest.json' && !planned.has(old)) {
+      rmSync(join(root, old), { force: true });
+    }
     writeFileSync(join(root, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   } catch (e) {
     throw new ExtensionRefreshError(500, 'write_failed', `could not write the extension folder ${root} (${e instanceof Error ? e.message : String(e)}). Fix: check that the folder is writable and that no program holds its files open, then press Update the extension again`);
@@ -138,7 +154,9 @@ export async function refreshExtension(configDir: string, origin: string, deps: 
   if (typeof origin !== 'string' || !ORIGIN.test(origin)) {
     throw new ExtensionRefreshError(400, 'bad_origin', `"${String(origin).slice(0, 60)}" is not an exact web origin: the page must send its address like http://127.0.0.1:4860 (no path). Reload the page and try again`);
   }
-  if (deps.repoRoot === undefined && deps.embedded === undefined) throw new ExtensionRefreshError(409, 'no_extension_build', NO_BUILD);
+  if (deps.repoRoot === undefined && deps.embedded === undefined) {
+    throw new ExtensionRefreshError(409, 'no_extension_build', NO_BUILD);
+  }
   const out = resolve(join(configDir, EXTENSION_OUT_DIRNAME));
   let before: Record<string, unknown> | undefined;
   try {
@@ -162,6 +180,8 @@ export async function refreshExtension(configDir: string, origin: string, deps: 
     refreshFromPrebuilt(out, origins, deps.embedded as EmbeddedExtension);
   }
   const version = installedExtensionVersion(out);
-  if (version === undefined) throw new ExtensionRefreshError(500, 'write_failed', `the refresh ran but ${out} holds no readable build (no version in its manifest): press Update the extension again; if it repeats, report it`);
+  if (version === undefined) {
+    throw new ExtensionRefreshError(500, 'write_failed', `the refresh ran but ${out} holds no readable build (no version in its manifest): press Update the extension again; if it repeats, report it`);
+  }
   return { ok: true, folder: out, version, ...(typeof previous === 'string' ? { previousVersion: previous } : {}), source };
 }

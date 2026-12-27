@@ -83,7 +83,9 @@ async function world(over: { carry?: 'absent'; enrolled?: boolean; apply?: (docu
     const answers: any[] = [];
     for (;;) {
       const answer = (await s.next()) as { type?: string; reason?: string };
-      if (answer.type === 'refused' && answer.reason === 'unknown-message') return answers;
+      if (answer.type === 'refused' && answer.reason === 'unknown-message') {
+        return answers;
+      }
       answers.push(answer);
     }
   };

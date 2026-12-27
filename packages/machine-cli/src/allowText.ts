@@ -134,7 +134,9 @@ export function inputSummary(input: InputDeclaration, added: readonly string[]):
 
 /** The input an entry declares from `--stdin text|json --stdin-max <n>k --stdin-chars <families>` (decision 114), or undefined. Throws InputDeclarationError with the fix. */
 export function inputOf(args: { stdin?: string; stdinMax?: string; stdinChars?: string }): { declaration: InputDeclaration; added: string[] } | undefined {
-  if (args.stdin === undefined) return undefined;
+  if (args.stdin === undefined) {
+    return undefined;
+  }
   return parseInputDeclaration({ format: args.stdin, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}), ...(args.stdinChars !== undefined ? { chars: args.stdinChars } : {}) });
 }
 

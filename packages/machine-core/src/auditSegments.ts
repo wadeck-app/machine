@@ -23,7 +23,9 @@ function isCount(n: unknown): n is number {
 }
 
 function checkPrefix(prefix: string): void {
-  if (!/^[a-z][a-z-]*$/.test(prefix)) throw new Error(`audit segment prefix "${prefix}" is invalid: use lower case letters and "-" (for example "audit" or "wake-audit")`);
+  if (!/^[a-z][a-z-]*$/.test(prefix)) {
+    throw new Error(`audit segment prefix "${prefix}" is invalid: use lower case letters and "-" (for example "audit" or "wake-audit")`);
+  }
 }
 
 function lineBytes(line: string): number {
@@ -35,8 +37,12 @@ function lineBytes(line: string): number {
 /** `audit.<firstSeq>-<lastSeq>.log`, both 10 digits zero-padded: the lexicographic order is the numeric order. */
 export function archiveName(firstSeq: number, lastSeq: number, prefix = 'audit'): string {
   checkPrefix(prefix);
-  if (!isCount(firstSeq) || firstSeq > MAX_SEQ) throw new Error(`archive firstSeq ${String(firstSeq)} is invalid: it must be an integer from 0 to ${MAX_SEQ}`);
-  if (!isCount(lastSeq) || lastSeq > MAX_SEQ || lastSeq < firstSeq) throw new Error(`archive lastSeq ${String(lastSeq)} is invalid: it must be an integer from firstSeq (${firstSeq}) to ${MAX_SEQ}`);
+  if (!isCount(firstSeq) || firstSeq > MAX_SEQ) {
+    throw new Error(`archive firstSeq ${String(firstSeq)} is invalid: it must be an integer from 0 to ${MAX_SEQ}`);
+  }
+  if (!isCount(lastSeq) || lastSeq > MAX_SEQ || lastSeq < firstSeq) {
+    throw new Error(`archive lastSeq ${String(lastSeq)} is invalid: it must be an integer from firstSeq (${firstSeq}) to ${MAX_SEQ}`);
+  }
   return `${prefix}.${String(firstSeq).padStart(SEQ_DIGITS, '0')}-${String(lastSeq).padStart(SEQ_DIGITS, '0')}.log`;
 }
 
@@ -55,7 +61,9 @@ export function parseArchiveName(name: string, prefix = 'audit'): ParsedArchiveN
   }
   const firstSeq = Number(m[1]);
   const lastSeq = Number(m[2]);
-  if (lastSeq < firstSeq) return { ok: false, message: `"${name}" has lastSeq ${lastSeq} before firstSeq ${firstSeq}: the name is wrong. Rename it to the range its entries really cover, or restore the file from a backup` };
+  if (lastSeq < firstSeq) {
+    return { ok: false, message: `"${name}" has lastSeq ${lastSeq} before firstSeq ${firstSeq}: the name is wrong. Rename it to the range its entries really cover, or restore the file from a backup` };
+  }
   return { ok: true, firstSeq, lastSeq };
 }
 
@@ -64,14 +72,18 @@ export function parseArchiveName(name: string, prefix = 'audit'): ParsedArchiveN
 type ParsedLine = { seq: number; prev: string; entry: unknown; hash: string };
 
 function parseLine(line: string | undefined): ParsedLine | null {
-  if (line === undefined) return null;
+  if (line === undefined) {
+    return null;
+  }
   let p: { seq?: unknown; prev?: unknown; entry?: unknown; hash?: unknown };
   try {
     p = JSON.parse(line) as typeof p;
   } catch {
     return null;
   }
-  if (typeof p !== 'object' || p === null || !isCount(p.seq) || typeof p.prev !== 'string' || typeof p.hash !== 'string' || p.entry === undefined) return null;
+  if (typeof p !== 'object' || p === null || !isCount(p.seq) || typeof p.prev !== 'string' || typeof p.hash !== 'string' || p.entry === undefined) {
+    return null;
+  }
   return { seq: p.seq, prev: p.prev, entry: p.entry, hash: p.hash };
 }
 
@@ -79,8 +91,12 @@ function parseLine(line: string | undefined): ParsedLine | null {
 
 /** True when appending a line of `incomingBytes` would take the active file above the segment limit. */
 export function shouldRotate(sizeBytes: number, incomingBytes: number): boolean {
-  if (!isCount(sizeBytes)) throw new Error(`active audit file size ${String(sizeBytes)} is invalid: it must be a count of bytes (integer, 0 or more)`);
-  if (!isCount(incomingBytes)) throw new Error(`incoming audit line size ${String(incomingBytes)} is invalid: it must be a count of bytes (integer, 0 or more)`);
+  if (!isCount(sizeBytes)) {
+    throw new Error(`active audit file size ${String(sizeBytes)} is invalid: it must be a count of bytes (integer, 0 or more)`);
+  }
+  if (!isCount(incomingBytes)) {
+    throw new Error(`incoming audit line size ${String(incomingBytes)} is invalid: it must be a count of bytes (integer, 0 or more)`);
+  }
   return sizeBytes + incomingBytes > AUDIT_SEGMENT_MAX_BYTES;
 }
 
@@ -92,7 +108,9 @@ function keptCount(lines: readonly string[], keepTailLines: number, keepTailMaxB
   let bytes = 0;
   for (let i = lines.length - 1; i >= 0 && n < keepTailLines; i--) {
     const b = lineBytes(lines[i] as string);
-    if (n > 0 && bytes + b > keepTailMaxBytes) break;
+    if (n > 0 && bytes + b > keepTailMaxBytes) {
+      break;
+    }
     bytes += b;
     n++;
   }
@@ -122,19 +140,29 @@ export function planRotation(lines: readonly string[], options: CutOptions = {})
   const keepTailLines = options.keepTailLines ?? AUDIT_KEEP_TAIL_LINES;
   const keepTailMaxBytes = options.keepTailMaxBytes ?? AUDIT_KEEP_TAIL_MAX_BYTES;
   const prefix = options.prefix ?? 'audit';
-  if (!isCount(keepTailLines) || keepTailLines < 1) throw new Error(`keepTailLines ${String(keepTailLines)} is invalid: it must be an integer of 1 or more`);
-  if (!isCount(keepTailMaxBytes) || keepTailMaxBytes < 1) throw new Error(`keepTailMaxBytes ${String(keepTailMaxBytes)} is invalid: it must be an integer of 1 or more`);
+  if (!isCount(keepTailLines) || keepTailLines < 1) {
+    throw new Error(`keepTailLines ${String(keepTailLines)} is invalid: it must be an integer of 1 or more`);
+  }
+  if (!isCount(keepTailMaxBytes) || keepTailMaxBytes < 1) {
+    throw new Error(`keepTailMaxBytes ${String(keepTailMaxBytes)} is invalid: it must be an integer of 1 or more`);
+  }
   if (lines.length <= keepTailLines) {
     return { ok: false, message: `the active audit file holds ${lines.length} lines, not more than the ${keepTailLines} lines kept in it: there is nothing to archive yet. Rotate when the file is above ${AUDIT_SEGMENT_MAX_BYTES} bytes and holds more than ${keepTailLines} lines` };
   }
   const keep = keptCount(lines, keepTailLines, keepTailMaxBytes);
   const cut = lines.length - keep;
   const first = parseLine(lines[0]);
-  if (!first) return { ok: false, message: 'line 1 of the active audit file is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify, keep a copy of the file, then restore it from a backup' };
+  if (!first) {
+    return { ok: false, message: 'line 1 of the active audit file is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify, keep a copy of the file, then restore it from a backup' };
+  }
   const lastArchived = parseLine(lines[cut - 1]);
-  if (!lastArchived) return { ok: false, message: `line ${cut} of the active audit file (the last line to archive) is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify and keep a copy of the file` };
+  if (!lastArchived) {
+    return { ok: false, message: `line ${cut} of the active audit file (the last line to archive) is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify and keep a copy of the file` };
+  }
   const firstKept = parseLine(lines[cut]);
-  if (!firstKept) return { ok: false, message: `line ${cut + 1} of the active audit file (the first line kept) is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify and keep a copy of the file` };
+  if (!firstKept) {
+    return { ok: false, message: `line ${cut + 1} of the active audit file (the first line kept) is not a valid audit entry: the log was edited or damaged. Do not rotate; run machine audit verify and keep a copy of the file` };
+  }
   if (firstKept.seq !== lastArchived.seq + 1 || firstKept.prev !== lastArchived.hash) {
     return { ok: false, message: `the active audit file does not continue at line ${cut + 1} (entry #${firstKept.seq + 1} does not follow entry #${lastArchived.seq + 1}): the log was edited. Do not rotate; run machine audit verify` };
   }
@@ -165,15 +193,21 @@ export type SealFields =
 export type ChainHead = { seq: number; hash: string };
 
 function mustHex(name: string, v: unknown): void {
-  if (typeof v !== 'string' || !HEX64.test(v)) throw new Error(`seal field ${name} is invalid: expected 64 lower case hex characters (a sha256)`);
+  if (typeof v !== 'string' || !HEX64.test(v)) {
+    throw new Error(`seal field ${name} is invalid: expected 64 lower case hex characters (a sha256)`);
+  }
 }
 
 function mustCount(name: string, v: unknown): void {
-  if (!isCount(v)) throw new Error(`seal field ${name} is invalid: expected an integer of 0 or more, got ${String(v)}`);
+  if (!isCount(v)) {
+    throw new Error(`seal field ${name} is invalid: expected an integer of 0 or more, got ${String(v)}`);
+  }
 }
 
 function mustText(name: string, v: unknown): void {
-  if (typeof v !== 'string' || v.length === 0) throw new Error(`seal field ${name} is invalid: expected a non empty text`);
+  if (typeof v !== 'string' || v.length === 0) {
+    throw new Error(`seal field ${name} is invalid: expected a non empty text`);
+  }
 }
 
 /** The chained line that seals a rotation, a prune or a migration: seq and prev continue the chain from `head` (the last line written). */
@@ -185,14 +219,18 @@ export function buildSealLine(fields: SealFields, head: ChainHead): { line: stri
     mustText('archive', fields.archive);
     mustCount('firstSeq', fields.firstSeq);
     mustCount('lastSeq', fields.lastSeq);
-    if (fields.lastSeq < fields.firstSeq) throw new Error(`seal field lastSeq ${fields.lastSeq} is before firstSeq ${fields.firstSeq}`);
+    if (fields.lastSeq < fields.firstSeq) {
+      throw new Error(`seal field lastSeq ${fields.lastSeq} is before firstSeq ${fields.firstSeq}`);
+    }
     mustHex('lastHash', fields.lastHash);
     mustCount('entries', fields.entries);
     mustCount('bytes', fields.bytes);
   } else if (fields.event === 'audit-pruned') {
     mustCount('firstSeq', fields.firstSeq);
     mustCount('lastSeq', fields.lastSeq);
-    if (fields.lastSeq < fields.firstSeq) throw new Error(`seal field lastSeq ${fields.lastSeq} is before firstSeq ${fields.firstSeq}`);
+    if (fields.lastSeq < fields.firstSeq) {
+      throw new Error(`seal field lastSeq ${fields.lastSeq} is before firstSeq ${fields.firstSeq}`);
+    }
     mustHex('lastHash', fields.lastHash);
     mustCount('entries', fields.entries);
     mustText('oldestTs', fields.oldestTs);
@@ -219,8 +257,12 @@ export type SegmentVerification =
 type InternalVerification = SegmentVerification & { seals?: Seal[] };
 
 function verifyInternal(lines: readonly string[], startSeq: number, startPrev: string): InternalVerification {
-  if (!isCount(startSeq)) throw new Error(`startSeq ${String(startSeq)} is invalid: it must be the seq of the first entry of the segment (integer, 0 or more)`);
-  if (typeof startPrev !== 'string' || !HEX64.test(startPrev)) throw new Error(`startPrev is invalid: it must be the sha256 of the entry before the segment (GENESIS_HASH for a log that starts at entry #1)`);
+  if (!isCount(startSeq)) {
+    throw new Error(`startSeq ${String(startSeq)} is invalid: it must be the seq of the first entry of the segment (integer, 0 or more)`);
+  }
+  if (typeof startPrev !== 'string' || !HEX64.test(startPrev)) {
+    throw new Error(`startPrev is invalid: it must be the sha256 of the entry before the segment (GENESIS_HASH for a log that starts at entry #1)`);
+  }
   let prev = startPrev;
   const seals: Seal[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -242,7 +284,9 @@ function verifyInternal(lines: readonly string[], startSeq: number, startPrev: s
       return { ok: false, entry, index: i, message: `audit entry #${entry} was modified: its content does not match its hash. Keep a copy of the segment for the investigation; the entries before it are intact` };
     }
     const e = raw.entry as { event?: unknown };
-    if (typeof e === 'object' && e !== null && typeof e.event === 'string' && e.event.startsWith('audit-')) seals.push(e as Seal);
+    if (typeof e === 'object' && e !== null && typeof e.event === 'string' && e.event.startsWith('audit-')) {
+      seals.push(e as Seal);
+    }
     prev = raw.hash;
   }
   return { ok: true, entries: lines.length, firstSeq: startSeq, lastSeq: startSeq + lines.length - 1, firstPrev: startPrev, lastHash: prev, seals };
@@ -251,7 +295,9 @@ function verifyInternal(lines: readonly string[], startSeq: number, startPrev: s
 /** Verify one segment from `(startSeq, startPrev)`; the defaults are the start of the log, so a whole unrotated log verifies as before. */
 export function verifySegment(lines: readonly string[], options: { startSeq?: number; startPrev?: string } = {}): SegmentVerification {
   const r = verifyInternal(lines, options.startSeq ?? 0, options.startPrev ?? GENESIS_HASH);
-  if (!r.ok) return r;
+  if (!r.ok) {
+    return r;
+  }
   const { seals: _seals, ...rest } = r as InternalVerification & { ok: true };
   return rest;
 }
@@ -268,7 +314,9 @@ export function verifyJunction(
 ): Problem | null {
   const expected = prev.lastSeq + 1;
   if (next.firstSeq === expected) {
-    if (next.firstPrev === prev.lastHash) return null;
+    if (next.firstPrev === prev.lastHash) {
+      return null;
+    }
     return {
       kind: 'junction',
       segment: next.name,
@@ -336,11 +384,16 @@ export function verifyAuditSegments(segments: readonly SegmentInput[], options: 
     let nameRange: { firstSeq: number; lastSeq: number } | null = null;
     if (!isActive) {
       const parsed = parseArchiveName(seg.name, prefix);
-      if (parsed.ok) nameRange = parsed;
-      else problems.push({ kind: 'name', segment: seg.name, message: parsed.message });
+      if (parsed.ok) {
+        nameRange = parsed;
+      } else {
+        problems.push({ kind: 'name', segment: seg.name, message: parsed.message });
+      }
     }
     if (seg.lines.length === 0) {
-      if (!isActive) problems.push({ kind: 'empty', segment: seg.name, message: `${seg.name} is empty: an archive always holds the entries of its range. Restore it from a backup, or move it out of the archive folder and run machine audit verify again` });
+      if (!isActive) {
+        problems.push({ kind: 'empty', segment: seg.name, message: `${seg.name} is empty: an archive always holds the entries of its range. Restore it from a backup, or move it out of the archive folder and run machine audit verify again` });
+      }
       reports.push({ name: seg.name, ok: isActive, entries: 0 });
       ends.push(null);
       return;
@@ -365,24 +418,38 @@ export function verifyAuditSegments(segments: readonly SegmentInput[], options: 
   // junctions between consecutive verified segments (an empty or broken segment has no ends to compare: it is already a problem)
   let before: SegmentEnds | null = null;
   for (const e of ends) {
-    if (!e) continue;
+    if (!e) {
+      continue;
+    }
     if (before) {
       const p = verifyJunction(before, e);
-      if (p) problems.push(p);
+      if (p) {
+        problems.push(p);
+      }
     }
     before = e;
   }
 
   // sealed rotations against the files they name
   for (const s of seals) {
-    if (s.event !== 'audit-rotated') continue;
+    if (s.event !== 'audit-rotated') {
+      continue;
+    }
     const name = typeof s.archive === 'string' ? s.archive : null;
     const target = name === null ? undefined : ends.find((e) => e?.name === name);
-    if (!target || name === null) continue;
+    if (!target || name === null) {
+      continue;
+    }
     const bad: string[] = [];
-    if (asNumber(s.firstSeq) !== target.firstSeq) bad.push(`firstSeq ${String(s.firstSeq)} (file: ${target.firstSeq})`);
-    if (asNumber(s.lastSeq) !== target.lastSeq) bad.push(`lastSeq ${String(s.lastSeq)} (file: ${target.lastSeq})`);
-    if (s.lastHash !== target.lastHash) bad.push('lastHash (the file ends with another entry)');
+    if (asNumber(s.firstSeq) !== target.firstSeq) {
+      bad.push(`firstSeq ${String(s.firstSeq)} (file: ${target.firstSeq})`);
+    }
+    if (asNumber(s.lastSeq) !== target.lastSeq) {
+      bad.push(`lastSeq ${String(s.lastSeq)} (file: ${target.lastSeq})`);
+    }
+    if (s.lastHash !== target.lastHash) {
+      bad.push('lastHash (the file ends with another entry)');
+    }
     if (bad.length > 0) {
       problems.push({ kind: 'seal', segment: name, message: `the audit-rotated entry written when ${name} was archived disagrees with the file: ${bad.join(', ')}. The file was replaced or edited after the rotation. Restore ${name} from a backup and keep this one for the investigation` });
     }
@@ -424,9 +491,15 @@ export function verifyAuditSegments(segments: readonly SegmentInput[], options: 
 
 /** The warning shown above 20 archives, or null. The daemon never deletes: the person runs `machine audit prune`. */
 export function retentionWarning(archiveCount: number, archiveBytes: number): string | null {
-  if (!isCount(archiveCount)) throw new Error(`archive count ${String(archiveCount)} is invalid: it must be an integer of 0 or more`);
-  if (!isCount(archiveBytes)) throw new Error(`archive bytes ${String(archiveBytes)} is invalid: it must be an integer of 0 or more`);
-  if (archiveCount <= AUDIT_ARCHIVE_WARN_SEGMENTS) return null;
+  if (!isCount(archiveCount)) {
+    throw new Error(`archive count ${String(archiveCount)} is invalid: it must be an integer of 0 or more`);
+  }
+  if (!isCount(archiveBytes)) {
+    throw new Error(`archive bytes ${String(archiveBytes)} is invalid: it must be an integer of 0 or more`);
+  }
+  if (archiveCount <= AUDIT_ARCHIVE_WARN_SEGMENTS) {
+    return null;
+  }
   const mib = Math.round(archiveBytes / MIB);
   return `[warn] audit archive holds ${archiveCount} segments (${mib} MiB), above ${AUDIT_ARCHIVE_WARN_SEGMENTS}: older history can be removed with machine audit prune --keep ${AUDIT_ARCHIVE_WARN_SEGMENTS} (it is recorded in the log)`;
 }
@@ -463,7 +536,9 @@ export function planPrune(archives: readonly PruneCandidate[], keep: number, via
     return { ok: false, message: `--keep ${String(keep)} is invalid: give the number of newest archives to keep, an integer of 1 or more (for example --keep ${AUDIT_ARCHIVE_WARN_SEGMENTS}). There is no default: pruning loses history` };
   }
   const sorted = [...archives].sort((a, b) => a.firstSeq - b.firstSeq);
-  if (sorted.length <= keep) return { ok: true, delete: [], keep: sorted, deleteBytes: 0, files: [], seal: null, steps: [] };
+  if (sorted.length <= keep) {
+    return { ok: true, delete: [], keep: sorted, deleteBytes: 0, files: [], seal: null, steps: [] };
+  }
   const del = sorted.slice(0, sorted.length - keep);
   const kept = sorted.slice(sorted.length - keep);
   const checked = [...del, ...(kept[0] ? [kept[0]] : [])];
@@ -548,13 +623,21 @@ function tsMs(text: string): number | null {
  */
 export function planAgePrune(archives: readonly PruneCandidate[], options: AgePruneOptions): AgePrunePlan {
   const { nowMs, newestEntryMs, days, archiveDir, via } = options;
-  if (!Number.isInteger(days) || days < 1) return { ok: false, message: `retention ${String(days)} days is invalid: it must be a whole number of days, 1 or more (the default is ${AUDIT_RETENTION_DAYS})` };
-  if (!Number.isFinite(nowMs)) return { ok: false, message: `the clock value ${String(nowMs)} is invalid: it must be a time in milliseconds. Check the system date, then run \`machine status\`` };
-  if (!Number.isFinite(newestEntryMs)) return { ok: false, message: `the time of the newest audit entry ${String(newestEntryMs)} is invalid: it must be a time in milliseconds` };
+  if (!Number.isInteger(days) || days < 1) {
+    return { ok: false, message: `retention ${String(days)} days is invalid: it must be a whole number of days, 1 or more (the default is ${AUDIT_RETENTION_DAYS})` };
+  }
+  if (!Number.isFinite(nowMs)) {
+    return { ok: false, message: `the clock value ${String(nowMs)} is invalid: it must be a time in milliseconds. Check the system date, then run \`machine status\`` };
+  }
+  if (!Number.isFinite(newestEntryMs)) {
+    return { ok: false, message: `the time of the newest audit entry ${String(newestEntryMs)} is invalid: it must be a time in milliseconds` };
+  }
   const sorted = [...archives].sort((a, b) => a.firstSeq - b.firstSeq);
   const nothing = (warnings: string[]): AgePrunePlan => ({ ok: true, delete: [], keep: sorted, deleteBytes: 0, files: [], seal: null, steps: [], warnings, unusual: null });
   const path = (a: PruneCandidate): string => `${archiveDir}/${a.name}`;
-  if (sorted.length < 2) return nothing([]);
+  if (sorted.length < 2) {
+    return nothing([]);
+  }
 
   // Clock guard: the clock is earlier than something already written, so it was set back; every age computed from it is wrong.
   let newestSeen = newestEntryMs;
@@ -574,10 +657,14 @@ export function planAgePrune(archives: readonly PruneCandidate[], options: AgePr
       warnings.push(`the last entry of ${path(a)} has no readable time (${JSON.stringify(a.newestTs)}): it is kept, with every archive after it, whatever its age. Check it with \`machine audit verify --segment ${a.firstSeq}\`; it is deleted by the next sweep once it reads`);
       break;
     }
-    if (ms >= cutoff) break;
+    if (ms >= cutoff) {
+      break;
+    }
     run.push(a);
   }
-  if (run.length === 0) return nothing(warnings);
+  if (run.length === 0) {
+    return nothing(warnings);
+  }
 
   // The deleted run and the archive after it must be contiguous: one audit-pruned entry cannot describe a range with a hole.
   const next = sorted[run.length] as PruneCandidate;
@@ -628,12 +715,16 @@ export function planMigration(lines: readonly string[], options: CutOptions & { 
   const keepTailLines = options.keepTailLines ?? AUDIT_KEEP_TAIL_LINES;
   const keepTailMaxBytes = options.keepTailMaxBytes ?? AUDIT_KEEP_TAIL_MAX_BYTES;
   const prefix = options.prefix ?? 'audit';
-  if (!isCount(maxBytes) || maxBytes < 1) throw new Error(`maxBytes ${String(maxBytes)} is invalid: it must be an integer of 1 or more`);
+  if (!isCount(maxBytes) || maxBytes < 1) {
+    throw new Error(`maxBytes ${String(maxBytes)} is invalid: it must be an integer of 1 or more`);
+  }
   if (lines.length <= keepTailLines) {
     return { ok: false, message: `the audit log holds ${lines.length} lines, not more than the ${keepTailLines} lines kept in the active file: there is nothing to migrate` };
   }
   const v = verifySegment(lines);
-  if (!v.ok) return { ok: false, message: `nothing was migrated, the log is untouched: ${v.message}. Restore the log from a backup, or move it away to start a new chain` };
+  if (!v.ok) {
+    return { ok: false, message: `nothing was migrated, the log is untouched: ${v.message}. Restore the log from a backup, or move it away to start a new chain` };
+  }
   const keep = keptCount(lines, keepTailLines, keepTailMaxBytes);
   const cut = lines.length - keep;
   const pieces: MigrationPiece[] = [];

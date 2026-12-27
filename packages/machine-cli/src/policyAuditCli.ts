@@ -26,12 +26,20 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 /** The delivery word of the audit line, from what the distribution did (a policy for this machine never reaches a distribution). */
 export function deliveryFromReport(report: DistributionReport, o: { failed: boolean; toSelf: boolean; errText: string }): { delivery: AdminPolicyDelivery; cause?: string } {
-  if (o.toSelf) return { delivery: 'installed' };
-  if (o.failed) return { delivery: 'failed', cause: oneLine(o.errText) };
+  if (o.toSelf) {
+    return { delivery: 'installed' };
+  }
+  if (o.failed) {
+    return { delivery: 'failed', cause: oneLine(o.errText) };
+  }
   const direct = (report.direct ?? []).find((d) => d.kind === 'policy');
-  if (direct !== undefined) return { delivery: direct.handedOver === true ? 'handed-over' : 'acknowledged' };
+  if (direct !== undefined) {
+    return { delivery: direct.handedOver === true ? 'handed-over' : 'acknowledged' };
+  }
   const offline = (report.offline ?? []).find((d) => d.kind === 'policy');
-  if (offline !== undefined) return { delivery: 'offline', cause: oneLine(offline.cause) };
+  if (offline !== undefined) {
+    return { delivery: 'offline', cause: oneLine(offline.cause) };
+  }
   const fallback = (report.fallbacks ?? []).find((d) => d.kind === 'policy');
   return { delivery: 'inbox', ...(fallback !== undefined ? { cause: oneLine(fallback.cause) } : {}) };
 }

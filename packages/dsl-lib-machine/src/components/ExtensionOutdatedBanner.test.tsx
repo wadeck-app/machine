@@ -28,9 +28,13 @@ beforeEach(async () => {
     elevate: async () => undefined,
     fetcher: async (url: string, _p?: unknown, body?: unknown) => {
       asked.push({ url, body });
-      if (url === 'GET /api/modules/machine/extension-install') return install;
+      if (url === 'GET /api/modules/machine/extension-install') {
+        return install;
+      }
       if (url === 'POST /api/modules/machine/extension-refresh') {
-        if (refreshAnswer instanceof Error) throw refreshAnswer;
+        if (refreshAnswer instanceof Error) {
+          throw refreshAnswer;
+        }
         return refreshAnswer;
       }
       throw new Error(`unexpected ${url}`);

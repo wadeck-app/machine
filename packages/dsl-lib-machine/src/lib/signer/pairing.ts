@@ -26,10 +26,16 @@ export async function pairExtension(port: ExtensionPort, identity: { adminKeyId:
   if (typeof r !== 'object' || r === null || typeof r.ok !== 'boolean') {
     throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_PAIRED}`);
   }
-  if (r.ok) return;
+  if (r.ok) {
+    return;
+  }
   const said = String(r.message ?? '').slice(0, 300);
-  if (r.code === 'declined') throw new SignerError('declined', `${NOTHING_PAIRED} The extension says: ${said}. Press Pair to try again.`);
-  if (r.code === 'busy') throw new SignerError('busy', `The extension is busy with another request: answer or close its window, then press Pair again. ${NOTHING_PAIRED}`);
+  if (r.code === 'declined') {
+    throw new SignerError('declined', `${NOTHING_PAIRED} The extension says: ${said}. Press Pair to try again.`);
+  }
+  if (r.code === 'busy') {
+    throw new SignerError('busy', `The extension is busy with another request: answer or close its window, then press Pair again. ${NOTHING_PAIRED}`);
+  }
   if (r.code === 'unknown-field' || r.code === 'missing-field' || r.code === 'unknown-type') {
     throw new SignerError('rejected', `This extension is older than this page (it does not know the pairing message: ${said}). Update it (rebuild and reload it at chrome://extensions), then press Pair again. ${NOTHING_PAIRED}`);
   }

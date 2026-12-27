@@ -18,7 +18,9 @@ describe('local commands of the daemon for the CLI', () => {
     const cmds = logCommands(() => ({
       submit: async (c) => {
         calls.push(c);
-        if (c.topic === 'big') throw new Error('too big: fix it');
+        if (c.topic === 'big') {
+          throw new Error('too big: fix it');
+        }
         return { id: 'p1' };
       },
       result: (id) => ({ state: 'pending', reason: `waiting ${id}` }),

@@ -39,7 +39,9 @@ export function createJoinLog(o: { configDir: string; now: () => Date; fs?: Join
           fs.write(path, tail.slice(tail.indexOf('\n') + 1));
         }
       } catch (e) {
-        if (reported) return;
+        if (reported) {
+          return;
+        }
         reported = true;
         o.onError?.(`${JOIN_LOG_FILE} could not be written (${(e as Error).message}): the join goes on without it. Check the permissions of ${o.configDir}`);
       }
@@ -56,7 +58,9 @@ export function readJoinLogTail(configDir: string, lines: number, fs: JoinLogFs 
   try {
     content = fs.read(path);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: false, message: `no join log yet: ${path} is written by \`machine join\` and \`machine join --via\`, one line per step. Run one of them first` };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { ok: false, message: `no join log yet: ${path} is written by \`machine join\` and \`machine join --via\`, one line per step. Run one of them first` };
+    }
     return { ok: false, message: `${path} could not be read (${(e as Error).message}): check its permissions` };
   }
   const all = content.split('\n').filter((l) => l !== '');

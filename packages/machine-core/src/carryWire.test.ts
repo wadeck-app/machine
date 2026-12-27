@@ -39,7 +39,9 @@ describe('carry-have', () => {
     const frame = buildCarryHave({ held: ids(128), acks: acks(128) });
     const r = parseCarryHave(JSON.parse(JSON.stringify(frame)));
     expect(r).toMatchObject({ ok: true });
-    if (r.ok) expect([r.held.length, r.acks.length]).toEqual([128, 128]);
+    if (r.ok) {
+      expect([r.held.length, r.acks.length]).toEqual([128, 128]);
+    }
   });
 
   it('refuses 129 ids and 129 acks, naming the cap', () => {

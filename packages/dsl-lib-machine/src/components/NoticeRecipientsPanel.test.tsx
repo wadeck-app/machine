@@ -55,8 +55,12 @@ interface Call { url: string; body: unknown }
 let calls: Call[];
 let elevate: ReturnType<typeof vi.fn>;
 const answer = (value: unknown): unknown => {
-  if (value instanceof Error) throw value;
-  if (value === undefined) throw new Error('unexpected call');
+  if (value instanceof Error) {
+    throw value;
+  }
+  if (value === undefined) {
+    throw new Error('unexpected call');
+  }
   return value;
 };
 const posts = (): Call[] => calls.filter((c) => c.url.startsWith('POST') && !c.url.endsWith('/admin-action-failed'));
@@ -68,11 +72,21 @@ beforeEach(() => {
   state.retry = undefined;
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
-    if (url === 'GET /api/modules/machine/notice-recipients-context') return answer(state.context);
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
-    if (url === 'POST /api/modules/machine/notice-recipients') return answer(state.answer);
-    if (url === 'POST /api/modules/machine/delivery-retry') return answer(state.retry);
-    if (url === 'POST /api/modules/machine/admin-action-failed') return { ok: true };
+    if (url === 'GET /api/modules/machine/notice-recipients-context') {
+      return answer(state.context);
+    }
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
+    if (url === 'POST /api/modules/machine/notice-recipients') {
+      return answer(state.answer);
+    }
+    if (url === 'POST /api/modules/machine/delivery-retry') {
+      return answer(state.retry);
+    }
+    if (url === 'POST /api/modules/machine/admin-action-failed') {
+      return { ok: true };
+    }
     throw new Error(`unexpected call ${url}`);
   };
   elevate = vi.fn(async () => undefined);

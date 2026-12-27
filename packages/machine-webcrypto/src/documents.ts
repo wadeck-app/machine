@@ -51,31 +51,49 @@ const isEpoch = posInt;
 // ---- registration
 
 export function assertRegistrationBody(value: unknown): asserts value is RegistrationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('registration: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('registration: the body must be an object');
+  }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!REGISTRATION_FIELDS.includes(key)) throw new Error(`registration: unknown field "${key}"`);
+    if (!REGISTRATION_FIELDS.includes(key)) {
+      throw new Error(`registration: unknown field "${key}"`);
+    }
   }
   for (const key of REGISTRATION_FIELDS) {
-    if (!(key in record)) throw new Error(`registration: missing field "${key}"`);
+    if (!(key in record)) {
+      throw new Error(`registration: missing field "${key}"`);
+    }
   }
-  if (record.v !== 1) throw new Error(`registration: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
-  if (typeof record.uuid !== 'string' || !UUID_V4.test(record.uuid)) throw new Error('registration: uuid must be a lowercase version 4 UUID');
+  if (record.v !== 1) {
+    throw new Error(`registration: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
+  }
+  if (typeof record.uuid !== 'string' || !UUID_V4.test(record.uuid)) {
+    throw new Error('registration: uuid must be a lowercase version 4 UUID');
+  }
   if (typeof record.name !== 'string' || !NAME.test(record.name)) {
     throw new Error('registration: name must be 1 to 32 characters (letters, digits, "_" or "-"), starting with a letter or a digit');
   }
-  if (typeof record.identityPublicKey !== 'string') throw new Error('registration: identityPublicKey must be a string');
+  if (typeof record.identityPublicKey !== 'string') {
+    throw new Error('registration: identityPublicKey must be a string');
+  }
   try {
     decodeBase64urlStrict(record.identityPublicKey, 32, 'public key');
   } catch (e) {
     throw new Error(`registration: identityPublicKey is invalid: ${(e as Error).message}`);
   }
-  if (!isNonNegativeInt(record.serial) || record.serial < 1) throw new Error('registration: serial must be a positive integer');
-  if (!isNonNegativeInt(record.validFrom)) throw new Error('registration: validFrom must be epoch seconds (a non-negative integer)');
+  if (!isNonNegativeInt(record.serial) || record.serial < 1) {
+    throw new Error('registration: serial must be a positive integer');
+  }
+  if (!isNonNegativeInt(record.validFrom)) {
+    throw new Error('registration: validFrom must be epoch seconds (a non-negative integer)');
+  }
   if (!isNonNegativeInt(record.validTo) || record.validTo <= record.validFrom) {
     throw new Error('registration: validTo must be epoch seconds after validFrom');
   }
-  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) throw new Error('registration: adminKeyId must be 32 lowercase hex characters');
+  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) {
+    throw new Error('registration: adminKeyId must be 32 lowercase hex characters');
+  }
 }
 
 export async function signRegistration(body: RegistrationBody, adminPrivateKey: AdminSigner): Promise<SignedRegistration> {
@@ -86,26 +104,50 @@ export async function signRegistration(body: RegistrationBody, adminPrivateKey: 
 // ---- revocation
 
 export function assertRevocationBody(value: unknown): asserts value is RevocationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('revocation: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('revocation: the body must be an object');
+  }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!['v', 'adminKeyId', 'issuedAt', 'entries'].includes(key)) throw new Error(`revocation: unknown field "${key}"`);
+    if (!['v', 'adminKeyId', 'issuedAt', 'entries'].includes(key)) {
+      throw new Error(`revocation: unknown field "${key}"`);
+    }
   }
-  if (record.v !== 1) throw new Error(`revocation: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
-  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) throw new Error('revocation: adminKeyId must be 32 lowercase hex characters');
-  if (typeof record.issuedAt !== 'number' || !Number.isSafeInteger(record.issuedAt) || record.issuedAt < 0) throw new Error('revocation: issuedAt must be epoch seconds');
-  if (!Array.isArray(record.entries)) throw new Error('revocation: entries must be a list');
+  if (record.v !== 1) {
+    throw new Error(`revocation: unsupported version ${String(record.v)} (this build reads version 1): run \`machine cli update\` on this machine`);
+  }
+  if (typeof record.adminKeyId !== 'string' || !KEY_ID.test(record.adminKeyId)) {
+    throw new Error('revocation: adminKeyId must be 32 lowercase hex characters');
+  }
+  if (typeof record.issuedAt !== 'number' || !Number.isSafeInteger(record.issuedAt) || record.issuedAt < 0) {
+    throw new Error('revocation: issuedAt must be epoch seconds');
+  }
+  if (!Array.isArray(record.entries)) {
+    throw new Error('revocation: entries must be a list');
+  }
   let previous: string | undefined;
   for (const entry of record.entries as unknown[]) {
     const e = entry as Record<string, unknown>;
-    if (typeof e !== 'object' || e === null) throw new Error('revocation: every entry must be an object');
-    for (const key of Object.keys(e)) {
-      if (key !== 'uuid' && key !== 'serial') throw new Error(`revocation: unknown entry field "${key}"`);
+    if (typeof e !== 'object' || e === null) {
+      throw new Error('revocation: every entry must be an object');
     }
-    if (typeof e.uuid !== 'string' || !UUID_V4.test(e.uuid)) throw new Error('revocation: entry uuid must be a lowercase version 4 UUID');
-    if (typeof e.serial !== 'number' || !Number.isSafeInteger(e.serial) || e.serial < 1) throw new Error('revocation: entry serial must be a positive integer');
-    if (previous !== undefined && e.uuid === previous) throw new Error(`revocation: duplicate entry for ${e.uuid}; keep only the highest serial`);
-    if (previous !== undefined && e.uuid < previous) throw new Error('revocation: entries must be sorted by uuid');
+    for (const key of Object.keys(e)) {
+      if (key !== 'uuid' && key !== 'serial') {
+        throw new Error(`revocation: unknown entry field "${key}"`);
+      }
+    }
+    if (typeof e.uuid !== 'string' || !UUID_V4.test(e.uuid)) {
+      throw new Error('revocation: entry uuid must be a lowercase version 4 UUID');
+    }
+    if (typeof e.serial !== 'number' || !Number.isSafeInteger(e.serial) || e.serial < 1) {
+      throw new Error('revocation: entry serial must be a positive integer');
+    }
+    if (previous !== undefined && e.uuid === previous) {
+      throw new Error(`revocation: duplicate entry for ${e.uuid}; keep only the highest serial`);
+    }
+    if (previous !== undefined && e.uuid < previous) {
+      throw new Error('revocation: entries must be sorted by uuid');
+    }
     previous = e.uuid;
   }
 }
@@ -119,16 +161,26 @@ export async function signRevocation(body: RevocationBody, adminPrivateKey: Admi
 
 /** Why a command text cannot be allowed or launched, or undefined when it is acceptable. */
 export function commandTextProblem(command: string): string | undefined {
-  if (command.length === 0) return 'command must not be empty';
-  if (command.length > MAX_COMMAND) return `command is longer than ${MAX_COMMAND} characters`;
-  if (!PRINTABLE_ASCII.test(command)) return 'command must use printable ASCII only (no control or non-ASCII characters)';
+  if (command.length === 0) {
+    return 'command must not be empty';
+  }
+  if (command.length > MAX_COMMAND) {
+    return `command is longer than ${MAX_COMMAND} characters`;
+  }
+  if (!PRINTABLE_ASCII.test(command)) {
+    return 'command must use printable ASCII only (no control or non-ASCII characters)';
+  }
   return undefined;
 }
 
 function assertCommand(command: unknown, where: string): asserts command is string {
-  if (typeof command !== 'string') throw new Error(`policy: ${where} command must be a string`);
+  if (typeof command !== 'string') {
+    throw new Error(`policy: ${where} command must be a string`);
+  }
   const problem = commandTextProblem(command);
-  if (problem) throw new Error(`policy: ${where} ${problem}`);
+  if (problem) {
+    throw new Error(`policy: ${where} ${problem}`);
+  }
 }
 
 /**
@@ -171,7 +223,9 @@ function readEntryText(entry: Record<string, unknown>, where: string, version: n
 
 /** The line an entry text stands for after expansion of its command aliases (the text itself when it holds none). Throws, naming the entry and the fix. */
 function expandedLine(text: string, where: string, version: number, aliases: readonly CommandAlias[]): { text: string; uses: string[] } {
-  if (!hasAliasMarker(text)) return { text, uses: [] };
+  if (!hasAliasMarker(text)) {
+    return { text, uses: [] };
+  }
   if (version < 5) {
     throw new Error(`policy: ${where} entry "${text}" holds <@ but the body is version ${version}: command aliases need body version 5 (an older reader would take the text literally): define the alias and write the policy at version 5, or remove the <@`);
   }
@@ -190,17 +244,31 @@ export const MAX_DENY_REASON = 120;
 
 /** Why a deny reason is refused, or undefined: printable ASCII, 1 to MAX_DENY_REASON characters. */
 export function denyReasonProblem(reason: unknown): string | undefined {
-  if (typeof reason !== 'string') return 'reason must be a string (omit it when there is none)';
-  if (reason.length === 0) return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
-  if (reason.length > MAX_DENY_REASON) return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
-  if (!PRINTABLE_ASCII.test(reason)) return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  if (typeof reason !== 'string') {
+    return 'reason must be a string (omit it when there is none)';
+  }
+  if (reason.length === 0) {
+    return `reason must not be empty (1 to ${MAX_DENY_REASON} characters, or omit it)`;
+  }
+  if (reason.length > MAX_DENY_REASON) {
+    return `reason is ${reason.length} characters, the limit is ${MAX_DENY_REASON}: shorten it`;
+  }
+  if (!PRINTABLE_ASCII.test(reason)) {
+    return 'reason must use printable ASCII only (no control or non-ASCII characters)';
+  }
   return undefined;
 }
 
 function assertDeny(list: unknown, version: number, aliases: readonly CommandAlias[]): void {
-  if (list === undefined) throw new Error('policy: deny must be omitted, not undefined');
-  if (!Array.isArray(list)) throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
-  if (list.length === 0) throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  if (list === undefined) {
+    throw new Error('policy: deny must be omitted, not undefined');
+  }
+  if (!Array.isArray(list)) {
+    throw new Error('policy: deny must be a list (omit the field when nothing is blocked)');
+  }
+  if (list.length === 0) {
+    throw new Error('policy: deny is empty: omit the field (a body without block is written without it, at its lowest version)');
+  }
   if (list.length > MAX_DENY_ENTRIES) {
     throw new Error(`policy: deny has ${list.length} entries, the limit is ${MAX_DENY_ENTRIES}: remove blocks, or cover several commands with one typed entry`);
   }
@@ -208,17 +276,29 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   const seen = new Set<string>();
   for (const raw of list as unknown[]) {
     const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) throw new Error(`policy: every entry of ${where} must be an object`);
-    if ('limits' in entry) throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
-    if ('input' in entry) throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
-    for (const key of Object.keys(entry)) {
-      if (!['shell', 'command', 'template', 'reason'].includes(key)) throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new Error(`policy: every entry of ${where} must be an object`);
     }
-    if (!(SHELLS as readonly unknown[]).includes(entry.shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    if ('limits' in entry) {
+      throw new Error(`policy: limits are not allowed on an entry of ${where}: a block has no limits (it never expires and counts no call, so that only a signature can lift it)`);
+    }
+    if ('input' in entry) {
+      throw new Error(`policy: input is not allowed on an entry of ${where}: a block judges the command text only, the payload is never read for it`);
+    }
+    for (const key of Object.keys(entry)) {
+      if (!['shell', 'command', 'template', 'reason'].includes(key)) {
+        throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
+      }
+    }
+    if (!(SHELLS as readonly unknown[]).includes(entry.shell)) {
+      throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
     const { canonical, shown } = readEntryText(entry, where, Math.max(version, 4), aliases);
     if ('reason' in entry) {
       const problem = denyReasonProblem(entry.reason);
-      if (problem !== undefined) throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+      if (problem !== undefined) {
+        throw new Error(`policy: an entry of ${where} (${entry.shell as string} "${shown}"): ${problem}`);
+      }
     }
     if (seen.has(canonical)) {
       throw new Error(`policy: duplicate entry in ${where}: ${entry.shell as string} "${shown}" (labels and the order of enum members do not make an entry different, the reason does not either)`);
@@ -228,7 +308,9 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
 }
 
 export function assertEntries(list: unknown, where: string, version: number, aliases: readonly CommandAlias[], cap: number = POLICY_DEFAULT_MAX_ENTRIES_PER_LIST): void {
-  if (!Array.isArray(list)) throw new Error(`policy: ${where} must be a list`);
+  if (!Array.isArray(list)) {
+    throw new Error(`policy: ${where} must be a list`);
+  }
   if (list.length > cap) {
     const raise = cap < POLICY_HARD_MAX_ENTRIES_PER_LIST ? ` (raise it with machine admin allow <machine> --max-entries <n>, up to ${POLICY_HARD_MAX_ENTRIES_PER_LIST})` : '';
     throw new Error(`policy: ${where} has ${list.length} entries, the cap of this policy is ${cap}${raise}: remove entries (machine admin allow <machine> --remove --index <n>,<n>)`);
@@ -236,38 +318,56 @@ export function assertEntries(list: unknown, where: string, version: number, ali
   const seen = new Set<string>();
   for (const raw of list as unknown[]) {
     const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null) throw new Error(`policy: every entry of ${where} must be an object`);
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error(`policy: every entry of ${where} must be an object`);
+    }
     for (const key of Object.keys(entry)) {
       if (!['shell', 'command', 'template', 'limits', 'input'].includes(key)) {
         throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
       }
     }
-    if (!(SHELLS as readonly unknown[]).includes(entry.shell)) throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    if (!(SHELLS as readonly unknown[]).includes(entry.shell)) {
+      throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
     const { canonical, shown } = readEntryText(entry, where, version, aliases);
     if ('input' in entry) {
-      if (entry.input === undefined) throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
+      if (entry.input === undefined) {
+        throw new Error(`policy: input of an entry of ${where} must be omitted, not undefined`);
+      }
       if (version < 3) {
         throw new Error(`policy: ${where} holds an input declaration but the body is version ${version}: input needs version 3 (${UPDATE_HINT} on the target)`);
       }
       try {
         assertInputDeclaration(entry.input, where);
       } catch (e) {
-        if (e instanceof InputDeclarationError) throw new Error(e.message);
+        if (e instanceof InputDeclarationError) {
+          throw new Error(e.message);
+        }
         throw e;
       }
     }
-    if ('limits' in entry && entry.limits === undefined) throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
+    if ('limits' in entry && entry.limits === undefined) {
+      throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
+    }
     if (entry.limits !== undefined) {
       const limits = entry.limits as Record<string, unknown>;
-      if (typeof limits !== 'object' || limits === null) throw new Error(`policy: limits of an entry of ${where} must be an object`);
+      if (typeof limits !== 'object' || limits === null) {
+        throw new Error(`policy: limits of an entry of ${where} must be an object`);
+      }
       for (const key of Object.keys(limits)) {
         if (key !== 'maxCalls' && key !== 'expiresAt' && key !== 'renewals') {
           throw new Error(`policy: unknown limit "${key}"`);
         }
-        if (limits[key] === undefined) throw new Error(`policy: limits.${key} must be omitted, not undefined`);
+        if (limits[key] === undefined) {
+          throw new Error(`policy: limits.${key} must be omitted, not undefined`);
+        }
       }
-      if (limits.maxCalls !== undefined && !posInt(limits.maxCalls)) throw new Error('policy: limits.maxCalls must be a positive integer');
-      if (limits.expiresAt !== undefined && !posInt(limits.expiresAt)) throw new Error('policy: limits.expiresAt must be epoch seconds (a positive integer)');
+      if (limits.maxCalls !== undefined && !posInt(limits.maxCalls)) {
+        throw new Error('policy: limits.maxCalls must be a positive integer');
+      }
+      if (limits.expiresAt !== undefined && !posInt(limits.expiresAt)) {
+        throw new Error('policy: limits.expiresAt must be epoch seconds (a positive integer)');
+      }
       if (limits.renewals !== undefined) {
         if (!posInt(limits.renewals)) {
           throw new Error('policy: limits.renewals must be a positive integer');
@@ -296,26 +396,52 @@ export const OP_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 function assertReadsAndResets(r: Record<string, unknown>, bodyVersion: number): void {
   const hasReads = 'reads' in r;
   const hasResets = 'resets' in r;
-  if (hasReads && bodyVersion < 6) throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
-  if (hasResets && bodyVersion < 6) throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
-  if (bodyVersion === 6 && !hasReads && !hasResets) throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
-  if (hasReads && hasResets) throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  if (hasReads && bodyVersion < 6) {
+    throw new Error(`policy: reads need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  }
+  if (hasResets && bodyVersion < 6) {
+    throw new Error(`policy: resets need body version 6 but the body is version ${bodyVersion}: write the policy at version 6 (an older build refuses it by name, never ignores it)`);
+  }
+  if (bodyVersion === 6 && !hasReads && !hasResets) {
+    throw new Error('policy: a version 6 body must hold reads or resets (version 6 exists only for them): write the lowest version that holds the lists');
+  }
+  if (hasReads && hasResets) {
+    throw new Error('policy: a policy cannot hold reads and resets together: a reset replaces a store that cannot be read, so it names no retained restriction (sign the reset, then read and sign again)');
+  }
   if (hasReads) {
     const reads = r.reads;
-    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
-    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') throw new Error(`policy: unknown field "${key}" in reads`);
+    if (typeof reads !== 'object' || reads === null || Array.isArray(reads)) {
+      throw new Error('policy: reads must be an object { ids, digest } (omit the field when no restriction was read)');
+    }
+    for (const key of Object.keys(reads)) if (key !== 'ids' && key !== 'digest') {
+      throw new Error(`policy: unknown field "${key}" in reads`);
+    }
     const { ids, digest } = reads as { ids?: unknown; digest?: unknown };
-    if (!Array.isArray(ids)) throw new Error('policy: reads.ids must be a list of op ids');
-    if (ids.length === 0) throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
-    if (ids.length > MAX_READ_IDS) throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    if (!Array.isArray(ids)) {
+      throw new Error('policy: reads.ids must be a list of op ids');
+    }
+    if (ids.length === 0) {
+      throw new Error('policy: reads.ids is empty: omit reads when no restriction was read (a body without reads is written at its lowest version)');
+    }
+    if (ids.length > MAX_READ_IDS) {
+      throw new Error(`policy: reads names ${ids.length} op ids, the limit is ${MAX_READ_IDS}: name fewer (the others stay retained and a later policy reads them)`);
+    }
     for (let i = 0; i < ids.length; i++) {
       const id = ids[i];
-      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
-      if (i > 0 && (ids[i - 1] as string) >= id) throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+      if (typeof id !== 'string' || !OP_ID_PATTERN.test(id)) {
+        throw new Error(`policy: reads.ids[${i}] must be an op id of 22 characters (A-Z a-z 0-9 _ -)`);
+      }
+      if (i > 0 && (ids[i - 1] as string) >= id) {
+        throw new Error('policy: reads.ids must be sorted and unique (the digest is computed over that order)');
+      }
     }
-    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+    if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) {
+      throw new Error('policy: reads.digest must be 64 lowercase hex characters (sha256)');
+    }
   }
-  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+  if (hasResets && (typeof r.resets !== 'string' || !OP_ID_PATTERN.test(r.resets))) {
+    throw new Error('policy: resets must be a 22 character token (as given by `policy-read` on a damaged store)');
+  }
 }
 /** The whole body as JSON: the default cap (500 entries) of up to 1000 characters is about 500 KiB; the sealed 64 KiB document is the tighter bound in practice. */
 const MAX_BODY_CHARS = 512 * 1024;
@@ -323,9 +449,13 @@ const MAX_BODY_CHARS = 512 * 1024;
 /** `maxEntriesPerList` (body version 7): copy of machine-core assertMaxEntries, message for message. Returns the cap of the body. */
 function assertMaxEntries(r: Record<string, unknown>, bodyVersion: number): number {
   const has = 'maxEntriesPerList' in r;
-  if (has && bodyVersion < 7) throw new Error(`policy: maxEntriesPerList needs body version 7 but the body is version ${bodyVersion}: write the policy at version 7 (an older build refuses it by name, never ignores it)`);
+  if (has && bodyVersion < 7) {
+    throw new Error(`policy: maxEntriesPerList needs body version 7 but the body is version ${bodyVersion}: write the policy at version 7 (an older build refuses it by name, never ignores it)`);
+  }
   if (!has) {
-    if (bodyVersion === 7) throw new Error('policy: a version 7 body must hold maxEntriesPerList (version 7 exists only for it): write the lowest version that holds the lists, or add the cap');
+    if (bodyVersion === 7) {
+      throw new Error('policy: a version 7 body must hold maxEntriesPerList (version 7 exists only for it): write the lowest version that holds the lists, or add the cap');
+    }
     return POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
   }
   const value = r.maxEntriesPerList;
@@ -342,7 +472,9 @@ export interface PolicyReadOptions {
 
 export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}): asserts value is PolicyBody {
   const readsUpTo = options.readsUpTo ?? POLICY_MAX_VERSION;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('policy: the body must be an object');
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('policy: the body must be an object');
+  }
   const size = JSON.stringify(value).length;
   if (size > MAX_BODY_CHARS) {
     throw new Error(`policy: the body is ${size} characters, above the limit of ${MAX_BODY_CHARS} characters (512 KiB): remove entries or peer lists`);
@@ -352,10 +484,14 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
   const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
   for (const key of Object.keys(r)) {
-    if (!known.includes(key)) throw new Error(`policy: unknown field "${key}"`);
+    if (!known.includes(key)) {
+      throw new Error(`policy: unknown field "${key}"`);
+    }
   }
   for (const key of fields) {
-    if (!(key in r)) throw new Error(`policy: missing field "${key}"`);
+    if (!(key in r)) {
+      throw new Error(`policy: missing field "${key}"`);
+    }
   }
   if (r.v !== 1 && r.v !== 2 && r.v !== 3 && r.v !== 4 && r.v !== 5 && r.v !== 6 && r.v !== 7) {
     throw new Error(`policy: unsupported version ${String(r.v)} (this build reads versions 1 to ${readsUpTo}): ${UPDATE_HINT}`);
@@ -367,7 +503,9 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);
-    if (problem !== undefined) throw new Error(`policy: ${problem}`);
+    if (problem !== undefined) {
+      throw new Error(`policy: ${problem}`);
+    }
     if (bodyVersion < 5) {
       throw new Error(`policy: aliases need body version 5 but the body is version ${bodyVersion}: write the policy at version 5 (a command alias is never read by an older build: it would take <@name> literally)`);
     }
@@ -385,23 +523,41 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   } else if (bodyVersion === 4) {
     throw new Error('policy: a version 4 body must hold a deny list (version 4 exists only for it): write the lowest version that holds the lists, or add the blocks');
   }
-  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) throw new Error('policy: target must be a lowercase version 4 UUID');
-  if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) throw new Error('policy: version must be a positive integer');
-  if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) throw new Error('policy: baseVersion must be a non-negative integer');
-  if (r.version !== r.baseVersion + 1) throw new Error('policy: version must be baseVersion + 1');
-  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) throw new Error('policy: adminKeyId must be 32 lowercase hex characters');
-  for (const key of ['issuedAt', 'notBefore', 'notAfter']) {
-    if (!posInt(r[key])) throw new Error(`policy: ${key} must be epoch seconds`);
+  if (typeof r.target !== 'string' || !UUID_V4.test(r.target)) {
+    throw new Error('policy: target must be a lowercase version 4 UUID');
   }
-  if ((r.notAfter as number) <= (r.notBefore as number)) throw new Error('policy: notAfter must be after notBefore');
+  if (typeof r.version !== 'number' || !Number.isSafeInteger(r.version) || r.version < 1) {
+    throw new Error('policy: version must be a positive integer');
+  }
+  if (typeof r.baseVersion !== 'number' || !Number.isSafeInteger(r.baseVersion) || r.baseVersion < 0) {
+    throw new Error('policy: baseVersion must be a non-negative integer');
+  }
+  if (r.version !== r.baseVersion + 1) {
+    throw new Error('policy: version must be baseVersion + 1');
+  }
+  if (typeof r.adminKeyId !== 'string' || !KEY_ID.test(r.adminKeyId)) {
+    throw new Error('policy: adminKeyId must be 32 lowercase hex characters');
+  }
+  for (const key of ['issuedAt', 'notBefore', 'notAfter']) {
+    if (!posInt(r[key])) {
+      throw new Error(`policy: ${key} must be epoch seconds`);
+    }
+  }
+  if ((r.notAfter as number) <= (r.notBefore as number)) {
+    throw new Error('policy: notAfter must be after notBefore');
+  }
   assertEntries(r.defaults, 'defaults', bodyVersion, aliases, cap);
-  if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) throw new Error('policy: peers must be an object keyed by peer UUID');
+  if (typeof r.peers !== 'object' || r.peers === null || Array.isArray(r.peers)) {
+    throw new Error('policy: peers must be an object keyed by peer UUID');
+  }
   const peerLists = Object.entries(r.peers);
   if (peerLists.length > MAX_PEERS) {
     throw new Error(`policy: more than ${MAX_PEERS} peers`);
   }
   for (const [id, list] of peerLists) {
-    if (!UUID_V4.test(id)) throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
+    if (!UUID_V4.test(id)) {
+      throw new Error(`policy: peer key "${id}" is not a lowercase version 4 UUID`);
+    }
     assertEntries(list, `peers.${id}`, bodyVersion, aliases, cap);
   }
 }
@@ -436,8 +592,12 @@ export function pairSecretDocumentContext(adminUuid: string | null, to: string, 
 }
 
 function assertKeys(o: Record<string, unknown>, allowed: string[], where: string): void {
-  for (const key of Object.keys(o)) if (!allowed.includes(key)) throw new Error(`${where}: unknown field "${key}"`);
-  for (const key of allowed) if (!(key in o)) throw new Error(`${where}: missing field "${key}"`);
+  for (const key of Object.keys(o)) if (!allowed.includes(key)) {
+    throw new Error(`${where}: unknown field "${key}"`);
+  }
+  for (const key of allowed) if (!(key in o)) {
+    throw new Error(`${where}: missing field "${key}"`);
+  }
 }
 
 function isCanonicalBase64url(text: string, expectedBytes?: number): boolean {
@@ -462,7 +622,9 @@ export function documentSealContext(kind: string, to: string, id: string): strin
 
 /** Shape of the body, payload excluded. Throws an Error naming the first problem. */
 export function assertEnvelope(body: unknown): void {
-  if (!isObject(body)) throw new Error('document: the body must be an object');
+  if (!isObject(body)) {
+    throw new Error('document: the body must be an object');
+  }
   assertKeys(body, ['v', 'kind', 'to', 'id', 'issuedAt', 'expiresAt', 'payload'], 'document');
   if (body.v !== 2) {
     throw new Error(`document: unsupported envelope version ${String(body.v)} (this build reads version 2, sealed payloads): update machine on this machine, or on the admin machine if it is the older one (\`machine cli update\`)`);
@@ -470,15 +632,25 @@ export function assertEnvelope(body: unknown): void {
   if (typeof body.kind !== 'string' || !(DOCUMENT_KINDS as readonly string[]).includes(body.kind)) {
     throw new Error(`document: kind must be one of ${DOCUMENT_KINDS.join(', ')} (got ${JSON.stringify(body.kind)}): update machine if the sender is newer`);
   }
-  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) throw new Error('document: to must be a lowercase version 4 UUID');
+  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) {
+    throw new Error('document: to must be a lowercase version 4 UUID');
+  }
   assertId(body.id);
-  if (!isEpoch(body.issuedAt)) throw new Error('document: issuedAt must be epoch seconds');
-  if (!isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) throw new Error('document: expiresAt must be epoch seconds after issuedAt');
-  if (body.expiresAt - body.issuedAt > DOCUMENT_RETENTION_SECONDS) throw new Error('document: it must not live longer than the 30 days the relay keeps a document');
+  if (!isEpoch(body.issuedAt)) {
+    throw new Error('document: issuedAt must be epoch seconds');
+  }
+  if (!isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) {
+    throw new Error('document: expiresAt must be epoch seconds after issuedAt');
+  }
+  if (body.expiresAt - body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+    throw new Error('document: it must not live longer than the 30 days the relay keeps a document');
+  }
 }
 
 function assertPeerPayload(payload: unknown): void {
-  if (!isObject(payload)) throw new Error('document: the payload of a peer document must be an object');
+  if (!isObject(payload)) {
+    throw new Error('document: the payload of a peer document must be an object');
+  }
   assertKeys(payload, ['registration', 'sealedPairSecret', 'adminUuid'], 'document peer payload');
   if (!isObject(payload.registration) || !isObject(payload.registration.body) || typeof payload.registration.signature !== 'string') {
     throw new Error('document peer payload: registration must be a signed registration');
@@ -493,14 +665,20 @@ function assertPeerPayload(payload: unknown): void {
 }
 
 function assertSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases'): Record<string, unknown> {
-  if (!isObject(payload)) throw new Error(`document: the payload of a ${kind} document must be an object`);
+  if (!isObject(payload)) {
+    throw new Error(`document: the payload of a ${kind} document must be an object`);
+  }
   assertKeys(payload, ['body', 'signature'], `document ${kind} payload`);
-  if (!isObject(payload.body) || typeof payload.signature !== 'string') throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
+  if (!isObject(payload.body) || typeof payload.signature !== 'string') {
+    throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
+  }
   return payload.body;
 }
 
 function assertSelfRegistrationPayload(payload: unknown): void {
-  if (!isObject(payload)) throw new Error('document: the payload of a self-registration document must be an object');
+  if (!isObject(payload)) {
+    throw new Error('document: the payload of a self-registration document must be an object');
+  }
   assertKeys(payload, ['registration'], 'document self-registration payload');
   if (!isObject(payload.registration) || !isObject(payload.registration.body) || typeof payload.registration.signature !== 'string') {
     throw new Error('document self-registration payload: registration must be a signed registration');
@@ -508,11 +686,15 @@ function assertSelfRegistrationPayload(payload: unknown): void {
 }
 
 function assertPayloadShape(kind: string, payload: unknown): void {
-  if (kind === 'peer') assertPeerPayload(payload);
-  else if (kind === 'policy') assertPolicyBody(assertSignedPayload(payload, 'policy'));
-  else if (kind === 'self-registration') assertSelfRegistrationPayload(payload);
-  else if (kind === 'aliases') assertAliasesBody(assertSignedPayload(payload, 'aliases'));
-  else if (kind === 'admin-key-copy') {
+  if (kind === 'peer') {
+    assertPeerPayload(payload);
+  } else if (kind === 'policy') {
+    assertPolicyBody(assertSignedPayload(payload, 'policy'));
+  } else if (kind === 'self-registration') {
+    assertSelfRegistrationPayload(payload);
+  } else if (kind === 'aliases') {
+    assertAliasesBody(assertSignedPayload(payload, 'aliases'));
+  } else if (kind === 'admin-key-copy') {
     // The kind exists so that the two builders agree on the list of kinds; the page never builds one (the encrypted key file is sent by the CLI of the machine that holds it).
     throw new Error('document: the browser does not build admin-key-copy documents: they are built by `machine admin share-key` on a machine that holds the encrypted admin key (decision 177)');
   } else if (kind === 'message-rights') {
@@ -521,7 +703,9 @@ function assertPayloadShape(kind: string, payload: unknown): void {
   } else if (kind === 'policy-op') {
     // Same as above: the kind exists so that the two builders agree on the list; the op builders of the page are package 6 (a loud refusal, never a silent fallback).
     throw new Error('document: the browser does not build policy-op documents yet: send the restriction as a whole policy (remove the entry or add the block in a policy built on a fresh read of the target)');
-  } else assertSignedPayload(payload, kind === 'notice-recipients' ? 'notice-recipients' : 'revocation');
+  } else {
+    assertSignedPayload(payload, kind === 'notice-recipients' ? 'notice-recipients' : 'revocation');
+  }
 }
 
 /**
@@ -544,9 +728,13 @@ export async function sealedPolicyDocument(signed: SignedPolicy, now: number, ad
 
 /** The entries of the allow lists of a policy payload (the default list and every own list), or undefined when the payload is not a policy. */
 function policyEntryCount(input: { kind: string; payload: unknown }): number | undefined {
-  if (input.kind !== 'policy') return undefined;
+  if (input.kind !== 'policy') {
+    return undefined;
+  }
   const body = (input.payload as { body?: { defaults?: unknown; peers?: unknown } } | undefined)?.body;
-  if (!Array.isArray(body?.defaults)) return undefined;
+  if (!Array.isArray(body?.defaults)) {
+    return undefined;
+  }
   const own = typeof body?.peers === 'object' && body.peers !== null ? Object.values(body.peers as Record<string, unknown>) : [];
   return body.defaults.length + own.reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
 }

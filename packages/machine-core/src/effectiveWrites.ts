@@ -59,15 +59,21 @@ const isWidening = (kind: FoldWrite['kind'], list: string): boolean => (kind ===
 /** A retained restriction op that is dated at or after the widening write and names the same command (same list, or a defaults remove that reaches the peer lists). */
 function shadowedBy(w: FoldWrite, k: ParsedKey, restrictions: readonly { at: number; item: OpItem }[]): boolean {
   return restrictions.some(({ at, item }) => {
-    if (at < w.at || item.shell !== k.shell || (item.expanded !== k.text && item.text !== k.text)) return false;
-    if (item.list === k.list) return true;
+    if (at < w.at || item.shell !== k.shell || (item.expanded !== k.text && item.text !== k.text)) {
+      return false;
+    }
+    if (item.list === k.list) {
+      return true;
+    }
     return item.action === 'remove' && item.list === 'defaults' && k.list.startsWith('peers.') && (item.scope ?? 'all') === 'all';
   });
 }
 
 export function composePolicy(base: PolicyBody | null, retained: readonly { body: PolicyOpBody }[], writes: readonly FoldWrite[], ctx: FoldContext): ComposeResult {
   const folded = foldRestrictions(base, retained, ctx);
-  if (!folded.ok) return { ok: false, reason: folded.reason, message: folded.message };
+  if (!folded.ok) {
+    return { ok: false, reason: folded.reason, message: folded.message };
+  }
   const aliases = folded.body.aliases ?? [];
   const defaults = clone(folded.body.defaults);
   const peers = clone(folded.body.peers);
@@ -92,7 +98,9 @@ export function composePolicy(base: PolicyBody | null, retained: readonly { body
         const entry = denyEntryOf(k.shell, k.text);
         const key = denyKey(entry, aliases);
         if (w.kind === 'put') {
-          if (!denyKeys().has(key)) deny.push(entry);
+          if (!denyKeys().has(key)) {
+            deny.push(entry);
+          }
           note('blocked');
         } else {
           const kept = deny.filter((d) => denyKey(d, aliases) !== key);
@@ -129,8 +137,11 @@ export function composePolicy(base: PolicyBody | null, retained: readonly { body
     };
   }
   const body: PolicyBody = { ...folded.body, v: policyBodyVersion([defaults, ...Object.values(peers)], deny, folded.body.aliases, { maxEntriesPerList: folded.body.maxEntriesPerList }), defaults, peers };
-  if (deny.length > 0) body.deny = deny;
-  else delete body.deny;
+  if (deny.length > 0) {
+    body.deny = deny;
+  } else {
+    delete body.deny;
+  }
   try {
     assertPolicyBody(body);
   } catch (e) {

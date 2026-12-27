@@ -20,7 +20,9 @@ const current = (over: Partial<PolicyBody> = {}): PolicyBody => ({
   ...over,
 });
 const changed = (edit: CommandAliasEdit): Extract<CommandAliasEdit, { changed: true }> => {
-  if (!edit.changed) throw new Error('expected a change');
+  if (!edit.changed) {
+    throw new Error('expected a change');
+  }
   return edit;
 };
 
@@ -69,7 +71,9 @@ describe('aliasApprovalLines', () => {
 describe('aliasInUseMessage', () => {
   it('names every entry and the exact remove command, per list, then the fix', () => {
     const edit = nextCommandAliasBody(current(), ctx, { kind: 'remove', name: 'sbx' });
-    if (edit.changed || edit.reason !== 'in-use') throw new Error('expected in-use');
+    if (edit.changed || edit.reason !== 'in-use') {
+      throw new Error('expected in-use');
+    }
     const text = aliasInUseMessage('sbx', edit.uses, 'box', 'machine admin', nameOf);
     expect(text).toContain('<@sbx> is used by 3 entries');
     expect(text).toContain('machine admin allow box --remove --index 1');

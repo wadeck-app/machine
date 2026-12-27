@@ -437,7 +437,9 @@ class PeerService {
       if (watched.kind === 'closed') {
         const why = watched.error.message;
         // A plain disconnect is normal; a broken frame or protocol error is something an admin wants to see.
-        if (why !== 'connection closed') this.recordQuiet({ event: 'session-error', source: session.peerId, error: why });
+        if (why !== 'connection closed') {
+          this.recordQuiet({ event: 'session-error', source: session.peerId, error: why });
+        }
         return;
       }
       const message = watched.message;
@@ -456,12 +458,16 @@ class PeerService {
       const type = typeof message === 'object' && message !== null ? (message as { type?: unknown }).type : undefined;
       if (this.deps.revocation && (type === 'hello' || type === 'revocations')) {
         const step = this.revocationFrame(session, message, type, sync, this.deps.revocation);
-        if (step.refused) refusals += 1;
+        if (step.refused) {
+          refusals += 1;
+        }
         for (const reply of step.replies) {
           try {
             session.send(reply);
           } catch (e) {
-            if ((reply as { type?: unknown }).type !== 'revocations') return;
+            if ((reply as { type?: unknown }).type !== 'revocations') {
+              return;
+            }
             // The list does not fit the frame cap: say so instead of leaving the peer waiting for it.
             this.recordQuiet({ event: 'revocation-catchup-unavailable', source: session.peerId, error: (e as Error).message });
             try {
@@ -486,7 +492,9 @@ class PeerService {
       if (this.deps.carry && this.deps.revocation && (type === 'carry-put' || type === 'carry-have' || type === 'carry-want' || type === 'carry-ack')) {
         const answer = type === 'carry-put' ? this.carryPutFrame(session, message, sync, this.deps.carry) : this.carryExchangeFrame(session, message, type, sync, this.deps.carry);
         if (answer !== undefined) {
-          if (answer.type === 'refused') refusals += 1;
+          if (answer.type === 'refused') {
+            refusals += 1;
+          }
           try {
             session.send(answer);
           } catch {
@@ -518,7 +526,9 @@ class PeerService {
         this.problem(`internal error while handling a request from ${session.peerId}: ${(e as Error).message}`);
         answer = { type: 'refused', reason: 'internal-error', message: `this machine could not process the request (${(e as Error).message}); nothing was run` };
       }
-      if (answer.type === 'refused') refusals += 1;
+      if (answer.type === 'refused') {
+        refusals += 1;
+      }
       try {
         session.send(answer);
       } catch {
@@ -540,7 +550,9 @@ class PeerService {
   revalidate(): number {
     let closed = 0;
     for (const session of [...this.open]) {
-      if (this.deps.directory.lookup(session.peerPublicKey)) continue;
+      if (this.deps.directory.lookup(session.peerPublicKey)) {
+        continue;
+      }
       this.recordQuiet({ event: 'session-closed', source: session.peerId, reason: 'peer-revoked' });
       this.open.delete(session);
       session.close();
@@ -559,10 +571,16 @@ class PeerService {
   private revocationFrame(session: PeerSession, message: unknown, type: unknown, sync: SyncState, revocation: RevocationSyncDeps): { replies: unknown[]; refused?: boolean; close?: boolean } {
     const refused = (reason: string, text: string) => ({ replies: [this.refuse(session, undefined, reason, text)], refused: true });
     if (type === 'hello') {
-      if (sync.helloSeen) return refused('duplicate-hello', 'a session carries one hello: the peer runs an incompatible version');
+      if (sync.helloSeen) {
+        return refused('duplicate-hello', 'a session carries one hello: the peer runs an incompatible version');
+      }
       const parsed = parseRevocationHello(message);
-      if (!parsed.ok) return refused('bad-hello', parsed.message);
-      if (this.rateLimited(session.peerId)) return refused('rate-limited', RATE_LIMITED_MESSAGE);
+      if (!parsed.ok) {
+        return refused('bad-hello', parsed.message);
+      }
+      if (this.rateLimited(session.peerId)) {
+        return refused('rate-limited', RATE_LIMITED_MESSAGE);
+      }
       let local;
       try {
         local = revocation.state();
@@ -579,11 +597,17 @@ class PeerService {
       }
       const follow = shouldSendRevocations({ digest: local.digest, hasLists: local.lists.length > 0 }, { digest: parsed.hello.revocationDigest });
       const replies: unknown[] = [{ type: 'hello', revocationDigest: local.digest, revocationVersion: local.version, revocationsFollow: follow }];
-      if (follow) replies.push({ type: 'revocations', lists: local.lists });
+      if (follow) {
+        replies.push({ type: 'revocations', lists: local.lists });
+      }
       return { replies };
     }
-    if (!sync.helloSeen) return refused('revocations-before-hello', 'a revocation list is accepted only after the hello of the session');
-    if (sync.listReceived) return refused('duplicate-revocations', 'a session carries one revocation frame');
+    if (!sync.helloSeen) {
+      return refused('revocations-before-hello', 'a revocation list is accepted only after the hello of the session');
+    }
+    if (sync.listReceived) {
+      return refused('duplicate-revocations', 'a session carries one revocation frame');
+    }
     sync.listReceived = true;
     let lists: SignedRevocation[] = [];
     let firstProblem: { reason: string; message: string } | undefined;
@@ -602,7 +626,9 @@ class PeerService {
         if (typeof issuedAt === 'number' && issuedAt > this.deps.now() + MAX_FUTURE_SECONDS) {
           throw Object.assign(new Error(`revocation refused (future): the list is dated ${issuedAt}, more than a day in the future of this machine's clock: check the clock of the machine that signed it`), { reason: 'future' });
         }
-        if (revocation.install(list).changed) changed = true;
+        if (revocation.install(list).changed) {
+          changed = true;
+        }
         accepted += 1;
       } catch (e) {
         refusedCount += 1;
@@ -698,9 +724,13 @@ class PeerService {
       resolveOrigin: app.resolveOrigin,
       isAllowed: (origin, t) => {
         // verifyAppMessage got here only for a registered, non-revoked origin: the log topics need no manifest entry (D-LOG-13)
-        if (impliedByEnrolment(t)) return true;
+        if (impliedByEnrolment(t)) {
+          return true;
+        }
         const r = rightFor(manifest, origin, t, deps.self.uuid, app.nameOf !== undefined ? { nameOf: app.nameOf } : {});
-        if (!r.ok) denied = r;
+        if (!r.ok) {
+          denied = r;
+        }
         return r.ok;
       },
     });
@@ -761,14 +791,24 @@ class PeerService {
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
     const id = typeof claimedId === 'string' ? claimedId : undefined;
     const adminPublicKey = requests.adminPublicKey();
-    if (adminPublicKey === undefined) return this.refuse(session, id, 'no-admin', 'this machine has no admin key pinned: it cannot tell who may list its requests');
+    if (adminPublicKey === undefined) {
+      return this.refuse(session, id, 'no-admin', 'this machine has no admin key pinned: it cannot tell who may list its requests');
+    }
     const verified = verifyRequestsList(request, { adminPublicKey, selfUuid: this.deps.self.uuid, peerUuid: session.peerId, now });
-    if (!verified.ok) return this.refuse(session, id, verified.reason, verified.message);
+    if (!verified.ok) {
+      return this.refuse(session, id, verified.reason, verified.message);
+    }
     const { body } = verified;
-    if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    if (body.issuedAt < this.startedAt) {
+      return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    }
     const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
-    if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
-    if (this.listLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): retry in a minute`);
+    if (!fresh.ok) {
+      return this.refuse(session, body.id, fresh.reason, fresh.message);
+    }
+    if (this.listLimiter.hit(session.peerId)) {
+      return this.refuse(session, body.id, 'rate-limited', `too many requests lists from this peer (limit ${MAX_REQUESTS_LISTS_PER_MINUTE} per minute): retry in a minute`);
+    }
     // No audit, no disclosure: the exchange is recorded BEFORE the log is read. The commands are not recorded here (they are already in the log).
     try {
       this.recordStrict({ event: 'requests-list', source: session.peerId, id: body.id, limit: body.limit });
@@ -790,20 +830,30 @@ class PeerService {
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
     const id = typeof claimedId === 'string' ? claimedId : undefined;
     const adminPublicKey = policyRead.adminPublicKey();
-    if (adminPublicKey === undefined) return this.refuse(session, id, 'no-admin', 'this machine has no admin key pinned: it cannot tell who may read its policy');
+    if (adminPublicKey === undefined) {
+      return this.refuse(session, id, 'no-admin', 'this machine has no admin key pinned: it cannot tell who may read its policy');
+    }
     const verified = verifyPolicyRead(request, { adminPublicKey, selfUuid: this.deps.self.uuid, peerUuid: session.peerId, now });
-    if (!verified.ok) return this.refuse(session, id, verified.reason, verified.message);
+    if (!verified.ok) {
+      return this.refuse(session, id, verified.reason, verified.message);
+    }
     const { body } = verified;
-    if (body.issuedAt < this.startedAt) return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    if (body.issuedAt < this.startedAt) {
+      return this.refuse(session, body.id, 'predates-start', 'request refused: it was issued before this machine\'s daemon started; send it again');
+    }
     const fresh = this.replay.accept(session.peerId, body.nonce, body.expiresAt, now);
-    if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
+    if (!fresh.ok) {
+      return this.refuse(session, body.id, fresh.reason, fresh.message);
+    }
     const ops = body.v === 2;
     if (ops && policyRead.readOps === undefined) {
       return this.refuse(session, body.id, 'ops-read-unavailable', `${this.deps.self.name} does not serve the restrictions read: read its policy without them, or update the daemon of that machine (machine cli update)`);
     }
     const page = ops && (body.cursor ?? 0) > 0;
     if (page) {
-      if (this.policyReadPageLimiter.hit(session.peerId)) return this.refuse(session, body.id, 'rate-limited', `too many policy read pages from this peer (limit ${MAX_POLICY_READ_PAGES_PER_MINUTE} per minute): retry in a minute`);
+      if (this.policyReadPageLimiter.hit(session.peerId)) {
+        return this.refuse(session, body.id, 'rate-limited', `too many policy read pages from this peer (limit ${MAX_POLICY_READ_PAGES_PER_MINUTE} per minute): retry in a minute`);
+      }
     } else if (this.policyReadLimiter.hit(session.peerId)) {
       return this.refuse(session, body.id, 'rate-limited', `too many policy reads from this peer (limit ${MAX_POLICY_READS_PER_MINUTE} per minute): retry in a minute`);
     }
@@ -818,7 +868,9 @@ class PeerService {
     try {
       if (ops && policyRead.readOps !== undefined) {
         const source = policyRead.readOps();
-        if (source.kind === 'plain') return buildPolicyReadAnswer({ id: body.id, now, ...source.line }, maxBytes);
+        if (source.kind === 'plain') {
+          return buildPolicyReadAnswer({ id: body.id, now, ...source.line }, maxBytes);
+        }
         if (source.kind === 'unusable') {
           const { kind: _kind, ...rest } = source;
           this.problem(`policy store ${source.state}: ${safe(source.message, 400)}`);
@@ -848,10 +900,14 @@ class PeerService {
       return this.refuse(session, id, 'rate-limited', `too many op-status questions from this peer (limit ${MAX_OP_STATUS_PER_MINUTE} per minute): retry in a minute`);
     }
     const parsed = parseOpStatusRequest(message);
-    if (!parsed.ok) return this.refuse(session, id, 'bad-op-status', `${parsed.message}: the peer runs an incompatible version`);
+    if (!parsed.ok) {
+      return this.refuse(session, id, 'bad-op-status', `${parsed.message}: the peer runs an incompatible version`);
+    }
     const { request } = parsed;
     const fresh = this.replay.accept(session.peerId, `op-status:${request.id}`, now + REQUESTS_LIST_MAX_LIFETIME_SECONDS, now);
-    if (!fresh.ok) return this.refuse(session, request.id, fresh.reason, fresh.message);
+    if (!fresh.ok) {
+      return this.refuse(session, request.id, fresh.reason, fresh.message);
+    }
     // The ids are the sender's own capability: the log counts them, it never copies them.
     try {
       this.recordStrict({ event: 'op-status', source: session.peerId, id: request.id, count: request.ids.length });
@@ -885,16 +941,22 @@ class PeerService {
       return this.refuse(session, id, 'rate-limited', `too many requests peeks from this peer (limit ${MAX_REQUESTS_PEEKS_PER_MINUTE} per minute): retry in a minute`);
     }
     const parsed = parseRequestsPeek(message);
-    if (!parsed.ok) return this.refuse(session, id, 'bad-requests-peek', `${parsed.message}: the peer runs an incompatible version`);
+    if (!parsed.ok) {
+      return this.refuse(session, id, 'bad-requests-peek', `${parsed.message}: the peer runs an incompatible version`);
+    }
     const { peek } = parsed;
     const allowed = authorizeRequestsPeek({ selfName: this.deps.self.name, peer: session.peerId, peerName: this.nameOf(session), recipients });
     if (!allowed.ok) {
-      if (allowed.reason === 'recipients-unreadable') this.problem(`cannot read the notice recipients (${allowed.message}): requests peeks are refused until it is fixed`);
+      if (allowed.reason === 'recipients-unreadable') {
+        this.problem(`cannot read the notice recipients (${allowed.message}): requests peeks are refused until it is fixed`);
+      }
       return this.refuse(session, peek.id, allowed.reason, allowed.message);
     }
     // The nonce of a signed frame does not exist here: the id plays it, and the connection is already authenticated.
     const fresh = this.replay.accept(session.peerId, `peek:${peek.id}`, now + REQUESTS_LIST_MAX_LIFETIME_SECONDS, now);
-    if (!fresh.ok) return this.refuse(session, peek.id, fresh.reason, fresh.message);
+    if (!fresh.ok) {
+      return this.refuse(session, peek.id, fresh.reason, fresh.message);
+    }
     // No audit, no disclosure: the exchange is recorded BEFORE the log is read.
     try {
       this.recordStrict({ event: 'requests-peek', source: session.peerId, id: peek.id, limit: peek.limit });
@@ -920,7 +982,9 @@ class PeerService {
    */
   private setsForAdmin(now: number): { sets?: AllowSetView[]; setsTotal?: number; setsError?: string } {
     const sets = this.deps.allowSets;
-    if (sets === undefined) return {};
+    if (sets === undefined) {
+      return {};
+    }
     try {
       const data = sets.store.transact((d) => ({ data: d, changed: false, result: d }));
       const { views, total } = openSetViews(data, { policy: this.deps.policy(), peer: '', now, usage: (key) => this.deps.usage.count(key), ...(this.deps.platform !== undefined ? { platform: this.deps.platform } : {}) }, REQUESTS_LIST_MAX_SETS);
@@ -1055,7 +1119,9 @@ class PeerService {
           // An invalid request: refused as for a fresh request. The recipients (the page) are told the reason and its fix, not only "refused".
           // An alias removed during the wait: the request WAS held, so the fresh-request sentence "Nothing was held" would be false.
           // The sentence of authorize ends with NOTHING_WAS_HELD: a changed wording must fail loudly here, never leave a false sentence.
-          if (again.reason === 'unknown-alias' && !again.message.endsWith(NOTHING_WAS_HELD)) throw new Error(`authorize wording changed: the unknown-alias message no longer ends with ${JSON.stringify(NOTHING_WAS_HELD)}`);
+          if (again.reason === 'unknown-alias' && !again.message.endsWith(NOTHING_WAS_HELD)) {
+            throw new Error(`authorize wording changed: the unknown-alias message no longer ends with ${JSON.stringify(NOTHING_WAS_HELD)}`);
+          }
           const message = again.reason === 'unknown-alias' ? `${again.message.slice(0, -NOTHING_WAS_HELD.length)}. The request was held and ended when this alias was removed from the policy; nothing ran` : again.message;
           finish('refused', { reason: again.reason }, true, { reason: again.reason, message });
           // A block installed during the wait: the audit line of the refusal names the entry and the words of the admin, as for a fresh request.
@@ -1475,7 +1541,9 @@ class PeerService {
       return { type: 'refused', reason: 'rate-limited', message: `too many carried documents from this machine (limit ${MAX_CARRY_PUTS_PER_MINUTE} per minute): the document was not looked at; send it again in a minute` };
     }
     const parsed = parseCarryPut(message);
-    if (!parsed.ok) return this.refuse(session, undefined, 'bad-carry', `${parsed.message}: the peer runs an incompatible version`);
+    if (!parsed.ok) {
+      return this.refuse(session, undefined, 'bad-carry', `${parsed.message}: the peer runs an incompatible version`);
+    }
     const adminPublicKey = carry.adminPublicKey();
     if (adminPublicKey === undefined) {
       return this.refuse(session, undefined, 'not-enrolled', 'this machine has not pinned an admin key yet, so it cannot verify any document: finish `machine join` there first');
@@ -1491,8 +1559,12 @@ class PeerService {
         return this.refuse(session, undefined, 'carry-unsupported', 'this machine cannot apply documents: the document stays in the relay inbox');
       }
       const answer = this.applyDelivered(session, parsed.document, this.deps.documents);
-      if (claimedId === undefined) return answer.type === 'deliver-ack' ? this.refuse(session, undefined, 'bad-carry', 'the document carries no usable id') : answer;
-      if (answer.type === 'deliver-ack') return stored(answer.outcome === 'installed' ? 'stored' : 'duplicate');
+      if (claimedId === undefined) {
+        return answer.type === 'deliver-ack' ? this.refuse(session, undefined, 'bad-carry', 'the document carries no usable id') : answer;
+      }
+      if (answer.type === 'deliver-ack') {
+        return stored(answer.outcome === 'installed' ? 'stored' : 'duplicate');
+      }
       return answer.type === 'refused' ? refusedAs(answer.reason, answer.message) : answer;
     }
     const mode = carry.hold?.() ?? { hold: true as const };
@@ -1503,7 +1575,9 @@ class PeerService {
     }
     const swept = carry.store.sweep();
     const result = carry.store.put(parsed.document, { adminPublicKey, now: this.deps.now() });
-    if (swept.expired > 0 || result.status === 'stored') carry.onChanged?.();
+    if (swept.expired > 0 || result.status === 'stored') {
+      carry.onChanged?.();
+    }
     if (result.status === 'refused') {
       this.recordQuiet({ event: 'refused', source: session.peerId, reason: result.reason });
       return refusedAs(result.reason, result.message);
@@ -1537,31 +1611,47 @@ class PeerService {
       const counts = { dropped: 0, remembered: 0, ignored: 0 };
       for (const ack of acks) {
         const r = carry.store.applyAck(ack, carry.identityKeyOf);
-        if (r.status === 'dropped') counts.dropped += 1;
-        else if (r.status === 'tombstoned') counts.remembered += 1;
-        else if (r.reason !== 'duplicate') counts.ignored += 1;
+        if (r.status === 'dropped') {
+          counts.dropped += 1;
+        } else if (r.status === 'tombstoned') {
+          counts.remembered += 1;
+        } else if (r.reason !== 'duplicate') {
+          counts.ignored += 1;
+        }
       }
-      if (counts.dropped + counts.remembered > 0) carry.onChanged?.();
+      if (counts.dropped + counts.remembered > 0) {
+        carry.onChanged?.();
+      }
       return counts;
     };
     if (type === 'carry-have') {
       const parsed = parseCarryHave(message);
-      if (!parsed.ok) return bad(parsed.message);
+      if (!parsed.ok) {
+        return bad(parsed.message);
+      }
       const swept = carry.store.sweep();
       const counts = applyAcks(parsed.acks);
-      if (swept.expired > 0) carry.onChanged?.();
+      if (swept.expired > 0) {
+        carry.onChanged?.();
+      }
       this.recordQuiet({ event: 'carry-have', source: session.peerId, held: parsed.held.length, acks: parsed.acks.length, ...counts });
       return carryHaveFor(carry.store, session.peerId);
     }
     if (type === 'carry-want') {
       const parsed = parseCarryWant(message);
-      if (!parsed.ok) return bad(parsed.message);
+      if (!parsed.ok) {
+        return bad(parsed.message);
+      }
       const document = carry.store.get(parsed.id);
-      if (document === undefined) return this.refuse(session, undefined, 'unknown-document', `document ${parsed.id} is not held here (it was dropped, acknowledged, expired or never stored): nothing to do, ask again after the next carry-have`);
+      if (document === undefined) {
+        return this.refuse(session, undefined, 'unknown-document', `document ${parsed.id} is not held here (it was dropped, acknowledged, expired or never stored): nothing to do, ask again after the next carry-have`);
+      }
       return buildCarryDoc(document);
     }
     const parsed = parseCarryAckFrame(message);
-    if (!parsed.ok) return bad(parsed.message);
+    if (!parsed.ok) {
+      return bad(parsed.message);
+    }
     const counts = applyAcks(parsed.acks);
     this.recordQuiet({ event: 'carry-ack', source: session.peerId, acks: parsed.acks.length, ...counts });
     return undefined;
@@ -1570,9 +1660,13 @@ class PeerService {
   /** A document that is in force here: the signed ack carriers collect (WP-8). A failure is said, never fatal (the document IS installed). */
   private ackOwn(document: unknown, status: string): void {
     const carry = this.deps.carry;
-    if (!carry) return;
+    if (!carry) {
+      return;
+    }
     try {
-      if (recordOwnAck({ store: carry.store, self: this.deps.self, identityKeyOf: carry.identityKeyOf, document: document as SignedDocument, status })) carry.onChanged?.();
+      if (recordOwnAck({ store: carry.store, self: this.deps.self, identityKeyOf: carry.identityKeyOf, document: document as SignedDocument, status })) {
+        carry.onChanged?.();
+      }
     } catch (e) {
       this.problem(`carry: the document is installed but its signed ack could not be kept (${(e as Error).message}): carriers keep their copy until it expires`);
     }
@@ -1580,7 +1674,9 @@ class PeerService {
 
   /** The document is in force: the relay copy of the same id must not run an installer again. A file that cannot be written is said, never fatal (the document IS installed). */
   private rememberHandled(documents: DocumentDeliveryDeps, id: string): void {
-    if (!documents.handled) return;
+    if (!documents.handled) {
+      return;
+    }
     try {
       documents.handled.add(id);
       documents.handled.flush();
@@ -1685,7 +1781,9 @@ class PeerService {
       // The type of the message goes in the log (Activity shows it): without it nobody can tell what the other machine sent.
       return this.refuse(session, undefined, 'unknown-message', 'this machine only understands {"type":"run"} requests', { detail: `message type ${typeof kind === 'string' ? `"${safe(kind, 40)}"` : 'missing'}` });
     }
-    if (deps.startBarrier) await deps.startBarrier();
+    if (deps.startBarrier) {
+      await deps.startBarrier();
+    }
     const request = (message as { request?: unknown }).request;
     const claimedId = (request as { body?: { id?: unknown } } | null)?.body?.id;
     const id = typeof claimedId === 'string' ? claimedId : undefined;
@@ -1696,7 +1794,9 @@ class PeerService {
     }
 
     const verified = verifyRequest(request, { sourcePublicKey: session.peerPublicKey, selfUuid: deps.self.uuid, now });
-    if (!verified.ok) return this.refuse(session, id, verified.reason, verified.message);
+    if (!verified.ok) {
+      return this.refuse(session, id, verified.reason, verified.message);
+    }
     const { body } = verified;
 
     // The replay cache lives in memory: a request captured before a restart must not be accepted after it.
@@ -1707,7 +1807,9 @@ class PeerService {
       return this.refuse(session, body.id, 'source-mismatch', 'request refused: it claims to come from another machine than the one authenticated on this connection');
     }
     const fresh = this.replay.accept(body.source, body.nonce, body.expiresAt, now);
-    if (!fresh.ok) return this.refuse(session, body.id, fresh.reason, fresh.message);
+    if (!fresh.ok) {
+      return this.refuse(session, body.id, fresh.reason, fresh.message);
+    }
 
     // A wait only means something to a target that can hold (an older build ignores it and refuses at once).
     const rawWait = (message as { waitSeconds?: unknown }).waitSeconds;
@@ -1781,7 +1883,9 @@ class PeerService {
       // A block (deny-list.md, section 4d): the audit line names the entry as signed and the words of the admin, never the policy. Not holdable, not notified (HOLDABLE_REASONS, NOTIFIED_REASONS).
       if (result.reason === 'deny-listed') {
         logged.entry = result.deny.entry;
-        if (result.deny.reason !== undefined) logged.note = result.deny.reason;
+        if (result.deny.reason !== undefined) {
+          logged.note = result.deny.reason;
+        }
       }
       return {
         ok: false,
@@ -2006,7 +2110,9 @@ export async function runOnPeer(session: PeerSession, input: RunOnPeerInput): Pr
       clearInterval(ticker);
     }
   }
-  if (typeof answer !== 'object' || answer === null) throw new Error('the peer answered with something that is not a machine answer: the peer runs an incompatible version');
+  if (typeof answer !== 'object' || answer === null) {
+    throw new Error('the peer answered with something that is not a machine answer: the peer runs an incompatible version');
+  }
   const a = answer as PeerAnswer;
   if ((a.type !== 'result' && a.type !== 'refused') || (a.id !== undefined && a.id !== body.id)) {
     throw new Error('the peer answered with an unexpected message: the peer runs an incompatible version');

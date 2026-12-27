@@ -23,7 +23,9 @@ beforeEach(async () => {
   mkdirSync(cand);
   mkdirSync(adminDir);
   const init = await cliRaw(cand, ['init', '--name', 'laptop']);
-  if (init.code !== 0) throw new Error(init.err);
+  if (init.code !== 0) {
+    throw new Error(init.err);
+  }
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

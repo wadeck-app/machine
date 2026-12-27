@@ -78,41 +78,69 @@ const unusable = (file: string, why: string): LogSettingsError =>
 /** Throws a `LogSettingsError` naming the file and the fix when the file exists and is not valid. */
 export function readLogSettings(configDir: string): LogSettings {
   const file = logSettingsFile(configDir);
-  if (!existsSync(file)) return { ...DEFAULT_LOG_SETTINGS };
+  if (!existsSync(file)) {
+    return { ...DEFAULT_LOG_SETTINGS };
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unusable(file, 'not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw unusable(file, 'not an object');
+  }
   const o = raw as Record<string, unknown>;
   const known = new Set<string>(['v', ...Object.keys(DEFAULT_LOG_SETTINGS)]);
-  for (const key of Object.keys(o)) if (!known.has(key)) throw unusable(file, `unknown field "${key}"`);
-  if (o['v'] !== 1) throw unusable(file, 'field "v" must be 1');
+  for (const key of Object.keys(o)) if (!known.has(key)) {
+    throw unusable(file, `unknown field "${key}"`);
+  }
+  if (o['v'] !== 1) {
+    throw unusable(file, 'field "v" must be 1');
+  }
   const out = { ...DEFAULT_LOG_SETTINGS, leftAside: [] as string[] };
   if (o['leftAside'] !== undefined) {
     const names = o['leftAside'];
-    if (!Array.isArray(names) || !names.every((n) => typeof n === 'string' && n !== '')) throw unusable(file, 'field "leftAside" must be a list of machine names, for example ["laptop"]');
+    if (!Array.isArray(names) || !names.every((n) => typeof n === 'string' && n !== '')) {
+      throw unusable(file, 'field "leftAside" must be a list of machine names, for example ["laptop"]');
+    }
     out.leftAside = names as string[];
   }
   if (o['cmdIdempotent'] !== undefined) {
-    if (typeof o['cmdIdempotent'] !== 'boolean') throw unusable(file, 'field "cmdIdempotent" must be true or false');
+    if (typeof o['cmdIdempotent'] !== 'boolean') {
+      throw unusable(file, 'field "cmdIdempotent" must be true or false');
+    }
     out.cmdIdempotent = o['cmdIdempotent'];
   }
   for (const key of Object.keys(DEFAULT_LOG_SETTINGS).filter((k) => k !== 'cmdIdempotent' && k !== 'leftAside') as Exclude<keyof LogSettings, 'cmdIdempotent' | 'leftAside'>[]) {
     const value = o[key];
-    if (value === undefined) continue;
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) {
+      throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);
+    }
     out[key] = value;
   }
-  if (out.backoffMaxMs < out.backoffMinMs) throw unusable(file, 'backoffMaxMs must be >= backoffMinMs');
-  if (out.maxAttempts < 1) throw unusable(file, 'maxAttempts must be >= 1');
-  if (out.resultHistory < 1) throw unusable(file, 'resultHistory must be >= 1');
-  if (out.cmdTimeoutMs < 1 || out.cmdTimeoutMs > 24 * 3600 * 1000) throw unusable(file, 'cmdTimeoutMs must be from 1 to 86400000');
-  if (out.cmdSlowPercent < 1 || out.cmdSlowPercent > 100) throw unusable(file, 'cmdSlowPercent must be a whole number from 1 to 100');
+  if (out.backoffMaxMs < out.backoffMinMs) {
+    throw unusable(file, 'backoffMaxMs must be >= backoffMinMs');
+  }
+  if (out.maxAttempts < 1) {
+    throw unusable(file, 'maxAttempts must be >= 1');
+  }
+  if (out.resultHistory < 1) {
+    throw unusable(file, 'resultHistory must be >= 1');
+  }
+  if (out.cmdTimeoutMs < 1 || out.cmdTimeoutMs > 24 * 3600 * 1000) {
+    throw unusable(file, 'cmdTimeoutMs must be from 1 to 86400000');
+  }
+  if (out.cmdSlowPercent < 1 || out.cmdSlowPercent > 100) {
+    throw unusable(file, 'cmdSlowPercent must be a whole number from 1 to 100');
+  }
   for (const key of ['cmdMaxInputBytes', 'cmdMaxOutputBytes'] as const) {
-    if (out[key] < 1 || out[key] > 1024 * 1024) throw unusable(file, `${key} must be from 1 to 1048576`);
+    if (out[key] < 1 || out[key] > 1024 * 1024) {
+      throw unusable(file, `${key} must be from 1 to 1048576`);
+    }
   }
   return out;
 }

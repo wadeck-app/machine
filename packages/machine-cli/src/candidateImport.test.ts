@@ -72,7 +72,9 @@ async function pageBuilds(options: { candidateDir?: string; random?: string } = 
 }
 
 const payloadOf = (built: BuiltApproval): Record<string, unknown> => {
-  if (built.adminImport === null) throw new Error('test: nothing to import');
+  if (built.adminImport === null) {
+    throw new Error('test: nothing to import');
+  }
   return { ...built.adminImport };
 };
 

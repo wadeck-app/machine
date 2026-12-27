@@ -41,7 +41,9 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export function registerDeliveryRetryRoutes(ctx: RouteContext, deps: DeliveryRetryDeps): void {
   ctx.registerRoute('POST', '/delivery-retry', async (req, reply) => {
     const refusal = checkModuleHeader(req);
-    if (refusal !== undefined) return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    if (refusal !== undefined) {
+      return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
+    }
     const body = isObject(req) ? req['body'] : undefined;
     if (!isObject(body) || Object.keys(body).length !== 1 || typeof body['uuid'] !== 'string' || !UUID.test(body['uuid'])) {
       return reply.code(400).send(errorBody(400, 'bad_request', RETRY_RULE));

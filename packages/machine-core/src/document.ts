@@ -116,7 +116,9 @@ const PKCS8_ED25519_PREFIX_BYTES = 16;
  * (decision pending, no caller switched yet).
  */
 export function derivePairSecret(adminPrivateKeyPkcs8: Uint8Array, a: { uuid: string; serial: number }, b: { uuid: string; serial: number }): string {
-  if (adminPrivateKeyPkcs8.length !== PKCS8_ED25519_BYTES) throw new Error('the admin private key is not an Ed25519 PKCS8 key of 48 bytes: the admin key file may be damaged');
+  if (adminPrivateKeyPkcs8.length !== PKCS8_ED25519_BYTES) {
+    throw new Error('the admin private key is not an Ed25519 PKCS8 key of 48 bytes: the admin key file may be damaged');
+  }
   const [first, second] = a.uuid <= b.uuid ? [a, b] : [b, a];
   const data = `machine/pair-secret/v1\0${first.uuid}:${first.serial}\0${second.uuid}:${second.serial}`;
   // A dedicated subkey of the seed: the raw private key bytes are only ever used to sign.
@@ -138,12 +140,20 @@ const PAIR_SECRET_V2_DOMAIN = 'machine/pair-secret/v2';
  * WebCrypto `derivePairSecretFromSignature` of machine-webcrypto. `distribute.ts` uses it; `derivePairSecret` (seed-based) is deprecated.
  */
 export function derivePairSecretV2(adminPrivateKeyPkcs8: Uint8Array, a: { uuid: string; serial: number }, b: { uuid: string; serial: number }): string {
-  if (adminPrivateKeyPkcs8.length !== PKCS8_ED25519_BYTES) throw new Error('the admin private key is not an Ed25519 PKCS8 key of 48 bytes: the admin key file may be damaged');
-  for (const m of [a, b]) {
-    if (typeof m.uuid !== 'string' || !UUID_V4.test(m.uuid)) throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
-    if (!Number.isSafeInteger(m.serial) || m.serial < 1) throw new Error('pair secret: serial must be a positive integer');
+  if (adminPrivateKeyPkcs8.length !== PKCS8_ED25519_BYTES) {
+    throw new Error('the admin private key is not an Ed25519 PKCS8 key of 48 bytes: the admin key file may be damaged');
   }
-  if (a.uuid === b.uuid) throw new Error('pair secret: a machine is never paired with itself; the two uuids must differ');
+  for (const m of [a, b]) {
+    if (typeof m.uuid !== 'string' || !UUID_V4.test(m.uuid)) {
+      throw new Error('pair secret: uuid must be a lowercase version 4 UUID');
+    }
+    if (!Number.isSafeInteger(m.serial) || m.serial < 1) {
+      throw new Error('pair secret: serial must be a positive integer');
+    }
+  }
+  if (a.uuid === b.uuid) {
+    throw new Error('pair secret: a machine is never paired with itself; the two uuids must differ');
+  }
   const [first, second] = a.uuid < b.uuid ? [a, b] : [b, a];
   const data = `${PAIR_SECRET_V2_DOMAIN}\0${first.uuid}:${first.serial}\0${second.uuid}:${second.serial}`;
   const signature = Buffer.from(signBytes(adminPrivateKeyPkcs8, new TextEncoder().encode(data)), 'base64url');
@@ -158,8 +168,12 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isEpoch = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
 function assertKeys(o: Record<string, unknown>, allowed: string[], where: string): void {
-  for (const key of Object.keys(o)) if (!allowed.includes(key)) throw new Error(`${where}: unknown field "${key}"`);
-  for (const key of allowed) if (!(key in o)) throw new Error(`${where}: missing field "${key}"`);
+  for (const key of Object.keys(o)) if (!allowed.includes(key)) {
+    throw new Error(`${where}: unknown field "${key}"`);
+  }
+  for (const key of allowed) if (!(key in o)) {
+    throw new Error(`${where}: missing field "${key}"`);
+  }
 }
 
 function assertId(id: unknown): asserts id is string {
@@ -180,7 +194,9 @@ class UnknownEnvelopeError extends Error {
 
 /** Shape of the body, payload excluded. `version` is the envelope version being checked (1 only to recognise a plaintext document). Throws an Error naming the first problem. */
 function assertEnvelope(body: unknown, version: 1 | 2 = 2): asserts body is DocumentBody {
-  if (!isObject(body)) throw new Error('document: the body must be an object');
+  if (!isObject(body)) {
+    throw new Error('document: the body must be an object');
+  }
   assertKeys(body, ['v', 'kind', 'to', 'id', 'issuedAt', 'expiresAt', 'payload'], 'document');
   if (body.v !== version) {
     const Fail = typeof body.v === 'number' ? UnknownEnvelopeError.bind(undefined, 'version') : Error;
@@ -190,15 +206,25 @@ function assertEnvelope(body: unknown, version: 1 | 2 = 2): asserts body is Docu
     const Fail = typeof body.kind === 'string' ? UnknownEnvelopeError.bind(undefined, 'kind') : Error;
     throw new Fail(`document: kind must be one of ${DOCUMENT_KINDS.join(', ')} (got ${JSON.stringify(body.kind)}): update machine if the sender is newer`);
   }
-  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) throw new Error('document: to must be a lowercase version 4 UUID');
+  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) {
+    throw new Error('document: to must be a lowercase version 4 UUID');
+  }
   assertId(body.id);
-  if (!isEpoch(body.issuedAt)) throw new Error('document: issuedAt must be epoch seconds');
-  if (!isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) throw new Error('document: expiresAt must be epoch seconds after issuedAt');
-  if (body.expiresAt - body.issuedAt > DOCUMENT_RETENTION_SECONDS) throw new Error('document: it must not live longer than the 30 days the relay keeps a document');
+  if (!isEpoch(body.issuedAt)) {
+    throw new Error('document: issuedAt must be epoch seconds');
+  }
+  if (!isEpoch(body.expiresAt) || body.expiresAt <= body.issuedAt) {
+    throw new Error('document: expiresAt must be epoch seconds after issuedAt');
+  }
+  if (body.expiresAt - body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+    throw new Error('document: it must not live longer than the 30 days the relay keeps a document');
+  }
 }
 
 function parsePeerPayload(payload: unknown): PeerPayload {
-  if (!isObject(payload)) throw new Error('document: the payload of a peer document must be an object');
+  if (!isObject(payload)) {
+    throw new Error('document: the payload of a peer document must be an object');
+  }
   assertKeys(payload, ['registration', 'sealedPairSecret', 'adminUuid'], 'document peer payload');
   if (!isObject(payload.registration) || !isObject(payload.registration.body) || typeof payload.registration.signature !== 'string') {
     throw new Error('document peer payload: registration must be a signed registration');
@@ -214,16 +240,21 @@ function parsePeerPayload(payload: unknown): PeerPayload {
 }
 
 function parseSignedPayload(payload: unknown, kind: 'policy' | 'revocation' | 'notice-recipients' | 'aliases' | 'policy-op' | 'message-rights'): { body: Record<string, unknown>; signature: string } {
-  if (!isObject(payload)) throw new Error(`document: the payload of a ${kind} document must be an object`);
+  if (!isObject(payload)) {
+    throw new Error(`document: the payload of a ${kind} document must be an object`);
+  }
   assertKeys(payload, ['body', 'signature'], `document ${kind} payload`);
-  if (!isObject(payload.body) || typeof payload.signature !== 'string') throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
+  if (!isObject(payload.body) || typeof payload.signature !== 'string') {
+    throw new Error(`document ${kind} payload: expected a signed ${kind} ({ body, signature })`);
+  }
   return payload as { body: Record<string, unknown>; signature: string };
 }
 
 /** Everything that can be checked about the payload without a key: shape only. */
 function assertPayloadShape(kind: DocumentKind, payload: unknown): void {
-  if (kind === 'peer') parsePeerPayload(payload);
-  else if (kind === 'policy') {
+  if (kind === 'peer') {
+    parsePeerPayload(payload);
+  } else if (kind === 'policy') {
     assertPolicyBody(parseSignedPayload(payload, 'policy').body);
   } else if (kind === 'notice-recipients') {
     assertNoticeRecipientsBody(parseSignedPayload(payload, 'notice-recipients').body);
@@ -239,7 +270,9 @@ function assertPayloadShape(kind: DocumentKind, payload: unknown): void {
     // The shape of the op itself (level first, then fields) and its signature are judged at admission (`verifyPolicyOp`), which names the reason: a newer op level must
     // reach it as `unknown-level` and not be turned into `malformed` here.
     parseSignedPayload(payload, 'policy-op');
-  } else parseSignedPayload(payload, 'revocation');
+  } else {
+    parseSignedPayload(payload, 'revocation');
+  }
 }
 
 /** Payload of a `self-registration` document: the signed registration of the addressee itself (decision 114). */
@@ -248,7 +281,9 @@ export interface SelfRegistrationPayload {
 }
 
 function parseSelfRegistrationPayload(payload: unknown): SelfRegistrationPayload {
-  if (!isObject(payload)) throw new Error('document: the payload of a self-registration document must be an object');
+  if (!isObject(payload)) {
+    throw new Error('document: the payload of a self-registration document must be an object');
+  }
   assertKeys(payload, ['registration'], 'document self-registration payload');
   if (!isObject(payload.registration) || !isObject(payload.registration.body) || typeof payload.registration.signature !== 'string') {
     throw new Error('document self-registration payload: registration must be a signed registration');
@@ -273,9 +308,13 @@ function assertSealedPayload(payload: unknown): asserts payload is SealedPayload
 
 /** The entries of the allow lists of a policy payload (the default list and every own list), or undefined when the payload is not a policy. */
 function policyEntryCount(input: { kind: string; payload: unknown }): number | undefined {
-  if (input.kind !== 'policy') return undefined;
+  if (input.kind !== 'policy') {
+    return undefined;
+  }
   const body = (input.payload as { body?: { defaults?: unknown; peers?: unknown } } | undefined)?.body;
-  if (!Array.isArray(body?.defaults)) return undefined;
+  if (!Array.isArray(body?.defaults)) {
+    return undefined;
+  }
   const own = typeof body?.peers === 'object' && body.peers !== null ? Object.values(body.peers as Record<string, unknown>) : [];
   return body.defaults.length + own.reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
 }
@@ -390,16 +429,22 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
   } catch {
     return unsigned('malformed', 'document refused: it cannot be serialized');
   }
-  if (size > MAX_DOCUMENT_BYTES) return unsigned('too-large', `document refused: ${size} bytes, the limit is ${MAX_DOCUMENT_BYTES} bytes (64 KiB). Nothing was read from it. If the sender runs a newer build with a higher limit, run \`machine cli update\` on this machine`);
+  if (size > MAX_DOCUMENT_BYTES) {
+    return unsigned('too-large', `document refused: ${size} bytes, the limit is ${MAX_DOCUMENT_BYTES} bytes (64 KiB). Nothing was read from it. If the sender runs a newer build with a higher limit, run \`machine cli update\` on this machine`);
+  }
   const version = signed.body.v === 1 ? 1 : 2;
   try {
     assertKeys(signed, ['body', 'signature'], 'document');
     assertEnvelope(signed.body, version);
   } catch (e) {
     if (e instanceof UnknownEnvelopeError) {
-      if (e.what === 'version') return unsigned('unknown-version', `document refused: ${e.message}`);
+      if (e.what === 'version') {
+        return unsigned('unknown-version', `document refused: ${e.message}`);
+      }
       // Only an admin signature makes "the sender is newer" a fact: anything else stays a document that cannot be verified.
-      if (tryKeyId(ctx.adminPublicKey) === undefined) return unsigned('invalid-admin-key', INVALID_ADMIN_KEY_MESSAGE);
+      if (tryKeyId(ctx.adminPublicKey) === undefined) {
+        return unsigned('invalid-admin-key', INVALID_ADMIN_KEY_MESSAGE);
+      }
       if (!verifySigned(DOCUMENT_DOMAIN_V2, signed.body as unknown as Json, ctx.adminPublicKey, signed.signature)) {
         return unsigned('bad-signature', 'document has an invalid signature; it was altered or not signed by the admin key pinned on this machine');
       }
@@ -409,7 +454,9 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
     return unsigned('malformed', `document refused: ${(e as Error).message}`);
   }
   const body = signed.body as unknown as DocumentBody;
-  if (tryKeyId(ctx.adminPublicKey) === undefined) return unsigned('invalid-admin-key', INVALID_ADMIN_KEY_MESSAGE);
+  if (tryKeyId(ctx.adminPublicKey) === undefined) {
+    return unsigned('invalid-admin-key', INVALID_ADMIN_KEY_MESSAGE);
+  }
   if (!verifySigned(version === 1 ? DOCUMENT_DOMAIN : DOCUMENT_DOMAIN_V2, body as unknown as Json, ctx.adminPublicKey, signed.signature)) {
     return unsigned('bad-signature', `document ${body.id} has an invalid signature; it was altered or not signed by the admin key pinned on this machine`);
   }
@@ -419,7 +466,9 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
       `document ${body.id} (${body.kind}) arrived in PLAINTEXT (envelope version 1): the relay could read it, so this machine refuses it and never installs it. The admin machine runs an older build: run \`machine cli update\` there, then \`machine admin resend\` again (for a policy: \`machine admin resend --policy <file>\`)`,
     );
   }
-  if (body.to !== ctx.selfUuid) return fail('wrong-recipient', `document ${body.id} is addressed to machine ${body.to}, not to this machine (${ctx.selfUuid})`);
+  if (body.to !== ctx.selfUuid) {
+    return fail('wrong-recipient', `document ${body.id} is addressed to machine ${body.to}, not to this machine (${ctx.selfUuid})`);
+  }
   const skew = ctx.skewSeconds ?? DOCUMENT_SKEW_SECONDS;
   // Not-yet-valid side: the leeway of decision 88 (a clock a little behind the admin's); the expiry side below keeps `skew`.
   if (ctx.now + Math.max(skew, NOT_YET_VALID_LEEWAY_SECONDS) < body.issuedAt) {
@@ -483,7 +532,9 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
       const reason: DocumentFailure = registration.reason === 'not-yet-valid' || registration.reason === 'expired' || registration.reason === 'revoked' ? registration.reason : 'invalid-payload';
       return fail(reason, `document ${body.id} carries a registration that is not valid here (${registration.reason}): ${registration.message}`);
     }
-    if (registration.body.uuid === ctx.selfUuid) return fail('self-peer', `document ${body.id} is about this machine itself: a machine is never its own peer`);
+    if (registration.body.uuid === ctx.selfUuid) {
+      return fail('self-peer', `document ${body.id} is about this machine itself: a machine is never its own peer`);
+    }
     return { ok: true, kind: 'peer', body, registration: registration.body, signedRegistration: payload.registration, sealedPairSecret: payload.sealedPairSecret, adminUuid: payload.adminUuid };
   }
   if (body.kind === 'self-registration') {
@@ -533,19 +584,27 @@ export function verifyDocument(signed: unknown, ctx: VerifyDocumentContext): Doc
   if (body.kind === 'admin-key-copy') {
     const copy = plain as unknown as SignedAdminKeyCopy;
     const checkedCopy = verifyAdminKeyCopy(copy, { adminPublicKey: ctx.adminPublicKey, to: body.to });
-    if (!checkedCopy.ok) return fail('invalid-payload', `document ${body.id} carries an admin key copy that is not valid: ${checkedCopy.message}`);
+    if (!checkedCopy.ok) {
+      return fail('invalid-payload', `document ${body.id} carries an admin key copy that is not valid: ${checkedCopy.message}`);
+    }
     return { ok: true, kind: 'admin-key-copy', body, copy };
   }
-  if (body.kind === 'policy-op') return { ok: true, kind: 'policy-op', body, op: plain as unknown as SignedPolicyOp };
+  if (body.kind === 'policy-op') {
+    return { ok: true, kind: 'policy-op', body, op: plain as unknown as SignedPolicyOp };
+  }
   if (body.kind === 'message-rights') {
     const messageRights = plain as unknown as SignedMessageRights;
     const checkedRights = verifyMessageRights(messageRights, { adminPublicKey: ctx.adminPublicKey });
-    if (!checkedRights.ok) return fail('invalid-payload', `document ${body.id} carries a message-rights manifest that is not valid (${checkedRights.reason}): ${checkedRights.message}`);
+    if (!checkedRights.ok) {
+      return fail('invalid-payload', `document ${body.id} carries a message-rights manifest that is not valid (${checkedRights.reason}): ${checkedRights.message}`);
+    }
     return { ok: true, kind: 'message-rights', body, messageRights };
   }
   const revocation = plain as unknown as SignedRevocation;
   const checked = verifyRevocation(revocation, { adminPublicKey: ctx.adminPublicKey });
-  if (!checked.ok) return fail('invalid-payload', `document ${body.id} carries a revocation list that is not valid (${checked.reason}): ${checked.message}`);
+  if (!checked.ok) {
+    return fail('invalid-payload', `document ${body.id} carries a revocation list that is not valid (${checked.reason}): ${checked.message}`);
+  }
   return { ok: true, kind: 'revocation', body, revocation };
 }
 
@@ -563,7 +622,9 @@ export function openPairSecret(document: Extract<VerifiedDocument, { kind: 'peer
       `cannot open the sealed pair secret of document ${document.body.id}: it is not sealed to the identity key of this machine, was altered, or is bound to another admin machine, addressee or peer (${(e as Error).message}). Ask the admin to run \`machine admin resend\` again`,
     );
   }
-  if (secret.length !== 32) throw new Error(`the pair secret of document ${document.body.id} has ${secret.length} bytes after opening, expected 32: do not trust this document`);
+  if (secret.length !== 32) {
+    throw new Error(`the pair secret of document ${document.body.id} has ${secret.length} bytes after opening, expected 32: do not trust this document`);
+  }
   const encoded = Buffer.from(secret).toString('base64url');
   decodeBase64urlStrict(encoded, 32, 'pair secret');
   return encoded;

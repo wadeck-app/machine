@@ -33,7 +33,9 @@ async function enroll(name: string) {
   const id = `cand-${name}`;
   relay.addCandidacy(id, { name: info.name, hostname: 'h', identityPublicKey: info.identityPublicKey, random: newCandidacyRandom(), uuid: info.uuid });
   const result = await cli(adminDir, ['admin', 'approve', id, '--relay', relay.url], pass, { ask: yes });
-  if (result.code !== 0) throw new Error(`approve ${name} failed: ${result.err}`);
+  if (result.code !== 0) {
+    throw new Error(`approve ${name} failed: ${result.err}`);
+  }
 }
 
 beforeEach(async () => {
@@ -486,7 +488,9 @@ describe('machine admin share-key: a file under the shared cost is re-encrypted 
     let asks = 0;
     const t = script([admin.passphrase]);
     t.o.ask = async () => {
-      if (asks++ === 0) return 'y';
+      if (asks++ === 0) {
+        return 'y';
+      }
       throw new Error('no terminal');
     };
     const refusal = (await runShareKey(adminDir, t.o).catch((x: unknown) => x)) as ShareKeyRefusal;

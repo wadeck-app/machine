@@ -78,28 +78,44 @@ export interface VerifyPolicyReadContext {
 }
 
 function wellFormed(signed: unknown): signed is SignedPolicyRead {
-  if (typeof signed !== 'object' || signed === null) return false;
+  if (typeof signed !== 'object' || signed === null) {
+    return false;
+  }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) return false;
+  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+    return false;
+  }
   const b = body as Record<string, unknown>;
-  if (b['v'] !== 1 && b['v'] !== 2) return false;
-  for (const key of ['id', 'source', 'target']) if (typeof b[key] !== 'string' || !isUuid(b[key] as string)) return false;
-  if (typeof b['nonce'] !== 'string') return false;
+  if (b['v'] !== 1 && b['v'] !== 2) {
+    return false;
+  }
+  for (const key of ['id', 'source', 'target']) if (typeof b[key] !== 'string' || !isUuid(b[key] as string)) {
+    return false;
+  }
+  if (typeof b['nonce'] !== 'string') {
+    return false;
+  }
   try {
     decodeBase64urlStrict(b['nonce'], 16, 'nonce');
   } catch {
     return false;
   }
-  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['expiresAt']) || (b['expiresAt'] as number) <= (b['issuedAt'] as number)) return false;
+  if (!Number.isSafeInteger(b['issuedAt']) || !Number.isSafeInteger(b['expiresAt']) || (b['expiresAt'] as number) <= (b['issuedAt'] as number)) {
+    return false;
+  }
   if (b['v'] === 2) {
-    if (!Number.isSafeInteger(b['cursor']) || (b['cursor'] as number) < 0 || (b['cursor'] as number) > POLICY_READ_MAX_CURSOR) return false;
+    if (!Number.isSafeInteger(b['cursor']) || (b['cursor'] as number) < 0 || (b['cursor'] as number) > POLICY_READ_MAX_CURSOR) {
+      return false;
+    }
     return Object.keys(b).length === 8;
   }
   return Object.keys(b).length === 7;
 }
 
 export function verifyPolicyRead(signed: unknown, ctx: VerifyPolicyReadContext): PolicyReadResult {
-  if (!wellFormed(signed)) return { ok: false, reason: 'malformed', message: 'request refused: it is not a well-formed policy-read request' };
+  if (!wellFormed(signed)) {
+    return { ok: false, reason: 'malformed', message: 'request refused: it is not a well-formed policy-read request' };
+  }
   const { body, signature } = signed;
   let input: Uint8Array;
   try {
@@ -110,13 +126,21 @@ export function verifyPolicyRead(signed: unknown, ctx: VerifyPolicyReadContext):
   if (!verifyBytes(ctx.adminPublicKey, input, signature)) {
     return { ok: false, reason: 'bad-signature', message: 'request refused: only the admin of this network may read the policy of this machine, and the signature does not match the admin key pinned on this machine' };
   }
-  if (body.target !== ctx.selfUuid) return { ok: false, reason: 'wrong-target', message: 'request refused: it is addressed to another machine' };
-  if (body.source !== ctx.peerUuid) return { ok: false, reason: 'source-mismatch', message: 'request refused: it names another machine than the one authenticated on this connection' };
+  if (body.target !== ctx.selfUuid) {
+    return { ok: false, reason: 'wrong-target', message: 'request refused: it is addressed to another machine' };
+  }
+  if (body.source !== ctx.peerUuid) {
+    return { ok: false, reason: 'source-mismatch', message: 'request refused: it names another machine than the one authenticated on this connection' };
+  }
   if (body.expiresAt - body.issuedAt > POLICY_READ_MAX_LIFETIME_SECONDS) {
     return { ok: false, reason: 'lifetime-too-long', message: `request refused: it is valid for longer than ${POLICY_READ_MAX_LIFETIME_SECONDS} seconds` };
   }
-  if (ctx.now < body.issuedAt - POLICY_READ_SKEW_SECONDS) return { ok: false, reason: 'not-yet-valid', message: 'request refused: it is dated in the future; check that the clocks of both machines are correct' };
-  if (ctx.now > body.expiresAt + POLICY_READ_SKEW_SECONDS) return { ok: false, reason: 'expired', message: 'request refused: it has expired; check that the clocks of both machines are correct' };
+  if (ctx.now < body.issuedAt - POLICY_READ_SKEW_SECONDS) {
+    return { ok: false, reason: 'not-yet-valid', message: 'request refused: it is dated in the future; check that the clocks of both machines are correct' };
+  }
+  if (ctx.now > body.expiresAt + POLICY_READ_SKEW_SECONDS) {
+    return { ok: false, reason: 'expired', message: 'request refused: it has expired; check that the clocks of both machines are correct' };
+  }
   return { ok: true, body };
 }
 
@@ -171,7 +195,9 @@ export function buildPolicyReadAnswer(data: PolicyReadData, maxBytes: number): P
   const { document, ops, ...rest } = data;
   const answer: PolicyReadAnswer = { type: 'policy-read', ...rest, ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) };
   const size = Buffer.byteLength(JSON.stringify(answer));
-  if (size > maxBytes) throw new Error(`the policy does not fit the frame limit of ${maxBytes} bytes (the answer is ${size} bytes): remove entries from the policy of this machine`);
+  if (size > maxBytes) {
+    throw new Error(`the policy does not fit the frame limit of ${maxBytes} bytes (the answer is ${size} bytes): remove entries from the policy of this machine`);
+  }
   return answer;
 }
 
@@ -185,44 +211,82 @@ const PLAIN = /^[\x20-\x7e]*$/;
 /** The `ops` section of a v 2 answer, strictly. Returns the reason in words when it is not valid. */
 function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: PolicyReadOps } | { ok: false; why: string } {
   const no = (why: string): { ok: false; why: string } => ({ ok: false, why: `ops: ${why}` });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return no('not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return no('not an object');
+  }
   const o = raw as Record<string, unknown>;
-  for (const key of Object.keys(o)) if (!OPS_KEYS.includes(key)) return no(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
-  if (typeof o['state'] !== 'string' || !(OPS_STORE_STATES as readonly string[]).includes(o['state'])) return no('state');
+  for (const key of Object.keys(o)) if (!OPS_KEYS.includes(key)) {
+    return no(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
+  }
+  if (typeof o['state'] !== 'string' || !(OPS_STORE_STATES as readonly string[]).includes(o['state'])) {
+    return no('state');
+  }
   const state = o['state'] as OpsStoreState;
-  if (!isCount(o['opsLevel']) || !isCount(o['gen']) || !isCount(o['total']) || !isCount(o['cursor']) || o['cursor'] > POLICY_READ_MAX_CURSOR) return no('counters');
-  if (!Array.isArray(o['retained'])) return no('retained');
+  if (!isCount(o['opsLevel']) || !isCount(o['gen']) || !isCount(o['total']) || !isCount(o['cursor']) || o['cursor'] > POLICY_READ_MAX_CURSOR) {
+    return no('counters');
+  }
+  if (!Array.isArray(o['retained'])) {
+    return no('retained');
+  }
   const retained = o['retained'] as unknown[];
   let previous = '';
   for (const op of retained) {
-    if (typeof op !== 'object' || op === null || Array.isArray(op) || Object.keys(op).length !== 2) return no('an op is not a { body, signature } object');
+    if (typeof op !== 'object' || op === null || Array.isArray(op) || Object.keys(op).length !== 2) {
+      return no('an op is not a { body, signature } object');
+    }
     const { body, signature } = op as { body?: unknown; signature?: unknown };
     const id = typeof body === 'object' && body !== null ? (body as { id?: unknown }).id : undefined;
-    if (typeof signature !== 'string' || typeof id !== 'string') return no('an op has no id or signature');
-    if (id <= previous) return no('the ops are not in ascending id order');
+    if (typeof signature !== 'string' || typeof id !== 'string') {
+      return no('an op has no id or signature');
+    }
+    if (id <= previous) {
+      return no('the ops are not in ascending id order');
+    }
     previous = id;
   }
   const usable = state === 'ok' || state === 'old-layout';
   if (!usable) {
-    if (retained.length !== 0 || o['total'] !== 0 || o['cursor'] !== 0 || o['next'] !== undefined) return no(`state "${state}" carries no ops`);
-    if (typeof o['message'] !== 'string' || o['message'].length === 0 || o['message'].length > 1000 || !PLAIN.test(o['message'])) return no('message');
-    if (!isCount(o['floor'])) return no('floor');
-    if (hasDocument) return no('a document with an unusable store');
-  } else if (o['message'] !== undefined || o['floor'] !== undefined) return no('a message or a floor with a usable store');
-  if (state === 'old-layout' && (retained.length !== 0 || o['total'] !== 0 || o['gen'] !== 0 || o['cursor'] !== 0)) return no('the old layout holds no restriction');
+    if (retained.length !== 0 || o['total'] !== 0 || o['cursor'] !== 0 || o['next'] !== undefined) {
+      return no(`state "${state}" carries no ops`);
+    }
+    if (typeof o['message'] !== 'string' || o['message'].length === 0 || o['message'].length > 1000 || !PLAIN.test(o['message'])) {
+      return no('message');
+    }
+    if (!isCount(o['floor'])) {
+      return no('floor');
+    }
+    if (hasDocument) {
+      return no('a document with an unusable store');
+    }
+  } else if (o['message'] !== undefined || o['floor'] !== undefined) {
+    return no('a message or a floor with a usable store');
+  }
+  if (state === 'old-layout' && (retained.length !== 0 || o['total'] !== 0 || o['gen'] !== 0 || o['cursor'] !== 0)) {
+    return no('the old layout holds no restriction');
+  }
   let reset: PolicyReadOps['reset'];
   if (o['reset'] !== undefined) {
     const r = o['reset'] as Record<string, unknown> | null;
-    if (state !== 'damaged') return no('a reset token without a damaged store');
-    if (typeof r !== 'object' || r === null || Object.keys(r).length !== 3 || typeof r['token'] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(r['token']) || typeof r['fileDigest'] !== 'string' || !/^[0-9a-f]{64}$/.test(r['fileDigest']) || !isCount(r['resetBase'])) return no('reset token');
+    if (state !== 'damaged') {
+      return no('a reset token without a damaged store');
+    }
+    if (typeof r !== 'object' || r === null || Object.keys(r).length !== 3 || typeof r['token'] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(r['token']) || typeof r['fileDigest'] !== 'string' || !/^[0-9a-f]{64}$/.test(r['fileDigest']) || !isCount(r['resetBase'])) {
+      return no('reset token');
+    }
     reset = { token: r['token'], fileDigest: r['fileDigest'], resetBase: r['resetBase'] };
   }
   if (usable) {
-    if ((o['cursor'] as number) + retained.length > (o['total'] as number)) return no('the page goes beyond the total');
+    if ((o['cursor'] as number) + retained.length > (o['total'] as number)) {
+      return no('the page goes beyond the total');
+    }
     const end = (o['cursor'] as number) + retained.length;
     if (end < (o['total'] as number)) {
-      if (o['next'] !== end || retained.length === 0) return no('the next page does not continue this one');
-    } else if (o['next'] !== undefined) return no('a next page after the last');
+      if (o['next'] !== end || retained.length === 0) {
+        return no('the next page does not continue this one');
+      }
+    } else if (o['next'] !== undefined) {
+      return no('a next page after the last');
+    }
   }
   const ops: PolicyReadOps = {
     state,
@@ -245,21 +309,37 @@ function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: P
  */
 export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options: { ops?: boolean } = {}): ParsedPolicyReadAnswer {
   const bad = (why: string): ParsedPolicyReadAnswer => ({ ok: false, message: `the peer answered with a malformed policy (${why}): it runs an incompatible version` });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return bad('not an object');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return bad('not an object');
+  }
   const a = raw as Record<string, unknown>;
-  if (a['type'] !== 'policy-read' || a['id'] !== expectedId) return bad('it answers another request');
+  if (a['type'] !== 'policy-read' || a['id'] !== expectedId) {
+    return bad('it answers another request');
+  }
   const allowed = options.ops === true ? [...ANSWER_KEYS, 'ops'] : ANSWER_KEYS;
-  for (const key of Object.keys(a)) if (!allowed.includes(key)) return bad(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
-  if (a['mode'] !== 'admin' && a['mode'] !== 'local') return bad('mode');
-  if (!isCount(a['now']) || !isCount(a['version']) || !isCount(a['highestSeen'])) return bad('counters');
+  for (const key of Object.keys(a)) if (!allowed.includes(key)) {
+    return bad(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
+  }
+  if (a['mode'] !== 'admin' && a['mode'] !== 'local') {
+    return bad('mode');
+  }
+  if (!isCount(a['now']) || !isCount(a['version']) || !isCount(a['highestSeen'])) {
+    return bad('counters');
+  }
   let document: SignedPolicy | undefined;
   if (a['document'] !== undefined) {
-    if (a['mode'] !== 'admin' || a['version'] === 0) return bad('a document for a machine without an admin policy');
+    if (a['mode'] !== 'admin' || a['version'] === 0) {
+      return bad('a document for a machine without an admin policy');
+    }
     const d = a['document'];
-    if (typeof d !== 'object' || d === null || Array.isArray(d)) return bad('document');
+    if (typeof d !== 'object' || d === null || Array.isArray(d)) {
+      return bad('document');
+    }
     const keys = Object.keys(d);
     const { body, signature } = d as { body?: unknown; signature?: unknown };
-    if (keys.length !== 2 || typeof signature !== 'string' || typeof body !== 'object' || body === null || Array.isArray(body)) return bad('document');
+    if (keys.length !== 2 || typeof signature !== 'string' || typeof body !== 'object' || body === null || Array.isArray(body)) {
+      return bad('document');
+    }
     if (Buffer.byteLength(JSON.stringify(d)) > POLICY_READ_MAX_DOCUMENT_BYTES) {
       return { ok: false, message: `the peer answered with a policy document that is too large (over ${POLICY_READ_MAX_DOCUMENT_BYTES} bytes): it runs an incompatible version` };
     }
@@ -267,12 +347,20 @@ export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options:
   }
   let ops: PolicyReadOps | undefined;
   if (options.ops === true && a['mode'] === 'admin') {
-    if (a['ops'] === undefined) return bad('no restrictions section in the answer to an extended read');
+    if (a['ops'] === undefined) {
+      return bad('no restrictions section in the answer to an extended read');
+    }
     const parsed = parseOpsSection(a['ops'], document !== undefined);
-    if (!parsed.ok) return bad(parsed.why);
+    if (!parsed.ok) {
+      return bad(parsed.why);
+    }
     ops = parsed.ops;
-    if (document !== undefined && ops.cursor !== 0) return bad('ops: a document on a later page');
-  } else if (a['ops'] !== undefined) return bad('restrictions for a machine that manages its own list');
+    if (document !== undefined && ops.cursor !== 0) {
+      return bad('ops: a document on a later page');
+    }
+  } else if (a['ops'] !== undefined) {
+    return bad('restrictions for a machine that manages its own list');
+  }
   return { ok: true, answer: { type: 'policy-read', id: expectedId, now: a['now'], mode: a['mode'], version: a['version'], highestSeen: a['highestSeen'], ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) } };
 }
 
@@ -308,10 +396,14 @@ export function verifyFetchedBase(answer: PolicyReadAnswer, ctx: FetchedBaseCont
   }
   let base: SignedPolicy | undefined;
   if (answer.version === 0) {
-    if (answer.document !== undefined) return failure('inconsistent', `${name} says it has no policy yet (version 0) but sent a document`, `update ${name}: \`machine cli update\` on it. Nothing was signed`);
+    if (answer.document !== undefined) {
+      return failure('inconsistent', `${name} says it has no policy yet (version 0) but sent a document`, `update ${name}: \`machine cli update\` on it. Nothing was signed`);
+    }
   } else {
     const document = answer.document;
-    if (document === undefined) return failure('inconsistent', `${name} says it is at policy version ${answer.version} but sent no document`, `update ${name}: \`machine cli update\` on it, then retry. Nothing was signed`);
+    if (document === undefined) {
+      return failure('inconsistent', `${name} says it is at policy version ${answer.version} but sent no document`, `update ${name}: \`machine cli update\` on it, then retry. Nothing was signed`);
+    }
     const body = document.body as unknown as Record<string, unknown>;
     if (body['target'] !== ctx.targetUuid) {
       return failure('wrong-target', `the policy sent by ${name} is written for machine ${clip(body['target'])}, not for ${ctx.targetUuid}`, `${name} holds the document of another machine: check \`machine list\` and the policy files of that machine. Nothing was signed`);
@@ -320,7 +412,9 @@ export function verifyFetchedBase(answer: PolicyReadAnswer, ctx: FetchedBaseCont
       return failure('inconsistent', `${name} says it is at policy version ${answer.version} but the document it sent is version ${clip(body['version'])}`, `its policy store is inconsistent: reinstall the current policy there with \`machine policy install <file>\`, then retry. Nothing was signed`);
     }
     const pinned = tryKeyId(ctx.adminPublicKey);
-    if (pinned === undefined) return failure('wrong-admin-key', 'the admin key pinned on this machine is invalid', 'run `machine admin key status` on this machine. Nothing was signed');
+    if (pinned === undefined) {
+      return failure('wrong-admin-key', 'the admin key pinned on this machine is invalid', 'run `machine admin key status` on this machine. Nothing was signed');
+    }
     if (body['adminKeyId'] !== pinned) {
       return failure('wrong-admin-key', `the policy sent by ${name} is signed by key ${clip(body['adminKeyId'])}, this machine pins ${pinned}`, `${name} follows another admin, or was altered: compare \`machine admin key status\` on both machines. Nothing was signed`);
     }

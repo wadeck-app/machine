@@ -39,14 +39,20 @@ class MemoryRevocations implements RevocationSyncDeps {
   readonly seenVersions: Array<{ peer: string; version: number; digest: string }> = [];
   constructor(private readonly adminPublicKey: string) {}
   state() {
-    if (this.stateError) throw this.stateError;
+    if (this.stateError) {
+      throw this.stateError;
+    }
     return { digest: revocationDigest(this.entries), version: Math.max(0, ...this.lists.map((l) => l.body.issuedAt)), lists: this.lists };
   }
   install(signed: SignedRevocation) {
     const applied = applyRevocation(this.entries, signed, { adminPublicKey: this.adminPublicKey });
-    if (!applied.ok) throw new Error(`revocation refused (${applied.reason}): ${applied.message}`);
+    if (!applied.ok) {
+      throw new Error(`revocation refused (${applied.reason}): ${applied.message}`);
+    }
     this.entries = applied.entries;
-    if (!this.lists.some((l) => l.signature === signed.signature)) this.lists = [...this.lists, signed];
+    if (!this.lists.some((l) => l.signature === signed.signature)) {
+      this.lists = [...this.lists, signed];
+    }
     this.installs.push(signed);
     return { changed: applied.changed };
   }
@@ -104,7 +110,9 @@ async function world(over: { maxFrameBytes?: number; noRevocation?: boolean } = 
     peers: {},
   };
   const applied = applyPolicy({ version: 0, highestSeen: 0 }, signPolicy(policyBody, admin.privateKeyPkcs8), { adminPublicKey: admin.publicKey, now: NOW, targetUuid: B });
-  if (!applied.ok) throw new Error(applied.message);
+  if (!applied.ok) {
+    throw new Error(applied.message);
+  }
   const serverLookup = (key: string) => (key === a.publicKey && !isRevoked(server.entries, A, 1) ? { peerId: A, name: 'a', pairSecret: secret } : undefined);
   const deps: PeerServiceDeps = {
     self: { uuid: B, name: 'b', createdAt: '', identity: b },

@@ -41,8 +41,12 @@ export interface SignedAdminKeyCopy {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function assertKeys(o: Record<string, unknown>, allowed: string[], where: string): void {
-  for (const key of Object.keys(o)) if (!allowed.includes(key)) throw new Error(`${where}: unknown field "${key}" (it may come from a newer version of machine: update machine)`);
-  for (const key of allowed) if (!(key in o)) throw new Error(`${where}: missing field "${key}"`);
+  for (const key of Object.keys(o)) if (!allowed.includes(key)) {
+    throw new Error(`${where}: unknown field "${key}" (it may come from a newer version of machine: update machine)`);
+  }
+  for (const key of allowed) if (!(key in o)) {
+    throw new Error(`${where}: missing field "${key}"`);
+  }
 }
 
 /** Id of a copy document: stable for the addressee and the file, so a second send of the same file is idempotent, and a re-encrypted file is a new copy. */
@@ -53,18 +57,34 @@ export function adminKeyCopyDocumentId(to: string, file: AdminKeyEnvelope): stri
 
 /** The shape of the payload `{ body, signature }`, no key needed. The file is held to the shape and size rules of `checkAdminKeyCopy` (against its own public key). */
 export function assertAdminKeyCopyPayload(payload: unknown): asserts payload is SignedAdminKeyCopy {
-  if (!isObject(payload)) throw new Error('document: the payload of an admin-key-copy document must be an object');
+  if (!isObject(payload)) {
+    throw new Error('document: the payload of an admin-key-copy document must be an object');
+  }
   assertKeys(payload, ['body', 'signature'], 'document admin-key-copy payload');
-  if (typeof payload.signature !== 'string' || payload.signature.length === 0) throw new Error('document admin-key-copy payload: signature must be a text');
+  if (typeof payload.signature !== 'string' || payload.signature.length === 0) {
+    throw new Error('document admin-key-copy payload: signature must be a text');
+  }
   const body = payload.body;
-  if (!isObject(body)) throw new Error('document admin-key-copy payload: body must be an object');
+  if (!isObject(body)) {
+    throw new Error('document admin-key-copy payload: body must be an object');
+  }
   assertKeys(body, ['v', 'to', 'from', 'adminKeyId', 'file'], 'document admin-key-copy body');
-  if (body.v !== 1) throw new Error(`document admin-key-copy body: unsupported version ${String(body.v)}: update machine`);
-  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) throw new Error('document admin-key-copy body: to must be a lowercase version 4 UUID');
-  if (body.from !== null && (typeof body.from !== 'string' || !UUID_V4.test(body.from))) throw new Error('document admin-key-copy body: from must be a lowercase UUID, or null when the sender has no identity');
-  if (typeof body.adminKeyId !== 'string' || body.adminKeyId.length === 0 || body.adminKeyId.length > 64) throw new Error('document admin-key-copy body: adminKeyId must be a short text');
+  if (body.v !== 1) {
+    throw new Error(`document admin-key-copy body: unsupported version ${String(body.v)}: update machine`);
+  }
+  if (typeof body.to !== 'string' || !UUID_V4.test(body.to)) {
+    throw new Error('document admin-key-copy body: to must be a lowercase version 4 UUID');
+  }
+  if (body.from !== null && (typeof body.from !== 'string' || !UUID_V4.test(body.from))) {
+    throw new Error('document admin-key-copy body: from must be a lowercase UUID, or null when the sender has no identity');
+  }
+  if (typeof body.adminKeyId !== 'string' || body.adminKeyId.length === 0 || body.adminKeyId.length > 64) {
+    throw new Error('document admin-key-copy body: adminKeyId must be a short text');
+  }
   const file = body.file;
-  if (!isObject(file) || typeof file.publicKey !== 'string') throw new Error('document admin-key-copy body: file must be an encrypted admin key file');
+  if (!isObject(file) || typeof file.publicKey !== 'string') {
+    throw new Error('document admin-key-copy body: file must be an encrypted admin key file');
+  }
   checkAdminKeyCopy(file, file.publicKey);
 }
 
@@ -80,7 +100,9 @@ export interface AdminKeyCopyInput {
 /** Admin side: the signed payload of a copy for `to`. The key id is derived from the file, so it cannot disagree with it. */
 export function signAdminKeyCopy(input: Pick<AdminKeyCopyInput, 'to' | 'from' | 'file'>, adminPrivateKeyPkcs8: Uint8Array): SignedAdminKeyCopy {
   const adminKeyId = tryKeyId(input.file.publicKey);
-  if (adminKeyId === undefined) throw new Error('admin key copy: the file holds a public key that is not an admin key; nothing was signed');
+  if (adminKeyId === undefined) {
+    throw new Error('admin key copy: the file holds a public key that is not an admin key; nothing was signed');
+  }
   const body: AdminKeyCopyBody = { v: 1, to: input.to, from: input.from, adminKeyId, file: input.file };
   return { body, signature: signDocument(ADMIN_KEY_COPY_DOMAIN, body as unknown as Json, adminPrivateKeyPkcs8) };
 }
@@ -96,14 +118,18 @@ export function verifyAdminKeyCopy(payload: SignedAdminKeyCopy, ctx: { adminPubl
   if (!verifySigned(ADMIN_KEY_COPY_DOMAIN, body as unknown as Json, ctx.adminPublicKey, payload.signature)) {
     return { ok: false, message: 'its inner signature is not the admin key pinned on this machine under the admin-key-copy domain: it was altered or not signed for a key copy' };
   }
-  if (body.to !== ctx.to) return { ok: false, message: `the copy inside is addressed to machine ${body.to}, not to the addressee ${ctx.to}` };
+  if (body.to !== ctx.to) {
+    return { ok: false, message: `the copy inside is addressed to machine ${body.to}, not to the addressee ${ctx.to}` };
+  }
   // The file first: a copy of another network's key is named as that, whatever key id it claims.
   try {
     checkAdminKeyCopy(body.file, ctx.adminPublicKey);
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
-  if (body.adminKeyId !== tryKeyId(ctx.adminPublicKey)) return { ok: false, message: `its key id ${JSON.stringify(body.adminKeyId)} is not the key id of the admin key pinned on this machine` };
+  if (body.adminKeyId !== tryKeyId(ctx.adminPublicKey)) {
+    return { ok: false, message: `its key id ${JSON.stringify(body.adminKeyId)} is not the key id of the admin key pinned on this machine` };
+  }
   return { ok: true, copy: payload };
 }
 

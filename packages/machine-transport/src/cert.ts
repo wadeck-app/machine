@@ -10,8 +10,12 @@ const OID_ED25519 = Buffer.from('2b6570', 'hex');
 const OID_COMMON_NAME = Buffer.from('550403', 'hex');
 
 function length(n: number): Buffer {
-  if (n < 0x80) return Buffer.from([n]);
-  if (n < 0x100) return Buffer.from([0x81, n]);
+  if (n < 0x80) {
+    return Buffer.from([n]);
+  }
+  if (n < 0x100) {
+    return Buffer.from([0x81, n]);
+  }
   return Buffer.from([0x82, n >> 8, n & 0xff]);
 }
 
@@ -60,9 +64,13 @@ export function mintCertificate(identity: SigningKeyPair, options: { now?: Date 
 export function publicKeyOfCertificate(der: Buffer): string {
   try {
     const key = new X509Certificate(der).publicKey;
-    if (key.asymmetricKeyType !== 'ed25519') throw new Error(`key type is ${String(key.asymmetricKeyType)}, expected ed25519`);
+    if (key.asymmetricKeyType !== 'ed25519') {
+      throw new Error(`key type is ${String(key.asymmetricKeyType)}, expected ed25519`);
+    }
     const x = key.export({ format: 'jwk' }).x;
-    if (typeof x !== 'string') throw new Error('no raw public key');
+    if (typeof x !== 'string') {
+      throw new Error('no raw public key');
+    }
     return x;
   } catch (e) {
     throw new Error(`peer certificate is not an Ed25519 certificate (${(e as Error).message})`);

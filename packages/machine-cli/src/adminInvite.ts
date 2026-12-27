@@ -85,13 +85,19 @@ export function eventLine(e: IntroductionEvent): string {
 export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, deps: InviteDeps = {}): Promise<number> {
   const call = deps.call ?? daemonCall;
   const { args, rest, io, configDir, fail, emit } = ctx;
-  if (rest[1] !== undefined) return usageFail(ctx, arityProblem('admin invite', '', undefined, rest[1], 'usage: machine admin invite [--minutes <1..15>] [--no-wait] | machine admin invite --close'));
+  if (rest[1] !== undefined) {
+    return usageFail(ctx, arityProblem('admin invite', '', undefined, rest[1], 'usage: machine admin invite [--minutes <1..15>] [--no-wait] | machine admin invite --close'));
+  }
   const say = args.json ? io.stderr : io.stdout;
 
   if (args.closeWindow === true) {
-    if (args.minutes !== undefined || args.noWait) return usageFail(ctx, problem('--close takes no other option: it closes the window that is open.', 'machine admin invite --close'));
+    if (args.minutes !== undefined || args.noWait) {
+      return usageFail(ctx, problem('--close takes no other option: it closes the window that is open.', 'machine admin invite --close'));
+    }
     const closed = await call<IntroductionStatusAnswer>(configDir, 'introductionClose');
-    if (!closed.ok) return fail(closed.message);
+    if (!closed.ok) {
+      return fail(closed.message);
+    }
     emit({ open: false }, closed.closedBecause === 'closed' ? '[ok] the introduction window is closed\n' : '[info] no introduction window was open: nothing to close\n');
     return EXIT.ok;
   }
@@ -100,10 +106,14 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
   if (args.minutes !== undefined) {
     minutes = /^\d+$/.test(args.minutes) ? Number(args.minutes) : Number.NaN;
     const checked = introductionMinutes(minutes);
-    if (!checked.ok) return usageFail(ctx, problem(checked.message.replace(/\.?$/, '.'), 'machine admin invite --minutes 10'));
+    if (!checked.ok) {
+      return usageFail(ctx, problem(checked.message.replace(/\.?$/, '.'), 'machine admin invite --minutes 10'));
+    }
   }
   const opened = await call<IntroductionOpenAnswer>(configDir, 'introductionOpen', minutes === undefined ? {} : { minutes });
-  if (!opened.ok) return fail(opened.message);
+  if (!opened.ok) {
+    return fail(opened.message);
+  }
 
   const first = opened.addresses[0];
   // The FULL fingerprint of the key this daemon presents in TLS (decision #396): the joining machine shows the key it really received, and the human compares the two before typing the PIN.
@@ -118,13 +128,17 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
       `\n  On the new machine, run:\n\n      machine join --via ${first ?? '<host:port of this machine>'}\n\n  Type the PIN there only if the fingerprint it shows is identical.\n` +
       (args.noWait ? '\n  Then, here:  machine admin approve\n' : ''),
   );
-  if (args.noWait) return EXIT.ok;
+  if (args.noWait) {
+    return EXIT.ok;
+  }
 
   // Stay until the window ends: Ctrl-C closes it, never leaves it open behind the person's back.
   const controller = new AbortController();
   const onSigint = () => controller.abort();
   const timing = io.timing ?? { ...realTiming(), signal: controller.signal, pollIntervalMs: 1000 };
-  if (io.timing === undefined) process.once('SIGINT', onSigint);
+  if (io.timing === undefined) {
+    process.once('SIGINT', onSigint);
+  }
   say('\n  Waiting for the new machine...   (Ctrl-C closes the window)\n');
   // The candidate already offered for approval (never asked twice: a refusal, a timeout or an error is final for that candidate, `machine admin approve` stays for it).
   let offered: string | undefined;
@@ -142,10 +156,14 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
         return EXIT.ok;
       }
       const status = await call<IntroductionStatusAnswer>(configDir, 'introductionStatus', { since: cursor });
-      if (!status.ok) return fail(`${status.message}. The window may still be open: \`machine admin invite --close\` closes it`);
+      if (!status.ok) {
+        return fail(`${status.message}. The window may still be open: \`machine admin invite --close\` closes it`);
+      }
       // One short line per event (a connection, a scan answered, a wrong PIN, the PIN accepted): the person sees a joiner that hesitates and tells it from a stranger.
       for (const e of status.events ?? []) {
-        if (!eventsShown) say('\n');
+        if (!eventsShown) {
+          say('\n');
+        }
         eventsShown = true;
         say(eventLine(e));
       }
@@ -154,8 +172,12 @@ export async function runAdminInvite(ctx: CommandContext, asking: InviteAsk, dep
       if (status.open && status.candidate !== undefined && status.candidate.status === 'pending' && status.candidate.connected && offered !== status.candidate.id) {
         offered = status.candidate.id;
         const outcome = await offerApproval(ctx, asking, deps, status.candidate.id, timing.signal);
-        if (outcome !== 'not-approved') undecided = undefined;
-        if (outcome === 'distribution-failed') distributionFailed = true;
+        if (outcome !== 'not-approved') {
+          undecided = undefined;
+        }
+        if (outcome === 'distribution-failed') {
+          distributionFailed = true;
+        }
         continue;
       }
       if (!status.open) {
@@ -204,8 +226,12 @@ async function offerApproval(ctx: CommandContext, asking: InviteAsk, deps: Invit
       approval.catch(() => undefined);
       return 'not-approved';
     }
-    if (result.kind !== 'approved') return 'not-approved';
-    if (result.distribution.formatted.err) io.stderr(result.distribution.formatted.err);
+    if (result.kind !== 'approved') {
+      return 'not-approved';
+    }
+    if (result.distribution.formatted.err) {
+      io.stderr(result.distribution.formatted.err);
+    }
     return result.distribution.formatted.failed ? 'distribution-failed' : 'approved';
   } catch (e) {
     say(`\n  [warn] ${(e as Error).message}\n\n  Ctrl-C here closes the window and the new machine must join again; to decide later run this in ANOTHER terminal:\n\n      machine admin approve ${id}\n      machine admin approve ${id} --reject\n`);

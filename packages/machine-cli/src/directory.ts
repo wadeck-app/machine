@@ -66,7 +66,9 @@ export function buildDirectory(entries: PairedRegistration[], ctx: DirectoryCont
       continue;
     }
     const { body } = verified;
-    if (body.uuid === ctx.selfUuid) continue;
+    if (body.uuid === ctx.selfUuid) {
+      continue;
+    }
     if (!Buffer.isBuffer(pairSecret) || pairSecret.length !== PAIR_SECRET_BYTES) {
       problems.push(`${name}: pair secret must be ${PAIR_SECRET_BYTES} bytes; re-run the pairing from the admin console`);
       continue;
@@ -78,12 +80,17 @@ export function buildDirectory(entries: PairedRegistration[], ctx: DirectoryCont
   const newestByUuid = new Map<string, Accepted>();
   for (const a of accepted) {
     const known = newestByUuid.get(a.record.peerId);
-    if (!known || a.serial > known.serial) newestByUuid.set(a.record.peerId, a);
+    if (!known || a.serial > known.serial) {
+      newestByUuid.set(a.record.peerId, a);
+    }
   }
   const current: Accepted[] = [];
   for (const a of accepted) {
-    if (newestByUuid.get(a.record.peerId) === a) current.push(a);
-    else problems.push(`${a.record.name}: registration superseded by a newer one with a higher serial (the older key is no longer trusted)`);
+    if (newestByUuid.get(a.record.peerId) === a) {
+      current.push(a);
+    } else {
+      problems.push(`${a.record.name}: registration superseded by a newer one with a higher serial (the older key is no longer trusted)`);
+    }
   }
 
   // One key must mean one machine: if two registrations claim the same key, neither is trusted.

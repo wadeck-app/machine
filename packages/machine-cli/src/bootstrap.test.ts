@@ -189,7 +189,9 @@ describe('one command per machine', () => {
         ask: async (label: string) => {
           visible.push(label);
           const next = answers.shift();
-          if (next === undefined) throw new Error(`unexpected question "${label}"`);
+          if (next === undefined) {
+            throw new Error(`unexpected question "${label}"`);
+          }
           return next;
         },
       };

@@ -326,8 +326,12 @@ describe('--wait on the caller side while the owner decides', () => {
         pollIntervalMs: 1,
         sleep: async () => {
           slept += 1;
-          if (slept > 3) throw new Error('the wait went on: it should have ended');
-          if (slept === 1) await during();
+          if (slept > 3) {
+            throw new Error('the wait went on: it should have ended');
+          }
+          if (slept === 1) {
+            await during();
+          }
         },
       },
     });

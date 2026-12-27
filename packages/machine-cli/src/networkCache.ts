@@ -23,7 +23,9 @@ export function createNetworkCache<N>(d: NetworkCacheDeps<N>): { get: () => N; i
         cached = { at: d.now(), value: d.load(), key };
         const changed = lastKey !== undefined && lastKey !== key;
         lastKey = key;
-        if (changed) d.onPolicyFilesChanged();
+        if (changed) {
+          d.onPolicyFilesChanged();
+        }
       }
       return cached.value;
     },

@@ -7,12 +7,19 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 
 function relative(deltaSeconds: number): string {
   const abs = Math.abs(deltaSeconds);
-  if (abs < 5) return 'now';
+  if (abs < 5) {
+    return 'now';
+  }
   let amount: string;
-  if (abs < 120) amount = `${abs} s`;
-  else if (abs < 120 * 60) amount = `${Math.round(abs / 60)} min`;
-  else if (abs < 48 * 3600) amount = `${Math.round(abs / 3600)} h`;
-  else amount = `${Math.round(abs / 86_400)} days`;
+  if (abs < 120) {
+    amount = `${abs} s`;
+  } else if (abs < 120 * 60) {
+    amount = `${Math.round(abs / 60)} min`;
+  } else if (abs < 48 * 3600) {
+    amount = `${Math.round(abs / 3600)} h`;
+  } else {
+    amount = `${Math.round(abs / 86_400)} days`;
+  }
   return deltaSeconds > 0 ? `in ${amount}` : `${amount} ago`;
 }
 
@@ -45,6 +52,8 @@ export function whenText(at: number, now: number): string {
 
 /** "in 12 min", "3 min ago", "now". */
 export function relativeText(at: number, now: number): string {
-  if (!Number.isFinite(at) || !Number.isFinite(now)) throw new Error(`whenText needs epoch seconds, got ${String(at)} and ${String(now)}`);
+  if (!Number.isFinite(at) || !Number.isFinite(now)) {
+    throw new Error(`whenText needs epoch seconds, got ${String(at)} and ${String(now)}`);
+  }
   return relative(Math.round(at - now));
 }

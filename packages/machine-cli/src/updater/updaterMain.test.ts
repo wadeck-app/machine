@@ -45,7 +45,9 @@ function make(over: Partial<UpdaterMainDeps> = {}, runs: { cfg?: Cfg; envAtRun?:
     runUpdater: async (cfg) => {
       runs.cfg = cfg;
       runs.envAtRun = env.UPDATER_SELF_CHECK_CMD;
-      if (cfg.strategy === 'without-daemon' && cfg.onUpdateAvailable) runs.decisions = [await cfg.onUpdateAvailable(TARGET)];
+      if (cfg.strategy === 'without-daemon' && cfg.onUpdateAvailable) {
+        runs.decisions = [await cfg.onUpdateAvailable(TARGET)];
+      }
     },
     spawnPostUpdate: async (npmRoot) => {
       calls.postUpdate.push(npmRoot);

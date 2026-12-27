@@ -23,25 +23,35 @@ const fail = (reason: string, message: string): WakePeerAnswer => ({ ok: false, 
 
 export async function wakePeerCommand(configDir: string, payload: unknown, now: number, deps: { wake?: Partial<WakeIo>; allowLoopbackPeers?: boolean } = {}): Promise<WakePeerAnswer> {
   const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown }) : {};
-  if (typeof p.peer !== 'string') return fail('bad-payload', 'expected {"peer": "<machine>"}');
+  if (typeof p.peer !== 'string') {
+    return fail('bad-payload', 'expected {"peer": "<machine>"}');
+  }
   const self = readMachine(configDir);
   const network = loadNetwork(configDir, now);
   const resolved = resolveMachineRef(p.peer, [{ uuid: self.uuid, name: self.name }, ...network.directory.machines()], networkAliasMap(configDir));
-  if (!resolved.ok) return fail('unknown-peer', resolved.message);
+  if (!resolved.ok) {
+    return fail('unknown-peer', resolved.message);
+  }
   const peer = network.directory.find(resolved.uuid);
-  if (resolved.uuid === self.uuid || peer === undefined) return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  if (resolved.uuid === self.uuid || peer === undefined) {
+    return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
   let connection;
   try {
     connection = readConnections(configDir).peers[peer.peerId];
   } catch (e) {
-    if (e instanceof ConnectionsError) return fail('failed', e.message);
+    if (e instanceof ConnectionsError) {
+      return fail('failed', e.message);
+    }
     throw e;
   }
   if (connection?.wake === undefined) {
     return fail('no-wake-setup', `no MAC address is configured for "${peer.name}": run \`machine peer connect ${peer.name} --wake-mac aa:bb:cc:dd:ee:ff\` on this machine once (the MAC is typed by you, never learned from the relay; \`ip link\` or \`ipconfig /all\` on ${peer.name} shows it)`);
   }
   const settings = settingsFromConfig(peer.name, connection.wake);
-  if (!settings.ok) return fail('no-wake-setup', `${settings.message} Fix: ${settings.fix}`);
+  if (!settings.ok) {
+    return fail('no-wake-setup', `${settings.message} Fix: ${settings.fix}`);
+  }
   const io = deps.wake ?? {};
   // The facts of the wake (addresses, packets) are not the page's business: only a warning that changes what the person can do is kept, and said in the answer.
   const warnings: string[] = [];
@@ -71,8 +81,12 @@ export async function wakePeerCommand(configDir: string, payload: unknown, now: 
     result.connected.session.close();
     return { ok: true, peer: { uuid: peer.peerId, name: peer.name }, woke: result.wake !== undefined, address: describeAddress(result.connected.address) };
   } catch (e) {
-    if (e instanceof WakeError) return fail('no-answer', e.message);
-    if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) return fail('failed', e.message);
+    if (e instanceof WakeError) {
+      return fail('no-answer', e.message);
+    }
+    if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) {
+      return fail('failed', e.message);
+    }
     // A connection failure that waking cannot cure (not registered there, another key...): the original message says which.
     return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}`);
   }

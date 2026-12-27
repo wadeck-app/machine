@@ -16,17 +16,27 @@ const REINSTALL = 'reinstall the current policy with `machine policy install <fi
 export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' | 'now'> {
   const { mode, version, highestSeen } = activePolicyState(configDir);
   // The owner's list stays the owner's (less disclosure), and the admin cannot adopt a document signed by a local key.
-  if (mode === 'local') return { mode, version, highestSeen };
+  if (mode === 'local') {
+    return { mode, version, highestSeen };
+  }
   // A target in store mode answers from the store: the effective base (the retained restrictions travel in the v 2 read, `readPolicyOpsSource`), the floor
   // max(store, mirror). A damaged, rolled-back or deleted store is the loader's error, with its fix: never a silent version 0.
   const line = storeInvolved(configDir) ? readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
-  if (line?.kind === 'refused') throw new Error(`policy store ${line.code}: ${line.message}`);
-  if (line?.kind === 'store') return { mode, version: line.store.version, highestSeen: line.floor, ...(line.store.base === null ? {} : { document: line.store.base }) };
-  if (version === 0) return { mode, version, highestSeen };
+  if (line?.kind === 'refused') {
+    throw new Error(`policy store ${line.code}: ${line.message}`);
+  }
+  if (line?.kind === 'store') {
+    return { mode, version: line.store.version, highestSeen: line.floor, ...(line.store.base === null ? {} : { document: line.store.base }) };
+  }
+  if (version === 0) {
+    return { mode, version, highestSeen };
+  }
   const files = policyFiles(configDir, 'admin');
   const found: Array<{ file: string; signed: SignedPolicy }> = [];
   for (const file of [files.denyPolicy, files.policy]) {
-    if (!existsSync(file)) continue;
+    if (!existsSync(file)) {
+      continue;
+    }
     try {
       const signed = JSON.parse(readFileSync(file, 'utf8')) as SignedPolicy;
       assertPolicyBody(signed.body);
@@ -36,7 +46,9 @@ export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' 
     }
   }
   const current = found.sort((x, y) => y.signed.body.version - x.signed.body.version)[0];
-  if (current === undefined) throw new Error(`policy-state.json says version ${version} is applied but there is no policy file (${files.policy}): ${REINSTALL}`);
+  if (current === undefined) {
+    throw new Error(`policy-state.json says version ${version} is applied but there is no policy file (${files.policy}): ${REINSTALL}`);
+  }
   if (current.signed.body.version !== version) {
     throw new Error(`${current.file} is version ${current.signed.body.version} but policy-state.json says ${version}: ${REINSTALL}`);
   }
@@ -50,11 +62,15 @@ export function readPolicyForRead(configDir: string): Omit<PolicyReadData, 'id' 
  */
 export function readPolicyOpsSource(configDir: string): PolicyReadOpsSource {
   const { mode, version, highestSeen } = activePolicyState(configDir);
-  if (mode === 'local') return { kind: 'plain', line: { mode, version, highestSeen } };
+  if (mode === 'local') {
+    return { kind: 'plain', line: { mode, version, highestSeen } };
+  }
   const line = storeInvolved(configDir) ? readStoreLine(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
   if (line?.kind === 'refused') {
     const state = opsStoreStateOf(line);
-    if (state === 'ok' || state === 'old-layout') throw new Error(`policy store ${line.code}: unexpected state`);
+    if (state === 'ok' || state === 'old-layout') {
+      throw new Error(`policy store ${line.code}: unexpected state`);
+    }
     const token = line.code === 'store-damaged' ? issueResetToken(nodeStoreCtx(configDir, Math.floor(Date.now() / 1000))) : undefined;
     const reset = token?.state === 'issued' ? { token: token.token, fileDigest: token.fileDigest, resetBase: token.resetBase } : undefined;
     return { kind: 'unusable', state, opsLevel: POLICY_OP_LEVEL, floor: line.floor, message: line.message, ...(reset === undefined ? {} : { reset }) };

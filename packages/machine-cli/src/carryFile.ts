@@ -110,9 +110,11 @@ export function openCarryStore(o: CarryFileOptions): CarryOpened {
     }
     if (failure === undefined) {
       const v = (data as { v?: unknown } | null)?.v;
-      if (typeof data !== 'object' || data === null || Array.isArray(data)) failure = 'not an object';
-      else if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) failure = 'no valid "v" version field';
-      else if (v > CARRY_FILE_VERSION) {
+      if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+        failure = 'not an object';
+      } else if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) {
+        failure = 'no valid "v" version field';
+      } else if (v > CARRY_FILE_VERSION) {
         return { status: 'off', reason: 'newer-version', message: warn(`carry: ${file} was written by a newer build (file version ${v}, this build reads version ${CARRY_FILE_VERSION}): it is left untouched and this machine holds no documents for other machines in this run; run \`machine cli update\` on this machine`) };
       }
     }
@@ -123,12 +125,15 @@ export function openCarryStore(o: CarryFileOptions): CarryOpened {
         failure = (e as Error).message;
       }
     }
-    if (failure !== undefined) damaged(failure);
-    else if (report !== undefined && report.dropped > 0) {
+    if (failure !== undefined) {
+      damaged(failure);
+    } else if (report !== undefined && report.dropped > 0) {
       const routine = report.causes.filter((c) => ROUTINE.test(c));
       const trouble = report.causes.filter((c) => !ROUTINE.test(c));
       const routineCount = routine.reduce((n, c) => n + countOf(c), 0);
-      if (routineCount > 0) o.log(`carry: ${routineCount} entr${routineCount === 1 ? 'y' : 'ies'} of ${file} dropped at load, as expected (${routine.join(', ')})`);
+      if (routineCount > 0) {
+        o.log(`carry: ${routineCount} entr${routineCount === 1 ? 'y' : 'ies'} of ${file} dropped at load, as expected (${routine.join(', ')})`);
+      }
       if (trouble.length > 0) {
         const n = trouble.reduce((sum, c) => sum + countOf(c), 0);
         warn(`carry: ${n} entr${n === 1 ? 'y' : 'ies'} of ${file} did not verify and ${n === 1 ? 'was' : 'were'} dropped (${trouble.join(', ')}): the file was edited or this machine's directory changed; the documents are held again when their senders hand them over`);
@@ -153,7 +158,9 @@ export function openCarryStore(o: CarryFileOptions): CarryOpened {
       timer.clear(pending);
       pending = undefined;
     }
-    if (!dirty) return;
+    if (!dirty) {
+      return;
+    }
     try {
       store.sweep();
       fs.writeAtomic(file, `${JSON.stringify({ v: CARRY_FILE_VERSION, ...store.serialize() })}\n`, 0o600);

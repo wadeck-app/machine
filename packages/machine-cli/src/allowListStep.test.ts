@@ -13,8 +13,12 @@ function io(answers: Array<string | Error>) {
     ask: async (label: string) => {
       asked.push(label);
       const next = answers.shift();
-      if (next === undefined) throw new Error('no more answers');
-      if (next instanceof Error) throw next;
+      if (next === undefined) {
+        throw new Error('no more answers');
+      }
+      if (next instanceof Error) {
+        throw next;
+      }
       return next;
     },
     say: (t: string) => void said.push(t),

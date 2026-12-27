@@ -23,11 +23,15 @@ for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   if (arg === '--seed') {
     const v = args[++i];
-    if (v === undefined || !/^\d+$/.test(v)) usage('--seed needs a non-negative integer');
+    if (v === undefined || !/^\d+$/.test(v)) {
+      usage('--seed needs a non-negative integer');
+    }
     seed = Number(v);
   } else if (arg === '--only') {
     const v = args[++i];
-    if (v === undefined || v.startsWith('--')) usage('--only needs a comma-separated list of scenario ids');
+    if (v === undefined || v.startsWith('--')) {
+      usage('--only needs a comma-separated list of scenario ids');
+    }
     only = v.split(',');
   } else if (arg === '--write') {
     write = true;
@@ -36,8 +40,12 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 const unknown = (only ?? []).filter((id) => !scenarios.some((s) => s.id === id));
-if (unknown.length > 0) usage(`unknown scenario id(s): ${unknown.join(', ')}`);
-if (write && only !== undefined) usage('--write needs the full run: it would replace the results file with a partial one. Drop --only');
+if (unknown.length > 0) {
+  usage(`unknown scenario id(s): ${unknown.join(', ')}`);
+}
+if (write && only !== undefined) {
+  usage('--write needs the full run: it would replace the results file with a partial one. Drop --only');
+}
 
 const selected = scenarios.filter((s) => only === undefined || only.includes(s.id));
 const results: ScenarioResult[] = [];

@@ -23,7 +23,9 @@ describe('planWriteOp', () => {
     const op = sign();
     const plan = planWriteOp(op, ctx);
     expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
+    if (!plan.ok) {
+      return;
+    }
     expect(plan.writes).toHaveLength(1);
     expect(plan.writes[0]).toMatchObject({ kind: 'put', at: NOW, wid: op.body.id });
   });
@@ -32,7 +34,9 @@ describe('planWriteOp', () => {
     expect(planWriteOp(sign({}, [allow('a')], NOW + SKEW_SECONDS), ctx).ok).toBe(true);
     const late = planWriteOp(sign({}, [allow('a')], NOW + SKEW_SECONDS + 1), ctx);
     expect(late).toMatchObject({ ok: false, status: 'refused', reason: 'clock-ahead' });
-    if (!late.ok) expect(late.message).toMatch(/ahead.*fix the clock/s);
+    if (!late.ok) {
+      expect(late.message).toMatch(/ahead.*fix the clock/s);
+    }
   });
 
   it('a notBefore more than 120 s ahead is refused clock-ahead even when issuedAt is fine', () => {
@@ -43,14 +47,18 @@ describe('planWriteOp', () => {
   it('an expired op is refused expired and says to sign again', () => {
     const plan = planWriteOp(sign(), { ...ctx, now: NOW + 4 * 86_400 });
     expect(plan).toMatchObject({ ok: false, status: 'refused', reason: 'expired' });
-    if (!plan.ok) expect(plan.message).toMatch(/sign it again/);
+    if (!plan.ok) {
+      expect(plan.message).toMatch(/sign it again/);
+    }
   });
 
   it('a window above 30 days is refused (the signed body is malformed for this reader), naming the field', () => {
     const body = { ...buildPolicyOp({ target: TARGET, adminKeyId: KEY, signer: SIGNER, now: NOW, items: [allow('a')] }), notAfter: NOW + 31 * 86_400 };
     const plan = planWriteOp({ body, signature: 'x'.repeat(86) }, ctx);
     expect(plan).toMatchObject({ ok: false, status: 'refused', reason: 'malformed' });
-    if (!plan.ok) expect(plan.message).toMatch(/30 days/);
+    if (!plan.ok) {
+      expect(plan.message).toMatch(/30 days/);
+    }
   });
 
   it('refuses another target, another admin key and a changed body, with the verifier reason', () => {
@@ -68,7 +76,9 @@ describe('planWriteOp', () => {
     const op = signPolicyOp(buildPolicyOp({ target: TARGET, adminKeyId: KEY, signer: SIGNER, now: NOW, items: [{ list: 'deny', shell: 'sh', text: 'reboot', action: 'put', expanded: 'reboot' }] }), admin.privateKeyPkcs8);
     const plan = planWriteOp(op, ctx);
     expect(plan).toMatchObject({ ok: false, status: 'refused', reason: 'malformed' });
-    if (!plan.ok) expect(plan.message).toMatch(/format 1/);
+    if (!plan.ok) {
+      expect(plan.message).toMatch(/format 1/);
+    }
   });
 
   it('is pure: the same input gives the same answer and the input is not changed', () => {

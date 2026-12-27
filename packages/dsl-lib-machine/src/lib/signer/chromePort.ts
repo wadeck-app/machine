@@ -24,8 +24,12 @@ export function createChromePort(extensionId: string | undefined, chromeLike: Ch
   const port: ExtensionPort = {
     send(message: PageMessage, options: SendOptions = {}): Promise<unknown> {
       const runtime = chromeLike?.runtime;
-      if (runtime === undefined || typeof runtime.sendMessage !== 'function') return Promise.reject(new PortError('no-chrome-runtime'));
-      if (extensionId === undefined || extensionId === '') return Promise.reject(new PortError('no-extension-id'));
+      if (runtime === undefined || typeof runtime.sendMessage !== 'function') {
+        return Promise.reject(new PortError('no-chrome-runtime'));
+      }
+      if (extensionId === undefined || extensionId === '') {
+        return Promise.reject(new PortError('no-extension-id'));
+      }
       const sendMessage = runtime.sendMessage;
       const reached = new Promise<unknown>((resolve, reject) => {
         try {
@@ -33,9 +37,13 @@ export function createChromePort(extensionId: string | undefined, chromeLike: Ch
             // Read in the callback: an unread lastError is reported by Chrome as an unchecked error.
             const failure = runtime.lastError?.message;
             if (failure !== undefined) {
-              if (NOT_THERE.test(failure)) reject(new PortError('no-extension', failure));
-              else if (NOT_ALLOWED.test(failure)) reject(new PortError('origin-not-allowed', failure));
-              else reject(new PortError('chrome-error', failure));
+              if (NOT_THERE.test(failure)) {
+                reject(new PortError('no-extension', failure));
+              } else if (NOT_ALLOWED.test(failure)) {
+                reject(new PortError('origin-not-allowed', failure));
+              } else {
+                reject(new PortError('chrome-error', failure));
+              }
               return;
             }
             if (reply === undefined) {

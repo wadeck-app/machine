@@ -89,8 +89,12 @@ describe('ExtensionStatus', () => {
       elevate: async () => {},
       fetcher: async (url: string) => {
         asked.push(url);
-        if (url === 'GET /api/modules/machine/admin-key') return { file: fake.keyFile };
-        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        if (url === 'GET /api/modules/machine/admin-key') {
+          return { file: fake.keyFile };
+        }
+        if (url === 'GET /api/modules/machine/admin-identity') {
+          return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        }
         throw new Error(`unexpected ${url}`);
       },
     });
@@ -117,10 +121,18 @@ describe('ExtensionStatus', () => {
       elevate: async () => {},
       fetcher: async (url: string) => {
         asked.push(url);
-        if (url.includes('/allow/')) throw new Error('"desk" manages its own allow list (policy mode local): an admin signature would be refused there. Nothing was signed');
-        if (url === 'GET /api/modules/machine/machines') return { machines: [{ uuid: 'self-1', name: 'desk', self: true }] };
-        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
-        if (url === 'GET /api/modules/machine/admin-key') return { file: fake.keyFile };
+        if (url.includes('/allow/')) {
+          throw new Error('"desk" manages its own allow list (policy mode local): an admin signature would be refused there. Nothing was signed');
+        }
+        if (url === 'GET /api/modules/machine/machines') {
+          return { machines: [{ uuid: 'self-1', name: 'desk', self: true }] };
+        }
+        if (url === 'GET /api/modules/machine/admin-identity') {
+          return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        }
+        if (url === 'GET /api/modules/machine/admin-key') {
+          return { file: fake.keyFile };
+        }
         throw new Error(`unexpected ${url}`);
       },
     });
@@ -140,7 +152,9 @@ describe('ExtensionStatus', () => {
     Reflect.set(globalThis, APP_CORE_SHELL_GLOBAL, {
       elevate: async () => {},
       fetcher: async (url: string) => {
-        if (url === 'GET /api/modules/machine/admin-identity') return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        if (url === 'GET /api/modules/machine/admin-identity') {
+          return { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey };
+        }
         throw new Error('this machine holds no admin key file');
       },
     });

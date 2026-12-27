@@ -33,9 +33,15 @@ export function classifyExtensionVersion(actual: string | undefined, expected: s
   if (expected === undefined || want === null) {
     return { kind: 'unknown', actual, expected, detail: `extension ${actual}; this page could not learn which version it expects` };
   }
-  if (actual === expected) return { kind: 'ok', actual, expected, detail: `extension ${actual}` };
+  if (actual === expected) {
+    return { kind: 'ok', actual, expected, detail: `extension ${actual}` };
+  }
   const order = have.date === want.date ? have.count - want.count : have.date < want.date ? -1 : 1;
-  if (order < 0) return { kind: 'outdated', actual, expected, detail: `your extension is ${actual}, this page expects ${expected}` };
-  if (order > 0) return { kind: 'newer', actual, expected, detail: `your extension ${actual} is newer than the ${expected} this page expects` };
+  if (order < 0) {
+    return { kind: 'outdated', actual, expected, detail: `your extension is ${actual}, this page expects ${expected}` };
+  }
+  if (order > 0) {
+    return { kind: 'newer', actual, expected, detail: `your extension ${actual} is newer than the ${expected} this page expects` };
+  }
   return { kind: 'outdated', actual, expected, detail: `your extension is ${actual}, this page expects ${expected}: same build number but different sources (an uncommitted edit?)` };
 }

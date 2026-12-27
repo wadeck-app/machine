@@ -29,20 +29,30 @@ export function cmdAliasWords(words: string[], passthrough: string[], program: '
   const reference = admin ? args.shift() : undefined;
   const on = reference === undefined ? (admin ? ' <machine>' : '') : ` ${reference}`;
   const opName = op === 'remove' ? 'rm' : op;
-  if (admin && reference === undefined) return bad(`\`${base} ${opName}\` needs a machine.`, `${base} ${opName} <machine>${mode === 'list' ? '' : mode === 'remove' ? ' <name>' : ' <name> "<text>"'}`);
+  if (admin && reference === undefined) {
+    return bad(`\`${base} ${opName}\` needs a machine.`, `${base} ${opName} <machine>${mode === 'list' ? '' : mode === 'remove' ? ' <name>' : ' <name> "<text>"'}`);
+  }
   if (mode === 'list') {
-    if (args.length > 0 || passthrough.length > 0) return bad(`\`${base} list\` takes no name or text.`, `${base} list${on}`);
+    if (args.length > 0 || passthrough.length > 0) {
+      return bad(`\`${base} list\` takes no name or text.`, `${base} list${on}`);
+    }
     return { ok: true, mode, ...(reference === undefined ? {} : { reference }) };
   }
   const name = args.shift();
-  if (name === undefined) return bad(`\`${base} ${opName}\` needs a name.`, `${base} ${opName}${on} <name>${mode === 'set' ? ' "<text>"' : ''}`);
+  if (name === undefined) {
+    return bad(`\`${base} ${opName}\` needs a name.`, `${base} ${opName}${on} <name>${mode === 'set' ? ' "<text>"' : ''}`);
+  }
   if (mode === 'remove') {
-    if (args.length > 0 || passthrough.length > 0) return bad(`\`${base} rm\` takes only the name.`, `${base} rm${on} ${name}`);
+    if (args.length > 0 || passthrough.length > 0) {
+      return bad(`\`${base} rm\` takes only the name.`, `${base} rm${on} ${name}`);
+    }
     return { ok: true, mode, name, ...(reference === undefined ? {} : { reference }) };
   }
   // The text: the one word after the name, or the one word after `--`.
   const texts = [...args, ...passthrough];
-  if (texts.length === 0) return bad(`\`${base} set\` needs the text of <@${name}>.`, `${base} set${on} ${name} "<text>"`);
+  if (texts.length === 0) {
+    return bad(`\`${base} set\` needs the text of <@${name}>.`, `${base} set${on} ${name} "<text>"`);
+  }
   if (texts.length > 1) {
     return bad(`the text of <@${name}> must be ONE quoted argument (got ${texts.length} words).`, `${base} set${on} ${name} "${texts.join(' ')}"`);
   }

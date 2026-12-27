@@ -46,7 +46,9 @@ export interface WakeSettings {
 /** The wake block of a peer, validated again (a file edited by hand, a flag). Never throws: the message is meant for the person. */
 export function settingsFromConfig(peerName: string, wake: WakeConfig): { ok: true; settings: WakeSettings } | { ok: false; message: string; fix: string } {
   const mac = parseMac(wake.mac);
-  if (!mac.ok) return { ok: false, message: `${mac.message}.`, fix: `machine peer connect ${peerName} --wake-mac <aa:bb:cc:dd:ee:ff>` };
+  if (!mac.ok) {
+    return { ok: false, message: `${mac.message}.`, fix: `machine peer connect ${peerName} --wake-mac <aa:bb:cc:dd:ee:ff>` };
+  }
   let tuning: EffectiveTuning;
   try {
     tuning = resolveTuning({
@@ -67,10 +69,16 @@ export function settingsFromConfig(peerName: string, wake: WakeConfig): { ok: tr
 /** `--wake` / `--no-wake` over the configured type. `--wake` needs a MAC (an entry with a wake block). */
 export function wakeEnabled(options: { connection: PeerConnection | undefined; wake: boolean; noWake: boolean; peerName: string; /** The command line of the caller with this flag added (the fix of --wake with --no-wake); `machine ping <peer>` by default. */ retry?: (flag: string) => string }): { ok: true; enabled: boolean } | { ok: false; message: string; fix: string } {
   const { connection, wake, noWake, peerName } = options;
-  if (wake && noWake) return { ok: false, message: '--wake and --no-wake cannot be combined.', fix: (options.retry ?? ((flag) => `machine ping ${peerName} ${flag}`))('--no-wake') };
-  if (noWake) return { ok: true, enabled: false };
+  if (wake && noWake) {
+    return { ok: false, message: '--wake and --no-wake cannot be combined.', fix: (options.retry ?? ((flag) => `machine ping ${peerName} ${flag}`))('--no-wake') };
+  }
+  if (noWake) {
+    return { ok: true, enabled: false };
+  }
   if (wake) {
-    if (connection?.wake === undefined) return { ok: false, message: `--wake needs the MAC address of "${peerName}", and none is configured.`, fix: `machine peer connect ${peerName} --wake-mac aa:bb:cc:dd:ee:ff` };
+    if (connection?.wake === undefined) {
+      return { ok: false, message: `--wake needs the MAC address of "${peerName}", and none is configured.`, fix: `machine peer connect ${peerName} --wake-mac aa:bb:cc:dd:ee:ff` };
+    }
     return { ok: true, enabled: true };
   }
   return { ok: true, enabled: connection?.type === 'ping-if-not-reachable-magic-packet' };
@@ -140,7 +148,9 @@ const fmtAt = (ms: number): string => (Math.round(ms / 100) / 10).toFixed(1);
 const reasonOf = (reason: string): string => reason.split(': check that')[0] as string;
 
 function describeFailure(error: unknown): string {
-  if (error instanceof AllAddressesFailedError) return error.attempts.map((a) => `${describeAddress(a.address)}: ${reasonOf(a.reason)}`).join('; ');
+  if (error instanceof AllAddressesFailedError) {
+    return error.attempts.map((a) => `${describeAddress(a.address)}: ${reasonOf(a.reason)}`).join('; ');
+  }
   return reasonOf((error as Error).message);
 }
 
@@ -173,7 +183,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   );
   if (settings === undefined) {
     const only = await pending;
-    if (only.ok) return { connected: only.value };
+    if (only.ok) {
+      return { connected: only.value };
+    }
     throw only.error;
   }
   const name = env.peer.name;
@@ -208,7 +220,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   /** The routes, the cooldown and the plan. The cooldown file is read before anything is sent: a corrupt one stops here, naming the file. */
   const prepare = (hosts: PeerTarget): { ok: true; prepared: Prepared } | { ok: false; message: string } => {
     const routes = selectWakeRoutes(env.interfaces(), hostsOf(hosts), settings.broadcast, name);
-    if (!routes.ok) return { ok: false, message: routes.message };
+    if (!routes.ok) {
+      return { ok: false, message: routes.message };
+    }
     const canUnicast = routes.routes.some((r) => r.unicast.length > 0);
     const lastWakeAt = readWakeState(env.configDir).peers[env.peer.peerId]?.lastWakeAt;
     const cooldown = env.bypassCooldown === true ? 0 : cooldownRemainingSeconds(lastWakeAt, env.epochSeconds());
@@ -218,7 +232,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
 
   /** The line that says what is about to be sent, where and how often. */
   const announce = (p: Prepared): void => {
-    if (!p.canUnicast) env.info(`no known IPv4 address of "${name}" on this network: broadcast only`);
+    if (!p.canUnicast) {
+      env.info(`no known IPv4 address of "${name}" on this network: broadcast only`);
+    }
     const where = [`broadcast to ${destinationsOf('broadcast', p.routes).join(', ')}`, p.canUnicast ? `unicast to ${destinationsOf('unicast', p.routes).join(', ')}` : undefined].filter((x) => x !== undefined).join(' and ');
     env.info(
       `sending magic packets for ${settings.mac}: ${where} (UDP port ${WAKE_PORT}), alternating, with a probe window of ${tuning.probeSeconds} s after each; at most ${p.canUnicast ? tuning.maxUnicast : 0} unicast and ${tuning.maxBroadcast} broadcast; waiting up to ${tuning.waitSeconds} s`,
@@ -228,7 +244,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   /** The feedback of a wait: said once, as soon as the wake starts (a hedged first packet, or the failure of the first attempt). */
   let waitSaid = false;
   const startWaiting = (text?: string): void => {
-    if (waitSaid) return;
+    if (waitSaid) {
+      return;
+    }
     waitSaid = true;
     env.progress(text ?? `"${name}" does not answer: sending Wake-on-LAN, waiting up to ${tuning.waitSeconds} s`);
   };
@@ -236,7 +254,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   const sendStep = async (step: { method: WakeMethod; n: number }, total: number): Promise<void> => {
     // Recomputed at each packet: the address can have changed (relay record) and the interfaces with it.
     const selected = selectWakeRoutes(env.interfaces(), hostsOf(current), settings.broadcast, name);
-    if (!selected.ok) throw new Error(selected.message);
+    if (!selected.ok) {
+      throw new Error(selected.message);
+    }
     const to = destinationsOf(step.method, selected.routes);
     // No audit, no packet: the entry is written before the send (it says what is about to be sent, and where).
     writeWakeAudit(env.configDir, { event: 'wake.packet', ts: ts(), ...base(), method: step.method, n: step.n, total, to, port: WAKE_PORT, ...(hedged && step.n === 1 ? { hedged: true } : {}) });
@@ -269,7 +289,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
       let candidate: Prepared | undefined;
       try {
         const p = prepare(target);
-        if (p.ok) candidate = p.prepared;
+        if (p.ok) {
+          candidate = p.prepared;
+        }
       } catch {
         candidate = undefined;
       }
@@ -302,7 +324,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   let refusedFirst = false;
   if (settled.ok) {
     // Answered by the first attempt. With no packet sent, this is a plain connection.
-    if (!hedged) return { connected: settled.value };
+    if (!hedged) {
+      return { connected: settled.value };
+    }
     const step = (prepared as Prepared).steps[0] as WakeStep;
     outcome = { outcome: 'answered', value: settled.value, packets: 1, elapsedMs: env.nowMs() - (packet1AtMs as number), lastStep: { ...step, n: 1 } };
     steps = (prepared as Prepared).steps;
@@ -312,21 +336,31 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
     refusedFirst = kinds.includes('refused');
     if (refusedFirst) {
       // The host answered at TCP level: no packet (none after the hedged one), but the probes go on for the wait window: the daemon may only be restarting.
-      if (hedged) env.info(hedgeNote());
+      if (hedged) {
+        env.info(hedgeNote());
+      }
       steps = hedged ? (prepared as Prepared).steps.slice(0, 1) : [];
       startWaiting(`"${name}" answers but nothing listens on ${refusedAddresses(first, target)}: probing for up to ${tuning.waitSeconds} s in case the daemon is restarting`);
     } else if (!isWakeableFailure(kinds)) {
       // Said for a connection failure only: a missing address record or a relay error is not about the peer being up or down.
-      if (first instanceof AllAddressesFailedError || first instanceof ConnectError) env.info(`not waking "${name}": ${describeFailure(first)}. A magic packet cannot fix that (only "unreachable" and "timeout" can mean a sleeping machine)`);
-      if (hedged) env.info(hedgeNote());
+      if (first instanceof AllAddressesFailedError || first instanceof ConnectError) {
+        env.info(`not waking "${name}": ${describeFailure(first)}. A magic packet cannot fix that (only "unreachable" and "timeout" can mean a sleeping machine)`);
+      }
+      if (hedged) {
+        env.info(hedgeNote());
+      }
       throw first;
     }
     if (!refusedFirst) {
-      if (hedgeError !== undefined) throw new WakeError(`the magic packet 1/${hedgeTotal} could not be sent: ${hedgeError.message}. No packet was sent: fix the cause above, then run the command again`);
+      if (hedgeError !== undefined) {
+        throw new WakeError(`the magic packet 1/${hedgeTotal} could not be sent: ${hedgeError.message}. No packet was sent: fix the cause above, then run the command again`);
+      }
 
       if (prepared === undefined) {
         const p = prepare(target);
-        if (!p.ok) throw new WakeError(`"${name}" is unreachable (${describeFailure(first)}) and Wake-on-LAN cannot be tried: ${p.message}`);
+        if (!p.ok) {
+          throw new WakeError(`"${name}" is unreachable (${describeFailure(first)}) and Wake-on-LAN cannot be tried: ${p.message}`);
+        }
         prepared = p.prepared;
       }
       ({ cooldown, lastWakeAt, steps } = prepared);
@@ -357,7 +391,9 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
                 try {
                   current = await env.resolveTarget();
                 } catch (e) {
-                  if (!refreshWarned) env.warn(`could not read the address of "${name}" again from the relay (${(e as Error).message}): keeping the last one`);
+                  if (!refreshWarned) {
+                    env.warn(`could not read the address of "${name}" again from the relay (${(e as Error).message}): keeping the last one`);
+                  }
                   refreshWarned = true;
                 }
               },

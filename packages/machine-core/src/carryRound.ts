@@ -23,7 +23,9 @@ export interface RoundDocView {
 }
 
 const requireMax = (name: string, max: number): void => {
-  if (!Number.isSafeInteger(max) || max <= 0) throw new Error(`carry round: max for ${name} must be a positive integer, got ${String(max)}`);
+  if (!Number.isSafeInteger(max) || max <= 0) {
+    throw new Error(`carry round: max for ${name} must be a positive integer, got ${String(max)}`);
+  }
 };
 
 /**
@@ -112,10 +114,13 @@ export function planCarryRound(input: CarryRoundInput): CarryRoundPlan {
   const peerAcked: Array<{ to: string; id: string }> = [];
   for (const ack of theirHave.acks) {
     const r = store.applyAck(ack, input.identityKeyOf);
-    if (r.status === 'dropped') acks.dropped += 1;
-    else if (r.status === 'tombstoned') acks.tombstoned += 1;
-    else if (r.reason === 'duplicate') acks.known += 1;
-    else {
+    if (r.status === 'dropped') {
+      acks.dropped += 1;
+    } else if (r.status === 'tombstoned') {
+      acks.tombstoned += 1;
+    } else if (r.reason === 'duplicate') {
+      acks.known += 1;
+    } else {
       acks.ignored.push({ reason: r.reason, message: r.message });
       continue;
     }

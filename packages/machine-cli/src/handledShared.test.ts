@@ -71,7 +71,9 @@ async function peer(handled: HandledIds | undefined, apply: (document: unknown) 
       usage: { count: () => 0, record: () => undefined },
       audit: {
         write: (e) => {
-          if (auditFails && e['event'] === 'document-delivered') throw new Error('disk full');
+          if (auditFails && e['event'] === 'document-delivered') {
+            throw new Error('disk full');
+          }
           audit.push(e);
         },
       },

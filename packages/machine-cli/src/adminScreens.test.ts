@@ -63,9 +63,15 @@ function screen(args: Partial<Parsed> = {}) {
 const fakeDaemon = (statuses: unknown[], opened: unknown = OPENED): NonNullable<InviteDeps['call']> => {
   let i = 0;
   return (async (_dir: string, command: string) => {
-    if (command === 'introductionOpen') return opened;
-    if (command === 'introductionStatus') return statuses[Math.min(i++, statuses.length - 1)];
-    if (command === 'introductionClose') return { ok: true, open: false, closedBecause: 'closed' };
+    if (command === 'introductionOpen') {
+      return opened;
+    }
+    if (command === 'introductionStatus') {
+      return statuses[Math.min(i++, statuses.length - 1)];
+    }
+    if (command === 'introductionClose') {
+      return { ok: true, open: false, closedBecause: 'closed' };
+    }
     throw new Error(`unexpected daemon command ${command}`);
   }) as NonNullable<InviteDeps['call']>;
 };

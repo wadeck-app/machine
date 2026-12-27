@@ -92,7 +92,9 @@ const mirrorPath = <W>(ctx: WriteStoreCtx<W>): string => ctx.fs.join(ctx.dir, WR
 
 // An error WITHOUT an errno code is not a file system answer (a bug, an injected crash): it passes through unchanged.
 function ioError(what: string, file: string, e: unknown): Error {
-  if (codeOf(e) === '') return e instanceof Error ? e : new Error(String(e));
+  if (codeOf(e) === '') {
+    return e instanceof Error ? e : new Error(String(e));
+  }
   return new StoreError('store-io', `write store: ${what} on ${file} failed (${codeOf(e)}: ${messageOf(e)}): check the disk, the permissions and the free space of that folder, then run the command again`);
 }
 
@@ -107,8 +109,12 @@ function retryTransient<T>(env: StoreEnv, what: string, file: string, fn: () => 
       return fn();
     } catch (e) {
       const code = codeOf(e);
-      if (!TRANSIENT_CODES.has(code)) throw e;
-      if (attempt >= TRANSIENT_ATTEMPTS) throw transientError(what, file, code);
+      if (!TRANSIENT_CODES.has(code)) {
+        throw e;
+      }
+      if (attempt >= TRANSIENT_ATTEMPTS) {
+        throw transientError(what, file, code);
+      }
       env.sleep(delay);
       delay = Math.min(TRANSIENT_MAX_MS, delay * 2);
     }
@@ -143,7 +149,9 @@ export function readWriteMirror(fs: StoreFs, file: string): WriteMirror | null {
   try {
     text = fs.readFile(file);
   } catch (e) {
-    if (codeOf(e) === 'ENOENT') return null;
+    if (codeOf(e) === 'ENOENT') {
+      return null;
+    }
     throw ioError('reading the mirror', file, e);
   }
   let raw: unknown;
@@ -165,7 +173,9 @@ function writeMirrorMax<W>(ctx: WriteStoreCtx<W>, next: { gen: number; maxAt: nu
   const newest = next.gen >= (existing?.gen ?? 0);
   const digest = newest ? next.digest : existing?.digest;
   const merged: WriteMirror = { v: 1, gen: Math.max(existing?.gen ?? 0, next.gen), maxAt: Math.max(existing?.maxAt ?? 0, next.maxAt), ...(digest === undefined ? {} : { digest }) };
-  if (existing !== null && existing.gen === merged.gen && existing.maxAt === merged.maxAt && existing.digest === merged.digest) return existing;
+  if (existing !== null && existing.gen === merged.gen && existing.maxAt === merged.maxAt && existing.digest === merged.digest) {
+    return existing;
+  }
   const text = `${JSON.stringify(merged, null, 2)}\n`;
   retryTransient(ctx.env, 'writing the mirror', file, () => ctx.fs.writeFileAtomic(file, text));
   return merged;
@@ -203,23 +213,37 @@ function parseGeneration<W>(ctx: WriteStoreCtx<W>, text: string, gen: number, fi
   const damaged = (why: string): Loaded<W> => ({ state: 'damaged', gen, file, message: damagedMessage(ctx, file, why) });
   const bytes = byteLength(text);
   // Before JSON.parse: a file this build could not have written is not parsed at all.
-  if (bytes > caps.bytes) return damaged(`is ${bytes} bytes, above the ${caps.bytes} byte limit of the write store (this build never writes such a file)`);
+  if (bytes > caps.bytes) {
+    return damaged(`is ${bytes} bytes, above the ${caps.bytes} byte limit of the write store (this build never writes such a file)`);
+  }
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (e) {
     return damaged(`is not valid JSON (${messageOf(e)})`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return damaged('is not a write store generation (the content is not an object)');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return damaged('is not a write store generation (the content is not an object)');
+  }
   const rec = raw as Record<string, unknown>;
   if (typeof rec.schema === 'number' && rec.schema > WRITE_STORE_SCHEMA) {
     return { state: 'damaged', gen, file, message: `${file} was written by a newer build (schema ${rec.schema}, this build reads schema ${WRITE_STORE_SCHEMA}): update this build; until then no write is in force and every command is refused` };
   }
-  if (rec.schema !== WRITE_STORE_SCHEMA) return damaged(`has schema ${String(rec.schema)}, expected ${WRITE_STORE_SCHEMA}`);
-  if (rec.gen !== gen) return damaged(`is named generation ${gen} but says ${String(rec.gen)}`);
-  if (!isCount(rec.maxAt)) return damaged('has no valid maxAt (a non-negative integer)');
-  if (!Array.isArray(rec.writes)) return damaged('has no list of writes');
-  if (rec.writes.length > caps.keys) return damaged(`holds ${rec.writes.length} keys, above the ${caps.keys} key limit of the write store`);
+  if (rec.schema !== WRITE_STORE_SCHEMA) {
+    return damaged(`has schema ${String(rec.schema)}, expected ${WRITE_STORE_SCHEMA}`);
+  }
+  if (rec.gen !== gen) {
+    return damaged(`is named generation ${gen} but says ${String(rec.gen)}`);
+  }
+  if (!isCount(rec.maxAt)) {
+    return damaged('has no valid maxAt (a non-negative integer)');
+  }
+  if (!Array.isArray(rec.writes)) {
+    return damaged('has no list of writes');
+  }
+  if (rec.writes.length > caps.keys) {
+    return damaged(`holds ${rec.writes.length} keys, above the ${caps.keys} key limit of the write store`);
+  }
   const writes = new Map<string, W>();
   for (const [index, item] of rec.writes.entries()) {
     let write: W;
@@ -229,7 +253,9 @@ function parseGeneration<W>(ctx: WriteStoreCtx<W>, text: string, gen: number, fi
       return damaged(`holds a write that does not verify (entry ${index}: ${messageOf(e)})`);
     }
     const key = ctx.codec.keyOf(write);
-    if (writes.has(key)) return damaged(`holds the key ${JSON.stringify(key)} twice (entry ${index})`);
+    if (writes.has(key)) {
+      return damaged(`holds the key ${JSON.stringify(key)} twice (entry ${index})`);
+    }
     writes.set(key, write);
   }
   return { state: 'ok', gen, file, digest: sha256(text), bytes, parsed: { maxAt: rec.maxAt, writes } };
@@ -242,18 +268,26 @@ function loadNewest<W>(ctx: WriteStoreCtx<W>): Loaded<W> {
     try {
       names = ctx.fs.list(ctx.dir);
     } catch (e) {
-      if (codeOf(e) === 'ENOENT') return { state: 'none' };
+      if (codeOf(e) === 'ENOENT') {
+        return { state: 'none' };
+      }
       throw ioError('listing', ctx.dir, e);
     }
     const top = generationsIn(names).pop();
-    if (top === undefined) return { state: 'none' };
+    if (top === undefined) {
+      return { state: 'none' };
+    }
     const file = ctx.fs.join(ctx.dir, writeGenerationName(top));
     let text: string;
     try {
       text = retryTransient(ctx.env, 'reading the newest generation', file, () => ctx.fs.readFile(file));
     } catch (e) {
-      if (codeOf(e) === 'ENOENT') continue;
-      if (e instanceof StoreError) throw e;
+      if (codeOf(e) === 'ENOENT') {
+        continue;
+      }
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('reading the newest generation', file, e);
     }
     return parseGeneration(ctx, text, top, file);
@@ -289,8 +323,12 @@ function usageWarnings(caps: { bytes: number; keys: number }, bytes: number, key
   const out: string[] = [];
   const fix = (what: string): string =>
     `${nextExpiry === undefined ? 'no remove is waiting to expire' : `the next remove is forgotten at ${nextExpiry}`}; a write to a key already held never needs room; new commands are refused once the limit is reached (store-full): ${what}`;
-  if (bytes >= caps.bytes * WRITE_STORE_WARN_RATIO) out.push(`[warn] the write store holds ${bytes} of ${caps.bytes} bytes (warning from ${Math.floor(caps.bytes * WRITE_STORE_WARN_RATIO)}): ${fix('ask the admin to sign fewer, broader commands')}`);
-  if (keys >= caps.keys * WRITE_STORE_WARN_RATIO) out.push(`[warn] the write store holds ${keys} of ${caps.keys} keys (warning from ${Math.floor(caps.keys * WRITE_STORE_WARN_RATIO)}): ${fix('ask the admin to sign fewer, broader commands')}`);
+  if (bytes >= caps.bytes * WRITE_STORE_WARN_RATIO) {
+    out.push(`[warn] the write store holds ${bytes} of ${caps.bytes} bytes (warning from ${Math.floor(caps.bytes * WRITE_STORE_WARN_RATIO)}): ${fix('ask the admin to sign fewer, broader commands')}`);
+  }
+  if (keys >= caps.keys * WRITE_STORE_WARN_RATIO) {
+    out.push(`[warn] the write store holds ${keys} of ${caps.keys} keys (warning from ${Math.floor(caps.keys * WRITE_STORE_WARN_RATIO)}): ${fix('ask the admin to sign fewer, broader commands')}`);
+  }
   return out;
 }
 
@@ -312,7 +350,9 @@ function interpret<W>(ctx: WriteStoreCtx<W>, loaded: Loaded<W>, mirror: { value:
     }
     return { kind: 'fresh', state: emptyState(), gen: 0, bytes: 0, keys: 0, warnings: mirror.problem === undefined ? [] : [`[warn] ${mirror.problem}`] };
   }
-  if (loaded.state === 'damaged') return { kind: 'refused', code: 'store-damaged', message: loaded.message };
+  if (loaded.state === 'damaged') {
+    return { kind: 'refused', code: 'store-damaged', message: loaded.message };
+  }
   if (m !== null) {
     if (loaded.gen < m.gen) {
       return {
@@ -333,7 +373,9 @@ function interpret<W>(ctx: WriteStoreCtx<W>, loaded: Loaded<W>, mirror: { value:
     }
   }
   const warnings = [...usageWarnings(caps, loaded.bytes, loaded.parsed.writes.size, nextExpiry(ctx, loaded.parsed))];
-  if (mirror.problem !== undefined) warnings.push(`[warn] ${mirror.problem}: the rollback floor of the store alone is used until it is fixed`);
+  if (mirror.problem !== undefined) {
+    warnings.push(`[warn] ${mirror.problem}: the rollback floor of the store alone is used until it is fixed`);
+  }
   return { kind: 'ok', state: stateOf(loaded.parsed), gen: loaded.gen, bytes: loaded.bytes, keys: loaded.parsed.writes.size, warnings };
 }
 
@@ -385,15 +427,22 @@ export function mergeWrites<W>(held: ReadonlyMap<string, W>, incoming: readonly 
     const at = codec.atOf(w);
     let outcome: WriteOutcomeKind;
     const existing = next.get(key);
-    if (codec.kindOf(w) === 'put' && now - at > retention) outcome = 'older-than-horizon';
-    else if (existing === undefined) outcome = 'won';
-    else if (JSON.stringify(codec.encode(existing)) === JSON.stringify(codec.encode(w))) outcome = 'duplicate';
-    else outcome = codec.beats(w, existing) ? 'won' : 'lost';
+    if (codec.kindOf(w) === 'put' && now - at > retention) {
+      outcome = 'older-than-horizon';
+    } else if (existing === undefined) {
+      outcome = 'won';
+    } else if (JSON.stringify(codec.encode(existing)) === JSON.stringify(codec.encode(w))) {
+      outcome = 'duplicate';
+    } else {
+      outcome = codec.beats(w, existing) ? 'won' : 'lost';
+    }
     if (outcome === 'won') {
       next.set(key, w);
       changed = true;
     }
-    if (outcome === 'won' || outcome === 'duplicate') maxAt = Math.max(maxAt, at);
+    if (outcome === 'won' || outcome === 'duplicate') {
+      maxAt = Math.max(maxAt, at);
+    }
     outcomes.push({ key, outcome });
   }
   const dropped: string[] = [];
@@ -438,10 +487,14 @@ type Plan = { kind: 'refuse'; code: WriteCommitRefusalCode; message: string } | 
 function plan<W>(ctx: WriteStoreCtx<W>, current: Loaded<W>, incoming: readonly W[], options: MergeOptions<W>): Plan {
   const caps = capsOf(ctx);
   const line = interpret(ctx, current, readMirrorSafe(ctx));
-  if (line.kind === 'refused') return { kind: 'refuse', code: line.code, message: line.message };
+  if (line.kind === 'refused') {
+    return { kind: 'refuse', code: line.code, message: line.message };
+  }
   const held = current.state === 'ok' ? current.parsed : { maxAt: 0, writes: new Map<string, W>() };
   const merged = mergeWrites(held.writes, incoming, ctx.now, ctx.codec, { ...options, retention: caps.retention });
-  if (!merged.changed) return { kind: 'none', outcomes: merged.outcomes, warnings: line.warnings };
+  if (!merged.changed) {
+    return { kind: 'none', outcomes: merged.outcomes, warnings: line.warnings };
+  }
   const keys = merged.writes.size;
   const currentBytes = current.state === 'ok' ? current.bytes : 0;
   const maxAt = Math.max(held.maxAt, merged.maxAt);
@@ -451,8 +504,12 @@ function plan<W>(ctx: WriteStoreCtx<W>, current: Loaded<W>, incoming: readonly W
   const bytes = byteLength(text);
   const expiry = nextExpiry(ctx, { maxAt, writes: merged.writes });
   // A commit that does not grow the store is always allowed (a replacement, a remove, a prune): the store can never lock itself.
-  if (keys > caps.keys && keys > held.writes.size) return { kind: 'refuse', code: 'store-full', message: fullMessage(ctx, 'the number of keys', caps.keys, held.writes.size, keys, expiry) };
-  if (bytes > caps.bytes && bytes > currentBytes) return { kind: 'refuse', code: 'store-full', message: fullMessage(ctx, 'the file size in bytes', caps.bytes, currentBytes, bytes, expiry) };
+  if (keys > caps.keys && keys > held.writes.size) {
+    return { kind: 'refuse', code: 'store-full', message: fullMessage(ctx, 'the number of keys', caps.keys, held.writes.size, keys, expiry) };
+  }
+  if (bytes > caps.bytes && bytes > currentBytes) {
+    return { kind: 'refuse', code: 'store-full', message: fullMessage(ctx, 'the file size in bytes', caps.bytes, currentBytes, bytes, expiry) };
+  }
   return { kind: 'write', text, outcomes: merged.outcomes, dropped: merged.dropped, keys, bytes, maxAt, warnings: usageWarnings(caps, bytes, keys, expiry) };
 }
 
@@ -467,9 +524,15 @@ function linkOrClassify<W>(ctx: WriteStoreCtx<W>, temp: string, target: string):
       return 'linked';
     } catch (e) {
       const code = codeOf(e);
-      if (code === '') throw e;
-      if (code === 'EEXIST') return 'lost';
-      if (code === 'ENOENT') return 'temp-gone';
+      if (code === '') {
+        throw e;
+      }
+      if (code === 'EEXIST') {
+        return 'lost';
+      }
+      if (code === 'ENOENT') {
+        return 'temp-gone';
+      }
       if (UNSUPPORTED_CODES.has(code)) {
         quiet(() => ctx.fs.unlink(temp));
         throw unsupportedError(ctx.dir, code, messageOf(e));
@@ -513,13 +576,21 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
     const current = loadNewest(ctx);
     if (current.state === 'none' && !probed) {
       const probe = probeHardLinks(ctx.fs, ctx.env, ctx.dir);
-      if (probe.state === 'unsupported') throw unsupportedError(ctx.dir, probe.code, probe.message);
-      if (probe.state === 'inconclusive') throw new StoreError('store-transient', `write store: could not check hard links in ${ctx.dir} (${probe.code}: ${probe.message}): check that the folder is writable and not held by a scanner, then run the command again`);
+      if (probe.state === 'unsupported') {
+        throw unsupportedError(ctx.dir, probe.code, probe.message);
+      }
+      if (probe.state === 'inconclusive') {
+        throw new StoreError('store-transient', `write store: could not check hard links in ${ctx.dir} (${probe.code}: ${probe.message}): check that the folder is writable and not held by a scanner, then run the command again`);
+      }
       probed = true;
     }
     const p = plan(ctx, current, incoming, options);
-    if (p.kind === 'refuse') return { status: 'refused', code: p.code, message: p.message };
-    if (p.kind === 'none') return { status: 'unchanged', outcomes: p.outcomes, warnings: p.warnings };
+    if (p.kind === 'refuse') {
+      return { status: 'refused', code: p.code, message: p.message };
+    }
+    if (p.kind === 'none') {
+      return { status: 'unchanged', outcomes: p.outcomes, warnings: p.warnings };
+    }
 
     const gen = (current.state === 'ok' ? current.gen : 0) + 1;
     const temp = ctx.fs.join(ctx.dir, `${TEMP_PREFIX}${ctx.env.unique()}`);
@@ -527,12 +598,16 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
     try {
       retryTransient(ctx.env, 'writing a temp file', temp, () => ctx.fs.createFileSynced(temp, p.text));
     } catch (e) {
-      if (e instanceof StoreError) throw e;
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('writing a temp file', temp, e);
     }
     const linked = linkOrClassify(ctx, temp, target);
     if (linked !== 'linked') {
-      if (linked === 'lost') quiet(() => ctx.fs.unlink(temp));
+      if (linked === 'lost') {
+        quiet(() => ctx.fs.unlink(temp));
+      }
       lastCause = linked === 'lost' ? `generation ${gen} was published by another writer first` : `the temp file ${temp} vanished before the link (a sweep)`;
       continue;
     }
@@ -547,7 +622,9 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
         lastCause = `generation ${gen} disappeared right after it was published`;
         continue;
       }
-      if (e instanceof StoreError) throw e;
+      if (e instanceof StoreError) {
+        throw e;
+      }
       throw ioError('reading back the new generation', target, e);
     }
     const digest = sha256(p.text);
@@ -571,11 +648,15 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
       mirror = { ok: true, value: writeMirrorMax(ctx, { gen, maxAt: p.maxAt, digest }) };
     } catch (e) {
       // Same rule as ioError: an error without errno that is not a StoreError is a bug or a crash, never "the mirror failed".
-      if (codeOf(e) === '' && !(e instanceof StoreError)) throw e;
+      if (codeOf(e) === '' && !(e instanceof StoreError)) {
+        throw e;
+      }
       mirror = { ok: false, message: `${messageOf(e)} (the write store is committed; a restore of an older store is not detected until the mirror is written: run the command again or fix the file)` };
     }
     const warnings = [...p.warnings];
-    if (!mirror.ok) warnings.push(`[warn] ${mirror.message}`);
+    if (!mirror.ok) {
+      warnings.push(`[warn] ${mirror.message}`);
+    }
     try {
       for (const f of collectWriteGarbage(ctx).failed) warnings.push(`[warn] ${ctx.fs.join(ctx.dir, f.name)} could not be removed (${f.code}): it is retried at the next commit`);
     } catch (e) {
@@ -607,7 +688,9 @@ export function collectWriteGarbage<W>(ctx: WriteStoreCtx<W>): WriteGarbage {
   try {
     names = ctx.fs.list(ctx.dir);
   } catch (e) {
-    if (codeOf(e) === 'ENOENT') return result;
+    if (codeOf(e) === 'ENOENT') {
+      return result;
+    }
     throw ioError('listing', ctx.dir, e);
   }
   const gens = generationsIn(names);
@@ -617,19 +700,27 @@ export function collectWriteGarbage<W>(ctx: WriteStoreCtx<W>): WriteGarbage {
       ctx.fs.unlink(ctx.fs.join(ctx.dir, name));
       result.deletedGenerations.push(name);
     } catch (e) {
-      if (codeOf(e) !== 'ENOENT') result.failed.push({ name, code: codeOf(e) });
+      if (codeOf(e) !== 'ENOENT') {
+        result.failed.push({ name, code: codeOf(e) });
+      }
     }
   }
   const now = ctx.env.nowMs();
   for (const name of names) {
-    if (!name.startsWith(TEMP_PREFIX)) continue;
+    if (!name.startsWith(TEMP_PREFIX)) {
+      continue;
+    }
     const path = ctx.fs.join(ctx.dir, name);
     try {
-      if (now - ctx.fs.mtimeMs(path) <= TEMP_MAX_AGE_MS) continue;
+      if (now - ctx.fs.mtimeMs(path) <= TEMP_MAX_AGE_MS) {
+        continue;
+      }
       ctx.fs.unlink(path);
       result.sweptTemps.push(name);
     } catch (e) {
-      if (codeOf(e) !== 'ENOENT') result.failed.push({ name, code: codeOf(e) });
+      if (codeOf(e) !== 'ENOENT') {
+        result.failed.push({ name, code: codeOf(e) });
+      }
     }
   }
   return result;

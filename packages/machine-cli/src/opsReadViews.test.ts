@@ -102,7 +102,9 @@ describe('readPolicyOpsSource', () => {
     const id = enter();
     const s = readPolicyOpsSource(fx.dir);
     expect(s).toMatchObject({ kind: 'page', line: { mode: 'admin', version: 2, highestSeen: 2 }, ops: { state: 'ok', opsLevel: 1, gen: 1 } });
-    if (s.kind !== 'page') throw new Error('not a page');
+    if (s.kind !== 'page') {
+      throw new Error('not a page');
+    }
     expect(s.ops.retained.map((o) => o.body.id)).toEqual([id]);
     expect(s.line.document?.body.version).toBe(2);
   });
@@ -112,14 +114,18 @@ describe('readPolicyOpsSource', () => {
     admitOpToStore(ctx(), op);
     installPolicy(fx.dir, fx.policy(3, [entry('a'), entry('b'), entry('c')], { reads: buildReads({ retained: [op] })?.reads }), { now: NOW });
     const s = readPolicyOpsSource(fx.dir);
-    if (s.kind !== 'page') throw new Error('not a page');
+    if (s.kind !== 'page') {
+      throw new Error('not a page');
+    }
     expect(s.ops.retained.map((o) => o.body.id)).toEqual(['one'.padStart(22, '0')]);
   });
   it('a damaged store: unusable with the cause, the floor and a reset token written to the reset file', () => {
     enter();
     writeFileSync(join(fx.dir, generationName(1)), '{ torn');
     const s = readPolicyOpsSource(fx.dir);
-    if (s.kind !== 'unusable') throw new Error(`not unusable: ${JSON.stringify(s)}`);
+    if (s.kind !== 'unusable') {
+      throw new Error(`not unusable: ${JSON.stringify(s)}`);
+    }
     expect(s).toMatchObject({ state: 'damaged', opsLevel: 1, floor: 2 });
     expect(s.message).toMatch(/policy-store\.0000000001\.json/);
     expect(s.reset).toMatchObject({ resetBase: 2 });

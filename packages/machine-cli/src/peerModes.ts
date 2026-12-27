@@ -15,10 +15,14 @@ type Stored = { v: 1; peers: Record<string, { mode: PolicyMode; seenAt: number }
 
 function load(configDir: string): { data: Stored; problem?: string } {
   const file = peerModesFile(configDir);
-  if (!existsSync(file)) return { data: { v: 1, peers: {} } };
+  if (!existsSync(file)) {
+    return { data: { v: 1, peers: {} } };
+  }
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as Stored;
-    if (parsed.v !== 1 || typeof parsed.peers !== 'object' || parsed.peers === null || Array.isArray(parsed.peers)) throw new Error('not a peer modes file');
+    if (parsed.v !== 1 || typeof parsed.peers !== 'object' || parsed.peers === null || Array.isArray(parsed.peers)) {
+      throw new Error('not a peer modes file');
+    }
     return { data: parsed };
   } catch (e) {
     return { data: { v: 1, peers: {} }, problem: `${file} cannot be read (${(e as Error).message}): the modes of the peers are unknown until it is rewritten; delete it, \`machine requests <machine>\` records the mode again` };

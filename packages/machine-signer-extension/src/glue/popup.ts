@@ -16,10 +16,14 @@ async function call<T>(op: string, fields: Record<string, unknown> = {}): Promis
     () => api.runtime.sendMessage({ target: CORE_TARGET, op, ...fields }),
     async () => {
       const answer = (await api.runtime.sendMessage({ target: ENSURE_TARGET })) as { ok?: boolean; message?: string } | undefined;
-      if (answer?.ok !== true) throw new Error(answer?.message ?? 'the extension worker did not answer');
+      if (answer?.ok !== true) {
+        throw new Error(answer?.message ?? 'the extension worker did not answer');
+      }
     },
   )) as T | undefined;
-  if (reply === undefined) throw new Error('the key holder did not answer');
+  if (reply === undefined) {
+    throw new Error('the key holder did not answer');
+  }
   return reply;
 }
 
@@ -39,7 +43,9 @@ const actions: PopupActions = {
 };
 
 const root = document.getElementById('app');
-if (root === null) throw new Error('popup.html has no #app element: rebuild the extension');
+if (root === null) {
+  throw new Error('popup.html has no #app element: rebuild the extension');
+}
 const popup = createPopup(document, root, actions, { version });
 
 async function refresh(): Promise<void> {

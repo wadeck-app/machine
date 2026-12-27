@@ -42,7 +42,9 @@ describe('the embedded extension', () => {
 
     expect(files(result.folder)).toEqual(files(direct));
     for (const name of files(direct)) {
-      if (name !== 'manifest.json') expect(readFileSync(join(result.folder, name)).equals(readFileSync(join(direct, name))), name).toBe(true);
+      if (name !== 'manifest.json') {
+        expect(readFileSync(join(result.folder, name)).equals(readFileSync(join(direct, name))), name).toBe(true);
+      }
     }
     expect(JSON.parse(readFileSync(join(result.folder, 'manifest.json'), 'utf8'))).toEqual(JSON.parse(readFileSync(join(direct, 'manifest.json'), 'utf8')));
     expect(pathToFileURL(result.folder).href).toBeTruthy();

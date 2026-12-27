@@ -54,7 +54,9 @@ export async function createAdminKey(
     io.stderr(`Admin passphrase (shown once, write it down: it cannot be recovered):\n  ${r.passphrase}\n`);
   } else {
     io.stderr('[info] admin passphrase set: it cannot be recovered, if you forget it no machine can sign or approve any more\n');
-    if (advice !== undefined) io.stderr(`[warn] ${advice}\n`);
+    if (advice !== undefined) {
+      io.stderr(`[warn] ${advice}\n`);
+    }
   }
   return r;
 }
@@ -79,9 +81,13 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   const bad = (p: UsageProblem): number => printUsage(ctx, p);
   // `machine join --log`: the last lines of the diagnostic log, nothing else.
   if (args.log) {
-    if (rest[0] !== undefined || args.via !== undefined) return bad(problem('`machine join --log` takes no other argument.', 'machine join --log', '`machine join --log` prints the last lines of the join diagnostic log'));
+    if (rest[0] !== undefined || args.via !== undefined) {
+      return bad(problem('`machine join --log` takes no other argument.', 'machine join --log', '`machine join --log` prints the last lines of the join diagnostic log'));
+    }
     const tail = readJoinLogTail(configDir, 40);
-    if (!tail.ok) return fail(tail.message);
+    if (!tail.ok) {
+      return fail(tail.message);
+    }
     io.stdout(`Join log ${tail.path} (last 40 lines)\n\n${tail.text}`);
     return EXIT.ok;
   }
@@ -104,37 +110,69 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   let scanned: { name: string; fingerprint: string } | undefined;
   if (args.via !== undefined) {
     const joinVia = 'machine join --via <host:port>';
-    if (o.setup) return bad(problem('`machine setup` has no --via.', joinVia, 'the first machine of a network creates it (`machine setup`); every other machine joins with `machine join --via <host:port>` (or `machine join <relay>`)'));
-    if (rest[0] !== undefined || args.relay !== undefined) return bad(problem('--via replaces the relay: it cannot be combined with a relay argument or --relay.', joinVia, 'give either `machine join <relay>` or `machine join --via <host:port>`, not both'));
-    if (args.resume) return bad(problem('--via has no --resume.', joinVia, 'the introduction window of the other machine closes at the first decision and keeps nothing: run `machine admin invite` there again, then `machine join --via <host:port>`'));
-    if (args.noWait) return bad(problem('--via needs the wait: it cannot be combined with --no-wait.', joinVia, 'the introduction PIN opens a connection that must stay up until the approver answers (a no-wait join would leave nothing to resume)'));
-    if (args.yesFinalCode !== undefined) return bad(problem('--yes-final-code does not apply to `machine join --via`.', joinVia, 'no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines'));
+    if (o.setup) {
+      return bad(problem('`machine setup` has no --via.', joinVia, 'the first machine of a network creates it (`machine setup`); every other machine joins with `machine join --via <host:port>` (or `machine join <relay>`)'));
+    }
+    if (rest[0] !== undefined || args.relay !== undefined) {
+      return bad(problem('--via replaces the relay: it cannot be combined with a relay argument or --relay.', joinVia, 'give either `machine join <relay>` or `machine join --via <host:port>`, not both'));
+    }
+    if (args.resume) {
+      return bad(problem('--via has no --resume.', joinVia, 'the introduction window of the other machine closes at the first decision and keeps nothing: run `machine admin invite` there again, then `machine join --via <host:port>`'));
+    }
+    if (args.noWait) {
+      return bad(problem('--via needs the wait: it cannot be combined with --no-wait.', joinVia, 'the introduction PIN opens a connection that must stay up until the approver answers (a no-wait join would leave nothing to resume)'));
+    }
+    if (args.yesFinalCode !== undefined) {
+      return bad(problem('--yes-final-code does not apply to `machine join --via`.', joinVia, 'no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines'));
+    }
     viaAddress = parseAddress(args.via);
-    if (viaAddress === undefined) return bad(problem(`invalid --via "${args.via}": expected <host>:<port>.`, 'machine join --via 192.168.1.20:47921', `invalid --via "${args.via}": expected <host>:<port>, for example 192.168.1.20:47921 or [fe80::1]:47921 (the address \`machine admin invite\` prints)`));
+    if (viaAddress === undefined) {
+      return bad(problem(`invalid --via "${args.via}": expected <host>:<port>.`, 'machine join --via 192.168.1.20:47921', `invalid --via "${args.via}": expected <host>:<port>, for example 192.168.1.20:47921 or [fe80::1]:47921 (the address \`machine admin invite\` prints)`));
+    }
   }
   if (o.setup) {
-    if (args.resume) return bad(problem('`machine setup` has no --resume.', 'machine join --resume', 'to continue an enrollment that was interrupted run `machine join --resume`'));
-    if (args.noWait) return bad(problem('--no-wait does not apply to `machine setup`.', 'machine setup', 'this machine approves its own enrollment, there is nothing to wait for'));
-    if (args.yesFinalCode !== undefined) return bad(problem('--yes-final-code does not apply to `machine setup`.', 'machine setup', 'this machine created the admin key, there is no code to compare'));
+    if (args.resume) {
+      return bad(problem('`machine setup` has no --resume.', 'machine join --resume', 'to continue an enrollment that was interrupted run `machine join --resume`'));
+    }
+    if (args.noWait) {
+      return bad(problem('--no-wait does not apply to `machine setup`.', 'machine setup', 'this machine approves its own enrollment, there is nothing to wait for'));
+    }
+    if (args.yesFinalCode !== undefined) {
+      return bad(problem('--yes-final-code does not apply to `machine setup`.', 'machine setup', 'this machine created the admin key, there is no code to compare'));
+    }
     if (rest[0] !== undefined) {
       const given = classifyJoinArgument(rest[0]);
-      if (given.kind === 'code') return bad(problem('`machine setup` takes the relay, not a pairing code.', 'machine setup <relay-host>', '`machine setup` asks for the relay login itself (one request you confirm in the relay console)'));
-      if (args.relay !== undefined) return bad(problem(`the relay is given twice ("${rest[0]}" and --relay ${args.relay}).`, `machine setup ${rest[0]}`, 'give the relay once'));
+      if (given.kind === 'code') {
+        return bad(problem('`machine setup` takes the relay, not a pairing code.', 'machine setup <relay-host>', '`machine setup` asks for the relay login itself (one request you confirm in the relay console)'));
+      }
+      if (args.relay !== undefined) {
+        return bad(problem(`the relay is given twice ("${rest[0]}" and --relay ${args.relay}).`, `machine setup ${rest[0]}`, 'give the relay once'));
+      }
       relayUrl = given.relayUrl;
     }
   } else if (args.resume) {
-    if (rest[0] !== undefined) return bad(problem('--resume continues with the saved token: it takes no pairing code or relay argument.', 'machine join --resume', 'use --relay to check which relay the saved token belongs to'));
-    if (args.force) return bad(problem('--resume and --force cannot be combined.', 'machine join --resume', '--force replaces the token with a new device login or pairing code'));
+    if (rest[0] !== undefined) {
+      return bad(problem('--resume continues with the saved token: it takes no pairing code or relay argument.', 'machine join --resume', 'use --relay to check which relay the saved token belongs to'));
+    }
+    if (args.force) {
+      return bad(problem('--resume and --force cannot be combined.', 'machine join --resume', '--force replaces the token with a new device login or pairing code'));
+    }
   } else {
-    if (args.yesFinalCode !== undefined && args.noWait) return bad(problem('--yes-final-code needs the wait: it cannot be combined with --no-wait.', `machine join${rest[0] === undefined ? '' : ` ${rest[0]}`} --yes-final-code ${args.yesFinalCode}`));
+    if (args.yesFinalCode !== undefined && args.noWait) {
+      return bad(problem('--yes-final-code needs the wait: it cannot be combined with --no-wait.', `machine join${rest[0] === undefined ? '' : ` ${rest[0]}`} --yes-final-code ${args.yesFinalCode}`));
+    }
     // A positional made of digits is a pairing code, anything else is the relay (URL or bare host). Nothing: device login on the stored relay.
     if (rest[0] !== undefined) {
       const given = classifyJoinArgument(rest[0]);
       if (given.kind === 'code') {
         code = given.code;
-        if (code.length > 32) return bad(problem('the pairing code is longer than 32 characters.', 'machine join <pairing-code>', 'copy the code again from the relay console'));
+        if (code.length > 32) {
+          return bad(problem('the pairing code is longer than 32 characters.', 'machine join <pairing-code>', 'copy the code again from the relay console'));
+        }
       } else {
-        if (args.relay !== undefined) return bad(problem(`the relay is given twice ("${rest[0]}" and --relay ${args.relay}).`, `machine join ${rest[0]}`, 'give the relay once'));
+        if (args.relay !== undefined) {
+          return bad(problem(`the relay is given twice ("${rest[0]}" and --relay ${args.relay}).`, `machine join ${rest[0]}`, 'give the relay once'));
+        }
         relayUrl = given.relayUrl;
       }
     }
@@ -147,11 +185,17 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     relayUrl ??= readRelayConfig(configDir)?.relayUrl;
     if (relayUrl === undefined && !relayFreeSetup && !o.setup && code === undefined && rest[0] === undefined) {
       // No relay named or stored, no code: look for the machines of the network on this LAN (lan-discovery.md 6). `--via` stays the way to give the address yourself.
-      if (args.noWait) return bad(problem('--no-wait does not apply to the LAN join.', 'machine join', 'the PIN opens a connection that must stay up until the approver answers'));
-      if (args.yesFinalCode !== undefined) return bad(problem('--yes-final-code does not apply to the LAN join.', 'machine join', 'no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines'));
+      if (args.noWait) {
+        return bad(problem('--no-wait does not apply to the LAN join.', 'machine join', 'the PIN opens a connection that must stay up until the approver answers'));
+      }
+      if (args.yesFinalCode !== undefined) {
+        return bad(problem('--yes-final-code does not apply to the LAN join.', 'machine join', 'no security code is compared on this path, the PIN and the two fingerprints already authenticate both machines'));
+      }
       jlog.line('join: no relay and no --via: scanning the LAN');
       const picked = await pickFromScan({ scan: io.discoveryScan ?? realScan, ask: o.ask, say, log: jlog.line });
-      if (!picked.ok) return jfail(picked.cause, picked.fix);
+      if (!picked.ok) {
+        return jfail(picked.cause, picked.fix);
+      }
       viaAddress = picked.address;
       scanned = { name: picked.name, fingerprint: picked.fingerprint };
     } else if (relayUrl === undefined && !relayFreeSetup) {
@@ -163,7 +207,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
   }
   const timeoutSeconds = args.timeout === undefined ? DEFAULT_TIMEOUT_SECONDS : Number(args.timeout);
-  if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86_400) return bad(problem(`--timeout must be a whole number of seconds from 1 to 86400, got "${args.timeout}".`, `machine ${verb}${rest[0] === undefined ? '' : ` ${rest[0]}`} --timeout 600`));
+  if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86_400) {
+    return bad(problem(`--timeout must be a whole number of seconds from 1 to 86400, got "${args.timeout}".`, `machine ${verb}${rest[0] === undefined ? '' : ` ${rest[0]}`} --timeout 600`));
+  }
 
   // Decisions 70 and 135: who manages the allow list of this machine. The question is asked after the relay login and BEFORE the candidacy is posted
   // (the candidacy carries the answer); the flag answers it up front. The local key itself is created after the enrolment.
@@ -220,17 +266,23 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   const skippedKeys = new Set(plan.filter((d) => d.skipped !== undefined).map((d) => d.key));
   // A step that is not on this path (or is already done) is not entered: the callers of runJoin do not know which path they are on.
   const enter = (key: string): void => {
-    if (steps.has(key) && !skippedKeys.has(key)) steps.begin(key);
+    if (steps.has(key) && !skippedKeys.has(key)) {
+      steps.begin(key);
+    }
   };
 
   // The identity: created here when there is none (name from --name or from the computer name, decision 52). Before any one-shot code is spent.
   try {
     if (args.resume) {
       readMachine(configDir);
-      if (args.name !== undefined) ensureMachine(configDir, { name: args.name });
+      if (args.name !== undefined) {
+        ensureMachine(configDir, { name: args.name });
+      }
     } else {
       const ensured = ensureMachine(configDir, { ...(args.name !== undefined ? { name: args.name } : {}), ...(io.hostname ? { hostname: io.hostname } : {}) });
-      if (ensured.note !== undefined) io.stderr(`[info] ${ensured.note}\n`);
+      if (ensured.note !== undefined) {
+        io.stderr(`[info] ${ensured.note}\n`);
+      }
       // An identity that already existed says nothing; the uuid is a fact for the log.
       if (ensured.created) {
         say(`[ok] identity created: "${ensured.machine.name}"\n`);
@@ -238,7 +290,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       }
     }
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail(e.message);
+    if (e instanceof NotInitializedError) {
+      return fail(e.message);
+    }
     throw e;
   }
 
@@ -267,7 +321,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         // ONE login confirmed in the relay console (decision 59): a token of the machine-admin scope. Without a relay token yet it is also this machine's
         // relay token (relay.json), so the second login of the old flow is gone. A relay that predates the scope fails loudly, never falls back to full access.
         const alsoMachineToken = readRelayConfig(configDir) === undefined;
-        if (io.timing === undefined) process.once('SIGINT', onSigint);
+        if (io.timing === undefined) {
+          process.once('SIGINT', onSigint);
+        }
         try {
           const login = await adminLoginByConsole(configDir, {
             relayUrl: effectiveRelay as string,
@@ -286,10 +342,16 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         }
       }
     } catch (e) {
-      if (e instanceof AdminLoginInputError) return bad(problem(e.message, e.fix, e.detail));
+      if (e instanceof AdminLoginInputError) {
+        return bad(problem(e.message, e.fix, e.detail));
+      }
       // A relay that predates the scope: the message already names what to run next.
-      if (e instanceof AccessLoginUnsupportedError) return fail(`${e.message}. What was created (identity, admin key) is kept`);
-      if (e instanceof RelayError) return fail(`${e.message}. Nothing else was done; run \`machine setup\` again (what was created is kept)`);
+      if (e instanceof AccessLoginUnsupportedError) {
+        return fail(`${e.message}. What was created (identity, admin key) is kept`);
+      }
+      if (e instanceof RelayError) {
+        return fail(`${e.message}. Nothing else was done; run \`machine setup\` again (what was created is kept)`);
+      }
       throw e;
     }
   }
@@ -320,7 +382,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
   let chosenHow = 'already-local' as AllowListHow | 'saved' | 'already-local';
   let relayLacksPolicyMode = false;
   const decideAllowList = async (): Promise<AllowListMode> => {
-    if (chosenMode !== undefined) return chosenMode;
+    if (chosenMode !== undefined) {
+      return chosenMode;
+    }
     if (alreadyLocal) {
       chosenMode = 'local';
       return chosenMode;
@@ -341,7 +405,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     return chosenMode;
   };
 
-  if (io.timing === undefined) process.once('SIGINT', onSigint);
+  if (io.timing === undefined) {
+    process.once('SIGINT', onSigint);
+  }
   let distributionFailed = false;
   let viaInfo: { address: AddressEntry } | undefined;
   /** `--via`: the same enrollment as the relay flow, through a machine of the network (joinVia.ts). */
@@ -394,11 +460,15 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       },
       // Decision 55: the candidacy code is internal (the admin machine recomputes it and refuses a different one); a person compares the security code only.
       onPosted: (p) => {
-        if (args.json && args.noWait) return;
+        if (args.json && args.noWait) {
+          return;
+        }
         // The machine that holds the admin key approves its own candidacy a moment later: its enrollment line follows, nothing to say here.
         out.detail(`join: ${p.resumed ? 'resumed on' : 'joined'} ${p.relayUrl} as "${p.name}" (token "${p.label}"), candidacy ${p.candidacyId} posted, it ${expiryText(p.expiresAt, epochSeconds())}`);
         say(joinedLine({ relayUrl: p.relayUrl, name: p.name, label: p.label, resumed: p.resumed, selfApproves, expiry: expiryText(p.expiresAt, epochSeconds()) }));
-        if (args.verbose && !selfApproves) say(`Candidacy code (--verbose; the admin machine recomputes it itself, there is nothing to compare): ${p.verificationCode}\n`);
+        if (args.verbose && !selfApproves) {
+          say(`Candidacy code (--verbose; the admin machine recomputes it itself, there is nothing to compare): ${p.verificationCode}\n`);
+        }
       },
       ...(selfApproves
         ? {
@@ -407,7 +477,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
               // The passphrase just chosen by `setup` signs this enrollment too: it is typed once, not three times.
               let reuse = passphrase;
               const signPrompt: Prompt = async (label) => {
-                if (reuse === undefined) return o.prompt(label);
+                if (reuse === undefined) {
+                  return o.prompt(label);
+                }
                 const typed = reuse;
                 reuse = undefined;
                 return typed;
@@ -426,12 +498,18 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
                   now: epochSeconds,
                 });
                 if (approved.kind === 'approved') {
-                  if (approved.distribution.formatted.err) io.stderr(approved.distribution.formatted.err);
-                  if (approved.distribution.formatted.failed) distributionFailed = true;
+                  if (approved.distribution.formatted.err) {
+                    io.stderr(approved.distribution.formatted.err);
+                  }
+                  if (approved.distribution.formatted.failed) {
+                    distributionFailed = true;
+                  }
                 }
                 return approved.kind === 'approved';
               } catch (e) {
-                if (e instanceof PromptTimeoutError) throw e;
+                if (e instanceof PromptTimeoutError) {
+                  throw e;
+                }
                 throw new Error(`${(e as Error).message}. This machine's candidacy ${state.id} ${expiryText(state.expiresAt, epochSeconds())}: run \`machine join --resume\` to try again`);
               }
             },
@@ -442,8 +520,12 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     // `setup` keeps the relay token it saved: say so, the re-run reuses it (no second login).
     const savedToken = o.setup && readRelayConfig(configDir) !== undefined ? '. The relay token of this machine is saved: run `machine setup` again, it is reused (no new login)' : '';
     jlog.line(`failed: ${(e as Error).message}`);
-    if (e instanceof RelayError || e instanceof NotInitializedError) return fail(detailed(`${e.message}${savedToken}`));
-    if (e instanceof Error) e.message = detailed(e.message);
+    if (e instanceof RelayError || e instanceof NotInitializedError) {
+      return fail(detailed(`${e.message}${savedToken}`));
+    }
+    if (e instanceof Error) {
+      e.message = detailed(e.message);
+    }
     throw e;
   } finally {
     process.removeListener('SIGINT', onSigint);
@@ -468,7 +550,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
         allowKeyId = enabled.keyId;
         say(`[ok] this machine manages its own allow list (policy key ${enabled.keyId})\n`);
       } catch (e) {
-        if (e instanceof PromptTimeoutError) throw e;
+        if (e instanceof PromptTimeoutError) {
+          throw e;
+        }
         allowProblem = { cause: `this machine is enrolled, but its allow list could not be taken over: ${(e as Error).message}`, fix: 'the admin still manages it (the default); run `machine policy local enable` to try again' };
       }
     }
@@ -502,7 +586,9 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     for (const d of enrolledDetails({ name: e.self.name, uuid: e.self.uuid, adminKeyId: e.adminKeyId, peers: e.peers, isAdminMachine: e.isAdminMachine, allowMode, relayUrl: result.posted.relayUrl, ...(via !== undefined ? { via: describeAddress(via.address) } : {}) })) out.detail(d);
     emit({ ...e, ...(via !== undefined ? { via: describeAddress(via.address) } : { relayUrl: result.posted.relayUrl }), policyMode: allowMode }, screen);
   }
-  if (args.json && startupHint) io.stderr(startupHint);
+  if (args.json && startupHint) {
+    io.stderr(startupHint);
+  }
   if (args.autoStartup) {
     // A failure here never undoes the join: it is reported and the exit code says so.
     const problem = await enableAfterJoin(ctx, say);
@@ -511,6 +597,8 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       return jfail(`${what}: ${problem.message}`, 'the enrollment is kept; fix the cause, then run `machine startup enable`');
     }
   }
-  if (allowProblem !== undefined) return jfail(allowProblem.cause, allowProblem.fix);
+  if (allowProblem !== undefined) {
+    return jfail(allowProblem.cause, allowProblem.fix);
+  }
   return distributionFailed ? EXIT.failure : EXIT.ok;
 }

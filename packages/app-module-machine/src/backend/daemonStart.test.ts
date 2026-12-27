@@ -59,13 +59,17 @@ function deps(w: World, extra: Partial<DaemonStartDeps> = {}): DaemonStartDeps {
     isAlive: (pid) => w.alive.has(pid),
     answers: async (port) => w.answering.has(port),
     spawn: (command, args, options) => {
-      if (w.spawnThrows !== undefined) throw w.spawnThrows;
+      if (w.spawnThrows !== undefined) {
+        throw w.spawnThrows;
+      }
       w.spawned.push({ command, args, options });
       return w.child;
     },
     runOrch: async (args) => {
       w.orchCalls.push(args);
-      if (w.orch instanceof Error) throw w.orch;
+      if (w.orch instanceof Error) {
+        throw w.orch;
+      }
       return w.orch;
     },
     sleep: async (ms) => { w.time += ms; w.onSleep(w); },
@@ -87,7 +91,9 @@ const kindOf = async (p: Promise<unknown>): Promise<{ kind: string; status: numb
   try {
     await p;
   } catch (e) {
-    if (e instanceof DaemonStartError) return { kind: e.kind, status: e.status, message: e.message };
+    if (e instanceof DaemonStartError) {
+      return { kind: e.kind, status: e.status, message: e.message };
+    }
     throw e;
   }
   throw new Error('expected startDaemon to refuse, it started');

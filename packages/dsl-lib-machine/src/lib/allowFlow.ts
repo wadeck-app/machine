@@ -576,7 +576,9 @@ export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans:
       const documentOf = (i: number): unknown => (results[i] as { document: unknown }).document;
       return at.map((entry): AllowPost => {
         const post: AllowPost = { policy: signedOf(entry.policy) as unknown as SignedPolicy };
-        if (entry.document !== undefined) post.document = documentOf(entry.document);
+        if (entry.document !== undefined) {
+          post.document = documentOf(entry.document);
+        }
         if (entry.listDocument !== undefined) {
           const signed = entry.stored ?? (signedOf(entry.list as number) as unknown as SignedNoticeRecipients);
           post.noticeRecipients = { signed, document: documentOf(entry.listDocument) };

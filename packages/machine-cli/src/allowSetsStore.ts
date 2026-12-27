@@ -49,7 +49,9 @@ export function createMemoryAllowSets(initial: AllowSetsData = { v: 1, sets: [] 
     read: () => data,
     transact(change) {
       const outcome = change(data);
-      if (outcome.changed) data = parseAllowSetsData(JSON.parse(JSON.stringify(outcome.data)));
+      if (outcome.changed) {
+        data = parseAllowSetsData(JSON.parse(JSON.stringify(outcome.data)));
+      }
       return outcome.result;
     },
   };

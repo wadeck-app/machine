@@ -86,12 +86,16 @@ describe('policy editor with command aliases: same body as machine-core, aliases
     expect(allowed.changed && allowed.body.aliases).toEqual(ALIASES);
     expect(allowed.changed && allowed.body.deny).toEqual(current.deny);
     expect(allowed.changed && allowed.body.v).toBe(5);
-    if (allowed.changed) expect(() => assertPolicyBody(allowed.body)).not.toThrow();
+    if (allowed.changed) {
+      expect(() => assertPolicyBody(allowed.body)).not.toThrow();
+    }
     const removed = nextPolicyBody(current, ctx, { kind: 'remove', index: 1 });
     expect(removed.changed && removed.body.aliases).toEqual(ALIASES);
     expect(removed.changed && removed.body.v).toBe(5);
     // the table is an independent copy
-    if (allowed.changed) expect(allowed.body.aliases).not.toBe(current.aliases);
+    if (allowed.changed) {
+      expect(allowed.body.aliases).not.toBe(current.aliases);
+    }
   });
 
   it('a policy with aliases stays v5 after every constructor (batch, remove many, renew many, prune) and equals machine-core', () => {
@@ -157,7 +161,9 @@ describe('policy editor with command aliases: same body as machine-core, aliases
         const out: PolicyEntry[] = [];
         for (let n = Math.floor(rand() * 5); n > 0; n--) {
           const e = make();
-          if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) out.push(e);
+          if (!out.some((x) => x.shell === e.shell && (x.command ?? x.template) === (e.command ?? e.template))) {
+            out.push(e);
+          }
         }
         return out;
       };
@@ -200,7 +206,9 @@ describe('alias editor (nextCommandAliasBody, commandAliasUses): same answer as 
   it('a retarget of a used alias lists every use, deny included, flagged as widening, and the body is valid', () => {
     const edit = nextCommandAliasBody(current, ctx, { kind: 'set', name: 'sbx', text: '/opt/sbx2' });
     expect(edit.changed).toBe(true);
-    if (!edit.changed) return;
+    if (!edit.changed) {
+      return;
+    }
     expect(edit.widens).toBe(true);
     expect(edit.uses.map((u) => `${u.list === PEER ? 'peer' : u.list}#${u.index}`)).toEqual(['defaults#1', 'peer#1', 'deny#1']);
     expect(edit.uses[0]).toMatchObject({ before: '/usr/bin/sbx list', after: '/opt/sbx2 list' });

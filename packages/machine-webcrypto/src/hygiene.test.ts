@@ -26,9 +26,13 @@ describe('browser safety of the sources', () => {
     expect(text).not.toMatch(/\bconsole\./);
     for (const line of text.split('\n')) {
       const m = /^\s*(?:import|export)\b.*\bfrom\s+['"]([^'"]+)['"]/.exec(line);
-      if (!m) continue;
+      if (!m) {
+        continue;
+      }
       const spec = m[1] as string;
-      if (spec.startsWith('./')) continue;
+      if (spec.startsWith('./')) {
+        continue;
+      }
       expect(line, `only type imports of machine-core are allowed in ${file}`).toMatch(/^\s*(?:import|export) type\b/);
       expect(spec).toBe('@wadeck-app/machine-core');
     }

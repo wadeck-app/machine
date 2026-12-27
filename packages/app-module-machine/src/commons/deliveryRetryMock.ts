@@ -27,10 +27,14 @@ const refuse = (status: number, kind: string, error: string): RouteAnswer<never>
 
 /** The uuid of the body when it is exactly `{ uuid }`, else the 400 answer of the backend. */
 export function retryUuid(body: unknown): { uuid: string } | RouteAnswer<never> {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return refuse(400, 'bad_request', RETRY_RULE);
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return refuse(400, 'bad_request', RETRY_RULE);
+  }
   const keys = Object.keys(body);
   const uuid = (body as { uuid?: unknown }).uuid;
-  if (keys.length !== 1 || typeof uuid !== 'string' || !UUID.test(uuid)) return refuse(400, 'bad_request', RETRY_RULE);
+  if (keys.length !== 1 || typeof uuid !== 'string' || !UUID.test(uuid)) {
+    return refuse(400, 'bad_request', RETRY_RULE);
+  }
   return { uuid };
 }
 
@@ -53,8 +57,12 @@ export function retriedAnswer(planned: { subject: { uuid: string; name: string }
     .filter((m) => m.uuid !== exclude)
     .map((m): DeliveryMachineWire => {
       // MOCK: the machine is back online, the kept documents go straight to it (nothing is stored on a relay: there is none).
-      if (m.state === 'offline') return { ...m, state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
-      if (m.state === 'failed') return { ...m, state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' };
+      if (m.state === 'offline') {
+        return { ...m, state: 'delivered', code: 'direct', reason: 'took the documents directly', next: 'nothing to do' };
+      }
+      if (m.state === 'failed') {
+        return { ...m, state: 'inbox', code: 'inbox', reason: 'waiting in the relay inbox', next: 'installs by itself at its next check, nothing to do' };
+      }
       // MOCK: the machine was updated meanwhile, the same documents go straight to it.
       if (m.state === 'inbox' && REFUSAL_CODES.has(m.code)) {
         const { cause: _cause, ...rest } = m;

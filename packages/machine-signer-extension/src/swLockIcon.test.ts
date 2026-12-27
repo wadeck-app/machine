@@ -41,7 +41,9 @@ async function load(options: { viewReply?: unknown; setIconFails?: boolean } = {
       openPopup: async () => {},
       setBadgeText: async () => {},
       setIcon: async (d: unknown) => {
-        if (options.setIconFails) throw new Error('boom');
+        if (options.setIconFails) {
+          throw new Error('boom');
+        }
         icons.push(d);
       },
       setTitle: async (d: { title: string }) => {

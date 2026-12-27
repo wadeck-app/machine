@@ -63,7 +63,9 @@ async function boot(configDir = a, options: { candidacyTimeoutMs?: number; deliv
 
 /** A random source that gives exactly this PIN (the 2-byte draw of newIntroductionPin). */
 const scriptedPin = (pin: string) => (n: number): Buffer => {
-  if (n !== 2) throw new Error(`the PIN draw is 2 bytes, got ${n}`);
+  if (n !== 2) {
+    throw new Error(`the PIN draw is 2 bytes, got ${n}`);
+  }
   return Buffer.from([Number(pin) >> 8, Number(pin) & 255]);
 };
 /** The PIN as a whole word: a 4-digit number may otherwise hide in a port or a time. */
@@ -71,7 +73,9 @@ const wholeWord = (pin: string): RegExp => new RegExp(`(?<![0-9])${pin}(?![0-9])
 const wrongPin = (right: string): string => (right === '0000' ? '0001' : '0000');
 const openWindow = (minutes?: number) => service.open(minutes === undefined ? {} : { minutes });
 const pinOf = (answer: Awaited<ReturnType<typeof openWindow>>): string => {
-  if (!answer.ok) throw new Error(`window not open: ${answer.message}`);
+  if (!answer.ok) {
+    throw new Error(`window not open: ${answer.message}`);
+  }
   return answer.pin;
 };
 // A cheap PIN stretch on both sides: the real one costs about 1 s per derivation.
@@ -80,7 +84,9 @@ const frame = (who = stranger, extra: Record<string, unknown> = {}) => ({ type: 
 async function until(condition: () => boolean, label: string): Promise<void> {
   const deadline = Date.now() + 5000;
   while (!condition()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for: ${label}`);
+    }
     await new Promise((r) => setTimeout(r, 10));
   }
 }
@@ -131,7 +137,9 @@ describe('opening the window', () => {
     await openWindow();
     expect(await openWindow()).toMatchObject({ ok: false, reason: 'already-open' });
     const again = await openWindow();
-    if (!again.ok) expect(again.message).toMatch(/machine admin invite --close/);
+    if (!again.ok) {
+      expect(again.message).toMatch(/machine admin invite --close/);
+    }
     service.close();
     expect(await openWindow(99)).toMatchObject({ ok: false, reason: 'bad-minutes' });
   });
@@ -372,7 +380,9 @@ describe('the decision of the approver', () => {
     await until(() => (service.status() as { candidate?: { connected: boolean } }).candidate?.connected === false, 'disconnected');
     const answer = service.decide({ id, approval });
     expect(answer).toMatchObject({ ok: false, reason: 'not-connected' });
-    if (!answer.ok) expect(answer.message).toMatch(/machine join --via/);
+    if (!answer.ok) {
+      expect(answer.message).toMatch(/machine join --via/);
+    }
     expect(service.status()).toMatchObject({ open: true });
   });
 
@@ -425,7 +435,9 @@ describe('documents for the approved machine over the same session (relay-free.m
     await session.next();
     const answer = await service.deliver(id, document('d1'));
     expect(answer).toMatchObject({ ok: false, reason: 'no-answer' });
-    if (!answer.ok) expect(answer.message).toMatch(/did not acknowledge/);
+    if (!answer.ok) {
+      expect(answer.message).toMatch(/did not acknowledge/);
+    }
   });
 
   it('an unknown candidate, a pending one and a disconnected one are refused with the cause', async () => {

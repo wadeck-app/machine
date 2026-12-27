@@ -99,7 +99,9 @@ export function networksRoutes(name: NetworksSeedName, clock: () => number = () 
   const read = (): NetworksAnswer => {
     const now = clock();
     const old = state.stale > 0 && state.previous !== undefined;
-    if (state.stale > 0) state.stale -= 1;
+    if (state.stale > 0) {
+      state.stale -= 1;
+    }
     const measured = state.reach[old ? (state.previous as string) : state.active] ?? {};
     const people = [LAPTOP, NAS, MIDGARD].filter((p) => measured[p.uuid] !== undefined);
     const peers: NetworkReachabilityWire[] = people.map((p) => ({ ...p, ...(measured[p.uuid] as Reach[string]), checkedAt: old ? now - 25 : now - 1 }));
@@ -116,11 +118,19 @@ export function networksRoutes(name: NetworksSeedName, clock: () => number = () 
     [key('GET /networks')]: () => ({ status: 200, body: read(), delayMs: 120 }),
     [key('POST /networks/switch')]: (req) => {
       const body = req.body as Partial<SwitchNetworkRequest> | undefined;
-      if (typeof body?.network !== 'string' || typeof body.from !== 'string') return error(400, 'bad_request', 'the body must be { "network": "<name>", "from": "<the active network the page shows>" }: reload the page and try again');
-      if (!state.networks.some((n) => n.name === body.network)) return error(404, 'unknown_network', `unknown network "${body.network}" (known: ${state.networks.map((n) => n.name).join(', ')}): pick one of them, or create it with \`machine peer connect <machine> --network ${body.network} --address <host:port>\``);
-      if (body.from !== state.active) return error(409, 'active_changed', `the active network is now "${state.active}", not "${body.from}" (changed by another window or \`machine network use\` since this page was read): reload the page and choose again`);
+      if (typeof body?.network !== 'string' || typeof body.from !== 'string') {
+        return error(400, 'bad_request', 'the body must be { "network": "<name>", "from": "<the active network the page shows>" }: reload the page and try again');
+      }
+      if (!state.networks.some((n) => n.name === body.network)) {
+        return error(404, 'unknown_network', `unknown network "${body.network}" (known: ${state.networks.map((n) => n.name).join(', ')}): pick one of them, or create it with \`machine peer connect <machine> --network ${body.network} --address <host:port>\``);
+      }
+      if (body.from !== state.active) {
+        return error(409, 'active_changed', `the active network is now "${state.active}", not "${body.from}" (changed by another window or \`machine network use\` since this page was read): reload the page and choose again`);
+      }
       const target = state.networks.find((n) => n.name === body.network) as NetworkWire;
-      if (target.problem !== undefined) return error(409, 'network_unusable', target.problem);
+      if (target.problem !== undefined) {
+        return error(409, 'network_unusable', target.problem);
+      }
       const answer: SwitchNetworkAnswer = { ok: true, active: target.name, was: state.active, changed: target.name !== state.active, switchedAt: clock() };
       if (answer.changed) {
         state.previous = state.active;

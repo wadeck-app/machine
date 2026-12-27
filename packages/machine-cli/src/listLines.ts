@@ -31,7 +31,9 @@ export const listSelfLine = (self: { name: string; uuid: string; aliases: string
 function addressText(row: ListPeerRow): string | undefined {
   const all = row.pinned !== undefined && row.pinned.length > 0 ? row.pinned : (row.relay?.addresses ?? []);
   const first = all[0];
-  if (first === undefined) return undefined;
+  if (first === undefined) {
+    return undefined;
+  }
   return `${describeAddress(first)}${all.length > 1 ? ` (+${all.length - 1})` : ''}`;
 }
 
@@ -39,21 +41,29 @@ function addressText(row: ListPeerRow): string | undefined {
 function stateText(row: ListPeerRow, now: number): string | undefined {
   const contact = (at: number | null | undefined): string => (typeof at === 'number' ? `, last contact ${relativeText(at, now)}` : '');
   const relay = row.relay;
-  if (relay?.source === 'relay' && relay.online !== undefined) return relay.online ? 'online' : `offline${contact(relay.lastSeen)}`;
-  if (row.presence !== undefined) return row.presence.online ? 'online' : `offline${contact(row.presence.lastSeenAt)}`;
+  if (relay?.source === 'relay' && relay.online !== undefined) {
+    return relay.online ? 'online' : `offline${contact(relay.lastSeen)}`;
+  }
+  if (row.presence !== undefined) {
+    return row.presence.online ? 'online' : `offline${contact(row.presence.lastSeenAt)}`;
+  }
   return undefined;
 }
 
 export function listPeerLine(row: ListPeerRow, now: number): string {
   // No address on the active network, but another network pins one: it is not offline or unknown, it is elsewhere (its state would be a guess).
-  if (addressText(row) === undefined && (row.otherNetworks?.length ?? 0) > 0) return [head(row), `not on this network (pinned in: ${(row.otherNetworks as string[]).join(', ')})`].join('  ');
+  if (addressText(row) === undefined && (row.otherNetworks?.length ?? 0) > 0) {
+    return [head(row), `not on this network (pinned in: ${(row.otherNetworks as string[]).join(', ')})`].join('  ');
+  }
   const state = stateText(row, now);
   return [head(row), addressText(row) ?? 'unknown address', ...(state === undefined ? [] : [state])].join('  ');
 }
 
 /** The one Fix line after the list, only when a machine has no address at all. */
 export function unknownAddressFix(names: string[]): string | undefined {
-  if (names.length === 0) return undefined;
+  if (names.length === 0) {
+    return undefined;
+  }
   const one = names.length === 1;
   return `Fix: no address for ${names.join(', ')}: run \`machine startup enable\` on ${one ? 'it' : 'each'} (its daemon then shares its address), or \`machine peer connect ${one ? (names[0] as string) : '<machine>'} --address <host:port>\``;
 }
@@ -61,7 +71,9 @@ export function unknownAddressFix(names: string[]): string | undefined {
 /** The Fix line for machines pinned only in another network: switch to it, or pin the machine on the active one. */
 export function notOnNetworkFix(active: string, rows: Array<{ name: string; networks: string[] }>): string | undefined {
   const [first, ...more] = rows;
-  if (first === undefined) return undefined;
+  if (first === undefined) {
+    return undefined;
+  }
   if (more.length === 0) {
     const only = first.networks.length === 1 ? first.networks[0] : undefined;
     return `Fix: ${first.name} is not on the active network "${active}": switch with \`machine network use ${only ?? '<name>'}\`, or pin it here with \`machine peer connect ${first.name} --address <host:port>\``;

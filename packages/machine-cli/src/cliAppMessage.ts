@@ -115,7 +115,9 @@ function makeSender(ctx: CommandContext): Sender {
     now,
     // --wake is stored with the message BEFORE the daemon can see it: only a marked message may wake its addressee when the daemon delivers it later.
     beforeEnqueue: (message) => {
-      if (args.wake) markWake(configDir, message.body.id);
+      if (args.wake) {
+        markWake(configDir, message.body.id);
+      }
     },
     peer: (uuid) => {
       const p = peerOf(uuid);
@@ -131,7 +133,9 @@ function makeSender(ctx: CommandContext): Sender {
         return (await connectToTarget(self.identity, peer, target, undefined, undefined, io.wake?.simulateFailure)).session;
       }
       const settings = wakeSettingsFor(ctx, peer, connection);
-      if (!settings.ok) throw new Error(`${settings.message} Fix: ${settings.fix}`);
+      if (!settings.ok) {
+        throw new Error(`${settings.message} Fix: ${settings.fix}`);
+      }
       const env = makeWakeEnv(ctx, { self, peer } satisfies TrustedPeer, { requestedBy: 'deliver', sinks, pinned: pinnedOf(connection) });
       return (await connectWithWake(env, target, settings.settings)).connected.session;
     },
@@ -165,7 +169,9 @@ function rowOf(sender: Sender, result: AppMessageSendResult, entry: OutboxEntry 
     expiresAt: entry !== undefined ? iso(entry.notAfter) : seen !== undefined ? iso(seen.notAfter) : null,
     wake: readWake(sender.configDir).ids.has(result.id),
   };
-  if (result.state === 'acked') return { ...base, status: 'acked', delivery: result.status, attempts: (seen?.attempts ?? 0) + 1 };
+  if (result.state === 'acked') {
+    return { ...base, status: 'acked', delivery: result.status, attempts: (seen?.attempts ?? 0) + 1 };
+  }
   const name = sender.nameOf(result.to);
   // The machine is off or silent: a later try fixes it, nothing for the person to do (queued). Anything else needs a fix (waiting, exit 1).
   return { ...base, status: QUEUED_REASONS.includes(result.reason) ? 'queued' : 'waiting', attempts: entry?.attempts ?? (seen?.attempts ?? 0) + 1, reason: result.reason, message: result.message, fix: (FIXES[result.reason] ?? (() => 'machine outbox flush'))(name, result.message) };
@@ -180,10 +186,14 @@ function printResult(ctx: CommandContext, row: ReturnType<typeof rowOf>, warnDae
   if (row.status === 'queued') {
     const why = row.reason === 'no-answer' ? `${row.peer} did not answer in time (it may have handled the message: sending it again is safe)` : `${row.peer} is not reachable now`;
     ctx.out.result(row, `[ok] queued: ${why}. The message ${row.id} is kept in ${appMessageOutboxFile(ctx.configDir)}; the daemon delivers it when ${row.peer} answers (\`machine outbox\` shows it)\n`);
-    if (warnDaemon && !readDaemonState(ctx.configDir).running) ctx.out.warn('queued, but the daemon is not running: it is delivered by `machine outbox flush` or when the daemon starts', 'machine daemon');
+    if (warnDaemon && !readDaemonState(ctx.configDir).running) {
+      ctx.out.warn('queued, but the daemon is not running: it is delivered by `machine outbox flush` or when the daemon starts', 'machine daemon');
+    }
     return EXIT.ok;
   }
-  if (ctx.args.json) ctx.io.stdout(`${JSON.stringify(row, null, 2)}\n`);
+  if (ctx.args.json) {
+    ctx.io.stdout(`${JSON.stringify(row, null, 2)}\n`);
+  }
   return ctx.out.fail(row.message ?? 'the message is waiting in the outbox', row.fix ?? 'machine outbox flush', EXIT.failure);
 }
 
@@ -198,8 +208,12 @@ async function readPayload(ctx: CommandContext, ref: string, topic: string): Pro
   if (args.file !== undefined) {
     try {
       const stat = statSync(args.file);
-      if (!stat.isFile()) return stop(`--file ${args.file}: it is not a file. Nothing was queued.`, `machine send ${ref} ${topic} --file <path>`);
-      if (stat.size > APP_MESSAGE_MAX_PAYLOAD_BYTES) return stop(`--file ${args.file} is ${stat.size} bytes, above the ${KIB} limit of a message. Nothing was queued.`, `machine send ${ref} ${topic} --file <smaller file>`, 'send a reference (an id) and let the receiver read the data, or split it');
+      if (!stat.isFile()) {
+        return stop(`--file ${args.file}: it is not a file. Nothing was queued.`, `machine send ${ref} ${topic} --file <path>`);
+      }
+      if (stat.size > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
+        return stop(`--file ${args.file} is ${stat.size} bytes, above the ${KIB} limit of a message. Nothing was queued.`, `machine send ${ref} ${topic} --file <smaller file>`, 'send a reference (an id) and let the receiver read the data, or split it');
+      }
       payload = readFileSync(args.file);
     } catch (e) {
       return stop(`--file ${args.file}: cannot read the file (${(e as NodeJS.ErrnoException).code ?? (e as Error).message}). Nothing was queued.`, `machine send ${ref} ${topic} --file <path>`, 'check the path, or pipe the payload with --stdin');
@@ -207,46 +221,76 @@ async function readPayload(ctx: CommandContext, ref: string, topic: string): Pro
   } else {
     // A terminal has no payload to give: say so instead of waiting for typed input. An injected reader (tests) is never a terminal unless said.
     const tty = io.stdinIsTty ?? (io.readStdin === undefined && process.stdin.isTTY === true);
-    if (tty) return stop('--stdin reads the standard input of this command, but it is a terminal. Nothing was queued.', `echo '{"id":"t1"}' | machine send ${ref} ${topic} --stdin`, 'pipe the payload, or give a file with --file <path>');
+    if (tty) {
+      return stop('--stdin reads the standard input of this command, but it is a terminal. Nothing was queued.', `echo '{"id":"t1"}' | machine send ${ref} ${topic} --stdin`, 'pipe the payload, or give a file with --file <path>');
+    }
     payload = await (io.readStdin ?? readProcessStdin)();
   }
-  if (payload.length === 0) return stop('the payload is empty. Nothing was queued.', `machine send ${ref} ${topic} --stdin`, 'an empty standard input or file is almost always a mistake in the pipe that feeds it');
-  if (payload.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) return stop(`the payload is more than ${KIB} (the limit of a message). Nothing was queued.`, `machine send ${ref} ${topic} --stdin`, 'send a reference (an id) and let the receiver read the data, or split it');
+  if (payload.length === 0) {
+    return stop('the payload is empty. Nothing was queued.', `machine send ${ref} ${topic} --stdin`, 'an empty standard input or file is almost always a mistake in the pipe that feeds it');
+  }
+  if (payload.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
+    return stop(`the payload is more than ${KIB} (the limit of a message). Nothing was queued.`, `machine send ${ref} ${topic} --stdin`, 'send a reference (an id) and let the receiver read the data, or split it');
+  }
   return { ok: true, payload };
 }
 
 export async function runSend(ctx: CommandContext): Promise<number> {
   const { args, rest } = ctx;
   const [ref, topic] = rest;
-  if (ref === undefined) return usageFail(ctx, problem('`machine send` needs a machine and a topic.', 'machine send <machine> <topic> --stdin', `usage: machine send ${SEND_FORM}`));
-  if (topic === undefined) return usageFail(ctx, problem('`machine send` needs a topic after the machine.', `machine send ${ref} <topic> --stdin`, `usage: machine send ${SEND_FORM}`));
-  if (rest.length > 2) return usageFail(ctx, arityProblem('send', `${ref} ${topic} --stdin`, undefined, rest[2], `usage: machine send ${SEND_FORM}`));
-  if (!TOPIC_PATTERN.test(topic)) return usageFail(ctx, problem(`topic "${topic}" is not valid: lower case letters, digits, '.', '_' and '-', at most 64 characters, starting with a letter or a digit.`, `machine send ${ref} task --stdin`));
+  if (ref === undefined) {
+    return usageFail(ctx, problem('`machine send` needs a machine and a topic.', 'machine send <machine> <topic> --stdin', `usage: machine send ${SEND_FORM}`));
+  }
+  if (topic === undefined) {
+    return usageFail(ctx, problem('`machine send` needs a topic after the machine.', `machine send ${ref} <topic> --stdin`, `usage: machine send ${SEND_FORM}`));
+  }
+  if (rest.length > 2) {
+    return usageFail(ctx, arityProblem('send', `${ref} ${topic} --stdin`, undefined, rest[2], `usage: machine send ${SEND_FORM}`));
+  }
+  if (!TOPIC_PATTERN.test(topic)) {
+    return usageFail(ctx, problem(`topic "${topic}" is not valid: lower case letters, digits, '.', '_' and '-', at most 64 characters, starting with a letter or a digit.`, `machine send ${ref} task --stdin`));
+  }
   let lifetimeSeconds: number | undefined;
   if (args.lifetime !== undefined) {
     const fix = `machine send ${ref} ${topic} --stdin --lifetime 2h`;
-    if (args.lifetime === 'permanent') return usageFail(ctx, problem('--lifetime permanent does not exist: a message always expires (24h by default, 30d at most).', fix));
+    if (args.lifetime === 'permanent') {
+      return usageFail(ctx, problem('--lifetime permanent does not exist: a message always expires (24h by default, 30d at most).', fix));
+    }
     try {
       lifetimeSeconds = parseLifetime({ for: args.lifetime }, 0)?.expiresAt;
     } catch (e) {
       return usageFail(ctx, problem(`${(e as Error).message.replace(/^--for/, '--lifetime')}.`, fix, 'a duration is digits then s, m, h or d: 30m, 2h, 7d'));
     }
-    if (lifetimeSeconds !== undefined && lifetimeSeconds > APP_MESSAGE_MAX_LIFETIME_SECONDS) return usageFail(ctx, problem(`--lifetime ${args.lifetime} is above the limit of a message, 30 days.`, `machine send ${ref} ${topic} --stdin --lifetime 30d`));
+    if (lifetimeSeconds !== undefined && lifetimeSeconds > APP_MESSAGE_MAX_LIFETIME_SECONDS) {
+      return usageFail(ctx, problem(`--lifetime ${args.lifetime} is above the limit of a message, 30 days.`, `machine send ${ref} ${topic} --stdin --lifetime 30d`));
+    }
   }
   const given = (args.file !== undefined ? 1 : 0) + (args.sendStdin === true ? 1 : 0);
-  if (given === 2) return usageFail(ctx, problem('--file and --stdin cannot be combined: the payload comes from one place.', `machine send ${ref} ${topic} --file ${args.file as string}`));
-  if (given === 0) return usageFail(ctx, problem('`machine send` needs the payload: --stdin or --file <path>.', `machine send ${ref} ${topic} --stdin`, `usage: machine send ${SEND_FORM}`));
+  if (given === 2) {
+    return usageFail(ctx, problem('--file and --stdin cannot be combined: the payload comes from one place.', `machine send ${ref} ${topic} --file ${args.file as string}`));
+  }
+  if (given === 0) {
+    return usageFail(ctx, problem('`machine send` needs the payload: --stdin or --file <path>.', `machine send ${ref} ${topic} --stdin`, `usage: machine send ${SEND_FORM}`));
+  }
   const read = await readPayload(ctx, ref, topic);
-  if (!read.ok) return read.exit;
+  if (!read.ok) {
+    return read.exit;
+  }
 
   const trusted = resolveTrustedPeer(ctx, ref, { reference: EXIT.reference, failure: EXIT.failure }, SELF_ADVICE.peerOnly);
-  if ('exit' in trusted) return trusted.exit;
+  if ('exit' in trusted) {
+    return trusted.exit;
+  }
   // --wake is checked BEFORE anything is queued: without a configured MAC it cannot work, and the person asked for it.
   if (args.wake) {
     const connection = connectionOf(ctx, trusted.peer);
-    if (!connection.ok) return connection.exit;
+    if (!connection.ok) {
+      return connection.exit;
+    }
     const settings = wakeSettingsFor(ctx, trusted.peer, connection.connection);
-    if (!settings.ok) return usageFail(ctx, problem(settings.message, settings.fix));
+    if (!settings.ok) {
+      return usageFail(ctx, problem(settings.message, settings.fix));
+    }
   }
   const sender = makeSender(ctx);
   const result = await sendAppMessage(sender.deps, {
@@ -285,10 +329,18 @@ function outboxRows(sender: Sender): Array<MessageRow & { wake: boolean; enqueue
 export async function runOutbox(ctx: CommandContext): Promise<number> {
   const { args, rest } = ctx;
   const sub = rest[0];
-  if (sub !== undefined && sub !== 'flush') return usageFail(ctx, problem(`unknown outbox subcommand "${sub}".`, 'machine outbox flush', `usage: machine outbox ${OUTBOX_FORM}`));
-  if (rest.length > 1) return usageFail(ctx, arityProblem('outbox', 'flush', undefined, rest[1]));
-  if (args.address !== undefined) return usageFail(ctx, problem('--address only applies to `machine send`.', `machine send <machine> <topic> --stdin --address ${args.address}`, 'a flush uses the address of each addressee as the other commands find it: pinned, else the relay record'));
-  if (args.wake && sub !== 'flush') return usageFail(ctx, problem('--wake only applies to `machine outbox flush`.', 'machine outbox flush --wake', 'listing the outbox sends nothing'));
+  if (sub !== undefined && sub !== 'flush') {
+    return usageFail(ctx, problem(`unknown outbox subcommand "${sub}".`, 'machine outbox flush', `usage: machine outbox ${OUTBOX_FORM}`));
+  }
+  if (rest.length > 1) {
+    return usageFail(ctx, arityProblem('outbox', 'flush', undefined, rest[1]));
+  }
+  if (args.address !== undefined) {
+    return usageFail(ctx, problem('--address only applies to `machine send`.', `machine send <machine> <topic> --stdin --address ${args.address}`, 'a flush uses the address of each addressee as the other commands find it: pinned, else the relay record'));
+  }
+  if (args.wake && sub !== 'flush') {
+    return usageFail(ctx, problem('--wake only applies to `machine outbox flush`.', 'machine outbox flush --wake', 'listing the outbox sends nothing'));
+  }
   const sender = makeSender(ctx);
   if (sub === undefined) {
     // What passed its expiry is dropped here, said plainly: a message sent every cycle (presence) is meant to expire when its target is off.
@@ -307,7 +359,9 @@ export async function runOutbox(ctx: CommandContext): Promise<number> {
   const stillWaiting = sender.outbox.list().length;
   if (args.json) {
     ctx.out.result({ results: rows, waiting: stillWaiting }, '');
-    for (const r of rows) if (r.status === 'waiting') ctx.out.fail(r.message ?? 'waiting', r.fix ?? 'machine outbox flush', EXIT.failure);
+    for (const r of rows) if (r.status === 'waiting') {
+      ctx.out.fail(r.message ?? 'waiting', r.fix ?? 'machine outbox flush', EXIT.failure);
+    }
     return rows.some((r) => r.status === 'waiting') ? EXIT.failure : EXIT.ok;
   }
   if (results.length === 0) {
@@ -315,7 +369,9 @@ export async function runOutbox(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   }
   let exit: number = EXIT.ok;
-  for (const r of rows) if (printResult(ctx, r) !== EXIT.ok) exit = EXIT.failure;
+  for (const r of rows) if (printResult(ctx, r) !== EXIT.ok) {
+    exit = EXIT.failure;
+  }
   return exit;
 }
 
@@ -326,18 +382,32 @@ const INBOX_FORM = '[--topic <topic>] [--json] | ack <id>';
 export function runInbox(ctx: CommandContext): number {
   const { args, rest, configDir } = ctx;
   const sub = rest[0];
-  if (sub !== undefined && sub !== 'ack') return usageFail(ctx, problem(`unknown inbox subcommand "${sub}".`, 'machine inbox ack <id>', `usage: machine inbox ${INBOX_FORM}`));
-  if (args.address !== undefined) return usageFail(ctx, problem('--address only applies to `machine send`.', 'machine inbox', 'the inbox is a file of this machine, nothing is connected'));
+  if (sub !== undefined && sub !== 'ack') {
+    return usageFail(ctx, problem(`unknown inbox subcommand "${sub}".`, 'machine inbox ack <id>', `usage: machine inbox ${INBOX_FORM}`));
+  }
+  if (args.address !== undefined) {
+    return usageFail(ctx, problem('--address only applies to `machine send`.', 'machine inbox', 'the inbox is a file of this machine, nothing is connected'));
+  }
   if (sub === 'ack') {
     const id = rest[1];
-    if (id === undefined) return usageFail(ctx, problem('`machine inbox ack` needs the id of a message.', 'machine inbox ack <id>', 'the ids are listed by `machine inbox`'));
-    if (rest.length > 2) return usageFail(ctx, arityProblem('inbox', 'ack <id>', undefined, rest[2]));
-    if (args.topic !== undefined) return usageFail(ctx, problem('--topic only applies to `machine inbox` (the list).', `machine inbox --topic ${args.topic}`));
-    if (!removeFromAppInbox(configDir, id)) return ctx.out.fail(`message ${id} is not in the inbox of this machine (already acknowledged, or never received).`, 'machine inbox', EXIT.failure);
+    if (id === undefined) {
+      return usageFail(ctx, problem('`machine inbox ack` needs the id of a message.', 'machine inbox ack <id>', 'the ids are listed by `machine inbox`'));
+    }
+    if (rest.length > 2) {
+      return usageFail(ctx, arityProblem('inbox', 'ack <id>', undefined, rest[2]));
+    }
+    if (args.topic !== undefined) {
+      return usageFail(ctx, problem('--topic only applies to `machine inbox` (the list).', `machine inbox --topic ${args.topic}`));
+    }
+    if (!removeFromAppInbox(configDir, id)) {
+      return ctx.out.fail(`message ${id} is not in the inbox of this machine (already acknowledged, or never received).`, 'machine inbox', EXIT.failure);
+    }
     ctx.out.result({ id, removed: true }, `[ok] removed message ${id} from the inbox\n`);
     return EXIT.ok;
   }
-  if (rest.length > 1) return usageFail(ctx, arityProblem('inbox', '', undefined, rest[1]));
+  if (rest.length > 1) {
+    return usageFail(ctx, arityProblem('inbox', '', undefined, rest[1]));
+  }
   const network = loadNetwork(configDir, epochSecondsOf(ctx));
   const messages = readAppInbox(configDir).messages.filter((m) => args.topic === undefined || m.topic === args.topic);
   const rows = messages.map((m) => ({

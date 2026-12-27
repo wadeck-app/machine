@@ -33,9 +33,15 @@ const ms = (x: number): string => {
 };
 
 function durationText(seconds: number): string {
-  if (seconds < 120) return `${Math.round(seconds)} s`;
-  if (seconds < 2 * 3600) return `${Math.round(seconds / 60)} min`;
-  if (seconds < 48 * 3600) return `${Math.round(seconds / 3600)} h`;
+  if (seconds < 120) {
+    return `${Math.round(seconds)} s`;
+  }
+  if (seconds < 2 * 3600) {
+    return `${Math.round(seconds / 60)} min`;
+  }
+  if (seconds < 48 * 3600) {
+    return `${Math.round(seconds / 3600)} h`;
+  }
   return `${Math.round(seconds / 86_400)} days`;
 }
 
@@ -73,8 +79,12 @@ function accessCheck(scopes: string[] | null, took: string): Check {
   if (scopes === null) {
     return { id: 'token', status: 'warn', message: `token accepted${took}, access level FULL ACCESS: this token can also manage tokens, which a machine never needs; ${ACCESS_FIX} (\`machine admin login\` gives the admin token)` };
   }
-  if (scopes.includes('machine-admin')) return { id: 'token', status: 'ok', message: `token accepted${took}, access level machine-admin (can approve machines, cannot manage tokens)` };
-  if (scopes.includes('machine')) return { id: 'token', status: 'ok', message: `token accepted${took}, access level machine (this machine's own calls; it cannot approve machines)` };
+  if (scopes.includes('machine-admin')) {
+    return { id: 'token', status: 'ok', message: `token accepted${took}, access level machine-admin (can approve machines, cannot manage tokens)` };
+  }
+  if (scopes.includes('machine')) {
+    return { id: 'token', status: 'ok', message: `token accepted${took}, access level machine (this machine's own calls; it cannot approve machines)` };
+  }
   return { id: 'token', status: 'fail', message: `the relay knows the token${took} but its scopes are ${JSON.stringify(scopes)}, with no "machine" scope: the relay refuses every machine call (403). ${ACCESS_FIX[0]?.toUpperCase()}${ACCESS_FIX.slice(1)}, or ask the relay owner for a token limited to the machine scope` };
 }
 
@@ -156,7 +166,9 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
   }
 
   // 5. The address record this machine published.
-  if (client !== undefined && blocked === undefined) add(await recordCheck(deps, client));
+  if (client !== undefined && blocked === undefined) {
+    add(await recordCheck(deps, client));
+  }
 
   return { ok: !checks.some((c) => c.status === 'fail'), checks, facts };
 }
@@ -168,8 +180,11 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
 export function printRelayPing(report: RelayPingReport, out: Out, stderr: (text: string) => void): number {
   for (const c of report.checks) out.detail(line(c));
   for (const c of report.checks) {
-    if (c.status === 'warn' || c.status === 'fail') stderr(`${line(c)}\n`);
-    else if (c.status === 'info') out.say(line(c));
+    if (c.status === 'warn' || c.status === 'fail') {
+      stderr(`${line(c)}\n`);
+    } else if (c.status === 'info') {
+      out.say(line(c));
+    }
   }
   if (report.ok) {
     const { relayUrl, relayMs } = report.facts;
@@ -237,17 +252,39 @@ export function explainConnectFailure(reason: string, name: string): string {
 export function splitConnectFailure(reason: string, name: string): { cause: string; fix: string } {
   const fix = (text: string): { cause: string; fix: string } => ({ cause: reason, fix: text });
   const peerLog = `the log of "${name}" says why: run \`machine cli logs\` there`;
-  if (/ECONNREFUSED/.test(reason)) return fix(`Nothing listens on that port: the daemon of "${name}" is not running or listens on another port. On "${name}" run \`machine startup enable\` or \`machine daemon\`; \`machine status\` there shows the peer port`);
-  if (/ENOTFOUND|EAI_AGAIN/.test(reason)) return fix('The host name does not resolve: check the name in the address record (or --address) and the DNS of this machine');
-  if (/EHOSTUNREACH|ENETUNREACH/.test(reason)) return fix(`There is no route to that host: is this machine on the same network or VPN as "${name}"?`);
-  if (/ETIMEDOUT/.test(reason)) return fix(`The connection timed out: "${name}" is off or asleep, the address is wrong, or a firewall drops the packets`);
-  if (/ECONNRESET/.test(reason)) return fix(`The connection was reset on the way: a firewall or "${name}" dropped it; ${peerLog}`);
-  if (/no answer from .* within/.test(reason)) return fix(`The address may be wrong, "${name}" off or asleep, or a firewall drops the packets silently (open the peer port on "${name}"; \`machine status\` there shows it)`);
-  if (/presented key/.test(reason)) return fix(`Another machine (or a reinstalled one) answers at this address: its key is not the one registered for "${name}". Check the address (--address), or ask the admin to enroll it again`);
-  if (/closed the connection during authentication/.test(reason)) return fix(`The peer refused the proof: this machine may not be registered there, may have been revoked there, or its registration may be outside its validity dates (check the clock of both machines), or the pair secret differs; ${peerLog}`);
-  if (/failed the pair secret proof/.test(reason)) return fix(`Ask the admin to send the pair secret again: \`machine admin resend ${name}\``);
-  if (/incompatible version|not valid JSON|empty frame|machine framing/.test(reason)) return fix(`The peer runs an incompatible version of machine, or another service listens there: update machine on both machines (\`machine cli update\`)`);
-  if (/wrong version number|ssl|tls|alert|EPROTO/i.test(reason)) return fix('The port does not speak the machine channel (mutual TLS 1.3): another service listens there, or the peer runs an incompatible version');
+  if (/ECONNREFUSED/.test(reason)) {
+    return fix(`Nothing listens on that port: the daemon of "${name}" is not running or listens on another port. On "${name}" run \`machine startup enable\` or \`machine daemon\`; \`machine status\` there shows the peer port`);
+  }
+  if (/ENOTFOUND|EAI_AGAIN/.test(reason)) {
+    return fix('The host name does not resolve: check the name in the address record (or --address) and the DNS of this machine');
+  }
+  if (/EHOSTUNREACH|ENETUNREACH/.test(reason)) {
+    return fix(`There is no route to that host: is this machine on the same network or VPN as "${name}"?`);
+  }
+  if (/ETIMEDOUT/.test(reason)) {
+    return fix(`The connection timed out: "${name}" is off or asleep, the address is wrong, or a firewall drops the packets`);
+  }
+  if (/ECONNRESET/.test(reason)) {
+    return fix(`The connection was reset on the way: a firewall or "${name}" dropped it; ${peerLog}`);
+  }
+  if (/no answer from .* within/.test(reason)) {
+    return fix(`The address may be wrong, "${name}" off or asleep, or a firewall drops the packets silently (open the peer port on "${name}"; \`machine status\` there shows it)`);
+  }
+  if (/presented key/.test(reason)) {
+    return fix(`Another machine (or a reinstalled one) answers at this address: its key is not the one registered for "${name}". Check the address (--address), or ask the admin to enroll it again`);
+  }
+  if (/closed the connection during authentication/.test(reason)) {
+    return fix(`The peer refused the proof: this machine may not be registered there, may have been revoked there, or its registration may be outside its validity dates (check the clock of both machines), or the pair secret differs; ${peerLog}`);
+  }
+  if (/failed the pair secret proof/.test(reason)) {
+    return fix(`Ask the admin to send the pair secret again: \`machine admin resend ${name}\``);
+  }
+  if (/incompatible version|not valid JSON|empty frame|machine framing/.test(reason)) {
+    return fix(`The peer runs an incompatible version of machine, or another service listens there: update machine on both machines (\`machine cli update\`)`);
+  }
+  if (/wrong version number|ssl|tls|alert|EPROTO/i.test(reason)) {
+    return fix('The port does not speak the machine channel (mutual TLS 1.3): another service listens there, or the peer runs an incompatible version');
+  }
   return fix(`${peerLog[0]?.toUpperCase()}${peerLog.slice(1)}`);
 }
 
@@ -317,7 +354,9 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
   const verbose = deps.verbose === true;
   /** The facts of the verbose form: said only with `--verbose`. They are always in the report (`--json`). */
   const fact = (line: string): void => {
-    if (verbose) deps.say(line);
+    if (verbose) {
+      deps.say(line);
+    }
   };
   /** The head line of a failed round (short form) with its detail lines, on stderr. */
   const failure = (address: string | undefined, details: string[], note = ''): void => {
@@ -349,8 +388,11 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
   } catch (e) {
     const message = e instanceof PeerAddressError || e instanceof RelayError ? e.message : `cannot find an address for "${deps.name}": ${messageOf(e)}`;
     report.error = message;
-    if (verbose) deps.say(`[fail] address: ${message}`);
-    else failure(undefined, [message]);
+    if (verbose) {
+      deps.say(`[fail] address: ${message}`);
+    } else {
+      failure(undefined, [message]);
+    }
     return report;
   }
   const now = deps.now();
@@ -419,8 +461,11 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
         const notCompared = !compared && caught.peerSupportsCatchUp;
         // The not-compared line carries the warnings: they are recorded without being printed a second time.
         for (const w of caught.warnings) {
-          if (notCompared) warnings.push(w);
-          else warn(w);
+          if (notCompared) {
+            warnings.push(w);
+          } else {
+            warn(w);
+          }
         }
         if (!announced) {
           announced = true;
@@ -439,8 +484,11 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
       }
       handshakes.push(round.handshakeMs);
       round.ok = true;
-      if (verbose) deps.say(`[ok] ${label}: ${round.address} handshake ${ms(round.handshakeMs)} ms${hello}`);
-      else deps.say(`  ${deps.name}   ${round.address}   ${shortMs(round.handshakeMs)} ms   ok`);
+      if (verbose) {
+        deps.say(`[ok] ${label}: ${round.address} handshake ${ms(round.handshakeMs)} ms${hello}`);
+      } else {
+        deps.say(`  ${deps.name}   ${round.address}   ${shortMs(round.handshakeMs)} ms   ok`);
+      }
     } catch (e) {
       round.error = messageOf(e);
       if (e instanceof AllAddressesFailedError) {
@@ -451,24 +499,35 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
         } else {
           const parts = e.attempts.map((a) => ({ address: addressText(a.address), ...splitConnectFailure(a.reason, deps.name) }));
           const fixes = [...new Set(parts.map((p) => p.fix))];
-          if (parts.length === 1) failure(parts[0]?.address, [parts[0]?.cause ?? '', ...fixes]);
-          else failure(undefined, [...parts.map((p) => `${p.address}: ${p.cause}`), ...fixes], `   (${parts.length} addresses tried)`);
+          if (parts.length === 1) {
+            failure(parts[0]?.address, [parts[0]?.cause ?? '', ...fixes]);
+          } else {
+            failure(undefined, [...parts.map((p) => `${p.address}: ${p.cause}`), ...fixes], `   (${parts.length} addresses tried)`);
+          }
         }
       } else if (e instanceof WakeError) {
         // Already complete (cause, numbers and fixes): explaining it as a connection failure would add a wrong cause.
         round.error = e.message;
-        if (verbose) deps.say(`[fail] ${label}: ${round.error}`);
-        else failure(tried, [round.error]);
+        if (verbose) {
+          deps.say(`[fail] ${label}: ${round.error}`);
+        } else {
+          failure(tried, [round.error]);
+        }
       } else {
         const split = splitConnectFailure(messageOf(e), deps.name);
         round.error = `${split.cause}. ${split.fix}`;
-        if (verbose) deps.say(`[fail] ${label}: ${round.error}`);
-        else failure(tried, [split.cause, split.fix]);
+        if (verbose) {
+          deps.say(`[fail] ${label}: ${round.error}`);
+        } else {
+          failure(tried, [split.cause, split.fix]);
+        }
       }
     } finally {
       connected?.session.close();
     }
-    if (n < deps.count) await deps.sleep(PING_INTERVAL_MS);
+    if (n < deps.count) {
+      await deps.sleep(PING_INTERVAL_MS);
+    }
   }
 
   const answered = report.rounds.filter((r) => r.ok).length;
@@ -484,7 +543,9 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
       deps.say(`--- "${deps.name}" ping statistics ---`);
       deps.say(`${deps.count} attempts, ${answered} answered, ${deps.count - answered} failed`);
       const stat = (name: string, s: SampleSummary | undefined): void => {
-        if (s) deps.say(`${name.padEnd(10)} min/avg/max = ${ms(s.min)}/${ms(s.avg)}/${ms(s.max)} ms`);
+        if (s) {
+          deps.say(`${name.padEnd(10)} min/avg/max = ${ms(s.min)}/${ms(s.avg)}/${ms(s.max)} ms`);
+        }
       };
       stat('handshake', report.summary.handshake);
       stat('hello', report.summary.hello);
@@ -494,13 +555,19 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
     }
   }
   report.ok = answered === deps.count;
-  if (verbose) deps.say(report.ok ? `[ok] ping: "${deps.name}" answered ${answered}/${deps.count}; nothing was executed on it (no command was sent)` : `[fail] ping: "${deps.name}" answered ${answered}/${deps.count}; nothing was executed on it`);
+  if (verbose) {
+    deps.say(report.ok ? `[ok] ping: "${deps.name}" answered ${answered}/${deps.count}; nothing was executed on it (no command was sent)` : `[fail] ping: "${deps.name}" answered ${answered}/${deps.count}; nothing was executed on it`);
+  }
   return report;
 }
 
 function revocationText(r: CatchUpReport, name: string): string {
-  if (!r.peerSupportsCatchUp) return `not supported by "${name}" (an older machine build): update it so that revocations reach it`;
-  if (r.inSync) return `same on both machines (version ${r.peerVersion ?? '?'})`;
+  if (!r.peerSupportsCatchUp) {
+    return `not supported by "${name}" (an older machine build): update it so that revocations reach it`;
+  }
+  if (r.inSync) {
+    return `same on both machines (version ${r.peerVersion ?? '?'})`;
+  }
   const did = [r.installed ? 'the lists of the peer were installed here' : undefined, r.sent ? `this machine's lists were sent to "${name}"` : undefined].filter((x) => x !== undefined);
   return `differed${did.length > 0 ? `: ${did.join(', ')}` : ' (nothing could be exchanged, see the warnings)'}`;
 }

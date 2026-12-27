@@ -103,7 +103,9 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
   const allNotices = useMemo(() => (chosen.length === 0 ? noticeRows : mergeNotices({ notices, selfUuid: self?.uuid, loadedMachines, holdMachines, machines: [], allowAvailable: allow?.available === true })), [chosen, noticeRows, notices, self?.uuid, loadedMachines, holdMachines, allow?.available]);
   const badge = useMemo<BadgeSources | undefined>(() => {
     // This machine unknown: no figure (never an invented 0), the shell keeps the count of the local route.
-    if (self === undefined) return undefined;
+    if (self === undefined) {
+      return undefined;
+    }
     const outcomes = (loaded?.outcomes ?? []).flatMap((o) => (o.ok ? [{ peer: o.peer, page: o.page }] : []));
     const allHeld: HeldRequestRow[] = [
       ...held.map((r) => ({ ...r, fetchedAtMs: ownFetchedAt, targetName: self.name })),

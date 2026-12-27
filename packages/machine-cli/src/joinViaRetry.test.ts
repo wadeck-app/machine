@@ -16,7 +16,9 @@ beforeEach(async () => {
   c = join(root, 'c');
   mkdirSync(c);
   const init = await cliRaw(c, ['init', '--name', 'newbox']);
-  if (init.code !== 0) throw new Error(init.err);
+  if (init.code !== 0) {
+    throw new Error(init.err);
+  }
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -40,7 +42,9 @@ const channel = (proofs: Array<Error | PeerSession>, over: { key?: string; close
     prove: async () => {
       ch.proofs += 1;
       const next = proofs.shift() as Error | PeerSession;
-      if (next instanceof Error) throw next;
+      if (next instanceof Error) {
+        throw next;
+      }
       return next;
     },
     close: () => undefined,
@@ -66,7 +70,9 @@ async function run(channels: Array<GuestChannel | Error>, typed: string[], over:
     openChannel: async () => {
       opened += 1;
       const next = queue.shift() as GuestChannel | Error;
-      if (next instanceof Error) throw next;
+      if (next instanceof Error) {
+        throw next;
+      }
       return next;
     },
     ...over,

@@ -15,10 +15,14 @@ export interface RevocationHello {
 export type HelloResult = { ok: true; hello: RevocationHello } | { ok: false; message: string };
 
 export function parseRevocationHello(value: unknown): HelloResult {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return { ok: false, message: 'revocation hello: the frame must be an object' };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: false, message: 'revocation hello: the frame must be an object' };
+  }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!['type', 'revocationDigest', 'revocationVersion', 'revocationsFollow'].includes(key)) return { ok: false, message: `revocation hello: unknown field "${key}"` };
+    if (!['type', 'revocationDigest', 'revocationVersion', 'revocationsFollow'].includes(key)) {
+      return { ok: false, message: `revocation hello: unknown field "${key}"` };
+    }
   }
   if (typeof record.revocationDigest !== 'string' || !DIGEST.test(record.revocationDigest)) {
     return { ok: false, message: 'revocation hello: revocationDigest must be 64 lowercase hex characters' };

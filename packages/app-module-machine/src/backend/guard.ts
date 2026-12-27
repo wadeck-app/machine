@@ -16,6 +16,8 @@ export interface Refusal {
 export function checkModuleHeader(req: unknown): Refusal | undefined {
   const headers = typeof req === 'object' && req !== null ? (req as { headers?: unknown }).headers : undefined;
   const value = typeof headers === 'object' && headers !== null ? (headers as Record<string, unknown>)[MODULE_HEADER] : undefined;
-  if (value === MODULE_HEADER_VALUE) return undefined;
+  if (value === MODULE_HEADER_VALUE) {
+    return undefined;
+  }
   return { status: 403, error: `this route needs the header ${MODULE_HEADER}: ${MODULE_HEADER_VALUE} (sent by the machine pages); a request without it is refused` };
 }

@@ -128,7 +128,9 @@ function refusedRows(i: RowsInput): TableRow[] {
   for (const group of i.refused) {
     for (const r of group.rows) {
       const key = refusedKey(group.machine.uuid, r);
-      if (i.allowedRefused.has(key) || isHiddenRequest(i.hidden, key, r.lastSeenAt)) continue;
+      if (i.allowedRefused.has(key) || isHiddenRequest(i.hidden, key, r.lastSeenAt)) {
+        continue;
+      }
       const rowCanAllow = r.canAllow ?? group.allow.available;
       const kept = i.undelivered[key] !== undefined;
       out.push({

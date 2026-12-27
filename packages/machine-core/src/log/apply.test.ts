@@ -17,7 +17,9 @@ async function decideLocally(c: Cluster, pids: string[]) {
     const ballot = { counter: idx, proposer: 'm1' };
     const accepteds = c.ids.slice(0, 2).map((id) => signAccepted({ slot: idx, ballot, valueHash: hashSlotValue(value), by: id }, c.keys.get(id)!.privateKeyPkcs8));
     const cert = buildCertificate({ slot: idx, ballot, valueHash: hashSlotValue(value), accepteds, votingSet: c.ids, resolveKey: c.resolveKey });
-    if (!cert.ok) throw new Error(cert.message);
+    if (!cert.ok) {
+      throw new Error(cert.message);
+    }
     await log.decide(idx, cert.certificate, value);
   }
 }
@@ -72,7 +74,9 @@ describe('outcomes', () => {
       store,
       handler: async () => {
         const o = outcomes[i++];
-        if (o === undefined) throw new Error('boom');
+        if (o === undefined) {
+          throw new Error('boom');
+        }
         return o;
       },
       canRerun: true,
@@ -83,7 +87,9 @@ describe('outcomes', () => {
     expect(r1).toMatchObject({ record: { state: 'failed', cause: 'disk full', fix: 'free space' } });
     expect(r2).toMatchObject({ record: { state: 'skipped', reason: 'alias unknown here' } });
     expect(r3).toMatchObject({ record: { state: 'failed' } });
-    if (r3.kind === 'applied') expect(r3.record.cause).toContain('boom');
+    if (r3.kind === 'applied') {
+      expect(r3.record.cause).toContain('boom');
+    }
   });
 });
 
@@ -115,7 +121,9 @@ describe('crash after started', () => {
     const ap = new Applier({ log: c.node('m1').log, store, handler: done, canRerun: false });
     const r = await ap.applyNext();
     expect(r).toMatchObject({ kind: 'paused', index: 1 });
-    if (r.kind === 'paused') expect(r.fix).toMatch(/resolve|human/i);
+    if (r.kind === 'paused') {
+      expect(r.fix).toMatch(/resolve|human/i);
+    }
     expect(store.records.get('a')?.state).toBe('in-doubt');
     expect(await ap.applyNext()).toMatchObject({ kind: 'paused', index: 1 });
     await decideLocally(c, ['z']);
@@ -152,13 +160,17 @@ describe('OrderedLog.decide', () => {
     const ballot = { counter: 7, proposer: 'm1' };
     const acc = c.ids.slice(0, 2).map((id) => signAccepted({ slot: 1, ballot, valueHash: hashSlotValue(other), by: id }, c.keys.get(id)!.privateKeyPkcs8));
     const cert = buildCertificate({ slot: 1, ballot, valueHash: hashSlotValue(other), accepteds: acc, votingSet: c.ids, resolveKey: c.resolveKey });
-    if (!cert.ok) throw new Error(cert.message);
+    if (!cert.ok) {
+      throw new Error(cert.message);
+    }
     await expect(log.decide(1, cert.certificate, other)).rejects.toThrow(/two values|safety/i);
     // wrong prev
     const bad = { index: 2, prev: 'wrong', at: GENESIS.at + 2, command: cmd('b') };
     const acc2 = c.ids.slice(0, 2).map((id) => signAccepted({ slot: 2, ballot, valueHash: hashSlotValue(bad), by: id }, c.keys.get(id)!.privateKeyPkcs8));
     const cert2 = buildCertificate({ slot: 2, ballot, valueHash: hashSlotValue(bad), accepteds: acc2, votingSet: c.ids, resolveKey: c.resolveKey });
-    if (!cert2.ok) throw new Error(cert2.message);
+    if (!cert2.ok) {
+      throw new Error(cert2.message);
+    }
     await expect(log.decide(2, cert2.certificate, bad)).rejects.toThrow(/prev/);
     // forged certificate
     const good = await nextValue(c.node('m1'), GENESIS.at + 2, 'b');

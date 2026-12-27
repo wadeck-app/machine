@@ -61,8 +61,11 @@ export function partitionStatusLines(lines: readonly string[]): { shown: string[
   const shown: string[] = [];
   const hidden: string[] = [];
   for (const line of lines) {
-    if (/^\s*\[(warn|fail)\]/.test(line)) shown.push(`  ${line.trimStart()}`);
-    else hidden.push(`status: ${line}`);
+    if (/^\s*\[(warn|fail)\]/.test(line)) {
+      shown.push(`  ${line.trimStart()}`);
+    } else {
+      hidden.push(`status: ${line}`);
+    }
   }
   return { shown, hidden };
 }

@@ -44,10 +44,14 @@ const entriesWord = (list: readonly number[]): string => `${list.length === 1 ? 
 
 /** `used by entries 1, 2, 3 (4 already allowed)`: the numbers are the original ones, the already allowed entries are not listed as rows. */
 function usedByText(usedBy: readonly number[], hidden: ReadonlySet<number>): string {
-  if (usedBy.length === 0) return 'used by no entry of this set';
+  if (usedBy.length === 0) {
+    return 'used by no entry of this set';
+  }
   const shown = usedBy.filter((i) => !hidden.has(i));
   const left = usedBy.filter((i) => hidden.has(i));
-  if (left.length === 0) return `used by ${entriesWord(usedBy)}`;
+  if (left.length === 0) {
+    return `used by ${entriesWord(usedBy)}`;
+  }
   return shown.length === 0 ? `used by ${entriesWord(left)} (already allowed)` : `used by ${entriesWord(shown)} (${left.join(', ')} already allowed)`;
 }
 

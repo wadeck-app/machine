@@ -21,13 +21,21 @@ export const NO_OPERATIONS_MESSAGE =
   'this signer cannot approve a candidacy or distribute a machine (it signs single documents only): update the Machine signer extension, or turn off signing only with the extension to type the passphrase in the page. Nothing was signed';
 
 export async function approveWith(signer: AdminSigner, request: ApprovalRequest): Promise<BuiltApproval> {
-  if (!isBodySigner(signer)) return buildApproval({ ...request, adminPrivateKey: signer });
-  if (signer.operations === undefined) throw new Error(NO_OPERATIONS_MESSAGE);
+  if (!isBodySigner(signer)) {
+    return buildApproval({ ...request, adminPrivateKey: signer });
+  }
+  if (signer.operations === undefined) {
+    throw new Error(NO_OPERATIONS_MESSAGE);
+  }
   return signer.operations.approveCandidacy(request);
 }
 
 export async function distributeWith(signer: AdminSigner, request: DistributionRequest): Promise<BuiltDistribution> {
-  if (!isBodySigner(signer)) return buildDistribution({ ...request, adminPrivateKey: signer });
-  if (signer.operations === undefined) throw new Error(NO_OPERATIONS_MESSAGE);
+  if (!isBodySigner(signer)) {
+    return buildDistribution({ ...request, adminPrivateKey: signer });
+  }
+  if (signer.operations === undefined) {
+    throw new Error(NO_OPERATIONS_MESSAGE);
+  }
   return signer.operations.distribute(request);
 }

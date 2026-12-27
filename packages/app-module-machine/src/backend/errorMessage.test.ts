@@ -18,8 +18,11 @@ beforeEach(() => {
   process.env['MACHINE_CONFIG_DIR'] = configDir;
 });
 afterEach(() => {
-  if (previous === undefined) delete process.env['MACHINE_CONFIG_DIR'];
-  else process.env['MACHINE_CONFIG_DIR'] = previous;
+  if (previous === undefined) {
+    delete process.env['MACHINE_CONFIG_DIR'];
+  } else {
+    process.env['MACHINE_CONFIG_DIR'] = previous;
+  }
   removeTempDir(configDir);
 });
 
@@ -69,7 +72,9 @@ describe('error answers of the module routes', () => {
 
   it.each(CASES)('%s: every error answer has message equal to error, error unchanged', async (key, req) => {
     const handler = routes().get(key);
-    if (handler === undefined) throw new Error(`route not registered: ${key}; registered: ${[...routes().keys()].join(', ')}`);
+    if (handler === undefined) {
+      throw new Error(`route not registered: ${key}; registered: ${[...routes().keys()].join(', ')}`);
+    }
     const { status, body } = await call(handler, req);
     expect(status, `${key} answered ${status}, the case must end in an error: ${JSON.stringify(body)}`).toBeGreaterThanOrEqual(400);
     expect(typeof body.error).toBe('string');

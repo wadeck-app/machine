@@ -97,7 +97,9 @@ export async function flushAppMessageOutbox(deps: AppMessageSenderDeps, options:
     const min = options.minIntervalSeconds;
     entries = deps.outbox.list().filter((e) => e.lastAttemptAt === null || now - e.lastAttemptAt >= min);
   }
-  if (options.to !== undefined) entries = entries.filter((e) => e.to === options.to);
+  if (options.to !== undefined) {
+    entries = entries.filter((e) => e.to === options.to);
+  }
   const prepared = new Set<string>();
   const mayWake = options.needsWake ?? (() => true);
   for (const entry of entries) {
@@ -146,7 +148,9 @@ async function deliverAppMessage(deps: AppMessageSenderDeps, message: SignedAppM
     switch (parsed.kind) {
       case 'acked': {
         const result = deps.outbox.ack(parsed.ack, (uuid) => (uuid === to ? target.identityPublicKey : undefined));
-        if (result.outcome === 'refused') return waiting('bad-ack', `${name} sent an acknowledgement that does not verify (${result.message}).`);
+        if (result.outcome === 'refused') {
+          return waiting('bad-ack', `${name} sent an acknowledgement that does not verify (${result.message}).`);
+        }
         // `unknown-message` is accepted only when the ack names THIS message (the outbox no longer holds it: acknowledged by an earlier attempt). An ack of
         // another message (replayed by a hostile peer) is not a delivery proof (MACH-270).
         if (result.outcome === 'unknown-message' && (parsed.ack as { body?: { messageId?: unknown } } | null)?.body?.messageId !== id) {

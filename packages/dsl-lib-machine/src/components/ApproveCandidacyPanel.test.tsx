@@ -87,19 +87,33 @@ function stubApi(answers: { context?: unknown; post?: Record<string, unknown> } 
     async elevate() {},
     async get(path: string) {
       sent.push({ method: 'GET', path });
-      if (path === '/admin-key') return { ok: true, file: keyFile };
-      if (path === `/approve-context/${CANDIDATE.uuid}`) return answers.context ?? context();
+      if (path === '/admin-key') {
+        return { ok: true, file: keyFile };
+      }
+      if (path === `/approve-context/${CANDIDATE.uuid}`) {
+        return answers.context ?? context();
+      }
       throw new Error(`no stub for GET ${path}`);
     },
     async post(path: string, body: unknown) {
       // The audit report of a failed action (decision 125) is not a document: kept apart (auditReports.testUtil.ts).
-      if (recordAuditReport(path, body)) return { ok: true };
+      if (recordAuditReport(path, body)) {
+        return { ok: true };
+      }
       sent.push({ method: 'POST', path, body });
       const answer = answers.post?.[path];
-      if (answer instanceof Error) throw answer;
-      if (answer !== undefined) return answer;
-      if (path.endsWith('/approve')) return { ok: true, id: 'cand-1', message: 'Candidacy cand-1 approved' };
-      if (path === '/approval-codes') return { ok: true };
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      if (answer !== undefined) {
+        return answer;
+      }
+      if (path.endsWith('/approve')) {
+        return { ok: true, id: 'cand-1', message: 'Candidacy cand-1 approved' };
+      }
+      if (path === '/approval-codes') {
+        return { ok: true };
+      }
       return REPORT();
     },
   };

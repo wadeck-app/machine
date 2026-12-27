@@ -15,11 +15,15 @@ export interface CarryContact {
 
 export function readCarryContact(configDir: string, warn: (line: string) => void): CarryContact {
   const file = carryContactFile(configDir);
-  if (!existsSync(file)) return { reached: {} };
+  if (!existsSync(file)) {
+    return { reached: {} };
+  }
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { v?: unknown; reached?: unknown };
     const reached = raw.reached;
-    if (raw.v !== 1 || typeof reached !== 'object' || reached === null || Array.isArray(reached) || !Object.values(reached).every((n) => typeof n === 'number')) throw new Error('unexpected shape');
+    if (raw.v !== 1 || typeof reached !== 'object' || reached === null || Array.isArray(reached) || !Object.values(reached).every((n) => typeof n === 'number')) {
+      throw new Error('unexpected shape');
+    }
     return { reached: { ...(reached as Record<string, number>) } };
   } catch (e) {
     warn(`[warn] carry: ${file} cannot be used (${(e as Error).message}): runs are not delayed at start until it is written again; delete it to silence this`);

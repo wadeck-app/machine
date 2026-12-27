@@ -20,7 +20,9 @@ export interface PeerFailureLinesProps {
 }
 
 export function PeerFailureLines({ lines, onRetry, onWake, waking = [], wakeResults = {}, retrying = [] }: PeerFailureLinesProps) {
-  if (lines.length === 0) return null;
+  if (lines.length === 0) {
+    return null;
+  }
   return (
     <VerticalStack gap="gap-2" data-testid="peer-failures">
       {lines.map((l) => (

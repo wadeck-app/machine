@@ -17,7 +17,9 @@ function harness(options: { upAtMs?: number; connectCostMs?: number; failure?: C
       log.connects.push(t);
       t += options.connectCostMs ?? 0;
       if (options.upAtMs !== undefined && t >= options.upAtMs) {
-        if (options.afterUp && !(options.daemonAtMs !== undefined && t >= options.daemonAtMs)) throw Object.assign(new Error('after up'), { kinds: options.afterUp });
+        if (options.afterUp && !(options.daemonAtMs !== undefined && t >= options.daemonAtMs)) {
+          throw Object.assign(new Error('after up'), { kinds: options.afterUp });
+        }
         return 'connected';
       }
       throw Object.assign(new Error('down'), { kinds: failure });
@@ -150,7 +152,9 @@ describe('runWakeSequence', () => {
     const h = harness({ connectCostMs: 1000 });
     const r = await runWakeSequence(h.deps, options({ steps: [] }));
     expect(r.outcome).toBe('no-answer');
-    if (r.outcome === 'no-answer') expect(r.packets).toBe(0);
+    if (r.outcome === 'no-answer') {
+      expect(r.packets).toBe(0);
+    }
     expect(h.log.sends).toEqual([]);
     expect(h.log.connects.length).toBeGreaterThan(50);
   });
@@ -159,7 +163,9 @@ describe('runWakeSequence', () => {
     const h = harness({ upAtMs: 10_000, connectCostMs: 1000 });
     const r = await runWakeSequence(h.deps, options({ steps: [] }));
     expect(r.outcome).toBe('answered');
-    if (r.outcome === 'answered') expect(r.lastStep).toBeUndefined();
+    if (r.outcome === 'answered') {
+      expect(r.lastStep).toBeUndefined();
+    }
     expect(h.log.sends).toEqual([]);
   });
 

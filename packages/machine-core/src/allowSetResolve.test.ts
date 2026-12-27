@@ -29,7 +29,9 @@ const NOW = 1_800_000_000;
 const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ id: 'flow-status', shell: 'sh', text: 'flow status', ...over });
 function manifestOf(entries: unknown[] = [entry(), entry({ id: 'flow-list', text: 'flow list' }), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })]): Manifest {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', tool: 'task 1', entries }), 'sh');
-  if (!r.ok) throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+  if (!r.ok) {
+    throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+  }
   return r.manifest;
 }
 const policyOf = (defaults: PolicyEntry[]): PolicyBody => ({ v: 1, target: SELF, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW - 10, notAfter: NOW + 100_000, defaults, peers: {} });
@@ -41,7 +43,9 @@ const newId = (): string => `0a4e28ba-2fa1-4d3b-a3f4-${String(++counter).padStar
 function submit(data: AllowSetsData, over: { peer?: string; manifest?: Manifest; ctx?: EntryContext; now?: number; mode?: 'submit' | 'status' } = {}): Extract<AllowSetDecision, { kind: 'ack' }> {
   const peer = over.peer ?? PEER_A;
   const d = decideAllowSetRequest({ data, peer: { id: peer, name: peer === PEER_A ? 'caller-a' : 'caller-b' }, mode: over.mode ?? 'submit', ttl: 86_400, manifest: over.manifest ?? manifestOf(), ctx: { ...(over.ctx ?? ctxOf()), peer, now: over.now ?? NOW }, newId });
-  if (d.kind !== 'ack') throw new Error(`expected an ack, got ${d.reason}`);
+  if (d.kind !== 'ack') {
+    throw new Error(`expected an ack, got ${d.reason}`);
+  }
   return d;
 }
 
@@ -113,7 +117,9 @@ describe('decideAllowSetResolve', () => {
   it('declined entries read declined to the caller; the others keep waiting; the set stays open while one waits', () => {
     const stored = submit(empty());
     const r = resolve(stored.data, { declined: [2] });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.changed).toBe(true);
     const status = submit(r.data, { mode: 'status' });
     expect(status.ack.entries.map((e) => e.state)).toEqual(['waiting', 'declined', 'waiting']);
@@ -123,12 +129,16 @@ describe('decideAllowSetResolve', () => {
   it('a set whose every entry is allowed or declined is settled: partial when some are allowed, denied when none', () => {
     const stored = submit(empty());
     const all = resolve(stored.data, { declined: [1, 2, 3] });
-    if (all.kind !== 'ack') throw new Error('expected ack');
+    if (all.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(submit(all.data, { mode: 'status' }).ack.state).toBe('denied');
     // The admin signed entries 1 and 3 (the policy is now in force), declined 2.
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }, { shell: 'sh', template: 'flow show <flowId:name> --json' }]);
     const some = resolve(stored.data, { declined: [2], ctx: ctxOf(policy) });
-    if (some.kind !== 'ack') throw new Error('expected ack');
+    if (some.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const status = submit(some.data, { mode: 'status', ctx: ctxOf(policy) });
     expect(status.ack.entries.map((e) => e.state)).toEqual(['allowed', 'declined', 'allowed']);
     expect(status.ack.state).toBe('partial');
@@ -137,7 +147,9 @@ describe('decideAllowSetResolve', () => {
   it('an entry declined and later allowed by a signed policy reads allowed: the policy wins, a resolve never takes a right back', () => {
     const stored = submit(empty());
     const r = resolve(stored.data, { declined: [1] });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     expect(submit(r.data, { mode: 'status', ctx: ctxOf(policy) }).ack.entries[0]?.state).toBe('allowed');
   });
@@ -150,7 +162,9 @@ describe('decideAllowSetResolve', () => {
     const blocked = decideAllowSetRequest({ data, peer: { id: PEER_A, name: 'caller-a' }, mode: 'submit', ttl: 86_400, manifest: manifestOf([entry({ id: 'a', text: 'flow other' })]), ctx: ctxOf(), newId });
     expect(blocked.kind).toBe('refused');
     const r = resolve(data, { setId: data.sets[0]?.id as string, declined: [1] });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const again = decideAllowSetRequest({ data: r.data, peer: { id: PEER_A, name: 'caller-a' }, mode: 'submit', ttl: 86_400, manifest: manifestOf([entry({ id: 'a', text: 'flow other' })]), ctx: ctxOf(), newId });
     expect(again.kind).toBe('ack');
   });
@@ -159,7 +173,9 @@ describe('decideAllowSetResolve', () => {
     const policy = policyOf([{ shell: 'sh', command: 'flow status' }]);
     const stored = submit(empty());
     const r = resolve(stored.data, { deny: true, reason: 'not on this machine', ctx: ctxOf(policy) });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(r.ack).toMatchObject({ type: 'allow-set-resolve-ack', state: 'denied' });
     expect(r.set?.closed).toMatchObject({ state: 'denied', reason: 'not on this machine' });
     const status = submit(r.data, { mode: 'status', ctx: ctxOf(policy) });
@@ -172,7 +188,9 @@ describe('decideAllowSetResolve', () => {
   it('a Deny without a reason is allowed; after it the same manifest starts a NEW set (the caller may ask again)', () => {
     const stored = submit(empty());
     const r = resolve(stored.data, { deny: true });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(submit(r.data, { mode: 'status' }).ack.reason).toBeUndefined();
     const again = submit(r.data);
     expect(again.created).toBe(true);
@@ -190,7 +208,9 @@ describe('decideAllowSetResolve', () => {
     expect(range).toMatchObject({ kind: 'refused', reason: 'bad-entry' });
     expect(range.kind === 'refused' && range.message).toMatch(/3 entries/);
     const denied = resolve(stored.data, { deny: true });
-    if (denied.kind !== 'ack') throw new Error('expected ack');
+    if (denied.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const late = resolve(denied.data, { declined: [1] });
     expect(late).toMatchObject({ kind: 'refused', reason: 'set-closed' });
     expect(late.kind === 'refused' && late.message).toMatch(/denied/);
@@ -199,19 +219,27 @@ describe('decideAllowSetResolve', () => {
   it('declined marks add up and a repeated mark changes nothing', () => {
     const stored = submit(empty());
     const a = resolve(stored.data, { declined: [1] });
-    if (a.kind !== 'ack') throw new Error('expected ack');
+    if (a.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const b = resolve(a.data, { declined: [1, 3] });
-    if (b.kind !== 'ack') throw new Error('expected ack');
+    if (b.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(b.data.sets[0]?.declined).toEqual([1, 3]);
     const c = resolve(b.data, { declined: [3] });
-    if (c.kind !== 'ack') throw new Error('expected ack');
+    if (c.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(c.changed).toBe(false);
   });
 
   it('grants nothing: the policy is not an input that changes, and authorize still refuses every command of the set', () => {
     const stored = submit(empty());
     const r = resolve(stored.data, { declined: [2] });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const policy = policyOf([{ shell: 'sh', command: 'flow other' }]);
     for (const command of ['flow status', 'flow list']) {
       expect(authorize(policy, PEER_A, { shell: 'sh', command }, NOW, () => 0, 'admin', undefined, 'posix').allowed).toBe(false);
@@ -223,10 +251,14 @@ describe('the store file with declined and denied', () => {
   it('round-trips the decision, and refuses a bad declined list or a bad denied mark loudly', () => {
     const stored = submit(empty());
     const r = resolve(stored.data, { declined: [2] });
-    if (r.kind !== 'ack') throw new Error('expected ack');
+    if (r.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(parseAllowSetsData(JSON.parse(JSON.stringify(r.data)))).toEqual(r.data);
     const denied = resolve(stored.data, { deny: true, reason: 'no' });
-    if (denied.kind !== 'ack') throw new Error('expected ack');
+    if (denied.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     expect(parseAllowSetsData(JSON.parse(JSON.stringify(denied.data)))).toEqual(denied.data);
     const raw = JSON.parse(JSON.stringify(r.data)) as { sets: Array<Record<string, unknown>> };
     for (const bad of [[0], [4], [2, 2], ['1'], [3, 1]]) {
@@ -246,9 +278,13 @@ describe('openSetViews: what requests-list carries to the admin', () => {
     const b = submit(a.data, { peer: PEER_B, manifest: manifestOf([entry({ id: 'only', text: 'flow only' })]) });
     const c = submit(b.data, { manifest: manifestOf([entry({ id: 'gone', text: 'flow gone' })]) });
     const settled = resolve(c.data, { setId: c.ack.setId as string, declined: [1] });
-    if (settled.kind !== 'ack') throw new Error('expected ack');
+    if (settled.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const denied = resolve(settled.data, { setId: b.ack.setId as string, deny: true });
-    if (denied.kind !== 'ack') throw new Error('expected ack');
+    if (denied.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
     const views = openSetViews(denied.data, ctxOf(), 10);
     expect(views.total).toBe(1);
     expect(views.views.map((v) => v.id)).toEqual([a.ack.setId]);

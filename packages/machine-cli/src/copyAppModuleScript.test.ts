@@ -26,7 +26,9 @@ function fakeModule(name: string, withManifest = true): string {
   const dir = join(root, name);
   mkdirSync(join(dir, 'views'), { recursive: true });
   writeFileSync(join(dir, 'views', 'a.json'), '{}');
-  if (withManifest) writeFileSync(join(dir, 'manifest.json'), '{"version":"1"}');
+  if (withManifest) {
+    writeFileSync(join(dir, 'manifest.json'), '{"version":"1"}');
+  }
   return dir;
 }
 

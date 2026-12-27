@@ -79,7 +79,9 @@ export function readVerifiedBase(configDir: string, source: EditBaseSource, o: {
 
 export async function prepareEditBase(configDir: string, source: EditBaseSource, o: PrepareInput): Promise<PreparedBase> {
   const { pin, target } = source;
-  if (o.withSession === undefined) throw new Error(`internal error: no way to read the policy of "${target.name}" was given to this command: nothing was signed`);
+  if (o.withSession === undefined) {
+    throw new Error(`internal error: no way to read the policy of "${target.name}" was given to this command: nothing was signed`);
+  }
   const withSession = o.withSession;
   let pair = o.pair;
   const unlock = async (): Promise<Unlocked> => (pair ??= await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
@@ -89,7 +91,9 @@ export async function prepareEditBase(configDir: string, source: EditBaseSource,
     why = { reason: 'unreachable', text: `${target.name} cannot be reached (${o.knownUnreachable})` };
   } else if (o.reached !== true) {
     const probe = await withSession(async () => undefined);
-    if (!probe.ok) why = { reason: 'unreachable', text: `${target.name} cannot be reached (${probe.error})` };
+    if (!probe.ok) {
+      why = { reason: 'unreachable', text: `${target.name} cannot be reached (${probe.error})` };
+    }
   }
   if (why === undefined) {
     const fetched = await readVerifiedBase(configDir, source, { withSession, key: (await unlock()).privateKeyPkcs8, now: o.now });
@@ -109,7 +113,9 @@ export async function prepareEditBase(configDir: string, source: EditBaseSource,
       };
     }
     // Only a target that cannot ANSWER may be signed on its last copy; a refusal of what it answered (another key, a restore, mode local, a store gone wrong) never is.
-    if (fetched.reason !== 'unreachable' && fetched.reason !== 'peer-too-old') throw new Error(`${fetched.cause}: ${fetched.fix}`);
+    if (fetched.reason !== 'unreachable' && fetched.reason !== 'peer-too-old') {
+      throw new Error(`${fetched.cause}: ${fetched.fix}`);
+    }
     why = { reason: fetched.reason, text: fetched.reason === 'peer-too-old' ? `${target.name} runs a build that cannot tell its policy (it does not know the policy-read message): update it with \`machine cli update\` on that machine` : `${target.name} did not answer the read of its policy (${fetched.fix})` };
   }
 
@@ -124,12 +130,18 @@ export async function prepareEditBase(configDir: string, source: EditBaseSource,
   try {
     answer = await o.ask(`Sign on the last verified copy without reading ${target.name}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) throw e;
+    if (e instanceof PromptTimeoutError) {
+      throw e;
+    }
     throw new Error(`no terminal to choose: run the command in a terminal window. ${unreachableFix(target.name)}`);
   }
-  if (!yes(answer)) throw new Error(`not confirmed: ${target.name} was not read and nothing was signed. ${unreachableFix(target.name)}`);
+  if (!yes(answer)) {
+    throw new Error(`not confirmed: ${target.name} was not read and nothing was signed. ${unreachableFix(target.name)}`);
+  }
   // The wake was already tried by the read: the delivery of this command does not wait for it a second time (the document then goes to the inbox or the file, as before).
-  if (why.reason === 'unreachable') useDeliveryWake(undefined);
+  if (why.reason === 'unreachable') {
+    useDeliveryWake(undefined);
+  }
   await unlock();
   const pending = pendingNotice(configDir, target.uuid, target.name, pin.adminPublicKey, cache);
   return {

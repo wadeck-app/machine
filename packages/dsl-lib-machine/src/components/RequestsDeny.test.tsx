@@ -55,11 +55,17 @@ beforeEach(() => {
   elevate = vi.fn(async () => undefined);
   const fetcher = async (url: string, _params?: Record<string, string>, body?: unknown) => {
     calls.push({ url, body });
-    if (url === 'GET /api/modules/machine/admin-key') return { file: keyFile };
+    if (url === 'GET /api/modules/machine/admin-key') {
+      return { file: keyFile };
+    }
     // Each peer answers for itself: thinkcentre holds what its notice reported, mac-m2 holds the live one.
-    if (url === 'POST /api/modules/machine/requests/remote') return (body as { machine: string }).machine === THINK ? thinkPage : livePage;
+    if (url === 'POST /api/modules/machine/requests/remote') {
+      return (body as { machine: string }).machine === THINK ? thinkPage : livePage;
+    }
     if (url === 'POST /api/modules/machine/deny') {
-      if (denyError !== undefined) throw new Error(denyError);
+      if (denyError !== undefined) {
+        throw new Error(denyError);
+      }
       return { ok: true };
     }
     throw new Error(`unexpected call ${url}`);
@@ -99,18 +105,24 @@ let unlocked = false;
 
 async function deny(name: string, reason?: string) {
   // Unlocked, the signed pulls add rows while the table is drawn: wait for them, or the click lands on a row that moved.
-  if (unlocked) await findRow('queue --version');
+  if (unlocked) {
+    await findRow('queue --version');
+  }
   const item = await findRow(name);
   const button = within(item).getByRole('button', { name: 'Deny' });
   expect(button).toBeEnabled();
   await userEvent.click(button);
-  if (reason !== undefined) await userEvent.type(await screen.findByLabelText('Reason for the caller (optional)'), reason);
+  if (reason !== undefined) {
+    await userEvent.type(await screen.findByLabelText('Reason for the caller (optional)'), reason);
+  }
   await userEvent.click(await screen.findByRole('button', { name: 'Confirm deny' }));
 }
 
 describe.each([['locked'], ['unlocked']])('Deny with the key %s', (state) => {
   beforeEach(async () => {
-    if (state === 'unlocked') adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
+    if (state === 'unlocked') {
+      adminKeyHolder.hold(await unlockAdminKey(keyFile, PASSPHRASE, { extractable: false }));
+    }
     unlocked = state === 'unlocked';
   });
 

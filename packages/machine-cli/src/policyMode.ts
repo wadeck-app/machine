@@ -44,7 +44,9 @@ export function storeGenerationNames(configDir: string): string[] {
   try {
     return readdirSync(configDir).filter((n) => STORE_GENERATION_PATTERN.test(n)).sort();
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return [];
+    }
     throw e;
   }
 }
@@ -70,7 +72,9 @@ export function readPolicyMode(configDir: string): ModeInfo {
   try {
     text = readFileSync(file, 'utf8');
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { mode: 'admin' };
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { mode: 'admin' };
+    }
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
   let raw: Record<string, unknown>;
@@ -79,10 +83,14 @@ export function readPolicyMode(configDir: string): ModeInfo {
   } catch {
     throw new Error(`${file} is corrupt or invalid (not valid JSON): ${FIX}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw new Error(`${file} is corrupt or invalid (not an object): ${FIX}`);
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error(`${file} is corrupt or invalid (not an object): ${FIX}`);
+  }
   const keys = Object.keys(raw);
   const unknown = keys.find((k) => !['v', 'mode', 'localPublicKey', 'localKeyId', 'since'].includes(k));
-  if (unknown !== undefined) throw new Error(`${file} is corrupt or invalid (unknown field "${unknown}"): ${FIX}`);
+  if (unknown !== undefined) {
+    throw new Error(`${file} is corrupt or invalid (unknown field "${unknown}"): ${FIX}`);
+  }
   if (raw.v !== 1 || raw.mode !== 'local' || typeof raw.localPublicKey !== 'string' || typeof raw.localKeyId !== 'string' || typeof raw.since !== 'number') {
     throw new Error(`${file} is corrupt or invalid (unexpected content): ${FIX}`);
   }
@@ -92,7 +100,9 @@ export function readPolicyMode(configDir: string): ModeInfo {
   } catch {
     matches = false;
   }
-  if (!matches) throw new Error(`${file} is corrupt or invalid (the key id does not match the public key): ${FIX}`);
+  if (!matches) {
+    throw new Error(`${file} is corrupt or invalid (the key id does not match the public key): ${FIX}`);
+  }
   return { mode: 'local', localPublicKey: raw.localPublicKey, localKeyId: raw.localKeyId, since: raw.since };
 }
 
@@ -115,7 +125,9 @@ function stat(file: string): string {
     const s = statSync(file);
     return `${s.mtimeMs}:${s.size}:${s.ino}`;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return 'absent';
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return 'absent';
+    }
     throw e;
   }
 }

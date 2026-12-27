@@ -68,7 +68,9 @@ describe('syncAllowViews', () => {
     const s = setup(policy({ [A]: [entry('a')], [B]: [entry('b')] }), {
       send: async (to) => {
         calls.push(to);
-        if (to === A) throw new Error('outbox full');
+        if (to === A) {
+          throw new Error('outbox full');
+        }
       },
     });
     await s.run();

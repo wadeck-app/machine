@@ -30,7 +30,9 @@ export function spawnPostUpdate(opts: {
     let output = '';
     let settled = false;
     const finish = (code: number, extra = ''): void => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
       settled = true;
       clearTimeout(timer);
       log(code === 0 ? 'info' : 'error', `post-update done: exit ${code}`);

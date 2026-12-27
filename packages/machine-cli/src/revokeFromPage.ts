@@ -65,7 +65,9 @@ function selfOf(configDir: string): MachineIdentity | Failure {
   try {
     return readMachine(configDir);
   } catch (e) {
-    if (e instanceof NotInitializedError) return fail('not-initialized', `${e.message}. Nothing was signed`);
+    if (e instanceof NotInitializedError) {
+      return fail('not-initialized', `${e.message}. Nothing was signed`);
+    }
     throw e;
   }
 }
@@ -88,18 +90,28 @@ function untrusted(configDir: string, uuid: string): Failure {
 export function revokeContext(configDir: string, payload: unknown, now: number): RevokeContextOk | Failure {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
   const uuid = p['uuid'];
-  if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) return fail('bad-payload', BAD_CONTEXT);
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
+    return fail('bad-payload', BAD_CONTEXT);
+  }
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
+  if ('ok' in self) {
+    return self;
+  }
   if (uuid === self.uuid) {
     return fail('self', `"${self.name}" is the admin machine itself: it cannot revoke itself from this page (the network would lose its admin machine). Nothing was signed`);
   }
   const pin = readAdminPin(configDir);
   const peer = loadNetwork(configDir, now).directory.find(uuid);
-  if (peer === undefined) return untrusted(configDir, uuid);
+  if (peer === undefined) {
+    return untrusted(configDir, uuid);
+  }
   const serial = registeredSerial(configDir, uuid);
-  if (serial === undefined) return fail('not-trusted', `cannot find the registration of ${uuid} in the peer list of this machine: nothing was signed`);
+  if (serial === undefined) {
+    return fail('not-trusted', `cannot find the registration of ${uuid} in the peer list of this machine: nothing was signed`);
+  }
   let noticeRecipients: SignedNoticeRecipients | null;
   try {
     noticeRecipients = readNoticeRecipients(configDir, pin.adminPublicKey) ?? null;
@@ -158,23 +170,41 @@ export async function revokeApply(
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<RevokeApplyAnswer> {
   const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
-  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) return fail('bad-payload', BAD_PAYLOAD);
+  if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
+    return fail('bad-payload', BAD_PAYLOAD);
+  }
   const uuid = p['uuid'];
   const documents = p['documents'];
-  if (typeof uuid !== 'string' || !isUuid(uuid)) return fail('bad-payload', `"uuid" is not a uuid: ${BAD_PAYLOAD}`);
-  if (typeof p['signed'] !== 'object' || p['signed'] === null) return fail('bad-payload', `"signed" is not a signed revocation list: ${BAD_PAYLOAD}`);
-  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  if (typeof uuid !== 'string' || !isUuid(uuid)) {
+    return fail('bad-payload', `"uuid" is not a uuid: ${BAD_PAYLOAD}`);
+  }
+  if (typeof p['signed'] !== 'object' || p['signed'] === null) {
+    return fail('bad-payload', `"signed" is not a signed revocation list: ${BAD_PAYLOAD}`);
+  }
+  if (!Array.isArray(documents) || documents.length > MAX_DOCUMENTS) {
+    return fail('bad-payload', `"documents" must be a list of at most ${MAX_DOCUMENTS} signed documents: ${BAD_PAYLOAD}`);
+  }
 
-  if (!existsSync(adminKeyFile(configDir))) return notAdminHere(configDir);
+  if (!existsSync(adminKeyFile(configDir))) {
+    return notAdminHere(configDir);
+  }
   const self = selfOf(configDir);
-  if ('ok' in self) return self;
-  if (uuid === self.uuid) return fail('self', `"${self.name}" is the admin machine itself: it cannot be revoked from this page. Nothing was installed`);
+  if ('ok' in self) {
+    return self;
+  }
+  if (uuid === self.uuid) {
+    return fail('self', `"${self.name}" is the admin machine itself: it cannot be revoked from this page. Nothing was installed`);
+  }
   const pin = readAdminPin(configDir);
 
   const peer = loadNetwork(configDir, now).directory.find(uuid);
-  if (peer === undefined) return untrusted(configDir, uuid);
+  if (peer === undefined) {
+    return untrusted(configDir, uuid);
+  }
   const serial = registeredSerial(configDir, uuid);
-  if (serial === undefined) return fail('not-trusted', `cannot find the registration of ${uuid} in the peer list of this machine: nothing was installed`);
+  if (serial === undefined) {
+    return fail('not-trusted', `cannot find the registration of ${uuid} in the peer list of this machine: nothing was installed`);
+  }
   const retry = retryOf(uuid);
 
   // The list: signed by the pinned key, and exactly one new entry on top of what is installed (this machine, up to the serial it holds), nothing removed.
@@ -210,7 +240,9 @@ export async function revokeApply(
       return fail('bad-notice-recipients', `the list of notice recipients is refused (${(e as Error).message}). Nothing was installed`);
     }
     const checked = verifyNoticeRecipients(notices, { adminPublicKey: pin.adminPublicKey });
-    if (!checked.ok) return fail('bad-notice-recipients', `the list of notice recipients is refused (${checked.reason}): ${checked.message}. Nothing was installed`);
+    if (!checked.ok) {
+      return fail('bad-notice-recipients', `the list of notice recipients is refused (${checked.reason}): ${checked.message}. Nothing was installed`);
+    }
     installNotices = true;
   }
   let stored: SignedNoticeRecipients | undefined;
@@ -220,7 +252,9 @@ export async function revokeApply(
     return fail('notice-recipients-invalid', `${(e as Error).message}. Nothing was installed`);
   }
   if (notices === undefined) {
-    if (stored === undefined) return fail('bad-notice-recipients', 'no list of notice recipients was sent and this machine holds none: reload the page and revoke again. Nothing was installed');
+    if (stored === undefined) {
+      return fail('bad-notice-recipients', 'no list of notice recipients was sent and this machine holds none: reload the page and revoke again. Nothing was installed');
+    }
     notices = stored;
   } else {
     const order = compareNoticeRecipients(stored, notices);
@@ -246,7 +280,9 @@ export async function revokeApply(
   for (const raw of documents) {
     const addressee = (raw as { body?: { to?: unknown } } | null)?.body?.to;
     const envelope = verifyDocumentEnvelope(raw, { adminPublicKey: pin.adminPublicKey, selfUuid: typeof addressee === 'string' ? addressee : '', now });
-    if (!envelope.ok) return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. Nothing was installed or delivered; reload the page and revoke again`);
+    if (!envelope.ok) {
+      return fail('bad-document', `a document is refused (${envelope.reason}): ${envelope.message}. Nothing was installed or delivered; reload the page and revoke again`);
+    }
     const key = keyOf(envelope.body.to, envelope.body.id);
     const wanted = expected.get(key);
     if (wanted === undefined || wanted.kind !== envelope.kind) {
@@ -255,8 +291,12 @@ export async function revokeApply(
         `document ${envelope.body.id} (${envelope.kind}, for machine ${envelope.body.to}) is not one this revocation needs: the page and this machine disagree about who is trusted here, or the document was altered. Nothing was installed or delivered; reload the page and revoke again`,
       );
     }
-    if (received.has(key)) return fail('bad-document', `document ${envelope.body.id} was sent twice. Nothing was installed or delivered; reload the page and revoke again`);
-    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. Nothing was installed or delivered`);
+    if (received.has(key)) {
+      return fail('bad-document', `document ${envelope.body.id} was sent twice. Nothing was installed or delivered; reload the page and revoke again`);
+    }
+    if (envelope.body.expiresAt - envelope.body.issuedAt > DOCUMENT_RETENTION_SECONDS) {
+      return fail('bad-document', `document ${envelope.body.id} lives longer than the relay keeps it. Nothing was installed or delivered`);
+    }
     received.set(key, raw as SignedDocument);
   }
 
@@ -326,11 +366,15 @@ export async function revokeApply(
     }
     const sent = await deliverItem(sender, report, item);
     go = sent.go;
-    if (!sent.stored || sent.refused) remaining.push(item);
+    if (!sent.stored || sent.refused) {
+      remaining.push(item);
+    }
   }
   // The documents the page did not send are told: the revocations always, the lists only while the relay is usable (as before).
   for (const f of notSent) {
-    if (f.kind === 'revocation' || go) report.failures.push(f);
+    if (f.kind === 'revocation' || go) {
+      report.failures.push(f);
+    }
   }
   let removalPending = true;
   if (go) {

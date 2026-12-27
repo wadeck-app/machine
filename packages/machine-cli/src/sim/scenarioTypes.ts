@@ -49,7 +49,9 @@ export const payload = (text = '{"t":1}'): Uint8Array => new TextEncoder().encod
 export async function flushWhenDue(net: SimNet, node: SimNode, stepSec = 1, capSec = 2 * 3600 + 60): Promise<{ results: AppMessageSendResult[]; waitedSec: number }> {
   for (let waited = 0; waited <= capSec; waited += stepSec) {
     const results = await node.flush();
-    if (results.length > 0) return { results, waitedSec: waited };
+    if (results.length > 0) {
+      return { results, waitedSec: waited };
+    }
     net.advance(stepSec);
   }
   throw new Error(`${node.name}: no message became due within ${capSec} simulated seconds (the outbox holds ${node.outbox.list().length})`);
@@ -62,7 +64,9 @@ export async function flushUntilAcked(net: SimNet, node: SimNode, stepSec = 1, c
     const r = await flushWhenDue(net, node, stepSec, capSec);
     waitedSec += r.waitedSec;
     const acked = r.results.find((x) => x.state === 'acked');
-    if (acked !== undefined) return { result: acked, waitedSec, attempts };
+    if (acked !== undefined) {
+      return { result: acked, waitedSec, attempts };
+    }
     net.advance(stepSec);
     waitedSec += stepSec;
   }

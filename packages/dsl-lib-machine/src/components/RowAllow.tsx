@@ -46,7 +46,9 @@ export function RowAllow({ row, machine, lifetimeId, saferMode = false, api, onE
   // The card has no ref (no markup here): the title carries a test id and the page finds it.
   useEffect(() => {
     const title = document.querySelector('[data-testid="allow-card-title"]');
-    if (typeof title?.scrollIntoView === 'function') title.scrollIntoView({ block: 'nearest' });
+    if (typeof title?.scrollIntoView === 'function') {
+      title.scrollIntoView({ block: 'nearest' });
+    }
   }, []);
   const label = ALLOW_LIFETIME_OPTIONS.find((o) => o.value === lifetimeId)?.label ?? lifetimeId;
   const repeatedHint = repeatedAskHint(row.countText, lifetimeId);

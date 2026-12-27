@@ -14,7 +14,9 @@ const text = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 /** The first 10 bytes (80 bits) of a digest as four groups of four characters. */
 export function formatVerificationCode(digest: Uint8Array): string {
-  if (digest.length < 10) throw new Error('formatVerificationCode: need at least 10 bytes');
+  if (digest.length < 10) {
+    throw new Error('formatVerificationCode: need at least 10 bytes');
+  }
   let bits = 0n;
   for (let i = 0; i < 10; i++) bits = (bits << 8n) | BigInt(digest[i] as number);
   let out = '';
@@ -30,7 +32,9 @@ export async function candidacyCode(candidatePublicKey: string, random: string):
 
 /** The first 83 bits of a digest as 25 decimal digits in five groups of five (twin of machine-core formatFinalCode). */
 export function formatFinalCode(digest: Uint8Array): string {
-  if (digest.length < 11) throw new Error('formatFinalCode: need at least 11 bytes');
+  if (digest.length < 11) {
+    throw new Error('formatFinalCode: need at least 11 bytes');
+  }
   let bits = 0n;
   for (let i = 0; i < 11; i++) bits = (bits << 8n) | BigInt(digest[i] as number);
   const digits = (bits >> 5n).toString().padStart(25, '0');

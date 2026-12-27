@@ -38,7 +38,9 @@ async function fakeRelay(answer: () => { status: number; body: unknown }): Promi
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('no port');
+  if (address === null || typeof address === 'string') {
+    throw new Error('no port');
+  }
   return { url: `http://127.0.0.1:${address.port}`, seen };
 }
 
@@ -165,7 +167,9 @@ describe('listCandidacies', () => {
       const relay = await fakeRelay(() => ({ status: 200, body: { candidacies: [entry] } }));
       writeAdminConfig(relay.url);
       const [view] = await listCandidacies(configDir, NOW);
-      if (view === undefined) throw new Error('no candidacy listed');
+      if (view === undefined) {
+        throw new Error('no candidacy listed');
+      }
       return view;
     }
 
@@ -341,7 +345,9 @@ describe('listCandidacies binding (deployed ownership-at-approval contract)', ()
     const relay = await fakeRelay(() => ({ status: 200, body: { candidacies: [candidate(overrides)] } }));
     writeAdminConfig(relay.url);
     const [view] = await listCandidacies(configDir, NOW);
-    if (view === undefined) throw new Error('no view');
+    if (view === undefined) {
+      throw new Error('no view');
+    }
     return view;
   };
 
@@ -380,7 +386,9 @@ describe('listCandidacies: the allow list the candidate declared (decision 135)'
     const relay = await fakeRelay(() => ({ status: 200, body: { candidacies: [candidate(overrides)] } }));
     writeAdminConfig(relay.url);
     const [view] = await listCandidacies(configDir, NOW);
-    if (view === undefined) throw new Error('no view');
+    if (view === undefined) {
+      throw new Error('no view');
+    }
     return view;
   };
 
@@ -463,7 +471,9 @@ describe('rejectCandidacy', () => {
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('no port');
+    if (address === null || typeof address === 'string') {
+      throw new Error('no port');
+    }
     writeAdminConfig(`http://127.0.0.1:${address.port}`);
     await expect(rejectCandidacy(configDir, 'cand-1')).resolves.toBeUndefined();
     expect(bodies).toEqual([`PUT /api/machines/candidacies/cand-1/decision Bearer ${TOKEN} application/json {"decision":"reject"}`]);
@@ -562,7 +572,9 @@ describe('approveCandidacy', () => {
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
-    if (address === null || typeof address === 'string') throw new Error('no port');
+    if (address === null || typeof address === 'string') {
+      throw new Error('no port');
+    }
     writeAdminConfig(`http://127.0.0.1:${address.port}`);
     await approveCandidacy(configDir, 'cand-1', APPROVAL);
     expect(JSON.parse(received)).toEqual({ decision: 'approve', approval: APPROVAL });

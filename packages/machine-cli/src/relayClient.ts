@@ -200,14 +200,20 @@ async function readLimited(res: Response, max: number, baseUrl: string, what: st
   const tooLarge = () =>
     new RelayError({ status: 0, message: `the relay ${baseUrl} sent an answer larger than ${formatLimit(max)} for ${what}: it does not follow the contract, tell the relay owner. Reading stopped, nothing from it was used` });
   const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > max) throw tooLarge();
-  if (res.body === null) return '';
+  if (Number.isFinite(declared) && declared > max) {
+    throw tooLarge();
+  }
+  if (res.body === null) {
+    return '';
+  }
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
-    if (done) break;
+    if (done) {
+      break;
+    }
     total += (value as Uint8Array).length;
     if (total > max) {
       await reader.cancel().catch(() => undefined);
@@ -339,8 +345,12 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
   async function call(c: Call): Promise<{ status: number; body: Record<string, unknown>; headers: Headers } | undefined> {
     const url = `${baseUrl}${c.path}`;
     const headers: Record<string, string> = { Accept: 'application/json', ...(c.headers ?? {}) };
-    if (token !== undefined && !c.pairing && !c.publicRoute) headers.Authorization = `Bearer ${token}`;
-    if (c.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token !== undefined && !c.pairing && !c.publicRoute) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (c.body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
     let res: Response;
     try {
       res = await doFetch(url, {
@@ -377,8 +387,12 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
         body = {};
       }
     }
-    if (res.ok) return { status: res.status, body, headers: res.headers };
-    if (c.accept?.includes(res.status)) return undefined;
+    if (res.ok) {
+      return { status: res.status, body, headers: res.headers };
+    }
+    if (c.accept?.includes(res.status)) {
+      return undefined;
+    }
     throw mapError(c, res.status, body, res.headers);
   }
 
@@ -493,7 +507,9 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
   const presenceInSeconds = (entry: Record<string, unknown>, what: string): Record<string, unknown> => ({ ...entry, lastSeen: entry.lastSeen === null || entry.lastSeen === undefined ? null : epochSecondsOf(entry.lastSeen, what, 'lastSeen') });
   const epochSecondsOf = (value: unknown, what: string, field: string): number => {
     const ms = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? Date.parse(value) : Number.NaN;
-    if (!Number.isFinite(ms)) throw malformed(what, `${field} is not an ISO 8601 date`);
+    if (!Number.isFinite(ms)) {
+      throw malformed(what, `${field} is not an ISO 8601 date`);
+    }
     return Math.floor(ms / 1000);
   };
 
@@ -503,7 +519,9 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     async claimPairing(code, access = 'machine') {
       const r = (await call({ method: 'POST', path: '/api/pairings/claim', body: { code }, pairing: true, ...(access !== 'machine' ? { forAdmin: true } : {}) })) as NonNullable<Awaited<ReturnType<typeof call>>>;
       const { token: claimed, label, scopes } = r.body;
-      if (typeof claimed !== 'string' || claimed.length === 0) throw malformed('the pairing claim');
+      if (typeof claimed !== 'string' || claimed.length === 0) {
+        throw malformed('the pairing claim');
+      }
       if (access !== 'machine') {
         // The token is limited to ["machine-admin"]. A full-access one (null) is stored only with the explicit opt-in (`admin-full`): the caller warns.
         const adminScoped = Array.isArray(scopes) && scopes.length === 1 && scopes[0] === 'machine-admin';
@@ -555,8 +573,12 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
         throw e;
       }
       const { deviceCode, userCode, expiresIn, pollIntervalSeconds, verificationUrl } = r.body;
-      if (typeof deviceCode !== 'string' || deviceCode.length === 0 || typeof userCode !== 'string' || userCode.length === 0) throw malformed('the device login start');
-      if (typeof expiresIn !== 'number' || !(expiresIn > 0) || typeof pollIntervalSeconds !== 'number' || !(pollIntervalSeconds > 0) || typeof verificationUrl !== 'string') throw malformed('the device login start');
+      if (typeof deviceCode !== 'string' || deviceCode.length === 0 || typeof userCode !== 'string' || userCode.length === 0) {
+        throw malformed('the device login start');
+      }
+      if (typeof expiresIn !== 'number' || !(expiresIn > 0) || typeof pollIntervalSeconds !== 'number' || !(pollIntervalSeconds > 0) || typeof verificationUrl !== 'string') {
+        throw malformed('the device login start');
+      }
       const said = r.body.access;
       if (access !== 'machine' && said !== access) {
         const started = said === undefined || said === 'machine' ? 'a MACHINE login' : `a login with access ${JSON.stringify(said)}`;
@@ -581,15 +603,25 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
       } catch (e) {
         // `slow_down` is an answer to obey, not a failure.
         // A decoy of the console's six codes was clicked: the relay denied the request (the poll says denied, or 409 request_denied).
-        if (e instanceof RelayError && e.status === 409 && e.code === 'request_denied') return { status: 'denied' };
-        if (e instanceof RelayError && e.status === 429 && e.code === 'slow_down') return { status: 'slow_down', ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) };
+        if (e instanceof RelayError && e.status === 409 && e.code === 'request_denied') {
+          return { status: 'denied' };
+        }
+        if (e instanceof RelayError && e.status === 429 && e.code === 'slow_down') {
+          return { status: 'slow_down', ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}) };
+        }
         throw e;
       }
       const { status, token: delivered, label, scopes } = r.body;
-      if (status === 'pending' || status === 'denied' || status === 'expired') return { status };
-      if (status === 'slow_down') return { status, ...(typeof r.body.retryAfterSeconds === 'number' ? { retryAfterSeconds: r.body.retryAfterSeconds } : {}) };
+      if (status === 'pending' || status === 'denied' || status === 'expired') {
+        return { status };
+      }
+      if (status === 'slow_down') {
+        return { status, ...(typeof r.body.retryAfterSeconds === 'number' ? { retryAfterSeconds: r.body.retryAfterSeconds } : {}) };
+      }
       if (status === 'approved') {
-        if (typeof delivered !== 'string' || delivered.length === 0 || typeof label !== 'string' || label.length === 0) throw malformed('the device login poll');
+        if (typeof delivered !== 'string' || delivered.length === 0 || typeof label !== 'string' || label.length === 0) {
+          throw malformed('the device login poll');
+        }
         const said = r.body.access;
         if (access !== 'machine') {
           // An admin login stores only what was asked for, and only when the relay says so: the access AND the scopes must be exactly those.
@@ -623,23 +655,33 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
     async postCandidacy(candidacy) {
       const r = (await call({ method: 'POST', path: '/api/machines/candidacies', body: candidacy, candidacyPost: true })) as NonNullable<Awaited<ReturnType<typeof call>>>;
       const { id, createdAt, expiresAt } = r.body;
-      if (typeof id !== 'string') throw malformed('the candidacy post', 'id');
+      if (typeof id !== 'string') {
+        throw malformed('the candidacy post', 'id');
+      }
       return { id, createdAt: epochSecondsOf(createdAt, 'the candidacy post', 'createdAt'), expiresAt: epochSecondsOf(expiresAt, 'the candidacy post', 'expiresAt') };
     },
 
     async getCandidacy(id) {
       const r = (await call({ method: 'GET', path: `/api/machines/candidacies/${idPath(id)}` })) as NonNullable<Awaited<ReturnType<typeof call>>>;
       const status = r.body.status;
-      if (status === 'pending') return { status };
-      if (status === 'rejected') return { status };
-      if (status === 'approved') return { status, approval: r.body.approval };
+      if (status === 'pending') {
+        return { status };
+      }
+      if (status === 'rejected') {
+        return { status };
+      }
+      if (status === 'approved') {
+        return { status, approval: r.body.approval };
+      }
       throw malformed('the candidacy read');
     },
 
     async putRecord(uuid, record, etag) {
       const r = (await call({ method: 'PUT', path: `/api/machines/${uuidPath(uuid)}`, body: record, record: { uuid: uuid.toLowerCase() }, ...(etag !== undefined ? { headers: { 'If-Match': etag } } : {}) })) as NonNullable<Awaited<ReturnType<typeof call>>>;
       const newEtag = typeof r.body.etag === 'string' ? r.body.etag : r.headers.get('etag');
-      if (newEtag === null || newEtag === undefined) throw malformed('the record write');
+      if (newEtag === null || newEtag === undefined) {
+        throw malformed('the record write');
+      }
       return { etag: newEtag };
     },
 
@@ -651,7 +693,9 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
 
     async putInboxDocument(uuid, document) {
       const id = (document as { body?: { id?: unknown } } | null)?.body?.id;
-      if (typeof id !== 'string' || id.length === 0) throw new Error('the document has no body.id: build it with machine-core buildDocument');
+      if (typeof id !== 'string' || id.length === 0) {
+        throw new Error('the document has no body.id: build it with machine-core buildDocument');
+      }
       // Decision 77: the relay must not read what it stores. This is the last step before the network, so a document built by anything else than the current
       // builder (an older build of the page, a script) is stopped here and never reaches the relay in clear.
       const body = (document as { body: { v?: unknown; payload?: unknown } }).body;
@@ -685,16 +729,26 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
         const query = after === undefined ? '' : `?after=${encodeURIComponent(after)}`;
         const r = (await call({ method: 'GET', path: `/api/machines/${uuidPath(uuid)}/inbox${query}`, inbox: { uuid: uuid.toLowerCase() }, maxBytes: MAX_INBOX_PAGE_BYTES, what: 'one inbox page (32 documents of at most 64 KiB)' })) as NonNullable<Awaited<ReturnType<typeof call>>>;
         const documents = r.body.documents;
-        if (!Array.isArray(documents)) throw malformed('the inbox list');
+        if (!Array.isArray(documents)) {
+          throw malformed('the inbox list');
+        }
         for (const d of documents) {
           const entry = asObject(d);
-          if (typeof entry.id !== 'string' || !('document' in entry)) throw malformed('the inbox list');
+          if (typeof entry.id !== 'string' || !('document' in entry)) {
+            throw malformed('the inbox list');
+          }
           entries.push({ id: entry.id, document: entry.document, storedAt: epochSecondsOf(entry.storedAt, 'the inbox list', 'storedAt') });
         }
-        if (max !== undefined && entries.length >= max) return entries.slice(0, max);
-        if (r.body.more !== true) return entries;
+        if (max !== undefined && entries.length >= max) {
+          return entries.slice(0, max);
+        }
+        if (r.body.more !== true) {
+          return entries;
+        }
         const next = r.body.next;
-        if (typeof next !== 'string' || next.length === 0 || seen.has(next)) throw malformed('the inbox list (it announces more documents without a new "next")');
+        if (typeof next !== 'string' || next.length === 0 || seen.has(next)) {
+          throw malformed('the inbox list (it announces more documents without a new "next")');
+        }
         seen.add(next);
         after = next;
       }
@@ -714,19 +768,25 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
 
     async getMachines() {
       const r = (await call({ method: 'GET', path: '/api/machines', maxBytes: MAX_MACHINES_ANSWER_BYTES, what: 'the machine list (1000 records of 2 KiB at most)' })) as NonNullable<Awaited<ReturnType<typeof call>>>;
-      if (!Array.isArray(r.body.machines)) throw malformed('the machine list');
+      if (!Array.isArray(r.body.machines)) {
+        throw malformed('the machine list');
+      }
       return (r.body.machines as Record<string, unknown>[]).map((m) => presenceInSeconds(m, 'the machine list') as unknown as MachineEntry);
     },
 
     async getMachine(uuid) {
       const r = await call({ method: 'GET', path: `/api/machines/${uuidPath(uuid)}`, accept: [404], maxBytes: MAX_MACHINE_ANSWER_BYTES, what: 'one machine record (2 KiB at most)' });
-      if (r === undefined) return undefined;
+      if (r === undefined) {
+        return undefined;
+      }
       return presenceInSeconds(r.body, 'the machine record') as unknown as MachineEntry & { etag?: string };
     },
 
     async listCandidacies() {
       const r = (await call({ method: 'GET', path: '/api/machines/candidacies' })) as NonNullable<Awaited<ReturnType<typeof call>>>;
-      if (!Array.isArray(r.body.candidacies)) throw malformed('the candidacy list');
+      if (!Array.isArray(r.body.candidacies)) {
+        throw malformed('the candidacy list');
+      }
       return (r.body.candidacies as Record<string, unknown>[]).map((c) => ({ ...c, createdAt: epochSecondsOf(c.createdAt, 'the candidacy list', 'createdAt'), expiresAt: epochSecondsOf(c.expiresAt, 'the candidacy list', 'expiresAt') })) as unknown as PendingCandidacy[];
     },
 
@@ -736,17 +796,25 @@ export function createRelayClient(options: RelayClientOptions): RelayClient {
 
     async getVersion() {
       const r = await call({ method: 'GET', path: '/api/version', publicRoute: true, accept: [404] });
-      if (r === undefined) return undefined;
-      if (typeof r.body.version !== 'string' || r.body.version.length === 0) throw malformed('the relay version');
+      if (r === undefined) {
+        return undefined;
+      }
+      if (typeof r.body.version !== 'string' || r.body.version.length === 0) {
+        throw malformed('the relay version');
+      }
       const uptime = r.body.uptimeSeconds;
       return { version: printable(r.body.version), ...(typeof uptime === 'number' && Number.isFinite(uptime) && uptime >= 0 ? { uptimeSeconds: uptime } : {}) };
     },
 
     async whoami() {
       const r = await call({ method: 'GET', path: '/api/whoami', accept: [404] });
-      if (r === undefined) return undefined;
+      if (r === undefined) {
+        return undefined;
+      }
       const { scopes, label } = r.body;
-      if (scopes !== null && !(Array.isArray(scopes) && scopes.every((s) => typeof s === 'string'))) throw malformed('whoami', 'scopes');
+      if (scopes !== null && !(Array.isArray(scopes) && scopes.every((s) => typeof s === 'string'))) {
+        throw malformed('whoami', 'scopes');
+      }
       return { scopes: scopes as string[] | null, ...(typeof label === 'string' ? { label: printable(label) } : {}) };
     },
   };

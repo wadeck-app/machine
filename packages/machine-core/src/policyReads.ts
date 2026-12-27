@@ -66,7 +66,9 @@ export function buildReads(input: { retained: readonly SignedPolicyOp[]; covered
   const takenRetained = retained.slice(0, max);
   const takenCovered = covered.slice(0, Math.max(0, max - takenRetained.length));
   const ids = [...takenRetained.map((o) => o.body.id), ...takenCovered].sort();
-  if (ids.length === 0) return undefined;
+  if (ids.length === 0) {
+    return undefined;
+  }
   return {
     reads: { ids, digest: readsDigest(takenRetained.map((o) => ({ id: o.body.id, digest: policyOpDigest(o) }))) },
     named: ids,
@@ -90,9 +92,13 @@ export function checkReads(reads: PolicyReads, store: Pick<OpStore, 'base' | 'op
   const unknown: string[] = [];
   for (const id of reads.ids) {
     const op = retained.get(id);
-    if (op !== undefined) named.push(op);
-    else if (covered.has(id)) coveredNamed.push(id);
-    else unknown.push(id);
+    if (op !== undefined) {
+      named.push(op);
+    } else if (covered.has(id)) {
+      coveredNamed.push(id);
+    } else {
+      unknown.push(id);
+    }
   }
   if (unknown.length > 0) {
     return {
