@@ -20,7 +20,9 @@ describe('node side: report after the apply', () => {
     const c = makeTestCluster(3, { reports: true });
     const id = await submit(c, 'm1');
     await waitFor(() => c.m('m2').stores.applied.read().results[id]?.reported === true && c.m('m3').stores.applied.read().results[id]?.reported === true, 'm2 and m3 reported');
-    expect(states(c, 'm1', id)).toMatchObject({ m2: 'applied/ok', m3: 'applied/ok', m1: 'awaiting/awaiting' });
+    // W5: the submitter's own outcome is handed to its tracker by its own apply (nothing travels)
+    await waitFor(() => states(c, 'm1', id).m1 === 'applied/ok', 'the own outcome of m1 in its tracker');
+    expect(states(c, 'm1', id)).toMatchObject({ m2: 'applied/ok', m3: 'applied/ok', m1: 'applied/ok' });
     expect(c.reports.map((r) => `${r.from}>${r.to}`).sort()).toEqual(['m2>m1', 'm3>m1']);
     expect(c.reports[0]!.body).toMatchObject({ v: 1, proposalId: id, node: c.reports[0]!.from, state: 'done', code: 'ok', divergent: false });
     expect(c.m('m1').stores.applied.read().results[id]?.reported).toBeUndefined();

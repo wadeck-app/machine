@@ -7,13 +7,16 @@ import { logDir } from './logStores.js';
 
 // Origin side of an awaited call (awaited-call.md sections 2.3 to 2.5, W4). The pure reducer is machine-core `awaitAggregate`; this file adds what it cannot do:
 // the persistent store (`<configDir>/log/awaits.json`), the clock, the liveness probes of the silent machines, the audit lines. Clock and probe are injected.
-// Wired (W3): `receiveOutcome` is called by the log service for every received `log-outcome` (implied by enrolment, D-LOG-OUTCOME-IMPLIED). NOT wired yet:
-// nothing calls `start`, `decided` or `step` from the log service (W5).
+// Wired: `receiveOutcome` is called by the log service for every received `log-outcome` (implied by enrolment, D-LOG-OUTCOME-IMPLIED) and for the origin's own
+// outcome; `start`, `decided` and `fail` by the log service for a call submitted with `{ awaited: true }` (W5); `step` by the timer of the daemon (distributeCommands.ts);
+// `watch` by the daemon command `distributeWatch`.
 
 export interface AwaitRecord {
   state: AwaitState;
   /** Grows by one at every change of the state: the long-poll of the daemon commands (W5) asks "anything past revision n". */
   revision: number;
+  /** The command was never decided here (maxAttempts exhausted, or the proposal stopped): final, the outcome is unknown only until it is submitted again. */
+  failure?: { cause: string; fix: string };
 }
 
 export interface AwaitStore {
@@ -82,6 +85,7 @@ export interface AwaitRead {
   /** True once the call resolved or rejected (a late outcome still shows in `view`, never changes this). */
   settled: boolean;
   view: AwaitView;
+  failure?: { cause: string; fix: string };
 }
 
 export class AwaitTracker {
@@ -90,6 +94,8 @@ export class AwaitTracker {
   private readonly nextProbe = new Map<string, number>();
   /** Outcomes refused as `unknown-await` per sender (memory only, this run). */
   private readonly rejects = new Map<string, number>();
+  /** Held `watch` requests per id: woken at every change of the record. */
+  private readonly waiters = new Map<string, Set<() => void>>();
 
   constructor(private readonly deps: AwaitTrackerDeps) {
     for (const r of deps.store.read()) {
@@ -107,6 +113,45 @@ export class AwaitTracker {
     this.records.set(input.id, { state, revision: 1 });
     this.bound();
     this.save();
+  }
+
+  /** The proposal ended without a decision (maxAttempts exhausted): final, with the cause and the fix of the log service. No-op for an unknown or already settled call. */
+  fail(id: string, failure: { cause: string; fix: string }): void {
+    const rec = this.records.get(id);
+    if (rec === undefined || rec.failure !== undefined || rec.state.settled !== undefined) {
+      return;
+    }
+    this.records.set(id, { ...rec, failure, revision: rec.revision + 1 });
+    this.save();
+    this.deps.audit({ ts: this.ts(), event: 'log.await.not-decided', id, cause: 'proposal-failed' });
+    this.wake(id);
+  }
+
+  /**
+   * The held request of `distributeWatch`: resolves with the record as soon as its revision is past `afterRevision` (or at once when the call is final), else after `holdMs`
+   * with the unchanged record. Undefined for an unknown id. State, not events: any revision can be asked again.
+   */
+  watch(id: string, afterRevision: number, holdMs: number): Promise<AwaitRead | undefined> {
+    const now = this.read(id);
+    if (now === undefined || now.revision > afterRevision || now.settled) {
+      return Promise.resolve(now);
+    }
+    return new Promise((resolve) => {
+      const waiters = this.waiters.get(id) ?? new Set<() => void>();
+      this.waiters.set(id, waiters);
+      const release = (): void => {
+        clearTimeout(timer);
+        waiters.delete(release);
+        resolve(this.read(id));
+      };
+      const timer = setTimeout(release, holdMs);
+      waiters.add(release);
+    });
+  }
+
+  /** Daemon stop: ends every held request now (each answers with the record as it is). */
+  close(): void {
+    for (const id of [...this.waiters.keys()]) this.wake(id);
   }
 
   /** The command was decided at `index`. */
@@ -136,7 +181,7 @@ export class AwaitTracker {
     for (const id of [...this.records.keys()]) {
       this.apply(id, { kind: 'tick', now: this.deps.now() });
       const rec = this.records.get(id)!;
-      if (rec.state.settled !== undefined || rec.state.index === undefined) {
+      if (rec.failure !== undefined || rec.state.settled !== undefined || rec.state.index === undefined) {
         continue;
       }
       for (const m of rec.state.awake) {
@@ -172,12 +217,16 @@ export class AwaitTracker {
   /** The reduced state for the daemon commands (W5), undefined for an unknown id (never tracked, or forgotten past `resultHistory`). */
   read(id: string): AwaitRead | undefined {
     const rec = this.records.get(id);
-    return rec === undefined ? undefined : { revision: rec.revision, settled: rec.state.settled !== undefined, view: awaitProgress(rec.state) };
+    return rec === undefined ? undefined : { revision: rec.revision, settled: rec.state.settled !== undefined || rec.failure !== undefined, view: awaitProgress(rec.state), ...(rec.failure !== undefined ? { failure: rec.failure } : {}) };
   }
 
   /** Ids with a call still awaited (the daemon timer runs `step` while this is not empty). */
   open(): string[] {
-    return [...this.records.values()].filter((r) => r.state.settled === undefined).map((r) => r.state.id);
+    return [...this.records.values()].filter((r) => r.state.settled === undefined && r.failure === undefined).map((r) => r.state.id);
+  }
+
+  private wake(id: string): void {
+    for (const release of [...(this.waiters.get(id) ?? [])]) release();
   }
 
   private apply(id: string, event: Parameters<typeof reduceAwait>[1]): void {
@@ -190,9 +239,10 @@ export class AwaitTracker {
     if (JSON.stringify(after) === JSON.stringify(before)) {
       return;
     }
-    this.records.set(id, { state: after, revision: rec.revision + 1 });
+    this.records.set(id, { ...rec, state: after, revision: rec.revision + 1 });
     this.save();
     this.auditChange(before, after);
+    this.wake(id);
   }
 
   // Lines carry ids, node, code and cause only: never a reason text or args (hard rule 8).
@@ -216,7 +266,7 @@ export class AwaitTracker {
     const max = this.deps.settings.resultHistory;
     while (this.records.size > max) {
       const all = [...this.records.values()].sort((a, b) => a.state.submittedAt - b.state.submittedAt);
-      const victim = all.find((r) => r.state.settled !== undefined) ?? all[0]!;
+      const victim = all.find((r) => r.state.settled !== undefined || r.failure !== undefined) ?? all[0]!;
       this.records.delete(victim.state.id);
     }
   }

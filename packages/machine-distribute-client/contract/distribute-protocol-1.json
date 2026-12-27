@@ -1,0 +1,85 @@
+{
+  "$comment": "Local protocol SDK <-> daemon of the awaited call. Human page: docs/distribute-protocol.md. Pinned to packages/machine-cli/src/log/distributeProtocol.ts by distributeProtocol.test.ts.",
+  "protocol": "1.0.0",
+  "accepts": ">=1.0.0 <2.0.0",
+  "transport": "daemon-kit HTTP on 127.0.0.1, POST /<command>, bearer token of <configDir>/health_token, body { payload }, answer { ok: true, result }",
+  "commands": ["distributeSubmit", "distributeWatch"],
+  "setting": { "name": "log.watchHoldSeconds", "default": 25, "min": 1, "max": 600, "note": "the client request timeout must be longer than the hold; the daemon states it as daemon.watchHoldMs" },
+  "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers"],
+  "phases": ["deciding", "applying", "final", "not-decided", "failed"],
+  "finalErrorCodes": ["not-decided", "not-decided-after-attempts"],
+  "machineStates": ["applied", "refused", "failed", "pending-delivered-on-wake", "unreachable", "awaiting"],
+  "requests": {
+    "distributeSubmit": {
+      "type": "object",
+      "required": ["protocol", "text"],
+      "properties": {
+        "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[\\x20-\\x7e]+$" },
+        "stdin": { "type": "string" }
+      }
+    },
+    "distributeWatch": {
+      "type": "object",
+      "required": ["protocol", "id", "revision"],
+      "properties": {
+        "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "id": { "type": "string", "minLength": 1 },
+        "revision": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "answers": {
+    "refusal": {
+      "type": "object",
+      "required": ["ok", "code", "message", "fix"],
+      "properties": { "ok": { "const": false }, "code": { "type": "string" }, "message": { "type": "string" }, "fix": { "type": "string" } }
+    },
+    "distributeSubmit": {
+      "type": "object",
+      "required": ["ok", "id", "daemon"],
+      "properties": {
+        "ok": { "const": true },
+        "id": { "type": "string" },
+        "daemon": { "type": "object", "required": ["protocol", "accepts", "watchHoldMs"], "properties": { "protocol": { "type": "string" }, "accepts": { "type": "string" }, "watchHoldMs": { "type": "integer" } } },
+        "notChecked": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "distributeWatch": {
+      "type": "object",
+      "required": ["ok", "protocol", "id", "revision", "phase", "final", "complete", "machines"],
+      "properties": {
+        "ok": { "const": true },
+        "protocol": { "type": "string" },
+        "id": { "type": "string" },
+        "revision": { "type": "integer" },
+        "phase": { "type": "string" },
+        "final": { "type": "boolean" },
+        "complete": { "type": "boolean" },
+        "index": { "type": "integer" },
+        "reason": { "type": "string" },
+        "machines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["machine", "uuid", "state", "code", "divergent"],
+            "properties": {
+              "machine": { "type": "string" },
+              "uuid": { "type": "string" },
+              "state": { "type": "string" },
+              "code": { "type": "string" },
+              "reason": { "type": "string" },
+              "fix": { "type": "string" },
+              "exit": { "type": "integer" },
+              "divergent": { "type": "boolean" },
+              "divergentSince": { "type": "integer" },
+              "startedAt": { "type": "string" },
+              "durationMs": { "type": "integer" }
+            }
+          }
+        },
+        "error": { "type": "object", "required": ["code", "message", "fix"], "properties": { "code": { "type": "string" }, "message": { "type": "string" }, "fix": { "type": "string" } } }
+      }
+    }
+  }
+}

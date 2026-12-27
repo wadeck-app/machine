@@ -1,0 +1,168 @@
+import type { AwaitMachineOutcome, DistributePrediction } from '@wadeck-app/machine-core';
+import { COMMAND_MAX, refusalOf } from '../distributePrecheck.js';
+import type { AwaitTracker } from './awaitTracker.js';
+import { checkProtocol, DISTRIBUTE_ACCEPTS, DISTRIBUTE_PROTOCOL, type DistributeErrorCode, type DistributePhase } from './distributeProtocol.js';
+import { CMD_TOPIC, type LogNode } from './logService.js';
+import type { LogSettings } from './logSettings.js';
+
+// The two daemon commands of the awaited call (awaited-call.md section 3, docs/distribute-protocol.md): `distributeSubmit` starts it, `distributeWatch` is a HELD request
+// (long-poll) that the daemon ends when the state of the call changes, so the SDK never polls. Both are token-gated like every daemon command (hard rule 2).
+
+export interface DistributeRefusal {
+  ok: false;
+  code: DistributeErrorCode;
+  message: string;
+  fix: string;
+}
+
+export type DistributeSubmitAnswer = { ok: true; id: string; daemon: { protocol: string; accepts: string; watchHoldMs: number }; /** Machines that sent no allow list yet: the command may be refused there. */ notChecked?: string[] } | DistributeRefusal;
+
+export type DistributeWatchAnswer =
+  | {
+      ok: true;
+      protocol: string;
+      id: string;
+      /** Ask again with this value: the next answer is held until the state moves past it. */
+      revision: number;
+      phase: DistributePhase;
+      /** No awaited machine is left (or the call ended without a decision): stop asking. A late outcome of a sleeper can still change `machines` for a later read. */
+      final: boolean;
+      complete: boolean;
+      index?: number;
+      /** Why the command is not decided yet (phase `deciding`). */
+      reason?: string;
+      machines: AwaitMachineOutcome[];
+      /** Phases `not-decided` and `failed`: the command was not decided, with the cause and the fix. Data, not a refusal. */
+      error?: { code: 'not-decided' | 'not-decided-after-attempts'; message: string; fix: string };
+    }
+  | DistributeRefusal;
+
+export interface DistributeCommandsDeps {
+  service: () => Pick<LogNode, 'submit' | 'result'> | undefined;
+  awaits: () => Pick<AwaitTracker, 'watch'> | undefined;
+  settings: () => LogSettings;
+  /** The pre-check of `machine distribute` (D-LOG-14), `precheckOnDisk` in the daemon. May throw, naming the file. */
+  precheck: (text: string) => DistributePrediction;
+}
+
+const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
+const starting = (): DistributeRefusal => refuse('starting', 'the log of the daemon is still starting', 'ask again in a moment');
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function distributeCommands(deps: DistributeCommandsDeps): { distributeSubmit: (payload?: unknown) => Promise<DistributeSubmitAnswer>; distributeWatch: (payload?: unknown) => Promise<DistributeWatchAnswer> } {
+  let watchers = 0;
+  return {
+    async distributeSubmit(payload) {
+      const p = isObject(payload) ? payload : {};
+      const proto = checkProtocol(p['protocol']);
+      if (!proto.ok) {
+        return { ok: false, code: proto.code, message: proto.message, fix: proto.fix };
+      }
+      const service = deps.service();
+      if (service === undefined) {
+        return starting();
+      }
+      const text = p['text'];
+      if (typeof text !== 'string' || text.length < 1 || text.length > COMMAND_MAX || !/^[\x20-\x7e]+$/.test(text)) {
+        return refuse('invalid-command', `the command must be 1 to ${COMMAND_MAX} printable ASCII characters: every machine would refuse it. Nothing was submitted.`, 'put the data in the body (stdin), or a reference (an id) in the text');
+      }
+      if (p['stdin'] !== undefined && typeof p['stdin'] !== 'string') {
+        return refuse('invalid-request', 'the "stdin" field must be a UTF-8 text', 'send the body as a string (JSON text), or omit it');
+      }
+      const args: { text: string; stdin?: string } = { text, ...(typeof p['stdin'] === 'string' ? { stdin: p['stdin'] } : {}) };
+      const max = deps.settings().maxCommandBytes;
+      const size = Buffer.byteLength(JSON.stringify(args));
+      if (size > max) {
+        return refuse('command-too-large', `the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, bounded by the 16 KiB message). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (16 KiB at most) in log-settings.json on every machine');
+      }
+      let predicted: DistributePrediction;
+      try {
+        predicted = deps.precheck(text);
+      } catch (e) {
+        return refuse('precheck-failed', errText(e), 'fix the file named above, then run the call again');
+      }
+      const refusal = refusalOf(predicted, text);
+      if (refusal !== undefined) {
+        return refuse('not-allowed', refusal.message, refusal.fix);
+      }
+      let id: string;
+      try {
+        id = (await service.submit({ topic: CMD_TOPIC, args }, { awaited: true })).id;
+      } catch (e) {
+        return refuse('submit-failed', `the daemon did not accept the command: ${errText(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
+      }
+      return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS, watchHoldMs: deps.settings().watchHoldSeconds * 1000 }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}) };
+    },
+
+    async distributeWatch(payload) {
+      const p = isObject(payload) ? payload : {};
+      const proto = checkProtocol(p['protocol']);
+      if (!proto.ok) {
+        return { ok: false, code: proto.code, message: proto.message, fix: proto.fix };
+      }
+      const awaits = deps.awaits();
+      if (awaits === undefined) {
+        return starting();
+      }
+      const id = p['id'];
+      const revision = p['revision'];
+      if (typeof id !== 'string' || id === '' || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+        return refuse('invalid-request', 'expected { protocol, id: "<proposalId>", revision: <whole number >= 0> }', 'ask with revision 0 first, then with the revision of the last answer');
+      }
+      const s = deps.settings();
+      if (watchers >= s.awaitMaxWatchers) {
+        return refuse('too-many-watchers', `${watchers} held requests are already open (log.awaitMaxWatchers is ${s.awaitMaxWatchers})`, 'close the watchers you do not need, or raise log.awaitMaxWatchers in log-settings.json');
+      }
+      watchers++;
+      let read;
+      try {
+        read = await awaits.watch(id, revision, s.watchHoldSeconds * 1000);
+      } finally {
+        watchers--;
+      }
+      if (read === undefined) {
+        return refuse('unknown-await', `no awaited call ${id} on this machine: it was not submitted here, or it is older than log.resultHistory, or the daemon restarted before it started`, `read the command with \`machine distribute result ${id}\`; submit again only when that says it was never decided`);
+      }
+      const { view } = read;
+      const base = { ok: true as const, protocol: DISTRIBUTE_PROTOCOL, id, revision: read.revision, final: read.settled };
+      if (read.failure !== undefined) {
+        return { ...base, phase: 'failed', complete: false, machines: view.kind === 'result' ? view.result.machines : [], error: { code: 'not-decided-after-attempts', message: read.failure.cause, fix: read.failure.fix } };
+      }
+      if (view.kind === 'not-decided') {
+        return { ...base, phase: 'not-decided', complete: false, machines: [], error: { code: 'not-decided', message: view.message, fix: view.fix } };
+      }
+      const { result } = view;
+      const phase: DistributePhase = read.settled ? 'final' : result.index !== undefined ? 'applying' : 'deciding';
+      const reason = phase === 'deciding' ? deps.service()?.result(id).reason : undefined;
+      return { ...base, phase, complete: result.complete, ...(result.index !== undefined ? { index: result.index } : {}), ...(reason !== undefined ? { reason } : {}), machines: result.machines };
+    },
+  };
+}
+
+/**
+ * The clock of the origin side: runs `step` (ceiling, liveness probes of the silent machines) every `log.awaitProbeIntervalMs`, only while a call is open. Returns the stop
+ * function. A failing pass is logged and the next one runs.
+ */
+export function startAwaitTimer(awaits: Pick<AwaitTracker, 'open' | 'step'>, settings: () => LogSettings, log: (line: string) => void): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  const arm = (): void => {
+    timer = setTimeout(() => {
+      const next = (): void => {
+        if (!stopped) arm();
+      };
+      if (awaits.open().length === 0) {
+        next();
+        return;
+      }
+      awaits.step().catch((e: unknown) => log(`[warn] log: the awaited calls could not be checked: ${errText(e)}`)).finally(next);
+    }, settings().awaitProbeIntervalMs);
+    timer.unref();
+  };
+  arm();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}

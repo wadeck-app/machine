@@ -62,6 +62,10 @@ import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
 import type { LogNode } from './log/logService.js';
 import { createDaemonLog, logCommands } from './log/logWiring.js';
+import type { AwaitTracker } from './log/awaitTracker.js';
+import type { LogSettings } from './log/logSettings.js';
+import { distributeCommands, startAwaitTimer } from './log/distributeCommands.js';
+import { precheckOnDisk } from './distributePrecheck.js';
 
 /** Default loopback port of the local API (orch 47900, queue 47910-47911); the kit walks up when it is taken. */
 export const DEFAULT_DAEMON_PORT = 47920;
@@ -160,6 +164,10 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let outboxFlusher: OutboxFlusher | undefined;
   // The ordered log (log/logService.ts): created with the app-message handlers, started last.
   let logNode: LogNode | undefined;
+  // The awaited call (awaited-call.md): the origin-side tracker, the settings the log reads, and the stop of the timer that runs its ceiling and probes.
+  let awaitTracker: AwaitTracker | undefined;
+  let logSettings: (() => LogSettings) | undefined;
+  let stopAwaitTimer: (() => void) | undefined;
   // D-LOG-14: tells every peer what this machine allows it (after a policy or a registration is installed, and at start). Set once the app-message sender exists.
   let syncAllow: (() => void) | undefined;
   let notifier: RequestNotifier | undefined;
@@ -198,6 +206,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         inbox?.stop();
         carryRuntime?.stop();
         outboxFlusher?.stop();
+        stopAwaitTimer?.();
+        // the held distributeWatch requests answer now: the listener would otherwise wait for them
+        awaitTracker?.close();
         logNode?.stop();
         // Started, not awaited (a synchronous hook): the pushes in flight get their chance, the others are lost with the process.
         void queueEvents.flush();
@@ -256,6 +267,18 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       }
       auditLog.write(record);
     }, self.uuid),
+    // The awaited call (distribute-protocol.md): `distributeSubmit` and the held request `distributeWatch`.
+    ...distributeCommands({
+      service: () => logNode,
+      awaits: () => awaitTracker,
+      settings: () => {
+        if (logSettings === undefined) {
+          throw new Error('the daemon is still starting: ask again in a moment');
+        }
+        return logSettings();
+      },
+      precheck: (text) => precheckOnDisk(configDir, text),
+    }),
     },
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
@@ -467,7 +490,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       syncAllowViews({ selfName: self.name, policy: () => network().policy, peers: () => network().directory.machines(), send: (to, payload) => sendAppMessage(senderDeps(), { to, topic: ALLOW_SYNC_TOPIC, payload }), log }).catch((e: unknown) => log(`[warn] allow-sync: ${(e as Error).message}`));
     };
     // The ordered log (log/): eight topics (the 7 of the log and log-outcome) with their OWN handlers (not the inbox-keeping one), all implied by enrolment (no manifest entry). A corrupt log file throws here, naming it.
-    logNode = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record) });
+    const daemonLog = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record) });
+    logNode = daemonLog;
+    logSettings = daemonLog.logSettings;
+    awaitTracker = daemonLog.awaits;
+    stopAwaitTimer = startAwaitTimer(daemonLog.awaits, daemonLog.logSettings, log);
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
     registerCmdApplier(logNode, {
       configDir,

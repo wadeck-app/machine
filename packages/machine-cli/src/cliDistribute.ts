@@ -1,6 +1,7 @@
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { LogSettingsError, readLogSettings } from './log/logSettings.js';
 import { CMD_TOPIC } from './log/logService.js';
+import { COMMAND_MAX, refusalOf } from './distributePrecheck.js';
 import { readStdinPayload } from './stdinSource.js';
 import { DistributeSettingsError, readDistributeSettings } from './distributeSettings.js';
 import type { DistributePort, LogResult } from './distributeTypes.js';
@@ -81,10 +82,9 @@ function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string
   } catch (e) {
     return ctx.out.fail((e as Error).message, 'fix the file named above, then run the command again', EXIT.failure);
   }
-  if (predicted.refused.length > 0) {
-    const lines = predicted.refused.map((r) => `  - ${r.name}: ${r.cause}`).join('\n');
-    const fixes = predicted.refused.map((r) => r.fix).filter((f): f is string => f !== undefined);
-    return ctx.out.fail(`${predicted.refused.length} machine${predicted.refused.length === 1 ? '' : 's'} would not allow "${text}" (from the allow lists they sent): nothing was submitted.\n${lines}`, fixes.length > 0 ? fixes.join('\n     ') : 'see the cause of each machine above', EXIT.failure);
+  const refusal = refusalOf(predicted, text);
+  if (refusal !== undefined) {
+    return ctx.out.fail(refusal.message, refusal.fix, EXIT.failure);
   }
   if (predicted.unknown.length > 0) {
     ctx.out.warn(`not checked on ${predicted.unknown.join(', ')}: no allow list received from ${predicted.unknown.length === 1 ? 'it' : 'them'} yet, so the command may be refused there`, `${predicted.unknown.length === 1 ? 'its' : 'their'} daemon sends it when it starts or when its allow list changes (machine daemon); the command is submitted anyway and each machine checks it again`);
@@ -133,7 +133,6 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
 
 // The replicated command (D-LOG-12): an alias command (`<@queue> push build.done`) or a plain one; the text is what the admin signed as an allow entry (typed values, never a path); the body is the standard input.
 const RUN_FIX = 'machine distribute -- <command>';
-const COMMAND_MAX = 2048;
 
 async function runCommandText(ctx: CommandContext, port: DistributePort): Promise<number> {
   // the words after `--` (they may look like options of machine)

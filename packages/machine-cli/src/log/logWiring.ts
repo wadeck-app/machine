@@ -55,7 +55,7 @@ export function originKeyResolver(self: Pick<MachineIdentity, 'uuid'> & { identi
 }
 
 /** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
-export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitTracker } {
+export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitTracker; logSettings: () => LogSettings } {
   let cached: { at: number; settings: LogSettings } = { at: Date.now(), settings: readLogSettings(o.configDir) };
   const settings =
     o.settings ??
@@ -117,7 +117,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
     }
   };
   const probe = async (): Promise<string[]> => (await Promise.all(peerIds().map(probeOne))).filter((u): u is string => u !== undefined);
-  // Origin side of an awaited call (W4 tracker): `log-outcome` messages land in it. `start`, `decided` and `step` are not called by anything yet (W5).
+  // Origin side of an awaited call (W4 tracker): `log-outcome` messages land in it; the service starts it for a call submitted `{ awaited: true }`; the daemon timer runs `step`.
   const awaits = new AwaitTracker({ store: new FileAwaitStore(o.configDir), settings: settings(), now: () => Date.now(), self: o.self.uuid, probe: async (uuid) => (await probeOne(uuid)) !== undefined, audit: o.audit });
   // Node side: the report goes through the app-message OUTBOX (acked, or kept and retried while the origin is off), never through `neverQueuedWire`.
   const report = {
@@ -135,6 +135,13 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
     wire,
     report,
     awaits,
+    // sleepers of an awaited call with the code `left-aside` (the machines of log-settings.json `leftAside`)
+    asideMachines: () =>
+      o
+        .network()
+        .directory.machines()
+        .filter((m) => settings().leftAside.includes(m.name))
+        .map((m) => m.uuid),
     peers: peerIds,
     probe,
     resolveKey: originKeyResolver(o.self, o.network),
@@ -147,7 +154,8 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
   });
   // The handlers are registered BY CODE (hard rule 3). They need no message-rights entry: enrolment implies the 8 log topics, log-outcome included (D-LOG-13, D-LOG-OUTCOME-IMPLIED).
   for (const topic of LOG_TOPICS) o.handlers.register(topic, (m) => service.handle(m.topic, m.origin, m.payload));
-  return Object.assign(service, { awaits });
+  // `logSettings`: the re-reading settings above (a damaged file keeps the last valid ones and says so), for the daemon commands and the awaited-call timer
+  return Object.assign(service, { awaits, logSettings: settings });
 }
 
 // ---- the local commands of the daemon (the CLI reaches them through the daemon-kit client: loopback HTTP + bearer token, like every other verb) ----

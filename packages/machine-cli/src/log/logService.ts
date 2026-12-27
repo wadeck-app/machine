@@ -90,8 +90,8 @@ export type LogResult = ApplyDetail & { state: 'pending' | 'done' | 'failed'; ki
 /** `lastNote`: the newest note a done command left on this machine (a slow tool, a stderr warning), among the kept outcomes. */
 export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string } };
 export interface LogService {
-  /** Returns the proposalId when the proposal is queued/started. */
-  submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }>;
+  /** Returns the proposalId when the proposal is queued/started. `awaited`: the origin tracker is started with the awake set of the first probe BEFORE this returns (awaited-call.md section 2.4). */
+  submit(cmd: { topic: string; args: unknown }, options?: { awaited?: boolean }): Promise<{ id: string }>;
   /** done when decided AND applied here; pending with the reason; failed with the cause and the fix. */
   result(id: string): LogResult;
   registerApplier(topic: string, applier: LogApplier): void;
@@ -124,7 +124,9 @@ export interface LogServiceDeps {
    */
   report?: { send(to: string, payload: Uint8Array, lifetimeSeconds: number): Promise<void> };
   /** Origin side: where a received `log-outcome` goes. Without it a received `log-outcome` is refused with the cause. */
-  awaits?: Pick<AwaitTracker, 'receiveOutcome'>;
+  awaits?: Pick<AwaitTracker, 'receiveOutcome'> & Partial<Pick<AwaitTracker, 'start' | 'decided' | 'fail' | 'read'>>;
+  /** Uuids of the machines this one leaves aside (log.leftAside): in the sleepers of an awaited call with the code `left-aside`. */
+  asideMachines?: () => string[];
   /** The other registered machines. */
   peers: () => string[];
   /** The other machines that answer a FRESH probe now (the cached reachability can be 30 s stale). */
@@ -149,6 +151,10 @@ interface Proposal {
   command: SlotValue['command'];
   reason: string;
   failed?: { cause: string; fix: string };
+  /** Submitted with `{ awaited: true }`: the origin tracker is started at the first probe. */
+  awaited?: boolean;
+  /** Resolves when the await is started (first probe done) or the proposal ended: `submit` returns after it. */
+  awaitReady?: () => void;
   decidedAt?: number;
   /** Rounds spent so far, persisted (informational). */
   attempts: number;
@@ -277,7 +283,10 @@ export class LogNode implements LogService {
     this.appliers.set(topic, applier);
   }
 
-  async submit(cmd: { topic: string; args: unknown }): Promise<{ id: string }> {
+  async submit(cmd: { topic: string; args: unknown }, options: { awaited?: boolean } = {}): Promise<{ id: string }> {
+    if (options.awaited === true && this.deps.awaits?.start === undefined) {
+      throw new Error('log submit: an awaited call needs the awaits tracker (no tracker with start() is wired on this machine). Fix: update this machine (`machine cli update`) and restart its daemon');
+    }
     if (typeof cmd?.topic !== 'string' || !TOPIC_PATTERN.test(cmd.topic)) {
       throw new Error(`log submit: topic ${JSON.stringify(cmd?.topic)} must match ${String(TOPIC_PATTERN)}: give the topic of the registered applier`);
     }
@@ -303,8 +312,42 @@ export class LogNode implements LogService {
       this.proposals.delete(id);
       throw new Error(`log submit: the proposal could not be saved (${errText(e)}): fix the cause named there (disk full, rights on <configDir>/log), then submit again`);
     }
+    const ready = options.awaited === true ? new Promise<void>((resolve) => (proposal.awaitReady = resolve)) : undefined;
+    if (options.awaited === true) {
+      proposal.awaited = true;
+    }
     this.launch(proposal);
+    if (ready !== undefined) {
+      await ready;
+      if (this.deps.awaits!.read!(id) === undefined) {
+        throw new Error(`log submit: the command ${id} was submitted but its awaited call could not be started (${proposal.failed?.cause ?? 'the first probe did not complete'}): read its result with \`machine distribute result ${id}\`, do not resubmit blindly`);
+      }
+    }
     return { id };
+  }
+
+  /** Freezes A and S at the first probe (awaited-call.md section 2.4): once per call, also after a restart that already holds the record. */
+  private startAwait(p: Proposal, reached: readonly string[]): void {
+    const { awaits } = this.deps;
+    try {
+      if (awaits?.start !== undefined && awaits.read !== undefined && awaits.read(p.id) === undefined) {
+        const aside = this.deps.asideMachines?.() ?? [];
+        const ref = (uuid: string) => ({ uuid, name: this.name(uuid) });
+        const asleep = [...new Set([...this.deps.peers(), ...aside])].filter((u) => !reached.includes(u)).map((u) => ({ ...ref(u), ...(aside.includes(u) ? { leftAside: true } : {}) }));
+        awaits.start({ id: p.id, awake: reached.map(ref), asleep });
+      }
+    } catch (e) {
+      this.deps.log(`[warn] log: the awaited call ${p.id} could not be started: ${errText(e)}`);
+    } finally {
+      p.awaitReady?.();
+    }
+  }
+
+  private awaitDecided(p: Proposal, index: number): void {
+    // by the record, not by the flag: a proposal queued again after a restart has lost its flag but its await is stored
+    if (this.deps.awaits?.read?.(p.id) !== undefined) {
+      this.deps.awaits.decided?.(p.id, index);
+    }
   }
 
   private launch(proposal: Proposal): void {
@@ -320,10 +363,15 @@ export class LogNode implements LogService {
       .then(() => {
         if (proposal.failed !== undefined) {
           this.persist();
+          // the awaited call ends here: final, with the cause and the fix (no ceiling to wait for)
+          this.deps.awaits?.fail?.(proposal.id, proposal.failed);
         }
       })
       .catch((e) => this.deps.log(`[warn] log: the failure of proposal ${proposal.id} could not be saved: ${errText(e)}`))
-      .finally(() => this.driving.delete(proposal.id));
+      .finally(() => {
+        this.driving.delete(proposal.id);
+        proposal.awaitReady?.();
+      });
   }
 
   /** The proposals not applied yet (and the failed ones, newest `resultHistory`) go to pending.json. A stopped service never writes: the next one owns the file. */
@@ -804,10 +852,24 @@ export class LogNode implements LogService {
         this.persist();
       }
       // reported AFTER the write (a crash in between is found by `reportPending` at start); never blocks the apply loop
+      // the submitter's OWN outcome goes straight to its tracker (it never sends to itself); a call nobody awaits has no record there
+      if (outcome !== undefined && String(c['origin']) === this.deps.self.uuid && this.deps.awaits?.read?.(proposalId) !== undefined) {
+        try {
+          this.deps.awaits.receiveOutcome(this.deps.self.uuid, this.outcomeBody(proposalId, results[proposalId]!));
+        } catch (e) {
+          this.deps.log(`[warn] log: the own outcome of ${proposalId} was not handed to the awaited call: ${errText(e)}`);
+        }
+      }
       if (outcome !== undefined && this.deps.report !== undefined) {
         void this.reportOne(proposalId, String(c['origin']), entry.value.at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(String(c['origin']))}: ${errText(e)}. It is sent again at the next start or contact`));
       }
     }
+  }
+
+  /** The `log-outcome` body of a stored outcome (what travels to the submitter, and what its own tracker is given). */
+  private outcomeBody(proposalId: string, o: AppliedOutcome): ReturnType<typeof buildOutcomeBody> {
+    const marker = this.divergence();
+    return buildOutcomeBody({ proposalId, index: o.index, node: this.deps.self.uuid, state: o.state === 'failed' ? 'failed' : 'done', ...(o.kind !== undefined ? { kind: o.kind } : {}), ...(o.code !== undefined ? { code: o.code } : {}), ...(o.exit !== undefined ? { exit: o.exit } : {}), ...(o.durationMs !== undefined ? { durationMs: o.durationMs } : {}), ...(o.startedAt !== undefined ? { startedAt: o.startedAt } : {}), ...(o.reason !== undefined ? { reason: o.reason } : {}), divergent: marker !== undefined, ...(marker !== undefined ? { divergentSince: marker.index } : {}) }, { maxReasonChars: this.deps.settings().awaitMaxReasonChars });
   }
 
   /** Sends the stored outcome of `proposalId` to its submitter and marks it `reported`. Returns false when nothing was sent (self, already reported, in flight, too old). */
@@ -823,8 +885,7 @@ export class LogNode implements LogService {
     if (remaining <= 0) {
       return false;
     }
-    const marker = this.divergence();
-    const body = buildOutcomeBody({ proposalId, index: o.index, node: this.deps.self.uuid, state: o.state === 'failed' ? 'failed' : 'done', ...(o.kind !== undefined ? { kind: o.kind } : {}), ...(o.code !== undefined ? { code: o.code } : {}), ...(o.exit !== undefined ? { exit: o.exit } : {}), ...(o.durationMs !== undefined ? { durationMs: o.durationMs } : {}), ...(o.startedAt !== undefined ? { startedAt: o.startedAt } : {}), ...(o.reason !== undefined ? { reason: o.reason } : {}), divergent: marker !== undefined, ...(marker !== undefined ? { divergentSince: marker.index } : {}) }, { maxReasonChars: s.awaitMaxReasonChars });
+    const body = this.outcomeBody(proposalId, o);
     this.reporting.add(proposalId);
     try {
       await report.send(origin, Buffer.from(JSON.stringify(body), 'utf8'), Math.ceil(remaining));
@@ -933,6 +994,7 @@ export class LogNode implements LogService {
       const where = await decided.findProposal(p.id);
       if (where !== undefined) {
         p.decidedAt = where;
+        this.awaitDecided(p, where);
         this.kickApply();
         return;
       }
@@ -940,12 +1002,16 @@ export class LogNode implements LogService {
       this.persist();
       const others = await this.deps.probe();
       const reached = [self, ...others.filter((o) => o !== self)].sort();
+      if (p.awaited === true) {
+        this.startAwait(p, reached);
+      }
       const asleep = this.deps.peers().filter((m) => !reached.includes(m));
       await Promise.all(others.map((o) => this.catchUpFrom(o).catch(() => false)));
       // the catch-up may have brought the very command (decided elsewhere while this machine was down): never propose it at a second slot
       const found = await decided.findProposal(p.id);
       if (found !== undefined) {
         p.decidedAt = found;
+        this.awaitDecided(p, found);
         this.kickApply();
         return;
       }
