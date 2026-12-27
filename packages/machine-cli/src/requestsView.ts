@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { authorize, expiredNotices as expiredNoticesOf, hasAliasMarker, isUuid, readExpansion, readRenewalExpansion, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type ReadNotice, type RequestsSummary, type StoredNotice } from '@wadeck-app/machine-core';
+import { authorize, expiredNotices as expiredNoticesOf, hasAliasMarker, isUuid, readExpansion, readRenewalExpansion, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type ReadNotice, type RequestsSummary, type StoredNotice, getErrorMessage } from '@wadeck-app/machine-core';
 import { readPolicyRecord } from './adminAllow.js';
 import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
@@ -183,7 +183,7 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
     self = readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return { initialized: false, message: e.message };
+      return { initialized: false, message: getErrorMessage(e) };
     }
     throw e;
   }

@@ -47,7 +47,7 @@ import { waitingRequests } from './pendingHint.js';
 import { runActivityLog } from './cliActivity.js'; // run-log
 import { runActivityFollow } from './cliFollow.js'; // run-log
 import { EXIT, UsageError, type CliIo, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
-import { failureDocument } from '@wadeck-app/machine-core';
+import { failureDocument, getErrorMessage } from '@wadeck-app/machine-core';
 import { makeCommands, type ListAnswer, type NotInitialized, type ResolveAnswer, type StatusAnswer } from './commands.js';
 import { DEFAULT_PEER_HOST, startMachineDaemon } from './daemonEntry.js';
 import { peerBindNotice } from './peerBindNotice.js';
@@ -778,7 +778,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             if (!(e instanceof RunDefaultsError)) {
               throw e;
             }
-            return { text: [`[warn] ${e.message}`], document: { error: e.message } };
+            return { text: [`[warn] ${getErrorMessage(e)}`], document: { error: getErrorMessage(e) } };
           }
         })();
         // Can this machine reach each trusted peer directly now (decision 86)? Only the daemon knows (its probe): from memory, no network here. A daemon that cannot answer is a warning line.
@@ -802,7 +802,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             if (!(e instanceof CarrySettingsError)) {
               throw e;
             }
-            return { line: `[warn] ${e.message}`, document: { error: e.message } };
+            return { line: `[warn] ${getErrorMessage(e)}`, document: { error: getErrorMessage(e) } };
           }
         })();
         // The documents signed on this machine that no machine acknowledged yet (carriers.md WP-12): `held by` is what the holders SAID, `applied` is a signature of the target.
@@ -892,7 +892,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           if (!(e instanceof ConnectionsError)) {
             throw e;
           }
-          out.warn(e.message);
+          out.warn(getErrorMessage(e));
         }
         // MACH-197: a machine with no address here but pinned in another network is elsewhere, not offline.
         const elsewhere = otherNetworkPins(configDir);
@@ -944,19 +944,19 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
   } catch (e) {
     // A wrong admin passphrase (after the tries of the command): cause and fix on the screen, the key file path in the log.
     if (e instanceof WrongPassphraseError) {
-      out.detail(e.message);
+      out.detail(getErrorMessage(e));
       return out.fail('wrong passphrase: nothing was signed or sent', 'run the command again and type the right passphrase', EXIT.failure);
     }
     // No admin relay token: the cause and the fix on the screen, the whole sentence in the log.
     if (e instanceof MissingAdminTokenError) {
-      out.detail(e.message);
+      out.detail(getErrorMessage(e));
       return out.fail(e.short, e.fix, EXIT.failure);
     }
     if (e instanceof UsageError) {
-      return usageFail({ cause: e.message, fix: e.fix ?? 'machine --help' });
+      return usageFail({ cause: getErrorMessage(e), fix: e.fix ?? 'machine --help' });
     }
     if (e instanceof MachineNameError) {
-      return usageFail({ cause: e.message, fix: e.fix ?? `machine ${command} --name desktop`, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
+      return usageFail({ cause: getErrorMessage(e), fix: e.fix ?? `machine ${command} --name desktop`, ...(e.detail !== undefined ? { detail: e.detail } : {}) });
     }
     return fail((e as Error).message, EXIT.failure);
   } finally {

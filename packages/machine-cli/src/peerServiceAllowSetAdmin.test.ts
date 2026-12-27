@@ -38,7 +38,7 @@ afterEach(() => {
 const manifestOf = (): Manifest => {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', tool: 'task 1', entries: [{ id: 'flow-status', shell: 'sh', text: 'flow status' }, { id: 'flow-list', shell: 'sh', text: 'flow list' }, { id: 'flow-show', shell: 'sh', text: 'flow show <flowId:name> --json' }] }), 'sh');
   if (!r.ok) {
-    throw new Error(r.errors.map((e) => e.message).join('|'));
+    throw new Error(r.errors.map((problem) => problem.message).join('|'));
   }
   return r.manifest;
 };

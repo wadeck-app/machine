@@ -1,4 +1,4 @@
-import { destinationProblem, hasNoExpiry, summarizeSamples, verifyAddressRecord, type AddressEntry, type SampleSummary } from '@wadeck-app/machine-core';
+import { destinationProblem, hasNoExpiry, summarizeSamples, verifyAddressRecord, type AddressEntry, type SampleSummary, getErrorMessage } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
 import { AllAddressesFailedError, describeAddress, PeerAddressError } from './peerAddresses.js';
@@ -44,8 +44,6 @@ function durationText(seconds: number): string {
   }
   return `${Math.round(seconds / 86_400)} days`;
 }
-
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Relay form
@@ -100,7 +98,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
   try {
     config = deps.readRelay();
   } catch (e) {
-    add({ id: 'relay-config', status: 'fail', message: messageOf(e) });
+    add({ id: 'relay-config', status: 'fail', message: getErrorMessage(e) });
     blocked = { needs: 'a readable relay.json', skipped: 'relay, token and address record' };
   }
   if (blocked === undefined) {
@@ -129,7 +127,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
         add({ id: 'relay', status: 'ok', message: `relay reachable in ${ms(took)} ms (first request: includes DNS and TLS setup), version ${version.version}${version.uptimeSeconds === undefined ? '' : `, up ${durationText(version.uptimeSeconds)}`}` });
       }
     } catch (e) {
-      add({ id: 'relay', status: 'fail', message: messageOf(e) });
+      add({ id: 'relay', status: 'fail', message: getErrorMessage(e) });
       blocked = { needs: 'a relay that answers', skipped: 'token and address record' };
     }
 
@@ -147,7 +145,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
           add(accessCheck(who.scopes, took));
         }
       } catch (e) {
-        add({ id: 'token', status: 'fail', message: messageOf(e) });
+        add({ id: 'token', status: 'fail', message: getErrorMessage(e) });
         blocked = { needs: 'a token the relay accepts', skipped: 'address record' };
       }
     }
@@ -162,7 +160,7 @@ export async function pingRelay(deps: RelayPingDeps): Promise<RelayPingReport> {
       ? { id: 'daemon', status: 'ok', message: 'local daemon is running' }
       : { id: 'daemon', status: 'fail', message: "local daemon is not running: it publishes this machine's address and receives commands (`machine run` from here does not need it). Run `machine startup enable` (starts it at login) or leave `machine daemon` running in a terminal" });
   } catch (e) {
-    add({ id: 'daemon', status: 'fail', message: `cannot tell whether the local daemon runs: ${messageOf(e)}` });
+    add({ id: 'daemon', status: 'fail', message: `cannot tell whether the local daemon runs: ${getErrorMessage(e)}` });
   }
 
   // 5. The address record this machine published.
@@ -202,13 +200,13 @@ async function recordCheck(deps: RelayPingDeps, client: RelayClient): Promise<Ch
   try {
     self = deps.self();
   } catch (e) {
-    return { id, status: 'fail', message: messageOf(e) };
+    return { id, status: 'fail', message: getErrorMessage(e) };
   }
   let entry;
   try {
     entry = await client.getMachine(self.uuid);
   } catch (e) {
-    return { id, status: 'fail', message: e instanceof RelayError ? e.message : `cannot read the address record of this machine: ${messageOf(e)}` };
+    return { id, status: 'fail', message: e instanceof RelayError ? getErrorMessage(e) : `cannot read the address record of this machine: ${getErrorMessage(e)}` };
   }
   if (entry === undefined) {
     return { id, status: 'fail', message: `the relay has no address record for this machine (${self.uuid}): it is the daemon that publishes it, within a minute of starting. Run \`machine startup enable\` or \`machine daemon\`, then ping again` };
@@ -386,7 +384,7 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
   try {
     target = await deps.resolveTarget();
   } catch (e) {
-    const message = e instanceof PeerAddressError || e instanceof RelayError ? e.message : `cannot find an address for "${deps.name}": ${messageOf(e)}`;
+    const message = e instanceof PeerAddressError || e instanceof RelayError ? getErrorMessage(e) : `cannot find an address for "${deps.name}": ${getErrorMessage(e)}`;
     report.error = message;
     if (verbose) {
       deps.say(`[fail] address: ${message}`);
@@ -490,7 +488,7 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
         deps.say(`  ${deps.name}   ${round.address}   ${shortMs(round.handshakeMs)} ms   ok`);
       }
     } catch (e) {
-      round.error = messageOf(e);
+      round.error = getErrorMessage(e);
       if (e instanceof AllAddressesFailedError) {
         round.attempts = e.attempts.map((a) => ({ address: addressText(a.address), reason: explainConnectFailure(a.reason, deps.name) }));
         if (verbose) {
@@ -507,14 +505,14 @@ export async function pingPeer(deps: PeerPingDeps): Promise<PeerPingReport> {
         }
       } else if (e instanceof WakeError) {
         // Already complete (cause, numbers and fixes): explaining it as a connection failure would add a wrong cause.
-        round.error = e.message;
+        round.error = getErrorMessage(e);
         if (verbose) {
           deps.say(`[fail] ${label}: ${round.error}`);
         } else {
           failure(tried, [round.error]);
         }
       } else {
-        const split = splitConnectFailure(messageOf(e), deps.name);
+        const split = splitConnectFailure(getErrorMessage(e), deps.name);
         round.error = `${split.cause}. ${split.fix}`;
         if (verbose) {
           deps.say(`[fail] ${label}: ${round.error}`);

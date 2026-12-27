@@ -8,6 +8,7 @@ import { NotInitializedError } from './errors.js';
 import { PromptTimeoutError } from './prompt.js';
 import { RelayError } from './relayClient.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine admin key ...` and `machine admin share-key ...` (decision 177, admin-key-distribution.md): the command-line side of the encrypted admin key copies.
 
@@ -63,7 +64,7 @@ export async function runAdminKeyCommand(ctx: CommandContext, io: KeyCommandIo):
       throw e;
     }
     if (e instanceof KeyCopyRefusal) {
-      return ctx.out.fail(e.message, e.fix, EXIT.failure);
+      return ctx.out.fail(getErrorMessage(e), e.fix, EXIT.failure);
     }
     return fail((e as Error).message);
   }
@@ -99,13 +100,13 @@ export async function runAdminShareKey(ctx: CommandContext, io: KeyCommandIo): P
     return r.distribution.formatted.failed || r.declined.length > 0 || shareKeyFailed(r) ? EXIT.failure : EXIT.ok;
   } catch (e) {
     if (e instanceof ShareKeyRefusal) {
-      return ctx.out.fail(e.message, e.fix, EXIT.failure);
+      return ctx.out.fail(getErrorMessage(e), e.fix, EXIT.failure);
     }
     if (e instanceof UnresolvedReferenceError) {
-      return ctx.out.fail(e.message, 'machine list shows the machines this machine trusts', EXIT.reference);
+      return ctx.out.fail(getErrorMessage(e), 'machine list shows the machines this machine trusts', EXIT.reference);
     }
     if (e instanceof RelayError || e instanceof NotInitializedError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     if (e instanceof PromptTimeoutError) {
       throw e;

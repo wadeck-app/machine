@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readMachine } from '../identity.js';
 import { allowEcho, joinSecond, relayGet, setupFirst } from './flows.js';
 import { SHELL, startWorld, type World } from './world.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // OFFBOARDING, rejected and interrupted candidacies, wrong passphrase: against the REAL relay (`npm run test:relay`). One story, in order.
 // What the real relay answers is asserted as it is; the behaviours the tests discovered are named in the test titles.
@@ -72,11 +73,11 @@ describe('two machines, then the second leaves', () => {
       expect(revoked.out).toMatch(/^ {2}laptop revoked\.$/m);
 
       // The daemon of the desktop re-reads the files after at most 5 s (its network cache): then every message of the open session is refused.
-      let answer = await runOnPeer(session, { identity: laptop.identity, source: laptop.uuid, target: desktop.uuid, shell: SHELL, command: 'echo hello-desktop', now: Math.floor(Date.now() / 1000) }).catch((e: Error) => ({ type: 'error', message: e.message }));
+      let answer = await runOnPeer(session, { identity: laptop.identity, source: laptop.uuid, target: desktop.uuid, shell: SHELL, command: 'echo hello-desktop', now: Math.floor(Date.now() / 1000) }).catch((e: Error) => ({ type: 'error', message: getErrorMessage(e) }));
       const deadline = Date.now() + 8000;
       while (answer.type === 'result' && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 1000));
-        answer = await runOnPeer(session, { identity: laptop.identity, source: laptop.uuid, target: desktop.uuid, shell: SHELL, command: 'echo hello-desktop', now: Math.floor(Date.now() / 1000) }).catch((e: Error) => ({ type: 'error', message: e.message }));
+        answer = await runOnPeer(session, { identity: laptop.identity, source: laptop.uuid, target: desktop.uuid, shell: SHELL, command: 'echo hello-desktop', now: Math.floor(Date.now() / 1000) }).catch((e: Error) => ({ type: 'error', message: getErrorMessage(e) }));
       }
       expect(answer.type, 'the open session of a revoked machine is refused or closed within the cache delay').not.toBe('result');
     } finally {

@@ -10,6 +10,7 @@ import { awaitDeviceApproval, deviceLabel, MAX_DEVICE_LOGIN_SECONDS, printable }
 import { PromptTimeoutError } from './prompt.js';
 import { AccessLoginUnsupportedError, createRelayClient, normalizeRelayUrl, type RelayClient } from './relayClient.js';
 import { readRelayAdminConfig, readRelayConfig, relayAdminFile, relayFile, writeRelayAdminConfig, writeRelayConfig } from './relayStore.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine admin login` without a code and the login step of `machine setup` (decision 59, which replaces decision 58): the admin confirms ONE
 // request in the relay console (nothing to copy) and gets a token of the `machine-admin` scope: everything a machine token may do, plus approving
@@ -108,7 +109,7 @@ export async function adminLoginByConsole(configDir: string, o: AdminConsoleLogi
         ...(e.humanText !== undefined ? { humanText: e.humanText } : {}),
         access: e.access,
         pendingRequest: e.pendingRequest,
-        message: `${e.message}. The ${machineAdminUnsupportedAdvice({ relay: relayUrl, ...(o.setup === true ? { setup: true } : {}) })}`,
+        message: `${getErrorMessage(e)}. The ${machineAdminUnsupportedAdvice({ relay: relayUrl, ...(o.setup === true ? { setup: true } : {}) })}`,
       });
     }
     throw e;

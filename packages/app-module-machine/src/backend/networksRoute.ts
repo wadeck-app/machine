@@ -2,6 +2,7 @@ import { callDaemon, DaemonAuthError, DaemonCommandError, DaemonUnreachableError
 import { errorBody } from './errorBody.js';
 import { checkModuleHeader } from './guard.js';
 import { NetworksError, readNetworks, switchNetwork } from './networks.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `GET /networks` and `POST /networks/switch` (MACH-197): the Networks page. The networks come from the files of the configuration folder (networks.ts), the reachability of
 // each trusted machine from the daemon command `reachability` (best effort: a daemon that is down or old is a NOTE of the answer, the networks are still listed).
@@ -44,20 +45,20 @@ async function reachabilityOf(configDir: string): Promise<{ known: boolean; peer
     return { known: true, peers };
   } catch (err) {
     if (err instanceof DaemonUnreachableError || err instanceof DaemonAuthError) {
-      return { known: false, peers: [], note: `Reachability is not shown: ${err.message}` };
+      return { known: false, peers: [], note: `Reachability is not shown: ${getErrorMessage(err)}` };
     }
-    if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
+    if (err instanceof DaemonCommandError && /Unknown command/.test(getErrorMessage(err))) {
       return { known: false, peers: [], note: 'The daemon is older than this module and cannot tell which machines are reachable: update it with `machine cli update` and restart it.' };
     }
-    return { known: false, peers: [], note: `Reachability is not shown: ${err instanceof Error ? err.message : String(err)}` };
+    return { known: false, peers: [], note: `Reachability is not shown: ${getErrorMessage(err)}` };
   }
 }
 
 function failureOf(err: unknown): { status: number; body: ReturnType<typeof errorBody> } {
   if (err instanceof NetworksError) {
-    return { status: err.status, body: errorBody(err.status, err.kind, err.message) };
+    return { status: err.status, body: errorBody(err.status, err.kind, getErrorMessage(err)) };
   }
-  const message = err instanceof Error ? err.message : String(err);
+  const message = getErrorMessage(err);
   return { status: 500, body: errorBody(500, 'internal', message) };
 }
 

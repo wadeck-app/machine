@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildAddressRecord, generateSigningKeyPair, type AddressEntry, type SignedAddressRecord } from '@wadeck-app/machine-core';
+import { buildAddressRecord, generateSigningKeyPair, type AddressEntry, type SignedAddressRecord, getErrorMessage } from '@wadeck-app/machine-core';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
@@ -100,14 +100,14 @@ describe('resolvePeerAddresses', () => {
     await resolve();
     await admin.putRecord(laptop().uuid, record(4, A1));
     const e = await refused();
-    expect(e.message).toMatch(/seq 4/);
-    expect(e.message).toMatch(/seq 5/);
-    expect(e.message).toContain('--address');
+    expect(getErrorMessage(e)).toMatch(/seq 4/);
+    expect(getErrorMessage(e)).toMatch(/seq 5/);
+    expect(getErrorMessage(e)).toContain('--address');
     // The way out is per peer and after a check outside the relay; deleting the whole file is never advised.
-    expect(e.message).toContain('machine peer forget-record laptop');
-    expect(e.message).toMatch(/out of band|outside the relay/);
-    expect(e.message).not.toMatch(/[Dd]elete/);
-    expect(e.message).not.toContain('peer-records.json');
+    expect(getErrorMessage(e)).toContain('machine peer forget-record laptop');
+    expect(getErrorMessage(e)).toMatch(/out of band|outside the relay/);
+    expect(getErrorMessage(e)).not.toMatch(/[Dd]elete/);
+    expect(getErrorMessage(e)).not.toContain('peer-records.json');
     expect(readPeerRecords(a)[laptop().uuid]?.seq).toBe(5);
   });
 
@@ -122,8 +122,8 @@ describe('resolvePeerAddresses', () => {
     const stranger = generateSigningKeyPair();
     await publish(record(1, [{ host: '10.66.66.66', port: 1 }], { key: stranger.privateKeyPkcs8 }));
     const e = await refused();
-    expect(e.message).toMatch(/registered identity key/);
-    expect(e.message).toContain('laptop');
+    expect(getErrorMessage(e)).toMatch(/registered identity key/);
+    expect(getErrorMessage(e)).toContain('laptop');
     expect(readPeerRecords(a)[laptop().uuid]).toBeUndefined();
   });
 
@@ -143,20 +143,20 @@ describe('resolvePeerAddresses', () => {
 
   it('says there is no record, and what to do, when the relay knows nothing of the peer', async () => {
     const e = await refused();
-    expect(e.message).toMatch(/no address record for "laptop"/);
+    expect(getErrorMessage(e)).toMatch(/no address record for "laptop"/);
     // Calm: a registered machine is not listed by the relay until its daemon has published; nothing is broken.
-    expect(e.message).toMatch(/no record published yet/);
-    expect(e.message).not.toMatch(/has not published one/);
+    expect(getErrorMessage(e)).toMatch(/no record published yet/);
+    expect(getErrorMessage(e)).not.toMatch(/has not published one/);
     // Which machine, which command (UX audit item 13).
-    expect(e.message).toMatch(/On "laptop" run `machine startup enable`.*`machine daemon`/s);
-    expect(e.message).toContain('--address');
+    expect(getErrorMessage(e)).toMatch(/On "laptop" run `machine startup enable`.*`machine daemon`/s);
+    expect(getErrorMessage(e)).toContain('--address');
   });
 
   it('a relay that cannot be reached is named, with the way around it', async () => {
     await relay.close();
     const e = await refused();
-    expect(e.message).toMatch(/cannot reach the relay/);
-    expect(e.message).toContain('--address');
+    expect(getErrorMessage(e)).toMatch(/cannot reach the relay/);
+    expect(getErrorMessage(e)).toContain('--address');
     relay = await startFakeRelay();
   });
 
@@ -172,8 +172,8 @@ describe('resolvePeerAddresses', () => {
     writeFileSync(peerRecordsFile(a), '{oops');
     await publish(record(1));
     const e = await refused();
-    expect(e.message).toContain('peer-records.json');
-    expect(e.message).toMatch(/Delete it/);
+    expect(getErrorMessage(e)).toContain('peer-records.json');
+    expect(getErrorMessage(e)).toMatch(/Delete it/);
   });
 
   it('keeps one entry per peer and never lets one peer use the seq of another', async () => {
@@ -381,10 +381,10 @@ describe('destination rules for the addresses of a record (a peer, or a relay ly
   it('says so, with every reason and the way around, when ALL addresses are refused', async () => {
     await publish(record(1, MIXED.slice(0, 2)));
     const e = await refused();
-    expect(e.message).toMatch(/all 2 addresses/);
-    expect(e.message).toMatch(/loopback/);
-    expect(e.message).toMatch(/link-local/);
-    expect(e.message).toContain('--address');
+    expect(getErrorMessage(e)).toMatch(/all 2 addresses/);
+    expect(getErrorMessage(e)).toMatch(/loopback/);
+    expect(getErrorMessage(e)).toMatch(/link-local/);
+    expect(getErrorMessage(e)).toContain('--address');
   });
 
   it('the record itself is still accepted and remembered (only the use of the address is refused)', async () => {

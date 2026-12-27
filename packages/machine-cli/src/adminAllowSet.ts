@@ -11,7 +11,7 @@ import {
   signPolicy,
   type AdminSetView,
   type LifetimeInput,
-  type SetEntryPlan,
+  type SetEntryPlan, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
 import { localSets, resolveFailure, resolveLocal } from './allowSetLocalClient.js';
@@ -304,7 +304,7 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     return failed ? EXIT.failure : EXIT.ok;
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) {
-      return fail(e.message, EXIT.reference);
+      return fail(getErrorMessage(e), EXIT.reference);
     }
     throw e;
   }

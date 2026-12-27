@@ -4,6 +4,7 @@ import { CarrySettingsError, carrySettingsFile, clearCarrySettings, readCarrySet
 import { loadNetwork } from './network.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { problem, usageFail } from './usageFail.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine carry [on|off|exclude <machine>|include <machine>|--reset]` (carriers.md D-C10, Q1): the LOCAL switches of the carriers. ON by default. Owner command only:
 // no peer or signed document can change them. The running daemon reads the file at every use, no restart.
@@ -87,7 +88,7 @@ export async function runCarry(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof CarrySettingsError) {
-      return fail(e.message, EXIT.failure);
+      return fail(getErrorMessage(e), EXIT.failure);
     }
     throw e;
   }

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { formatFullKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type Json } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type Json, getErrorMessage } from '@wadeck-app/machine-core';
 import { connectAsGuest, listenForPeers, mintCertificate, openGuestChannel, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
 import { provision } from './testing.js';
@@ -546,7 +546,7 @@ describe('guests that wait for their PIN (review L2, L3)', () => {
     // The clock passes the end of the window; nobody asked the service since (no timer fired, no status call).
     t += 61_000;
     const error = await channel.prove(introductionPairSecret(pin)).then(() => new Error('answered'), (e: Error) => e);
-    expect(error.message).not.toBe('answered');
+    expect(getErrorMessage(error)).not.toBe('answered');
     expect(service.candidacies()).toEqual([]);
   });
 
@@ -751,7 +751,7 @@ describe('every refusal of an open window leaves an audit line, a live line and 
     });
     closers.push(() => second.close());
     const error = await connectAsGuest({ identity: registered, host: '127.0.0.1', port: second.port, introductionSecret: introductionPairSecret(pin) }).then(() => new Error('connected'), (e: Error) => e);
-    expect(error.message).toMatch(/already registered|already knows this machine/);
+    expect(getErrorMessage(error)).toMatch(/already registered|already knows this machine/);
     await until(() => refusedAudit().length === 1, 'refused audit');
     expect(refusedAudit()[0]).toMatchObject({ reason: 'already-registered', peerId: 'yoga6' });
     expect(feed().find((e) => e['kind'] === 'refused')).toMatchObject({ refusal: 'already-registered' });

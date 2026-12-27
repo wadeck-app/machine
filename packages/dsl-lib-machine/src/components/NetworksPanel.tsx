@@ -4,6 +4,7 @@ import { shellAllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { effectLines, emptyNetworkLines, notOnNetwork, resultSummary, type NetworkData, type NetworksData, type ResultRow, type SwitchData } from '../lib/networksFlow.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The page is read again this often, and every 3 s for at most a minute after a Switch while a machine has not been checked with the new addresses
 // (the daemon probes every 30 s while a page asks, so the first answers can still be the old ones).
@@ -17,7 +18,7 @@ export interface NetworksPanelProps {}
 
 const errorOf = (e: unknown): SourceError => {
   const status = typeof e === 'object' && e !== null ? (e as { status?: unknown }).status : undefined;
-  const message = e instanceof Error ? e.message : String(e);
+  const message = getErrorMessage(e);
   return typeof status === 'number' ? { message, status } : { message };
 };
 
@@ -158,7 +159,7 @@ export function NetworksPanel(_props: NetworksPanelProps) {
         load();
       })
       .catch((e: unknown) => {
-        setSwitchError(e instanceof Error ? e.message : String(e));
+        setSwitchError(getErrorMessage(e));
         // A refused switch (a stale page, a network deleted meanwhile) is followed by a new read: the page shows what is true now.
         load();
       })

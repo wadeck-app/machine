@@ -111,19 +111,19 @@ const RELAY = /^the relay\b|\brelay is unreachable\b/;
 // 400 is not here: a bad query (a page past the end typed in the address) is the person's, and its sentence says how to fix it.
 const INTERNAL_STATUS = new Set([404, 405, 422, 500]);
 
-export function loadFailureView(subject: string, error: SourceError, source?: string): FailureView {
-  const message = error.message.trim();
+export function loadFailureView(subject: string, problem: SourceError, source?: string): FailureView {
+  const message = problem.message.trim();
   const { cause, remainder } = cut(message);
   const cleanCause = endWithStop(cause.trim());
   const after = message.slice(cause.length);
-  const details = error.status === undefined ? error.message : `HTTP ${error.status}: ${error.message}`;
+  const details = problem.status === undefined ? problem.message : `HTTP ${problem.status}: ${problem.message}`;
   const route = source === undefined ? 'unknown (no source named)' : (SOURCE_ROUTES[source] ?? `unknown (source "${source}" is not one of the module sources)`);
   const copyText = [
     `Machine module: could not load ${subject}`,
     `Source: ${source ?? 'unknown'}`,
     `Route: ${route}`,
-    `HTTP status: ${error.status ?? 'none'}`,
-    `Message: ${error.message}`,
+    `HTTP status: ${problem.status ?? 'none'}`,
+    `Message: ${problem.message}`,
     `Time: ${new Date().toISOString()}`,
   ].join('\n');
   const base = { details, copyText, canLogin: false, canStart: false };
@@ -146,9 +146,9 @@ export function loadFailureView(subject: string, error: SourceError, source?: st
     // The relay answered badly or not at all: said in one sentence (its URL, status and fix are in the Details).
     return { ...base, kind: 'relay', tone: 'danger', headline: `Could not load ${subject}: the relay did not answer as expected.` };
   }
-  const daemonFailed = error.status === 502 && /^the daemon /.test(message);
-  if ((error.status !== undefined && INTERNAL_STATUS.has(error.status)) || daemonFailed) {
-    return { ...base, kind: 'internal', tone: 'danger', headline: `Internal error: ${subject} could not be loaded because of a bug in this page or in the module (HTTP ${error.status}).` };
+  const daemonFailed = problem.status === 502 && /^the daemon /.test(message);
+  if ((problem.status !== undefined && INTERNAL_STATUS.has(problem.status)) || daemonFailed) {
+    return { ...base, kind: 'internal', tone: 'danger', headline: `Internal error: ${subject} could not be loaded because of a bug in this page or in the module (HTTP ${problem.status}).` };
   }
   // Nothing recognised (no status: the page could not reach the app): said as it is, never presented as a bug.
   // The cause and its fix stay in the sentence only when they hold nothing technical; otherwise the sentence is short and the whole message is in the Details.

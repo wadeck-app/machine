@@ -5,6 +5,7 @@ import { runCli } from '../cli.js';
 import type { Timing } from '../cliTypes.js';
 import { startMachineDaemon, type RunningDaemon } from '../daemonEntry.js';
 import { loadCreateTestRelay, type TestRelay } from './testRelayModule.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Shared by the integration tests against the REAL relay: one relay server, several machines (temporary configuration folders),
 // every command run in-process through `runCli` with injected terminal answers, and a transcript of what each command printed.
@@ -199,8 +200,8 @@ export async function startWorld(name: string, relayOptions: { maxMachinesPerTok
     },
     stop: async () => {
       const problems: string[] = [];
-      while (daemons.length > 0) await (daemons.pop() as RunningDaemon).stop().catch((e: Error) => problems.push(`daemon: ${e.message}`));
-      await relay.close().catch((e: Error) => problems.push(`relay: ${e.message}`));
+      while (daemons.length > 0) await (daemons.pop() as RunningDaemon).stop().catch((e: Error) => problems.push(`daemon: ${getErrorMessage(e)}`));
+      await relay.close().catch((e: Error) => problems.push(`relay: ${getErrorMessage(e)}`));
       restoreFetch();
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) {

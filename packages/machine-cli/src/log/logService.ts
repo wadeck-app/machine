@@ -21,7 +21,7 @@ import {
   type PrepareReply,
   type SlotValue,
   type Transport,
-  type VoterStore,
+  type VoterStore, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import type { AwaitTracker } from './awaitTracker.js';
 import type { LogSettings } from './logSettings.js';
@@ -169,7 +169,6 @@ const REPLY_KINDS_PREPARE = ['promise', 'nack', 'decided', 'refuse'];
 const REPLY_KINDS_ACCEPT = ['accepted', 'nack', 'decided', 'refuse'];
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 function decode(topic: string, bytes: Uint8Array): Record<string, unknown> {
   let raw: unknown;
@@ -294,7 +293,7 @@ export class LogNode implements LogService {
     try {
       size = Buffer.byteLength(JSON.stringify(cmd.args ?? null));
     } catch (e) {
-      throw new Error(`log submit: the arguments of "${cmd.topic}" are not JSON (${errText(e)}): pass plain JSON values`);
+      throw new Error(`log submit: the arguments of "${cmd.topic}" are not JSON (${getErrorMessage(e)}): pass plain JSON values`);
     }
     const max = this.deps.settings().maxCommandBytes;
     if (size > max) {
@@ -310,7 +309,7 @@ export class LogNode implements LogService {
       this.persist();
     } catch (e) {
       this.proposals.delete(id);
-      throw new Error(`log submit: the proposal could not be saved (${errText(e)}): fix the cause named there (disk full, rights on <configDir>/log), then submit again`);
+      throw new Error(`log submit: the proposal could not be saved (${getErrorMessage(e)}): fix the cause named there (disk full, rights on <configDir>/log), then submit again`);
     }
     const ready = options.awaited === true ? new Promise<void>((resolve) => (proposal.awaitReady = resolve)) : undefined;
     if (options.awaited === true) {
@@ -337,7 +336,7 @@ export class LogNode implements LogService {
         awaits.start({ id: p.id, awake: reached.map(ref), asleep });
       }
     } catch (e) {
-      this.deps.log(`[warn] log: the awaited call ${p.id} could not be started: ${errText(e)}`);
+      this.deps.log(`[warn] log: the awaited call ${p.id} could not be started: ${getErrorMessage(e)}`);
     } finally {
       p.awaitReady?.();
     }
@@ -357,8 +356,8 @@ export class LogNode implements LogService {
     this.driving.add(proposal.id);
     void this.drive(proposal)
       .catch((e) => {
-        proposal.failed = { cause: `the proposal stopped on an internal error: ${errText(e)}`, fix: 'read the daemon log of this machine; fix the cause named there, then submit the command again (nothing was applied)' };
-        this.deps.log(`[warn] log: proposal ${proposal.id} stopped: ${errText(e)}`);
+        proposal.failed = { cause: `the proposal stopped on an internal error: ${getErrorMessage(e)}`, fix: 'read the daemon log of this machine; fix the cause named there, then submit the command again (nothing was applied)' };
+        this.deps.log(`[warn] log: proposal ${proposal.id} stopped: ${getErrorMessage(e)}`);
       })
       .then(() => {
         if (proposal.failed !== undefined) {
@@ -367,7 +366,7 @@ export class LogNode implements LogService {
           this.deps.awaits?.fail?.(proposal.id, proposal.failed);
         }
       })
-      .catch((e) => this.deps.log(`[warn] log: the failure of proposal ${proposal.id} could not be saved: ${errText(e)}`))
+      .catch((e) => this.deps.log(`[warn] log: the failure of proposal ${proposal.id} could not be saved: ${getErrorMessage(e)}`))
       .finally(() => {
         this.driving.delete(proposal.id);
         proposal.awaitReady?.();
@@ -465,7 +464,7 @@ export class LogNode implements LogService {
     if (this.deps.report === undefined) {
       this.deps.log('[warn] log: no report wire is wired: the outcomes applied here are not reported to the machine that submitted them (an awaited call shows this machine as unreachable). Fix: pass report (the app-message outbox) when the log service is created');
     } else {
-      void this.reportPending().catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent at start: ${errText(e)}`));
+      void this.reportPending().catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent at start: ${getErrorMessage(e)}`));
     }
     if (this.deps.stores.pending === undefined) {
       this.deps.log('[warn] log: no pending store is wired: the proposals submitted here are lost when the daemon restarts. Fix: pass stores.pending (FilePendingStore) when the log service is created');
@@ -475,7 +474,7 @@ export class LogNode implements LogService {
       this.launch(p);
     }
     this.kickApply();
-    void this.ensureSynced().catch((e) => this.deps.log(`[warn] log: catch-up at start failed: ${errText(e)}`));
+    void this.ensureSynced().catch((e) => this.deps.log(`[warn] log: catch-up at start failed: ${getErrorMessage(e)}`));
   }
 
   stop(): void {
@@ -498,9 +497,9 @@ export class LogNode implements LogService {
     }
     this.lastContact.set(uuid, now);
     if (this.deps.report !== undefined) {
-      void this.reportPending(uuid).catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent to ${this.name(uuid)}: ${errText(e)}`));
+      void this.reportPending(uuid).catch((e) => this.deps.log(`[warn] log: the unreported outcomes were not sent to ${this.name(uuid)}: ${getErrorMessage(e)}`));
     }
-    void this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${errText(e)}`));
+    void this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${getErrorMessage(e)}`));
   }
 
   /** Resolves when the apply loop has nothing more to do (tests, stop). */
@@ -545,7 +544,7 @@ export class LogNode implements LogService {
         need(wholeSlot(m['slot']) && isCertificate(m['certificate']) && isValue(m['value']), topic, 'expected { slot, certificate, value }');
         const outcome = await this.learn(m['slot'] as number, m['certificate'] as Certificate, m['value'] as SlotValue);
         if (outcome === 'buffered') {
-          void this.catchUpFrom(origin).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(origin)} failed: ${errText(e)}`));
+          void this.catchUpFrom(origin).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(origin)} failed: ${getErrorMessage(e)}`));
         }
         return;
       }
@@ -603,7 +602,7 @@ export class LogNode implements LogService {
   }
 
   private reply(to: string, topic: LogTopic, body: Record<string, Json>): void {
-    this.send(to, topic, body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: ${topic} to ${this.name(to)} was not sent: ${errText(e)}`));
+    this.send(to, topic, body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: ${topic} to ${this.name(to)} was not sent: ${getErrorMessage(e)}`));
   }
 
   private send(to: string, topic: LogTopic, body: Record<string, Json>, lifetimeSeconds: number): Promise<void> {
@@ -644,8 +643,8 @@ export class LogNode implements LogService {
         },
       });
       this.send(to, topic, { rid, ...body }, this.deps.settings().requestLifetimeSeconds).catch((e) => {
-        this.deps.log(`[warn] log: ${topic} to ${this.name(to)} was not sent: ${errText(e)}`);
-        this.sendFailure.set(to, errText(e));
+        this.deps.log(`[warn] log: ${topic} to ${this.name(to)} was not sent: ${getErrorMessage(e)}`);
+        this.sendFailure.set(to, getErrorMessage(e));
         this.settle(rid, to, undefined);
       });
     });
@@ -683,7 +682,7 @@ export class LogNode implements LogService {
         this.future.delete(k);
       }
     } catch (e) {
-      this.deps.log(`[error] log: slot ${slot} was refused: ${errText(e)}`);
+      this.deps.log(`[error] log: slot ${slot} was refused: ${getErrorMessage(e)}`);
       return 'rejected';
     }
     this.kickApply();
@@ -775,7 +774,7 @@ export class LogNode implements LogService {
       return;
     }
     this.applying = this.applyLoop()
-      .catch((e) => this.deps.log(`[error] log: the apply loop stopped: ${errText(e)}. Fix the cause named there and restart the daemon; commands decided after this point are not applied yet`))
+      .catch((e) => this.deps.log(`[error] log: the apply loop stopped: ${getErrorMessage(e)}. Fix the cause named there and restart the daemon; commands decided after this point are not applied yet`))
       .finally(() => {
         this.applying = undefined;
         if (this.applyAgain) {
@@ -836,7 +835,7 @@ export class LogNode implements LogService {
             }
           } catch (e) {
             // an ApplyFailure brings its own code; any other throw is `applier-threw`
-            outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${errText(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on', ...(e instanceof ApplyFailure ? detailOf(e.detail) : { code: 'applier-threw' }) };
+            outcome = { index, state: 'failed', reason: `the applier of "${topic}" threw: ${getErrorMessage(e)}`, fix: 'read the log of the tool on this machine; the command stays recorded as failed here and the log goes on', ...(e instanceof ApplyFailure ? detailOf(e.detail) : { code: 'applier-threw' }) };
           }
         }
       }
@@ -857,11 +856,11 @@ export class LogNode implements LogService {
         try {
           this.deps.awaits.receiveOutcome(this.deps.self.uuid, this.outcomeBody(proposalId, results[proposalId]!));
         } catch (e) {
-          this.deps.log(`[warn] log: the own outcome of ${proposalId} was not handed to the awaited call: ${errText(e)}`);
+          this.deps.log(`[warn] log: the own outcome of ${proposalId} was not handed to the awaited call: ${getErrorMessage(e)}`);
         }
       }
       if (outcome !== undefined && this.deps.report !== undefined) {
-        void this.reportOne(proposalId, String(c['origin']), entry.value.at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(String(c['origin']))}: ${errText(e)}. It is sent again at the next start or contact`));
+        void this.reportOne(proposalId, String(c['origin']), entry.value.at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(String(c['origin']))}: ${getErrorMessage(e)}. It is sent again at the next start or contact`));
       }
     }
   }
@@ -921,7 +920,7 @@ export class LogNode implements LogService {
       try {
         await this.reportOne(proposalId, origin, entry.value.at);
       } catch (e) {
-        this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(origin)}: ${errText(e)}. It is sent again at the next start or contact`);
+        this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(origin)}: ${getErrorMessage(e)}. It is sent again at the next start or contact`);
       }
     }
     if (tooOld > 0 && only === undefined) {
@@ -1073,7 +1072,7 @@ export class LogNode implements LogService {
   private announce(slot: number, certificate: Certificate, value: SlotValue): void {
     const body = { slot, certificate: certificate as unknown as Json, value: value as unknown as Json };
     for (const to of certificate.reached.filter((m) => m !== this.deps.self.uuid)) {
-      this.send(to, 'log-decide', body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${errText(e)}`));
+      this.send(to, 'log-decide', body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${getErrorMessage(e)}`));
     }
   }
 }

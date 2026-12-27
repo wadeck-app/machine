@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DaemonStartError, startDaemon, type ChildLike, type DaemonStartDeps } from './daemonStart.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The Start button of the admin page (admin-ui.md, "Start the daemon"): the decision, the command and the wait, with spawn, files, clock and probes injected.
 // `machine` is a global CLI started BY NAME; on Windows it is a shim that starts the real daemon as a child, so the pid of the spawned process is never the daemon's.
@@ -92,7 +93,7 @@ const kindOf = async (p: Promise<unknown>): Promise<{ kind: string; status: numb
     await p;
   } catch (e) {
     if (e instanceof DaemonStartError) {
-      return { kind: e.kind, status: e.status, message: e.message };
+      return { kind: e.kind, status: e.status, message: getErrorMessage(e) };
     }
     throw e;
   }

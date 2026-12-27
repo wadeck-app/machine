@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Same shape as UUID_V4 of machine-core document.ts (not exported by the package index).
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -74,7 +75,7 @@ export function effectiveCarrySettings(configDir: string): EffectiveCarrySetting
     if (!(e instanceof CarrySettingsError)) {
       throw e;
     }
-    return { hold: false, exclude: [], excludeAll: true, problem: e.message };
+    return { hold: false, exclude: [], excludeAll: true, problem: getErrorMessage(e) };
   }
 }
 

@@ -50,6 +50,7 @@ import { checkBodyClock } from './clockBound.js';
 import { checkSender, isOriginPaired, type SenderLike } from './originGate.js';
 import { inspectKeyFile } from './pairKeyFile.js';
 import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The brain of the signer extension: every decision, with no chrome API in sight (the glue passes the clock, the storage, the unlock and the "open the
 // window" call). It lives in the offscreen document, next to the unlocked key (the service worker only routes), so a restart of the worker loses nothing.
@@ -368,7 +369,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     try {
       st = await ensureLoaded();
     } catch (e) {
-      return e instanceof StoredStateError ? fail('damaged-state', e.message) : internal(e);
+      return e instanceof StoredStateError ? fail('damaged-state', getErrorMessage(e)) : internal(e);
     }
     try {
       return await route(st, origin, parsed.message);
@@ -951,7 +952,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
           st = await ensureLoaded();
         } catch (e) {
           if (e instanceof StoredStateError) {
-            return fail('damaged-state', `${e.message}`);
+            return fail('damaged-state', `${getErrorMessage(e)}`);
           }
           throw e;
         }

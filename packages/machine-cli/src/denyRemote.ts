@@ -1,4 +1,4 @@
-import { buildRequestDeny, parseRequestDeny, printable, resolveMachineRef } from '@wadeck-app/machine-core';
+import { buildRequestDeny, parseRequestDeny, printable, resolveMachineRef, getErrorMessage } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { pinnedOf } from './cliWake.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
@@ -79,7 +79,7 @@ export async function openPeerSession(configDir: string, reference: string, now:
     connection = readConnections(configDir).peers[peer.peerId];
   } catch (e) {
     if (e instanceof ConnectionsError) {
-      return fail('unreachable', e.message);
+      return fail('unreachable', getErrorMessage(e));
     }
     throw e;
   }

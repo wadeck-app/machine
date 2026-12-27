@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type net from 'node:net';
 import tls from 'node:tls';
 import type { ConnectFailureKind, SigningKeyPair } from '@wadeck-app/machine-core';
-import { INTRODUCTION_FIRST_PROOF_WAIT_MS } from '@wadeck-app/machine-core';
+import { INTRODUCTION_FIRST_PROOF_WAIT_MS, getErrorMessage } from '@wadeck-app/machine-core';
 import { mintCertificate, publicKeyOfCertificate } from './cert.js';
 
 // Peer channel: mutual TLS 1.3, each end pinned to an expected Ed25519 identity key (decision 47), then a proof that
@@ -407,7 +407,7 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
   });
 
   server.on('tlsClientError', (e, socket) => {
-    options.onRejected(`TLS handshake failed from ${keyOfSocket(socket)}: ${e.message}`);
+    options.onRejected(`TLS handshake failed from ${keyOfSocket(socket)}: ${getErrorMessage(e)}`);
   });
 
   server.on('secureConnection', (socket) => {
@@ -548,12 +548,12 @@ export function listenForPeers(options: ListenOptions): Promise<PeerListener> {
 
   return new Promise((resolve, reject) => {
     const onStartupError = (e: Error) =>
-      reject(new Error(`cannot listen on ${options.host}:${options.port}: ${e.message}. Free the port or choose another one in the machine configuration`));
+      reject(new Error(`cannot listen on ${options.host}:${options.port}: ${getErrorMessage(e)}. Free the port or choose another one in the machine configuration`));
     server.once('error', onStartupError);
     server.listen(options.port, options.host, () => {
       server.off('error', onStartupError);
       // After startup an error (for example running out of file handles) is reported, never an uncaught exception.
-      server.on('error', (e) => options.onRejected(`listener error: ${e.message}`));
+      server.on('error', (e) => options.onRejected(`listener error: ${getErrorMessage(e)}`));
       const address = server.address();
       if (!address || typeof address === 'string') {
         return reject(new Error('listener has no TCP address'));
@@ -653,7 +653,7 @@ export function openGuestChannel(options: OpenGuestOptions): Promise<GuestChanne
     socket.on('close', () => (closed = true));
     socket.on('error', (e) => {
       const code = (e as NodeJS.ErrnoException).code;
-      fail(`cannot reach ${where}: ${e.message}`, secure ? 'protocol' : classifySocketError(code), code);
+      fail(`cannot reach ${where}: ${getErrorMessage(e)}`, secure ? 'protocol' : classifySocketError(code), code);
     });
     socket.once('secureConnect', () => {
       secure = true;
@@ -763,7 +763,7 @@ function connect(options: Omit<ConnectOptions, 'expectedPeerPublicKey'>, expecte
     const timer = setTimeout(() => fail(`no answer from ${where} within ${+(timeoutMs / 1000).toFixed(1)} s`, secure ? 'protocol' : 'timeout'), timeoutMs);
     socket.on('error', (e) => {
       const code = (e as NodeJS.ErrnoException).code;
-      fail(`cannot reach ${where}: ${e.message}`, secure ? 'protocol' : classifySocketError(code), code);
+      fail(`cannot reach ${where}: ${getErrorMessage(e)}`, secure ? 'protocol' : classifySocketError(code), code);
     });
 
     socket.once('secureConnect', () => {

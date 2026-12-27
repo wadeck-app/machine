@@ -24,7 +24,7 @@ import {
   type LocalInterface,
   type PeerConnection,
   type WakeConfig,
-  type WakeTuningField,
+  type WakeTuningField, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { connectionsFileOf, networksWithPeer, readActiveNetwork, readConnections, removeConnection, updateConnection, ConnectionsError } from './connectionsStore.js';
@@ -176,7 +176,7 @@ export function connectionOf(ctx: CommandContext, peer: PeerToReach): { ok: true
     return { ok: true, connection };
   } catch (e) {
     if (e instanceof ConnectionsError) {
-      return { ok: false, exit: ctx.fail(e.message) };
+      return { ok: false, exit: ctx.fail(getErrorMessage(e)) };
     }
     throw e;
   }
@@ -466,7 +466,7 @@ export async function runPeerConnect(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof ConnectionsError || e instanceof NotInitializedError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     throw e;
   }
@@ -513,7 +513,7 @@ export async function runWake(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof WakeError || e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     // A connection failure that waking cannot cure (not registered there, another key...): the original message says which.
     return fail((e as Error).message);
@@ -558,7 +558,7 @@ export function runWakeInfo(ctx: CommandContext): number {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof PeerAddressError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     throw e;
   }

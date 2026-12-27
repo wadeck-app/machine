@@ -4,6 +4,7 @@ import { loadNetwork } from './network.js';
 import { PeerAddressError, lookupPeerPresence, readPeerRecords, type PeerPresence, type PeerRef, type UseOptions } from './peerAddresses.js';
 import { RelayError, createRelayClient, type RelayClient } from './relayClient.js';
 import { readRelayConfig } from './relayStore.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // What `machine list` adds when this machine has a relay: for each peer the last known addresses and whether the relay says it is online.
 // A relay that cannot be reached or a peer record that does not verify is a visible warning, never an error of `list`.
@@ -115,7 +116,7 @@ export async function addRelayView(configDir: string, answer: ListAnswer, now: n
     if (!(e instanceof RelayError) && !(e instanceof PeerAddressError)) {
       throw e;
     }
-    relayWarning = `the relay could not be asked, the addresses shown are the last known ones: ${e.message}`;
+    relayWarning = `the relay could not be asked, the addresses shown are the last known ones: ${getErrorMessage(e)}`;
     let remembered: ReturnType<typeof readPeerRecords> = {};
     try {
       remembered = readPeerRecords(configDir);

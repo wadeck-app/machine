@@ -1199,3 +1199,4 @@ export {
   OUTCOME_CODES,
   type OutcomeReportInput,
 } from './awaitOutcomeWire.js';
+export { getErrorMessage } from './errors.js';

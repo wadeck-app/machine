@@ -1,7 +1,7 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { msysGuard } from './msysGuard.js';
-import { maxEntriesCapProblem, POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell } from '@wadeck-app/machine-core';
+import { maxEntriesCapProblem, POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -143,7 +143,7 @@ function promptTimeoutAdvice(e: PromptTimeoutError, command: string, ctx: Comman
   const [sub] = ctx.rest;
   const slower = `(\`--prompt-timeout <seconds>\`, 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, allows a slower answer)`;
   if (command === 'join' || command === 'setup') {
-    return `${e.message}. The admin key was NOT pinned and nothing was imported. The approval is kept for ${APPROVAL_MAX_AGE_SECONDS / 60} minutes in ${candidacyFile(ctx.configDir)}: run \`machine join --resume\` and answer in time ${slower}`;
+    return `${getErrorMessage(e)}. The admin key was NOT pinned and nothing was imported. The approval is kept for ${APPROVAL_MAX_AGE_SECONDS / 60} minutes in ${candidacyFile(ctx.configDir)}: run \`machine join --resume\` and answer in time ${slower}`;
   }
   const done: Record<string, string> = {
     approve: 'Nothing was signed or sent to the relay',
@@ -154,7 +154,7 @@ function promptTimeoutAdvice(e: PromptTimeoutError, command: string, ctx: Comman
     register: 'Nothing was signed and no file was written',
     login: 'Nothing was claimed or stored',
   };
-  return `${e.message}. ${done[sub ?? ''] ?? 'Nothing was done'}. Run \`machine ${[command, ...ctx.rest].join(' ')}\` again and answer in time ${slower}`;
+  return `${getErrorMessage(e)}. ${done[sub ?? ''] ?? 'Nothing was done'}. Run \`machine ${[command, ...ctx.rest].join(' ')}\` again and answer in time ${slower}`;
 }
 
 export async function runNetworkCommand(command: string, ctx: CommandContext): Promise<number | undefined> {
@@ -247,7 +247,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return result.candidacies.some((c) => c.blockers.some((b) => b.startsWith('the relay sent a verification code'))) ? EXIT.failure : EXIT.ok;
       } catch (e) {
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -349,7 +349,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         declared = inputOf(args);
       } catch (e) {
         if (e instanceof InputDeclarationError) {
-          return bad(problem(`${e.message}. Nothing was signed.`, `machine admin allow ${first} --stdin text --stdin-chars letters+digits+space -- <command>`));
+          return bad(problem(`${getErrorMessage(e)}. Nothing was signed.`, `machine admin allow ${first} --stdin text --stdin-chars letters+digits+space -- <command>`));
         }
         throw e;
       }
@@ -378,13 +378,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -457,13 +457,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -496,13 +496,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -619,13 +619,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -682,10 +682,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         // Every other cause is named and has its fix in the message (no K yet, K above the count, bad topic, no admin key).
         return fail((e as Error).message);
@@ -701,13 +701,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -795,10 +795,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
       } catch (e) {
         if (e instanceof AdminLoginInputError) {
-          return bad(problem(e.message, e.fix, e.detail));
+          return bad(problem(getErrorMessage(e), e.fix, e.detail));
         }
         if (e instanceof RelayError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -860,11 +860,11 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
         return EXIT.ok;
       } catch (e) {
-        if (first !== undefined && args.optionLike.includes(first) && e instanceof Error && e.message.startsWith('no pending candidacy matches')) {
+        if (first !== undefined && args.optionLike.includes(first) && e instanceof Error && getErrorMessage(e).startsWith('no pending candidacy matches')) {
           return bad(problem(`unknown option "${first}": it is not the id of a pending candidacy either.`, 'machine --help', '`machine admin approve` lists the pending candidacies'));
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -887,10 +887,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return r.distribution === undefined || r.distribution.formatted.failed ? EXIT.failure : EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -917,10 +917,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return r.distribution.formatted.failed ? EXIT.failure : EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         if (e instanceof PromptTimeoutError) {
           throw e;
@@ -965,13 +965,13 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         if (e instanceof PromptTimeoutError) {
           throw e;
@@ -1039,10 +1039,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return EXIT.ok;
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          return fail(e.message, EXIT.reference);
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof NotInitializedError || e instanceof PeerAddressError) {
-          return fail(e.message);
+          return fail(getErrorMessage(e));
         }
         throw e;
       }
@@ -1187,7 +1187,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
       declared = parseInputDeclaration({ format: args.stdinFormat, chars: args.stdinChars, ...(args.stdinMax !== undefined ? { max: args.stdinMax } : {}) }, '--stdin-format').declaration;
     } catch (e) {
       if (e instanceof InputDeclarationError) {
-        return usageProblemFail(problem(`${e.message}. Nothing was sent.`, `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`));
+        return usageProblemFail(problem(`${getErrorMessage(e)}. Nothing was sent.`, `machine run ${ref} --stdin ${args.stdin} ${STDIN_DECLARATION} -- <command>`));
       }
       throw e;
     }

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killProcessTree, type WithoutDaemonConfig } from '@wadeck-app/shared-updater';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 type HealthCheck = NonNullable<WithoutDaemonConfig['healthCheck']>;
 
@@ -65,7 +66,7 @@ export const machineHealthCheck: HealthCheck = async (input) => {
       child.stderr?.setEncoding('utf8');
       child.stdout?.on('data', collect);
       child.stderr?.on('data', collect);
-      child.on('error', (err) => finish({ ok: false, output: `could not start ${input.entry}: ${err.message}` }));
+      child.on('error', (err) => finish({ ok: false, output: `could not start ${input.entry}: ${getErrorMessage(err)}` }));
       child.on('close', (code, signal) => {
         if (code !== 0) {
           return finish({ ok: false, output: `exit ${code ?? `signal ${signal}`}: ${out}` });

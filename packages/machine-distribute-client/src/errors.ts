@@ -113,3 +113,11 @@ export function fromRefusal(r: { code: string; message: string; fix: string }, i
   }
   return new DistributeRefusedError(r.code, r.message, id === undefined ? r.fix : `${r.fix} (call ${id})`, id);
 }
+
+// Text of anything that was thrown. Restated from machine-core's getErrorMessage because this SDK is published without a dependency on machine-core.
+export function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+}

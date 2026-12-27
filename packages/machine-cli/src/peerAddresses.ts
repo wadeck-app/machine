@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { destinationProblem, isUuid, verifyAddressRecord, type AddressEntry, type ConnectFailureKind, type LastSeenRecord } from '@wadeck-app/machine-core';
+import { destinationProblem, isUuid, verifyAddressRecord, type AddressEntry, type ConnectFailureKind, type LastSeenRecord, getErrorMessage } from '@wadeck-app/machine-core';
 import { ConnectError } from '@wadeck-app/machine-transport';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { RelayError, type RelayClient } from './relayClient.js';
@@ -51,7 +51,7 @@ export function connectFailureAdvice(e: unknown): { cause: string; fix: string }
     return e.advice;
   }
   if (e instanceof ConnectError) {
-    return { cause: e.message, fix: 'check that the peer is on, on this network, and that the address is right' };
+    return { cause: getErrorMessage(e), fix: 'check that the peer is on, on this network, and that the address is right' };
   }
   return undefined;
 }
@@ -202,7 +202,7 @@ export async function resolvePeerAddresses(configDir: string, peer: PeerRef, cli
     entry = await client.getMachine(peer.uuid);
   } catch (e) {
     if (e instanceof RelayError) {
-      throw new RelayUnavailableError(`cannot get the address of "${peer.name}" from the relay: ${e.message}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
+      throw new RelayUnavailableError(`cannot get the address of "${peer.name}" from the relay: ${getErrorMessage(e)}. ${BYPASS[0]?.toUpperCase()}${BYPASS.slice(1)}`);
     }
     throw e;
   }

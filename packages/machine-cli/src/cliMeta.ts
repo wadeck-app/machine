@@ -22,6 +22,7 @@ import { forgetLastUpdate, prepareRollback, recordUpdateFromState } from './roll
 import { blockedUpdateNotice, noticeKey, NOTICE_SEEN_FILE, postUpdatePendingNotice, readUpdateStateReadOnly, updateNotice } from './updateNotice.js';
 import { POST_UPDATE_PENDING_FILE } from './updater/updateRecords.js';
 import { appVersion } from './version.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine cli version | update | rollback | self-check | logs | post-update`: thin front-end. The update itself is the updater
 // bundle (src/updater/entry.ts); the shared-cli commands do the version / update / rollback / logs plumbing.
@@ -362,7 +363,7 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
     }
   } catch (e) {
     if (e instanceof StartupError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     return fail((e as Error).message);
   }

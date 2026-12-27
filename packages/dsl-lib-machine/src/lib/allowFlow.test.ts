@@ -1,4 +1,4 @@
-import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBody as coreNext, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy, verifyInboxDocument, verifyNoticeRecipients as coreVerifyList, type SignedNoticeRecipients, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
+import { applyPolicy, encryptAdminKey, generateSigningKeyPair, keyId, nextPolicyBody as coreNext, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy, verifyInboxDocument, verifyNoticeRecipients as coreVerifyList, type SignedNoticeRecipients, type PolicyBody, type SignedPolicy, getErrorMessage } from '@wadeck-app/machine-core';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from './adminKeyHolder.js';
 import { deliveryNotice, noticeRecipientsText, prunedMore, prunedText, signingsSettled, trackSigning, loadContext, loadContexts, prepareAllow, prepareBatch, readAdminKeyHint, signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from './allowFlow.js';
@@ -127,7 +127,7 @@ describe('prepareAllow (what the confirmation shows, before any passphrase)', ()
   });
 
   it('a held command that looks like an incomplete placeholder is refused in plain words, never as "token N is not a valid fixed word"', async () => {
-    const message = await prepareAllow(context(), { shell: SHELL, command: 'task run <n:int(1,5)' }, NOW).then(() => '', (e: Error) => e.message);
+    const message = await prepareAllow(context(), { shell: SHELL, command: 'task run <n:int(1,5)' }, NOW).then(() => '', (e: Error) => getErrorMessage(e));
     expect(message).toMatch(/the text <n:int\(1,5\) looks like a typed parameter but is not complete: write <label:type> \(see machine admin allow --help\)/);
     expect(message).not.toMatch(/valid fixed word/);
   });

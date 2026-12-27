@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { resolveSelfCheckTarget } from './selfCheckTarget.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 export const POST_UPDATE_TIMEOUT_MS = 120_000;
 const PKG_NAME = '@wadeck-app/machine-cli';
@@ -50,7 +51,7 @@ export function spawnPostUpdate(opts: {
     }, timeoutMs);
     child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
     child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
-    child.on('error', (e) => finish(1, `[fail] cannot start ${opts.nodeExe} ${bin}: ${e.message}\n`));
+    child.on('error', (e) => finish(1, `[fail] cannot start ${opts.nodeExe} ${bin}: ${getErrorMessage(e)}\n`));
     child.on('close', (code) => finish(code ?? 1));
   });
 }

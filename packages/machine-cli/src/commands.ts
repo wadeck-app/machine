@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { withFileLock } from './fsutil.js';
 import { FileAuditLog } from './stores.js';
 import { dismissStoredNotices } from './noticesStore.js';
-import { displayInput, isUuid, type AdminAction, type Json, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution } from '@wadeck-app/machine-core';
+import { displayInput, isUuid, type AdminAction, type Json, resolveMachineRef, type HoldTable, type MachineEntry, type PolicyMode, type Resolution, getErrorMessage } from '@wadeck-app/machine-core';
 import { NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
 import { loadNetwork, readRevocationSeen, reenrolledMachines, revocationState, revokedMachines, type ReenrolledMachine, type RevokedMachine } from './network.js';
@@ -100,7 +100,7 @@ function selfOf(configDir: string): MachineIdentity | NotInitialized {
     return readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return { initialized: false, message: e.message };
+      return { initialized: false, message: getErrorMessage(e) };
     }
     throw e;
   }

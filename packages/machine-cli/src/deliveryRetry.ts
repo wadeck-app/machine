@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { isUuid, mayClearWith, verifyDocumentEnvelope, type PolicyBody, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
+import { isUuid, mayClearWith, verifyDocumentEnvelope, type PolicyBody, type SignedDocument, type SignedNoticeRecipients, getErrorMessage } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { readPendingPolicy, readPolicyRecord, recordInstalled } from './policyRecord.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
@@ -181,7 +181,7 @@ export async function retryDelivery(
     self = readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail('not-initialized', `${e.message}. Nothing was delivered`);
+      return fail('not-initialized', `${getErrorMessage(e)}. Nothing was delivered`);
     }
     throw e;
   }

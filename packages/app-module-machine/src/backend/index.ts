@@ -26,7 +26,7 @@ import { registerNetworksRoutes } from './networksRoute.js'; // MACH-197
 import { registerAllowedRoute } from './allowedRoute.js';
 import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
 import { registerDaemonStartRoute } from './daemonStartRoute.js';
-import { checkDenyReason, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { checkDenyReason, type ReadRequestsListAnswer, getErrorMessage } from '@wadeck-app/machine-core';
 import { errorBody } from './errorBody.js';
 import type { MachinesPage } from './machinesPage.js';
 import type { MachineRow } from '../commons/machinesState.js';
@@ -247,28 +247,28 @@ interface Failure {
 
 function failureOf(err: unknown): Failure {
   if (err instanceof DaemonUnreachableError) {
-    return errorBody(503, 'daemon_unreachable', err.message);
+    return errorBody(503, 'daemon_unreachable', getErrorMessage(err));
   }
   if (err instanceof DaemonAuthError) {
-    return errorBody(502, 'daemon_token_refused', err.message);
+    return errorBody(502, 'daemon_token_refused', getErrorMessage(err));
   }
   // An older daemon does not know a command of this module: the fix is the update, not a retry.
-  if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
-    return errorBody(502, 'daemon_error', `${err.message}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
+  if (err instanceof DaemonCommandError && /Unknown command/.test(getErrorMessage(err))) {
+    return errorBody(502, 'daemon_error', `${getErrorMessage(err)}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
   }
   if (err instanceof DaemonCommandError) {
-    return errorBody(502, 'daemon_error', err.message);
+    return errorBody(502, 'daemon_error', getErrorMessage(err));
   }
   if (err instanceof RequestsAnswerError) {
-    return errorBody(502, 'daemon_error', err.message);
+    return errorBody(502, 'daemon_error', getErrorMessage(err));
   }
   if (err instanceof RelayNotConfiguredError) {
-    return errorBody(503, 'relay_not_configured', err.message);
+    return errorBody(503, 'relay_not_configured', getErrorMessage(err));
   }
   if (err instanceof RelayRequestError) {
-    return errorBody(502, 'relay_error', err.message);
+    return errorBody(502, 'relay_error', getErrorMessage(err));
   }
-  return errorBody(500, 'internal', err instanceof Error ? err.message : String(err));
+  return errorBody(500, 'internal', getErrorMessage(err));
 }
 
 interface NotInitialized {
@@ -655,7 +655,7 @@ export default function register(ctx: ModuleContextLike): void {
     try {
       kept = await callDaemon(configDir(), 'remoteRequestsKept', undefined, { peer });
     } catch (err) {
-      if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
+      if (err instanceof DaemonCommandError && /Unknown command/.test(getErrorMessage(err))) {
         return {};
       }
       return { note: `what is kept here for it could not be read: ${failureOf(err).error}` };
@@ -806,7 +806,7 @@ export default function register(ctx: ModuleContextLike): void {
     } catch (err) {
       const kind = err instanceof RelayRequestError ? REJECT_KINDS[err.status] : undefined;
       if (err instanceof RelayRequestError && kind !== undefined) {
-        return reply.code(err.status).send(errorBody(err.status, kind, err.message));
+        return reply.code(err.status).send(errorBody(err.status, kind, getErrorMessage(err)));
       }
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);

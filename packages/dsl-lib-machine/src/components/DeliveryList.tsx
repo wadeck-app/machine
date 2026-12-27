@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
 // when the delivery can be sent again without the passphrase, the raw report of the CLI folded in "Details", and the terminal command folded as the last resort (with
@@ -59,8 +60,6 @@ export interface DeliveryListProps {
 const RETRY_HELP = 'Retry delivery sends the documents again.';
 const RETRY_HELP_WITH_COMMAND = `${RETRY_HELP} If it says the daemon holds nothing to send (it restarted), run the command below.`;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
 export function DeliveryList({ machines, text, said, retryCommand, retryNote, onRetry }: DeliveryListProps) {
   const [retrying, setRetrying] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -78,7 +77,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
     try {
       await onRetry();
     } catch (e) {
-      setProblem(errorText(e));
+      setProblem(getErrorMessage(e));
     } finally {
       running.current = false;
       setRetrying(false);
@@ -93,7 +92,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
       await navigator.clipboard.writeText(command);
       setCopyNote({ ok: true, text: 'Command copied.' });
     } catch (e) {
-      setCopyNote({ ok: false, text: `Could not copy (${errorText(e)}): select the command and copy it by hand.` });
+      setCopyNote({ ok: false, text: `Could not copy (${getErrorMessage(e)}): select the command and copy it by hand.` });
     }
   };
 

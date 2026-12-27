@@ -12,7 +12,7 @@ import {
   type AliasEntry,
   type SignedAliases,
   type SignedDocument,
-  type SignedRegistration,
+  type SignedRegistration, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { installAliases, readAliasesList } from './aliasesStore.js';
@@ -64,7 +64,7 @@ function selfOf(configDir: string): MachineIdentity | Failure {
     return readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail('not-initialized', `${e.message}. Nothing was signed`);
+      return fail('not-initialized', `${getErrorMessage(e)}. Nothing was signed`);
     }
     throw e;
   }

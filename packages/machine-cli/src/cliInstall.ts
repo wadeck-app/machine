@@ -1,5 +1,5 @@
 import { problem, usageFail } from './usageFail.js';
-import { IDLE_MAX_MINUTES, IDLE_MIN_MINUTES, INSTALLABLES, InstallError, findInstallable, parseIdleMinutes, parseIdleRdpMinutes, parseIdleSshMinutes, parseIdleWakeGraceMinutes, IDLE_WAKE_GRACE_MAX_MINUTES, IDLE_WAKE_GRACE_MIN_MINUTES, type Installable } from '@wadeck-app/machine-core';
+import { IDLE_MAX_MINUTES, IDLE_MIN_MINUTES, INSTALLABLES, InstallError, findInstallable, parseIdleMinutes, parseIdleRdpMinutes, parseIdleSshMinutes, parseIdleWakeGraceMinutes, IDLE_WAKE_GRACE_MAX_MINUTES, IDLE_WAKE_GRACE_MIN_MINUTES, type Installable, getErrorMessage } from '@wadeck-app/machine-core';
 import { EXIT, type CliIo, type CommandContext, type Parsed, type UsageProblem } from './cliTypes.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine } from './identity.js';
@@ -144,7 +144,7 @@ export async function runInstallCommand(ctx: CommandContext): Promise<number> {
     );
   } catch (e) {
     // A refusal that names its fix (`\n  fix: ...`): the cause, the Fix and the log on the screen. Any other error keeps its own message.
-    const message = e instanceof InstallError ? e.message : '';
+    const message = e instanceof InstallError ? getErrorMessage(e) : '';
     const at = message.lastIndexOf('\n  fix: ');
     if (at === -1) {
       throw e;

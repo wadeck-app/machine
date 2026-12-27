@@ -1,4 +1,4 @@
-import { POLICY_OP_ALLOW_VERSION, StoreError, policyChangedEvent, policyOpEvents, type MachineEvent, type MachineEventSink, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument } from '@wadeck-app/machine-core';
+import { POLICY_OP_ALLOW_VERSION, StoreError, policyChangedEvent, policyOpEvents, type MachineEvent, type MachineEventSink, adminKeyCopyShortCode, canonicalize, isRevoked, openPairSecret, verifyInboxDocument, type Json, type StoreCaps, type VerifiedDocument, getErrorMessage } from '@wadeck-app/machine-core';
 import { DEFERRED_REASONS, DeferredError, type DeferredReason } from './deferredError.js';
 import { admitOpToStore, nodeStoreCtx, withSleepBudget, type StoreCtx } from './policyStore.js';
 import { adminKeyFile, readAdminPin } from './admin.js';
@@ -183,10 +183,10 @@ export function createDocumentApplier(o: DocumentApplierOptions): DocumentApplie
   /** What a thrown error means for the document: a state cured elsewhere is DEFERRED (typed), anything else is trouble of this machine. */
   const fromThrown = (e: unknown, kind: string, id: string): ApplyResult | undefined => {
     if (e instanceof DeferredError) {
-      return { status: 'deferred', reason: e.reason, kind, id, message: e.message };
+      return { status: 'deferred', reason: e.reason, kind, id, message: getErrorMessage(e) };
     }
     if (e instanceof StoreError && (e.code === 'store-busy' || e.code === 'store-unsupported')) {
-      return { status: 'deferred', reason: e.code, kind, id, message: e.message };
+      return { status: 'deferred', reason: e.code, kind, id, message: getErrorMessage(e) };
     }
     return undefined;
   };

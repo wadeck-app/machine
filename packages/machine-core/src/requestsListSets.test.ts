@@ -13,7 +13,7 @@ function manifestOf(n = 2, name = 'task remote') {
   const entries = Array.from({ length: n }, (_, i) => ({ id: `e-${i + 1}`, shell: 'sh', text: `flow list ${'x'.repeat(i % 3)}${i}`, why: 'list the flows' }));
   const parsed = parseManifest(JSON.stringify({ v: 1, name, tool: 'task 1', entries }), 'sh');
   if (!parsed.ok) {
-    throw new Error(parsed.errors.map((e) => e.message).join(' | '));
+    throw new Error(parsed.errors.map((problem) => problem.message).join(' | '));
   }
   return parsed.manifest;
 }

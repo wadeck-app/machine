@@ -4,6 +4,7 @@ import { makeWakeEnv, pinnedOf, stderrSinks, targetFor, wakeSettingsFor } from '
 import type { CommandContext } from './cliTypes.js';
 import type { DirectDeliveryDeps } from './directDelivery.js';
 import { readMachine } from './identity.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Wake-on-LAN for the DELIVERY of a signed document (MACH-155, decision 62 extended): `machine admin allow`, `share-key`, `revoke`, ... hand the document to a
 // sleeping target over the direct channel; with a wake setup (the same rules, settings and `--wake` / `--no-wake` as `machine run`) the target is woken first and the
@@ -55,7 +56,7 @@ export function deliveryWakeFor(ctx: CommandContext): DeliveryWake {
       } catch (e) {
         // The cause goes to the relay-inbox fallback (command log); the person sees why the wake did not work, once per target.
         if (e instanceof WakeError) {
-          sinks.warn(e.message);
+          sinks.warn(getErrorMessage(e));
         }
         throw e;
       }

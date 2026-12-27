@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { createRelayClient, RelayError, type SignedAddressRecord } from './relayClient.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The fake relay is a test double, but the daemon, the CLI and the distribution tests rely on its record semantics:
 // they are pinned here against relay-api.md (ownership bound at approval, compare-and-set, limits, presence).
@@ -237,7 +238,7 @@ describe('fake relay: ownership bound at approval (deployed, poc-owner 719f36f)'
     const e = await failure(approveWith(ids[2] as string));
     expect([e.status, e.code]).toEqual([429, 'too_many_machines']);
     // The body quotes the limit (the client turns it into the message) and says which case it is.
-    expect(e.message).toContain('this token already owns the maximum (2) machines');
+    expect(getErrorMessage(e)).toContain('this token already owns the maximum (2) machines');
     expect(relay.pendingIds()).toEqual([ids[2]]);
     // Approving a uuid the token already holds is not a new machine.
     const again = (await post(relay.token, uuidN(1), 'z'.repeat(43))).id;
@@ -254,8 +255,8 @@ describe('fake relay: ownership bound at approval (deployed, poc-owner 719f36f)'
     for (const id of ids.slice(0, 10)) await approveWith(id);
     const e = await failure(approveWith(ids[10] as string));
     expect([e.status, e.code]).toEqual([429, 'too_many_machines']);
-    expect(e.message).toContain('(10)');
-    expect(e.message).not.toMatch(/\b50\b/);
+    expect(getErrorMessage(e)).toContain('(10)');
+    expect(getErrorMessage(e)).not.toMatch(/\b50\b/);
   });
 
   it('only NEW bindings are counted: a token above the limit keeps its machines, re-approving an owned uuid works, a new uuid is refused until under the limit', async () => {
@@ -281,7 +282,7 @@ describe('fake relay: ownership bound at approval (deployed, poc-owner 719f36f)'
     await approveWith(ids[1] as string);
     const e = await failure(approveWith(ids[2] as string));
     expect([e.status, e.code]).toEqual([429, 'too_many_machines']);
-    expect(e.message).toContain('the relay itself is full (2 machines)');
+    expect(getErrorMessage(e)).toContain('the relay itself is full (2 machines)');
     expect(e.humanText).toMatch(/^The relay holds 2 machines already/);
   });
 

@@ -2,8 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApproveRow } from '../lib/approveFlow.js';
 import { readIntroductionCandidates } from '../lib/introductionFlow.js';
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 /**
  * The machine waiting for a decision, as the module lists it (the key and random the approval is computed from; public values it sent), read once per machine,
@@ -33,7 +32,7 @@ export function useJoinedMachineRow(backend: AllowApi, waitingId: string | undef
       },
       (e: unknown) => {
         if (alive) {
-          setRowProblem(`Could not read what ${waitingName ?? 'the new machine'} sent, so it cannot be approved from here: ${errorText(e)}`);
+          setRowProblem(`Could not read what ${waitingName ?? 'the new machine'} sent, so it cannot be approved from here: ${getErrorMessage(e)}`);
         }
       },
     );

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { createRelayClient, AccessLoginUnsupportedError, normalizeRelayUrl, RelayError } from './relayClient.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -97,15 +98,15 @@ describe('the real scope gate answer (403, free text in "error", no code)', () =
     const text = GATE_TEXT(method, path);
     const e = await failure(run(clientWith(() => json(403, { success: false, error: text }))));
     expect(e.status).toBe(403);
-    expect(e.message).toMatch(/cannot approve machines|plain machine token/);
-    expect(e.message).toContain('machine admin login');
-    expect(e.message).toContain('limited to the scope machine');
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toMatch(/cannot approve machines|plain machine token/);
+    expect(getErrorMessage(e)).toContain('machine admin login');
+    expect(getErrorMessage(e)).toContain('limited to the scope machine');
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
   });
   it('a known machine code on an admin path keeps its own message (not_owner is not the machine-admin advice)', async () => {
     const e = await failure(clientWith(() => json(403, { success: false, error: 'not_owner', message: 'no' })).putInboxDocument(UUID, doc));
-    expect(e.message).toMatch(/does not own the inbox/);
-    expect(e.message).not.toMatch(/machine admin login/);
+    expect(getErrorMessage(e)).toMatch(/does not own the inbox/);
+    expect(getErrorMessage(e)).not.toMatch(/machine admin login/);
   });
   describe('putInboxDocument never sends a clear document (decision 78): refused here, before any request, whoever built it', () => {
     const sentRequests: string[] = [];
@@ -139,7 +140,7 @@ describe('the real scope gate answer (403, free text in "error", no code)', () =
   });
   it('the same free text on a path a machine may call is not the admin advice', async () => {
     const e = await failure(clientWith(() => json(403, { success: false, error: GATE_TEXT('GET', '/api/whoami') })).whoami());
-    expect(e.message).not.toMatch(/machine admin login/);
+    expect(getErrorMessage(e)).not.toMatch(/machine admin login/);
   });
 });
 
@@ -148,22 +149,22 @@ describe('error mapping (injected fetch)', () => {
     const e = await failure(clientWith(() => json(401, { success: false, error: 'unauthorized', message: 'bad token' })).getMachines());
     expect(e.status).toBe(401);
     expect(e.code).toBe('unauthorized');
-    expect(e.message).toMatch(/machine join/);
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toMatch(/machine join/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
   });
 
   it('pairing 401 uses error as human text and asks for a new code', async () => {
     const e = await failure(clientWith(() => json(401, { success: false, error: 'Invalid or expired code.' })).claimPairing('1234'));
     expect(e.code).toBeUndefined();
     expect(e.humanText).toBe('Invalid or expired code.');
-    expect(e.message).toMatch(/new code/);
+    expect(getErrorMessage(e)).toMatch(/new code/);
   });
 
   it('the relay text is sanitized once at the source: ESC and newline never reach the message, humanText or code; it is capped', async () => {
     const hostile = 'bad\u001b[2J\nforged line\r[ok] done';
     const e = await failure(clientWith(() => json(500, { success: false, error: hostile, message: `${hostile}${'x'.repeat(1000)}` })).getMachines());
     // eslint-disable-next-line no-control-regex
-    for (const text of [e.message, e.humanText ?? '', e.code ?? '']) expect(text).not.toMatch(/[\u0000-\u001f\u007f]/);
+    for (const text of [getErrorMessage(e), e.humanText ?? '', e.code ?? '']) expect(text).not.toMatch(/[\u0000-\u001f\u007f]/);
     expect(e.humanText).toContain('bad?[2J?forged line?[ok] done');
     expect((e.humanText ?? '').length).toBeLessThanOrEqual(303);
     const p = await failure(clientWith(() => json(401, { success: false, error: hostile })).claimPairing('1234'));
@@ -183,7 +184,7 @@ describe('error mapping (injected fetch)', () => {
   it('429 carries Retry-After and says how long to wait', async () => {
     const e = await failure(clientWith(() => json(429, { success: false, error: 'too_many_candidacies', message: 'slow down' }, { 'Retry-After': '42' })).getMachines());
     expect(e.retryAfterSeconds).toBe(42);
-    expect(e.message).toMatch(/wait 42 s/);
+    expect(getErrorMessage(e)).toMatch(/wait 42 s/);
   });
 
   it('429 prefers retryAfterSeconds from the body', async () => {
@@ -207,7 +208,7 @@ describe('error mapping (injected fetch)', () => {
     });
     const e = await failure(c.getMachines());
     expect(e.status).toBe(0);
-    expect(e.message).toContain('https://relay.example');
+    expect(getErrorMessage(e)).toContain('https://relay.example');
   });
 
   it('a timeout is reported as such', async () => {
@@ -217,14 +218,14 @@ describe('error mapping (injected fetch)', () => {
       fetch: ((_url: string, init: RequestInit) => new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)))) as unknown as typeof fetch,
     });
     const e = await failure(c.getMachines());
-    expect(e.message).toMatch(/did not answer within/);
+    expect(getErrorMessage(e)).toMatch(/did not answer within/);
   });
 
   it('refuses a claim whose scopes are null or lack "machine"', async () => {
     for (const scopes of [null, ['queue'], []]) {
       const e = await failure(clientWith(() => json(200, { success: true, token: 'FULL-TOKEN', label: 'x', scopes })).claimPairing('1'));
-      expect(e.message).toMatch(/NOT saved/);
-      expect(e.message).not.toContain('FULL-TOKEN');
+      expect(getErrorMessage(e)).toMatch(/NOT saved/);
+      expect(getErrorMessage(e)).not.toContain('FULL-TOKEN');
     }
   });
 
@@ -243,9 +244,9 @@ describe('address record errors (injected fetch)', () => {
       const e = await failure(call());
       expect(e.status).toBe(403);
       expect(e.code).toBe('not_registered');
-      expect(e.message).toContain('this machine is not approved yet: run machine join and ask the admin to approve it');
-      expect(e.message).not.toMatch(/token may lack|scope/);
-      expect(e.message).not.toContain('SECRET-TOKEN');
+      expect(getErrorMessage(e)).toContain('this machine is not approved yet: run machine join and ask the admin to approve it');
+      expect(getErrorMessage(e)).not.toMatch(/token may lack|scope/);
+      expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
     }
   });
 
@@ -262,35 +263,35 @@ describe('address record errors (injected fetch)', () => {
   it('not_owner on a record write says another token is bound to this uuid, and the fix: join again, the admin approves (rebind); no first-writer story', async () => {
     const e = await failure(clientWith(() => json(403, { success: false, error: 'not_owner', message: 'owned by another token' })).putRecord(UUID, record));
     expect(e.code).toBe('not_owner');
-    expect(e.message).toContain(UUID);
-    expect(e.message).toMatch(/another token is bound/);
-    expect(e.message).toContain('machine join');
-    expect(e.message).toMatch(/approve/);
-    expect(e.message).toMatch(/rebind|replaces the binding/);
-    expect(e.message).not.toMatch(/first token|first to write|first machine/);
-    expect(e.message).not.toMatch(/lack the "machine" scope/);
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toContain(UUID);
+    expect(getErrorMessage(e)).toMatch(/another token is bound/);
+    expect(getErrorMessage(e)).toContain('machine join');
+    expect(getErrorMessage(e)).toMatch(/approve/);
+    expect(getErrorMessage(e)).toMatch(/rebind|replaces the binding/);
+    expect(getErrorMessage(e)).not.toMatch(/first token|first to write|first machine/);
+    expect(getErrorMessage(e)).not.toMatch(/lack the "machine" scope/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
   });
 
   it('too_many_machines (429) on a record quotes the limit of the relay and the forget-relay-record command', async () => {
     const e = await failure(clientWith(() => json(429, { success: false, error: 'too_many_machines', limit: 7, message: 'This token already owns the maximum number of machines (7).' })).putRecord(UUID, record));
     expect(e.code).toBe('too_many_machines');
-    expect(e.message).toContain('this token already owns the maximum (7) machines');
-    expect(e.message).toContain('machine admin forget-relay-record <machine|uuid>');
-    expect(e.message).not.toMatch(/\b50\b/);
+    expect(getErrorMessage(e)).toContain('this token already owns the maximum (7) machines');
+    expect(getErrorMessage(e)).toContain('machine admin forget-relay-record <machine|uuid>');
+    expect(getErrorMessage(e)).not.toMatch(/\b50\b/);
   });
 
   it('too_many_machines (429) on a record, relay-wide cap: the relay itself is full, tell the relay operator', async () => {
     const e = await failure(clientWith(() => json(429, { success: false, error: 'too_many_machines', limit: 1000, message: 'The relay holds 1000 machines already: ask its operator.' })).putRecord(UUID, record));
-    expect(e.message).toContain('the relay itself is full (1000 machines)');
-    expect(e.message).toContain('relay operator');
-    expect(e.message).not.toContain('already owns the maximum');
+    expect(getErrorMessage(e)).toContain('the relay itself is full (1000 machines)');
+    expect(getErrorMessage(e)).toContain('relay operator');
+    expect(getErrorMessage(e)).not.toContain('already owns the maximum');
   });
 
   it('invalid_body (400) says the record was refused and to update machine', async () => {
     const e = await failure(clientWith(() => json(400, { success: false, error: 'invalid_body', message: 'bad' })).putRecord(UUID, record));
     expect(e.status).toBe(400);
-    expect(e.message).toMatch(/address record/);
+    expect(getErrorMessage(e)).toMatch(/address record/);
   });
 });
 
@@ -301,10 +302,10 @@ describe('candidacy errors (injected fetch)', () => {
     const e = await failure(clientWith(() => json(409, { success: false, error: 'candidacy_uuid_changed', message: 'uuid differs' })).postCandidacy(candidacy));
     expect(e.status).toBe(409);
     expect(e.code).toBe('candidacy_uuid_changed');
-    expect(e.message).toMatch(/identity key already has a candidacy with another uuid/);
-    expect(e.message).toMatch(/expire|reject/);
-    expect(e.message).toContain('machine join --resume');
-    expect(e.message).not.toContain('no longer pending');
+    expect(getErrorMessage(e)).toMatch(/identity key already has a candidacy with another uuid/);
+    expect(getErrorMessage(e)).toMatch(/expire|reject/);
+    expect(getErrorMessage(e)).toContain('machine join --resume');
+    expect(getErrorMessage(e)).not.toContain('no longer pending');
   });
 
   const decide = (body: unknown) => failure(clientWith(() => json(429, body)).decideCandidacy('id', { decision: 'approve', approval: {} }));
@@ -313,35 +314,35 @@ describe('candidacy errors (injected fetch)', () => {
     const e = await decide({ success: false, error: 'too_many_machines', limit: 2, message: 'This token already owns the maximum number of machines (2).' });
     expect(e.status).toBe(429);
     expect(e.code).toBe('too_many_machines');
-    expect(e.message).toMatch(/still pending/);
-    expect(e.message).toContain('this token already owns the maximum (2) machines');
-    expect(e.message).toContain('machine admin forget-relay-record <machine|uuid>');
-    expect(e.message).toContain('machine admin approve <id>');
-    expect(e.message).not.toMatch(/rate limiting/);
-    expect(e.message).not.toMatch(/\b50\b/);
+    expect(getErrorMessage(e)).toMatch(/still pending/);
+    expect(getErrorMessage(e)).toContain('this token already owns the maximum (2) machines');
+    expect(getErrorMessage(e)).toContain('machine admin forget-relay-record <machine|uuid>');
+    expect(getErrorMessage(e)).toContain('machine admin approve <id>');
+    expect(getErrorMessage(e)).not.toMatch(/rate limiting/);
+    expect(getErrorMessage(e)).not.toMatch(/\b50\b/);
   });
 
   it('429 too_many_machines on the decision, relay-wide cap (message prefix "The relay holds"): the relay itself is full, tell the relay operator; still pending', async () => {
     const e = await decide({ success: false, error: 'too_many_machines', limit: 1000, message: 'The relay holds 1000 machines already: ask its operator.' });
-    expect(e.message).toContain('the relay itself is full (1000 machines)');
-    expect(e.message).toContain('relay operator');
-    expect(e.message).toMatch(/still pending/);
-    expect(e.message).not.toContain('already owns the maximum');
+    expect(getErrorMessage(e)).toContain('the relay itself is full (1000 machines)');
+    expect(getErrorMessage(e)).toContain('relay operator');
+    expect(getErrorMessage(e)).toMatch(/still pending/);
+    expect(getErrorMessage(e)).not.toContain('already owns the maximum');
   });
 
   it('429 too_many_machines without a limit (an older relay): says the relay did not state it, never guesses a number', async () => {
     const e = await decide({ success: false, error: 'too_many_machines', message: 'at most some' });
-    expect(e.message).toContain('did not state its limit');
-    expect(e.message).toContain('machine admin forget-relay-record <machine|uuid>');
-    expect(e.message).not.toMatch(/\b50\b/);
+    expect(getErrorMessage(e)).toContain('did not state its limit');
+    expect(getErrorMessage(e)).toContain('machine admin forget-relay-record <machine|uuid>');
+    expect(getErrorMessage(e)).not.toMatch(/\b50\b/);
   });
 
   it.each([['ten'], [2.5], [0], [-3], [null], [[2]]])('429 too_many_machines with a garbage limit (%j): loud, names the invalid value', async (limit) => {
     const e = await decide({ success: false, error: 'too_many_machines', limit, message: 'x' });
     expect(e.code).toBe('too_many_machines');
-    expect(e.message).toContain('invalid limit');
-    expect(e.message).toContain(JSON.stringify(limit));
-    expect(e.message).toMatch(/still pending/);
+    expect(getErrorMessage(e)).toContain('invalid limit');
+    expect(getErrorMessage(e)).toContain(JSON.stringify(limit));
+    expect(getErrorMessage(e)).toMatch(/still pending/);
   });
 });
 
@@ -369,14 +370,14 @@ describe('dates of a candidacy as the real relay sends them (ISO 8601)', () => {
     ['nothing', undefined],
   ])('%s is refused loudly, naming the field', async (_what, bad) => {
     const e = await failure(clientWith(() => json(201, { success: true, id: 'abc', createdAt: created, expiresAt: bad })).postCandidacy(candidacy));
-    expect(e.message).toMatch(/unexpected answer to the candidacy post/);
-    expect(e.message).toMatch(/expiresAt/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to the candidacy post/);
+    expect(getErrorMessage(e)).toMatch(/expiresAt/);
   });
 
   it('a list entry with a bad date is refused loudly, naming the field', async () => {
     const e = await failure(clientWith(() => json(200, { success: true, candidacies: [{ id: 'abc', createdAt: 'nope', expiresAt: expires }] })).listCandidacies());
-    expect(e.message).toMatch(/unexpected answer to the candidacy list/);
-    expect(e.message).toMatch(/createdAt/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to the candidacy list/);
+    expect(getErrorMessage(e)).toMatch(/createdAt/);
   });
 });
 
@@ -394,8 +395,8 @@ describe('inbox and presence dates as the real relay sends them (ISO 8601)', () 
 
   it('an inbox entry with a storedAt that is not a date is refused loudly, naming the field', async () => {
     const e = await failure(clientWith(() => json(200, { success: true, documents: [{ id: 'a'.repeat(22), document: doc, storedAt: 12 }], more: false, next: null })).listInbox(UUID));
-    expect(e.message).toMatch(/unexpected answer to the inbox list/);
-    expect(e.message).toMatch(/storedAt/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to the inbox list/);
+    expect(getErrorMessage(e)).toMatch(/storedAt/);
   });
 
   it('the machine list and one machine are read with lastSeen in epoch seconds (null stays null)', async () => {
@@ -408,8 +409,8 @@ describe('inbox and presence dates as the real relay sends them (ISO 8601)', () 
 
   it('a lastSeen that is not a date or null is refused loudly, naming the field', async () => {
     const e = await failure(clientWith(() => json(200, { success: true, machines: [{ uuid: UUID, record: {}, lastSeen: 'yesterday', online: false }] })).getMachines());
-    expect(e.message).toMatch(/unexpected answer to the machine list/);
-    expect(e.message).toMatch(/lastSeen/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to the machine list/);
+    expect(getErrorMessage(e)).toMatch(/lastSeen/);
   });
 });
 
@@ -498,9 +499,9 @@ describe('device login', () => {
 
   it.each([[null], [['machine', 'extra']], [[]], [['other']]])('poll: refuses an approved token with scopes %j and never shows it', async (scopes) => {
     const e = await failure(clientWith(() => json(200, { status: 'approved', token: 'SECRET-DELIVERED', label: 'laptop', scopes })).deviceLoginPoll('DEVICE-SECRET'));
-    expect(e.message).toMatch(/NOT saved/);
-    expect(e.message).not.toContain('SECRET-DELIVERED');
-    expect(e.message).not.toContain('DEVICE-SECRET');
+    expect(getErrorMessage(e)).toMatch(/NOT saved/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-DELIVERED');
+    expect(getErrorMessage(e)).not.toContain('DEVICE-SECRET');
   });
 
   it('poll: accepts exactly ["machine"] and returns the label of the relay', async () => {
@@ -510,8 +511,8 @@ describe('device login', () => {
 
   it('a relay without the routes (404): says to use a pairing code', async () => {
     const e = await failure(clientWith(() => json(404, { success: false, error: 'not_found', message: 'no such route' })).deviceLoginStart('laptop'));
-    expect(e.message).toMatch(/does not offer device login/);
-    expect(e.message).toMatch(/machine join <code>/);
+    expect(getErrorMessage(e)).toMatch(/does not offer device login/);
+    expect(getErrorMessage(e)).toMatch(/machine join <code>/);
   });
 
   it('a malformed start answer is refused', async () => {
@@ -523,11 +524,11 @@ describe('device login with an admin access (machine setup, machine admin login)
   const startedAs = (access: string | undefined) => ({ success: true, access, deviceCode: 'D'.repeat(43), userCode: 'ADMN-7K42', expiresIn: 300, pollIntervalSeconds: 3, verificationUrl: 'https://relay.example/device' });
   const delivered = (extra: Record<string, unknown>) => ({ status: 'approved', token: 'SECRET-DELIVERED', label: 'desk admin', ...extra });
   const refused = (what: string, e: RelayError) => {
-    expect(e.message, what).toMatch(/NOT saved/);
-    expect(e.message, what).not.toContain('SECRET-DELIVERED');
-    expect(e.message, what).not.toContain('DEVICE-SECRET');
+    expect(getErrorMessage(e), what).toMatch(/NOT saved/);
+    expect(getErrorMessage(e), what).not.toContain('SECRET-DELIVERED');
+    expect(getErrorMessage(e), what).not.toContain('DEVICE-SECRET');
     // The token already exists on the relay: the admin is told which one to revoke.
-    expect(e.message, what).toMatch(/revoke "desk admin"/i);
+    expect(getErrorMessage(e), what).toMatch(/revoke "desk admin"/i);
   };
 
   it('start puts the asked access in the body (machine-admin, full); a machine start sends the label only (unchanged for every relay)', async () => {
@@ -551,18 +552,18 @@ describe('device login with an admin access (machine setup, machine admin login)
     expect(e).toBeInstanceOf(AccessLoginUnsupportedError);
     expect((e as AccessLoginUnsupportedError).access).toBe('machine-admin');
     expect((e as AccessLoginUnsupportedError).pendingRequest).toBe(false);
-    expect(e.message).toMatch(/predates the `machine-admin` scope \(poc-node 78fe5b2\)/);
-    expect(e.message).toMatch(/update and redeploy it/);
-    expect(e.message).toMatch(/nothing was stored/i);
-    expect(e.message).toMatch(/no full-access token was requested/);
+    expect(getErrorMessage(e)).toMatch(/predates the `machine-admin` scope \(poc-node 78fe5b2\)/);
+    expect(getErrorMessage(e)).toMatch(/update and redeploy it/);
+    expect(getErrorMessage(e)).toMatch(/nothing was stored/i);
+    expect(getErrorMessage(e)).toMatch(/no full-access token was requested/);
   });
 
   it('a relay older than the full-access login (400 invalid_body): the same error type for access full, pointing at the pairing code', async () => {
     const e = await failure(clientWith(() => json(400, { success: false, error: 'invalid_body', message: 'unexpected field' })).deviceLoginStart('desk admin', 'full'));
     expect(e).toBeInstanceOf(AccessLoginUnsupportedError);
     expect((e as AccessLoginUnsupportedError).access).toBe('full');
-    expect(e.message).toMatch(/does not support the full-access login yet/);
-    expect(e.message).toMatch(/pairing code/);
+    expect(getErrorMessage(e)).toMatch(/does not support the full-access login yet/);
+    expect(getErrorMessage(e)).toMatch(/pairing code/);
   });
 
   it('a 400 of another kind stays a plain error', async () => {
@@ -579,14 +580,14 @@ describe('device login with an admin access (machine setup, machine admin login)
     const e = await failure(clientWith(() => json(201, startedAs(said))).deviceLoginStart('desk admin', asked));
     expect(e).toBeInstanceOf(AccessLoginUnsupportedError);
     expect((e as AccessLoginUnsupportedError).pendingRequest).toBe(true);
-    expect(e.message).toMatch(/MACHINE login/);
-    expect(e.message).toMatch(/deny the request "desk admin"/i);
+    expect(getErrorMessage(e)).toMatch(/MACHINE login/);
+    expect(getErrorMessage(e)).toMatch(/deny the request "desk admin"/i);
   });
 
   it('asked machine-admin, the start answer says full: refused (the console would show a FULL ACCESS request that nobody asked for)', async () => {
     const e = await failure(clientWith(() => json(201, startedAs('full'))).deviceLoginStart('desk admin', 'machine-admin'));
     expect(e).toBeInstanceOf(AccessLoginUnsupportedError);
-    expect(e.message).toMatch(/deny the request "desk admin"/i);
+    expect(getErrorMessage(e)).toMatch(/deny the request "desk admin"/i);
   });
 
   it('poll for machine-admin: accepts access "machine-admin" with scopes exactly ["machine-admin"]', async () => {
@@ -605,7 +606,7 @@ describe('device login with an admin access (machine setup, machine admin login)
   ])('poll for machine-admin: refuses %s, never shows it, names the cause and the token to revoke', async (name, extra) => {
     const e = await failure(clientWith(() => json(200, delivered(extra))).deviceLoginPoll('DEVICE-SECRET', 'machine-admin'));
     refused(name, e);
-    expect(e.message).toMatch(/machine-admin/);
+    expect(getErrorMessage(e)).toMatch(/machine-admin/);
   });
 
   it.each(['machine', 'machine-admin'] as const)('poll for %s: a 409 request_denied (a decoy was clicked) is the status denied, not a crash', async (access) => {
@@ -635,8 +636,8 @@ describe('device login with an admin access (machine setup, machine admin login)
     ['a token with other scopes', { access: 'machine', scopes: ['machine', 'queue'] }],
   ])('poll for a machine login: refuses %s (a machine join never stores more than ["machine"])', async (_name, extra) => {
     const e = await failure(clientWith(() => json(200, delivered(extra))).deviceLoginPoll('x'));
-    expect(e.message).toMatch(/NOT saved/);
-    expect(e.message).not.toContain('SECRET-DELIVERED');
+    expect(getErrorMessage(e)).toMatch(/NOT saved/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-DELIVERED');
   });
 
   it('poll for a machine login still accepts the answer of a relay that predates the access field (no access, scopes ["machine"])', async () => {
@@ -658,24 +659,24 @@ describe('pairing claim for the admin (machine admin login <code>)', () => {
 
   it('a full-access token is REFUSED without the opt-in: NOT saved, it must be revoked, the explicit way is named', async () => {
     const e = await failure(clientWith(() => claimed(null)).claimPairing('12345678', 'admin'));
-    expect(e.message).toMatch(/FULL-ACCESS token/);
-    expect(e.message).toMatch(/NOT saved/);
-    expect(e.message).toMatch(/revoke it in the relay console/);
-    expect(e.message).toContain('--full-access');
-    expect(e.message).not.toContain('SECRET-CLAIMED');
+    expect(getErrorMessage(e)).toMatch(/FULL-ACCESS token/);
+    expect(getErrorMessage(e)).toMatch(/NOT saved/);
+    expect(getErrorMessage(e)).toMatch(/revoke it in the relay console/);
+    expect(getErrorMessage(e)).toContain('--full-access');
+    expect(getErrorMessage(e)).not.toContain('SECRET-CLAIMED');
   });
 
   it.each([[['machine']], [['queue']], [['machine', 'machine-admin']], [[]]])('refuses scopes %j: it could not list or decide, NOT saved, the fix is named', async (scopes) => {
     const e = await failure(clientWith(() => claimed(scopes)).claimPairing('12345678', 'admin'));
-    expect(e.message).toMatch(/NOT saved/);
-    expect(e.message).toMatch(/machine-admin/);
-    expect(e.message).not.toContain('SECRET-CLAIMED');
+    expect(getErrorMessage(e)).toMatch(/NOT saved/);
+    expect(getErrorMessage(e)).toMatch(/machine-admin/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-CLAIMED');
   });
 
   it('a machine join still refuses an admin or full-access token', async () => {
     for (const scopes of [['machine-admin'], null]) {
       const e = await failure(clientWith(() => claimed(scopes)).claimPairing('12345678'));
-      expect(e.message).toMatch(/NOT saved/);
+      expect(getErrorMessage(e)).toMatch(/NOT saved/);
     }
   });
 });
@@ -766,8 +767,8 @@ describe('inbox (documents distributed through the relay)', () => {
     const e = await failure(admin.putInboxDocument(TO, other));
     expect(e.status).toBe(409);
     expect(e.code).toBe('id_conflict');
-    expect(e.message).toMatch(/id_conflict/);
-    expect(e.message).toMatch(new RegExp(idOf(1)));
+    expect(getErrorMessage(e)).toMatch(/id_conflict/);
+    expect(getErrorMessage(e)).toMatch(new RegExp(idOf(1)));
   });
 
   it('the list loops over the pages with more and next', async () => {
@@ -783,10 +784,10 @@ describe('inbox (documents distributed through the relay)', () => {
     const e = await failure(machine.putInboxDocument(TO, doc(1)));
     expect(e.status).toBe(403);
     expect(e.code).toBe('scope_denied');
-    expect(e.message).toMatch(/plain machine token/);
-    expect(e.message).toMatch(/machine admin login/);
-    expect(e.message).toMatch(/machine-admin/);
-    expect(e.message).not.toMatch(/FULL ACCESS|WITHOUT/);
+    expect(getErrorMessage(e)).toMatch(/plain machine token/);
+    expect(getErrorMessage(e)).toMatch(/machine admin login/);
+    expect(getErrorMessage(e)).toMatch(/machine-admin/);
+    expect(getErrorMessage(e)).not.toMatch(/FULL ACCESS|WITHOUT/);
   });
 
   it('a token that does not own the inbox gets not_owner on list and delete, with the fix', async () => {
@@ -796,13 +797,13 @@ describe('inbox (documents distributed through the relay)', () => {
       const e = await failure(call());
       expect(e.status).toBe(403);
       expect(e.code).toBe('not_owner');
-      expect(e.message).toMatch(/does not own the inbox/);
+      expect(getErrorMessage(e)).toMatch(/does not own the inbox/);
       // The first-writer rule is gone: the text names the binding made at approval and the fix (join again, the admin approves = rebind).
-      expect(e.message).toMatch(/another token is bound/);
-      expect(e.message).toContain('machine join');
-      expect(e.message).toMatch(/approve/);
-      expect(e.message).not.toMatch(/first|published its address record/);
-      expect(e.message).not.toContain(r.token);
+      expect(getErrorMessage(e)).toMatch(/another token is bound/);
+      expect(getErrorMessage(e)).toContain('machine join');
+      expect(getErrorMessage(e)).toMatch(/approve/);
+      expect(getErrorMessage(e)).not.toMatch(/first|published its address record/);
+      expect(getErrorMessage(e)).not.toContain(r.token);
     }
   });
 
@@ -813,8 +814,8 @@ describe('inbox (documents distributed through the relay)', () => {
     const e = await failure(admin.putInboxDocument(TO, doc(3)));
     expect(e.status).toBe(429);
     expect(e.code).toBe('too_many_documents');
-    expect(e.message).toContain(TO);
-    expect(e.message).toMatch(/not draining|is not reading|drain/);
+    expect(getErrorMessage(e)).toContain(TO);
+    expect(getErrorMessage(e)).toMatch(/not draining|is not reading|drain/);
   });
 
   it('relay_inbox_full is the relay as a whole, not one machine', async () => {
@@ -822,7 +823,7 @@ describe('inbox (documents distributed through the relay)', () => {
     const e = await failure(admin.putInboxDocument(TO, doc(1)));
     expect(e.status).toBe(429);
     expect(e.code).toBe('relay_inbox_full');
-    expect(e.message).toMatch(/relay owner/);
+    expect(getErrorMessage(e)).toMatch(/relay owner/);
   });
 
   it('refuses before sending a document that is not a document of this version (no id)', async () => {
@@ -858,12 +859,12 @@ describe('inbox (documents distributed through the relay)', () => {
     expect((await failure(clientWith(() => json(200, { documents: 'x' })).listInbox(TO))).message).toMatch(/unexpected answer/);
     // more without next would loop forever
     const e = await failure(clientWith(() => json(200, { documents: [], more: true })).listInbox(TO));
-    expect(e.message).toMatch(/unexpected answer/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer/);
   });
 
   it('a relay that keeps saying more with the same next is stopped, not followed forever', async () => {
     const e = await failure(clientWith(() => json(200, { documents: [{ id: idOf(1), document: {}, storedAt: '2026-11-15T12:00:00.000Z' }], more: true, next: 'same' })).listInbox(TO));
-    expect(e.message).toMatch(/unexpected answer/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer/);
   });
 
   it('deployed relay: a document above 96 KiB is body_too_large (413), an unknown cursor is invalid_cursor (400), a malformed id is invalid_id (400): each explained', async () => {
@@ -926,8 +927,8 @@ describe('inbox: sizes and bounds', () => {
   it('a page above 4 MiB is a loud error naming the limit, not something that is parsed', async () => {
     const huge = 'x'.repeat(4 * 1024 * 1024 + 10);
     const e = await failure(clientWith(() => json(200, { documents: [{ id: 'a', document: huge, storedAt: 1 }], more: false })).listInbox(TO));
-    expect(e.message).toMatch(/4 MiB/);
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toMatch(/4 MiB/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
   });
 
   it('stops asking for pages once it has the number of documents it is willing to examine', async () => {
@@ -979,9 +980,9 @@ describe('every answer of the relay is bounded (an untrusted relay cannot make t
     const c = createRelayClient({ baseUrl: 'https://relay.example', token: 'SECRET-TOKEN', fetch: (async () => body.response()) as typeof fetch });
     const e = await failure(call(c));
     expect(e.status).toBe(0);
-    expect(e.message).toContain('https://relay.example');
-    expect(e.message).toMatch(/larger than/);
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toContain('https://relay.example');
+    expect(getErrorMessage(e)).toMatch(/larger than/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
     // Bounded work: not much more than the limit was pulled (one chunk of slack for the stream's own read-ahead).
     expect(body.state.pulled).toBeLessThanOrEqual(limit + 64 * 1024);
   });
@@ -990,7 +991,7 @@ describe('every answer of the relay is bounded (an untrusted relay cannot make t
     const body = endless(500);
     const c = createRelayClient({ baseUrl: 'https://relay.example', token: 'SECRET-TOKEN', fetch: (async () => body.response()) as typeof fetch });
     const e = await failure(c.getMachine(UUID2));
-    expect(e.message).toMatch(/larger than/);
+    expect(getErrorMessage(e)).toMatch(/larger than/);
   });
 
   it('the limits are named in the message', async () => {
@@ -1030,21 +1031,21 @@ describe('version and whoami (machine ping)', () => {
   it('getVersion refuses an answer without a version string, naming the relay', async () => {
     const e = await failure(clientWith(() => json(200, { success: true })).getVersion());
     expect(e.status).toBe(0);
-    expect(e.message).toMatch(/unexpected answer to the relay version/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to the relay version/);
   });
 
   it('getVersion reports an unreachable relay with the fix', async () => {
     const c = createRelayClient({ baseUrl: 'https://relay.example', fetch: (async () => { throw new Error('getaddrinfo ENOTFOUND relay.example'); }) as typeof fetch });
     const e = await failure(c.getVersion());
     expect(e.status).toBe(0);
-    expect(e.message).toMatch(/cannot reach the relay https:\/\/relay\.example .*ENOTFOUND/);
+    expect(getErrorMessage(e)).toMatch(/cannot reach the relay https:\/\/relay\.example .*ENOTFOUND/);
   });
 
   it('an unreachable relay names the cause of a bare "fetch failed" (code and message of error.cause), so a flaky connection is diagnosable', async () => {
     const cause = Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' });
     const c = createRelayClient({ baseUrl: 'http://127.0.0.1:1', fetch: (async () => { throw new TypeError('fetch failed', { cause }); }) as typeof fetch });
     const e = await failure(c.getVersion());
-    expect(e.message).toMatch(/cannot reach the relay http:\/\/127\.0\.0\.1:1 \(fetch failed: ECONNRESET, read ECONNRESET\)/);
+    expect(getErrorMessage(e)).toMatch(/cannot reach the relay http:\/\/127\.0\.0\.1:1 \(fetch failed: ECONNRESET, read ECONNRESET\)/);
   });
 
   it.each([
@@ -1070,13 +1071,13 @@ describe('version and whoami (machine ping)', () => {
   it('whoami on a revoked token says so and never prints the token', async () => {
     const e = await failure(clientWith(() => json(401, { success: false, error: 'unauthorized', message: 'invalid token' })).whoami());
     expect(e.status).toBe(401);
-    expect(e.message).toMatch(/machine join/);
-    expect(e.message).not.toContain('SECRET-TOKEN');
+    expect(getErrorMessage(e)).toMatch(/machine join/);
+    expect(getErrorMessage(e)).not.toContain('SECRET-TOKEN');
   });
 
   it('whoami refuses scopes that are neither null nor a list of strings', async () => {
     const e = await failure(clientWith(() => json(200, { success: true, scopes: 'machine' })).whoami());
-    expect(e.message).toMatch(/unexpected answer to whoami \(scopes\)/);
+    expect(getErrorMessage(e)).toMatch(/unexpected answer to whoami \(scopes\)/);
   });
 
   it('works against the fake relay: version is public, whoami shows the scopes of each kind of token', async () => {

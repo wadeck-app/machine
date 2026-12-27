@@ -6,6 +6,7 @@ import { checkModuleHeader } from './guard.js';
 import { ConfigDir } from '@wadeck-app/shared-cli/ConfigDir';
 import { findOnPath, pathOf } from './findOnPath.js';
 import { DaemonStartError, startDaemon, type DaemonStartDeps } from './daemonStart.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `POST /daemon/start` {"mode": "orch" | "direct"}: the Start buttons of the admin page when the daemon is down (admin-ui.md, "Start the daemon"). `sensitive` (the app-core
 // PIN) plus the module header: it makes the machine start a process. No default mode: the page names the one the person pressed. The logic is daemonStart.ts; this file
@@ -135,9 +136,9 @@ export function registerDaemonStartRoute(
       return reply.code(200).send(await start(realDeps(ctx, configDir()), mode));
     } catch (err) {
       if (err instanceof DaemonStartError) {
-        return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+        return reply.code(err.status).send(errorBody(err.status, err.kind, getErrorMessage(err)));
       }
-      return reply.code(500).send(errorBody(500, 'internal', `could not start the daemon: ${err instanceof Error ? err.message : String(err)}`));
+      return reply.code(500).send(errorBody(500, 'internal', `could not start the daemon: ${getErrorMessage(err)}`));
     } finally {
       running = false;
     }

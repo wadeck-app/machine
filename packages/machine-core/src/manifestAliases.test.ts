@@ -18,7 +18,7 @@ const doc = (entries: unknown[], extra: Record<string, unknown> = {}): string =>
 function manifestOf(entries: unknown[], aliases?: readonly CommandAlias[]): Manifest {
   const r = parseManifest(doc(entries), 'sh', aliases);
   if (!r.ok) {
-    throw new Error(r.errors.map((e) => e.message).join(' | '));
+    throw new Error(r.errors.map((problem) => problem.message).join(' | '));
   }
   return r.manifest;
 }
@@ -27,7 +27,7 @@ const messages = (json: string, aliases?: readonly CommandAlias[]): string => {
   if (r.ok) {
     throw new Error('expected a refusal');
   }
-  return r.errors.map((e) => `${e.message} FIX ${e.fix}`).join(' | ');
+  return r.errors.map((problem) => `${problem.message} FIX ${problem.fix}`).join(' | ');
 };
 const policyOf = (defaults: PolicyEntry[], over: Partial<PolicyBody> = {}): PolicyBody => ({ v: 5, target: SELF, version: 3, baseVersion: 2, adminKeyId: 'k', issuedAt: NOW, notBefore: NOW - 10, notAfter: NOW + 100_000, defaults, peers: {}, aliases: [FLOW], ...over });
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cli } from './testing.js';
 import { makeOrchStub, type OrchStub } from './orchStub.js';
 import { buildShellLine, daemonCommand, disableStartup, enableStartup, findOnPath, quoteArg, startupStatus, OrchNotInstalledError, StartupError, type DaemonSource } from './startup.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 let root: string;
 let configDir: string;
@@ -144,17 +145,17 @@ describe('enableStartup', () => {
   it('orch exit 4: an internal usage bug, with the arguments', async () => {
     stub.script({ ensure: { code: 4, stderr: 'unknown option' } });
     const e = (await enableStartup(ctx()).catch((x: unknown) => x)) as Error;
-    expect(e.message).toMatch(/internal error: orch refused its arguments \(usage error, exit 4\)/);
-    expect(e.message).toContain('--liveness-port-file');
-    expect(e.message).toContain('unknown option');
+    expect(getErrorMessage(e)).toMatch(/internal error: orch refused its arguments \(usage error, exit 4\)/);
+    expect(getErrorMessage(e)).toContain('--liveness-port-file');
+    expect(getErrorMessage(e)).toContain('unknown option');
   });
 
   it('orch exit 1: stderr verbatim plus a hint', async () => {
     stub.script({ ensure: { code: 1, stderr: 'job file is locked\n' } });
     const e = (await enableStartup(ctx()).catch((x: unknown) => x)) as Error;
-    expect(e.message).toContain('job file is locked');
-    expect(e.message).toMatch(/orch failed \(exit 1\)/);
-    expect(e.message).toMatch(/fix what orch reports, then run `machine startup enable` again/);
+    expect(getErrorMessage(e)).toContain('job file is locked');
+    expect(getErrorMessage(e)).toMatch(/orch failed \(exit 1\)/);
+    expect(getErrorMessage(e)).toMatch(/fix what orch reports, then run `machine startup enable` again/);
   });
 
   it('any other exit code is reported with its number and output, never swallowed', async () => {
@@ -193,8 +194,8 @@ describe('disableStartup', () => {
     stub.script({ show: { stdout: ownedJob() }, kill: { code: 1, stderr: 'cannot end pid 42: access denied\n' }, remove: { stdout: 'removed machine\n' } });
     const e = (await disableStartup(ctx()).catch((x: unknown) => x)) as Error;
     expect(e).toBeInstanceOf(StartupError);
-    expect(e.message).toContain('access denied');
-    expect(e.message).toMatch(/NOT removed.*machine startup disable/s);
+    expect(getErrorMessage(e)).toContain('access denied');
+    expect(getErrorMessage(e)).toMatch(/NOT removed.*machine startup disable/s);
     expect(stub.calls().map((c) => c[0])).toEqual(['show', 'kill']);
   });
 
@@ -225,9 +226,9 @@ describe('disableStartup', () => {
     stub.script({ show: { stdout: JSON.stringify({ id: 'machine', command: 'node C:\\other\\thing.js', liveness: { strategy: 'portFile', portFile: 'C:\\other\\x.json' } }) }, remove: { stdout: 'removed machine\n' } });
     const e = (await disableStartup(ctx()).catch((x: unknown) => x)) as Error;
     expect(e).toBeInstanceOf(StartupError);
-    expect(e.message).toMatch(/not created by machine/);
-    expect(e.message).toContain('node C:\\other\\thing.js');
-    expect(e.message).toMatch(/orch remove machine/);
+    expect(getErrorMessage(e)).toMatch(/not created by machine/);
+    expect(getErrorMessage(e)).toContain('node C:\\other\\thing.js');
+    expect(getErrorMessage(e)).toMatch(/orch remove machine/);
     expect(stub.calls().map((c) => c[0])).toEqual(['show']);
   });
 

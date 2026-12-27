@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { formatFullKeyFingerprint, formatKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, formatKeyFingerprint, generateSigningKeyPair, introductionPairSecret, keyId, type SigningKeyPair, getErrorMessage } from '@wadeck-app/machine-core';
 import { listenForPeers, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import { exportMachineInfo } from './network.js';
 import { runJoinVia, type JoinViaOptions } from './joinVia.js';
@@ -158,10 +158,10 @@ describe('the announce of the scan list against the key really presented', () =>
     const run = runJoinVia(c, options({ announcedFingerprint: 'DEAD-BEEF', prompt: async () => ((prompted = true), PIN) }, said));
     const error = await run.then(() => new Error('joined'), (e: Error) => e);
     expect(prompted).toBe(false);
-    expect(error.message).toContain('DEAD-BEEF');
-    expect(error.message).toContain(formatKeyFingerprint(keyId(host.publicKey)));
-    expect(error.message).toMatch(/announce|announced/);
-    expect(error.message).toMatch(/machine join --via/);
+    expect(getErrorMessage(error)).toContain('DEAD-BEEF');
+    expect(getErrorMessage(error)).toContain(formatKeyFingerprint(keyId(host.publicKey)));
+    expect(getErrorMessage(error)).toMatch(/announce|announced/);
+    expect(getErrorMessage(error)).toMatch(/machine join --via/);
     await sleep(100);
     expect(failures).toEqual([]);
     expect(hostGuests).toHaveLength(0);
@@ -178,9 +178,9 @@ describe('time limits', () => {
   it('the PIN prompt waits at most pinWaitMs, then fails loudly with the fix, and nothing was sent', async () => {
     const said: string[] = [];
     const error = await runJoinVia(c, options({ pinWaitMs: 200, prompt: () => new Promise<string>(() => undefined) }, said)).then(() => new Error('joined'), (e: Error) => e);
-    expect(error.message).toMatch(/no PIN was typed within/);
-    expect(error.message).toMatch(/machine admin invite/);
-    expect(error.message).toMatch(/machine join/);
+    expect(getErrorMessage(error)).toMatch(/no PIN was typed within/);
+    expect(getErrorMessage(error)).toMatch(/machine admin invite/);
+    expect(getErrorMessage(error)).toMatch(/machine join/);
     expect(failures).toEqual([]);
   });
 
@@ -188,15 +188,15 @@ describe('time limits', () => {
     proofTimeoutMs = 150;
     const said: string[] = [];
     const error = await runJoinVia(c, options({ prompt: async () => (await sleep(500), PIN) }, said)).then(() => new Error('joined'), (e: Error) => e);
-    expect(error.message).toMatch(/closed the connection/);
-    expect(error.message).toMatch(/machine admin invite/);
+    expect(getErrorMessage(error)).toMatch(/closed the connection/);
+    expect(getErrorMessage(error)).toMatch(/machine admin invite/);
     expect(failures).toEqual([]);
   });
 
   it('a prompt that cannot read a PIN (no terminal) fails loudly and the connection is closed, no proof sent', async () => {
     const said: string[] = [];
     const error = await runJoinVia(c, options({ prompt: async () => { throw new Error('a passphrase is only read from an interactive terminal'); } }, said)).then(() => new Error('joined'), (e: Error) => e);
-    expect(error.message).toMatch(/interactive terminal/);
+    expect(getErrorMessage(error)).toMatch(/interactive terminal/);
     await sleep(100);
     expect(failures).toEqual([]);
     expect(hostGuests).toHaveLength(0);

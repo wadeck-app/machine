@@ -10,11 +10,11 @@ import {
   type IntroductionOpened,
   type IntroductionStatus,
 } from '../lib/introductionFlow.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The acceptance window of this machine as the "Add a machine" panel sees it: the status read from the daemon (at once, then while open), the PIN this page alone holds,
 // the expiry clock, and the open / close / reopen actions with their busy and problem state.
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 interface View {
@@ -58,7 +58,7 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
         },
         (e: unknown) => {
           if (alive) {
-            setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+            setReadProblem(`Could not read the state of the window: ${getErrorMessage(e)}`);
           }
         },
       );
@@ -84,7 +84,7 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
       },
       (e: unknown) => {
         if (alive) {
-          setReadProblem(`Could not read the state of the window: ${errorText(e)}`);
+          setReadProblem(`Could not read the state of the window: ${getErrorMessage(e)}`);
         }
       },
     );
@@ -109,7 +109,7 @@ export function useIntroductionWindow(backend: AllowApi, pollMs: number) {
     try {
       await action();
     } catch (e) {
-      setProblem(`Could not ${what}: ${errorText(e)}`);
+      setProblem(`Could not ${what}: ${getErrorMessage(e)}`);
     } finally {
       setBusy(false);
     }

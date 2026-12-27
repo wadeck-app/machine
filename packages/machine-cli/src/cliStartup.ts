@@ -7,6 +7,7 @@ import { EXIT, type CommandContext } from './cliTypes.js';
 import { problem, usageFail } from './usageFail.js';
 import { daemonStateText, disableScreen, enableScreen, ORCH_INSTALL_HINT, startupCauseFix, startupStatusScreen } from './startupText.js';
 import { disableStartup, enableStartup, startupStatus, StartupError, type DaemonOutcome, type StartupContext } from './startup.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine startup enable | disable | status`: thin front-end over startup.ts.
 
@@ -44,7 +45,7 @@ export async function enableAfterJoin(ctx: CommandContext, say: (text: string) =
     return notStarted === undefined ? undefined : { message: notStarted, jobRegistered: true };
   } catch (e) {
     if (e instanceof StartupError) {
-      return { message: e.message, jobRegistered: false };
+      return { message: getErrorMessage(e), jobRegistered: false };
     }
     throw e;
   }
@@ -102,8 +103,8 @@ export async function runStartupCommand(ctx: CommandContext): Promise<number> {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof StartupError) {
-      const { cause, fix } = startupCauseFix(e.message);
-      ctx.out.detail(e.message);
+      const { cause, fix } = startupCauseFix(getErrorMessage(e));
+      ctx.out.detail(getErrorMessage(e));
       return ctx.out.fail(cause, fix, EXIT.failure);
     }
     throw e;

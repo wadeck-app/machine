@@ -7,6 +7,7 @@ import { DistributeSettingsError, readDistributeSettings } from './distributeSet
 import type { DistributePort, LogResult } from './distributeTypes.js';
 import type { DivergentSince } from './log/logStores.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine distribute ...`: the commands of the ordered log (wrapper-contract.md): a command is submitted to the daemon, accepted by the network, then applied in
 // the same order on every machine. Verbs:
@@ -113,7 +114,7 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
     settings = readDistributeSettings(ctx.configDir);
   } catch (e) {
     if (e instanceof DistributeSettingsError) {
-      return ctx.out.fail(e.message, `edit or delete the settings file named above`, EXIT.failure);
+      return ctx.out.fail(getErrorMessage(e), `edit or delete the settings file named above`, EXIT.failure);
     }
     throw e;
   }
@@ -173,7 +174,7 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
     max = readLogSettings(ctx.configDir).maxCommandBytes;
   } catch (e) {
     if (e instanceof LogSettingsError) {
-      return ctx.out.fail(e.message, 'fix or delete the settings file named above', EXIT.failure);
+      return ctx.out.fail(getErrorMessage(e), 'fix or delete the settings file named above', EXIT.failure);
     }
     throw e;
   }

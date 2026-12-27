@@ -5,6 +5,7 @@ import { loadFailureView, SOURCE_SUBJECTS, type FailureView, type SourceError } 
 import { AdminLoginPanel } from './AdminLoginPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { DaemonStartPanel } from './DaemonStartPanel.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // A failed source of a page, told by what it is (lib/loadFailure.ts, admin-ui.md "A failed source: three cases"): an internal error says so and copies its details; a
 // missing admin relay token is a state to configure, with a button that logs in from the page; the relay that does not answer is the cause and Retry. A command is never
@@ -27,7 +28,6 @@ export interface SourceFailureNoticeProps {
 const DEFAULT_POLL_MS = 3000;
 const NOTICE_VARIANT = { info: 'info', warning: 'warning', danger: 'danger' } as const;
 
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const clock = (d: Date): string => d.toTimeString().slice(0, 8);
 
 /** The failed source as ONE state: the sentence, the actions that fit its case, the whole message folded. */
@@ -49,7 +49,7 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
       await navigator.clipboard.writeText(text);
       setCopyNote({ ok: true, text: done });
     } catch (e) {
-      setCopyNote({ ok: false, text: `Could not copy (${errorText(e)}): open Details and select the text.` });
+      setCopyNote({ ok: false, text: `Could not copy (${getErrorMessage(e)}): open Details and select the text.` });
     }
   };
 
@@ -63,7 +63,7 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
       await onRefresh();
       setChecked(clock(new Date()));
     } catch (e) {
-      setRetryProblem(`Could not retry: ${errorText(e)}`);
+      setRetryProblem(`Could not retry: ${getErrorMessage(e)}`);
     } finally {
       setRetrying(false);
     }

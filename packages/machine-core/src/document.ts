@@ -12,6 +12,7 @@ import type { SignedPolicyOp } from './policyOp.js';
 import { assertMessageRightsBody, verifyMessageRights, type SignedMessageRights } from './messageRights.js';
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
+import { getErrorMessage } from './errors.js';
 
 // Documents distributed through the relay (distribution.md): a JSON object signed by the admin key and addressed to ONE
 // machine. The relay only stores them; the recipient verifies everything locally. No I/O.
@@ -439,7 +440,7 @@ export function verifyDocumentEnvelope(signed: unknown, ctx: EnvelopeContext): {
   } catch (e) {
     if (e instanceof UnknownEnvelopeError) {
       if (e.what === 'version') {
-        return unsigned('unknown-version', `document refused: ${e.message}`);
+        return unsigned('unknown-version', `document refused: ${getErrorMessage(e)}`);
       }
       // Only an admin signature makes "the sender is newer" a fact: anything else stays a document that cannot be verified.
       if (tryKeyId(ctx.adminPublicKey) === undefined) {

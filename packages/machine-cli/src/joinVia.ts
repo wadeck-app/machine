@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { hostname as osHostname } from 'node:os';
-import { formatFullKeyFingerprint, formatKeyFingerprint, INTRODUCTION_FIRST_PROOF_WAIT_MS, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type AddressEntry } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, formatKeyFingerprint, INTRODUCTION_FIRST_PROOF_WAIT_MS, introductionPairSecret, keyId, newCandidacyRandom, parseIntroductionPin, type AddressEntry, getErrorMessage } from '@wadeck-app/machine-core';
 import { openGuestChannel, ConnectError, type GuestChannel, type PeerSession } from '@wadeck-app/machine-transport';
 import { adminPinFile, type Prompt } from './admin.js';
 import type { AllowListMode } from './allowListStep.js';
@@ -88,7 +88,7 @@ export async function runJoinVia(configDir: string, o: JoinViaOptions): Promise<
       log(`connect ${where}: failed (${e instanceof ConnectError ? e.kind : 'error'}): ${(e as Error).message}`);
       // Role 9 of relay-free.md (rendezvous): without a relay the other machine must be reachable from here. Said when the failure is a network one, never silent.
       if (e instanceof ConnectError && (e.kind === 'timeout' || e.kind === 'unreachable' || e.kind === 'refused' || e.kind === 'unresolved')) {
-        throw new Error(`${e.message}. Without a relay this machine must reach ${where} directly: both machines on the same network, or a VPN/overlay between them, or a port forward to the peer port of the other machine (then use that address). Across two networks with no such path only a relay can introduce them (\`machine join <relay>\`). Check the address printed by \`machine admin invite\` and that its daemon runs`);
+        throw new Error(`${getErrorMessage(e)}. Without a relay this machine must reach ${where} directly: both machines on the same network, or a VPN/overlay between them, or a port forward to the peer port of the other machine (then use that address). Across two networks with no such path only a relay can introduce them (\`machine join <relay>\`). Check the address printed by \`machine admin invite\` and that its daemon runs`);
       }
       throw e;
     }

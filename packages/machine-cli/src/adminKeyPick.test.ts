@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { adminKeyCopyShortCode, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
+import { adminKeyCopyShortCode, type AdminKeyEnvelope, getErrorMessage } from '@wadeck-app/machine-core';
 import { adminKeyFile } from './admin.js';
 import { runKeyAccept, runKeyReject, type KeyCommandOptions } from './adminKeyCommand.js';
 import { addPendingCopy, findPendingCopy, KeyCopyRefusal, readPendingStore } from './adminKeyPending.js';
@@ -68,7 +68,7 @@ async function refusal(run: Promise<unknown>): Promise<{ cause: string; fix: str
     await run;
   } catch (e) {
     if (e instanceof KeyCopyRefusal) {
-      return { cause: e.message, fix: e.fix };
+      return { cause: getErrorMessage(e), fix: e.fix };
     }
     throw e;
   }

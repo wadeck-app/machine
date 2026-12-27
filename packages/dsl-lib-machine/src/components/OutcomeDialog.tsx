@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, Dialog, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryOutcome } from '../lib/deliveryOutcome.js';
 import { LabelledStack } from './forks/LabelledStack.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The ONE result dialog of the actions that sign and send documents (approve, revoke, rename, network aliases; admin-ui.md, "Result and progress UX"): the title says the
 // outcome, ONE sentence says what happened (coloured only when something needs attention), a plain list names ONLY the machines that need attention, and the footer is
@@ -31,8 +32,6 @@ export interface OutcomeDialogProps {
   /** More of the result, between the list and the details (the security code of an approval). */
   children?: React.ReactNode;
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export interface OutcomeViewProps extends Omit<OutcomeDialogProps, 'title'> {
   /** Puts the content and the buttons in their frame (a Dialog, a panel). */
@@ -79,7 +78,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
     try {
       await onRetry();
     } catch (e) {
-      setProblem(errorText(e));
+      setProblem(getErrorMessage(e));
     } finally {
       running.current = false;
       setRetrying(false);
@@ -94,7 +93,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
       await navigator.clipboard.writeText(command);
       setCopyNote({ ok: true, text: 'Command copied.' });
     } catch (e) {
-      setCopyNote({ ok: false, text: `Could not copy (${errorText(e)}): select the command and copy it by hand.` });
+      setCopyNote({ ok: false, text: `Could not copy (${getErrorMessage(e)}): select the command and copy it by hand.` });
     }
   };
 

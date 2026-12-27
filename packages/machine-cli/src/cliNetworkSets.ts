@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { connectionsFileName, networkNameProblem, unknownNetworkMessage } from '@wadeck-app/machine-core';
+import { connectionsFileName, networkNameProblem, unknownNetworkMessage, getErrorMessage } from '@wadeck-app/machine-core';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { ConnectionsError, connectionsFileOf, listNetworks, readActiveNetwork, readConnections, writeActiveNetwork } from './connectionsStore.js';
 import { NotInitializedError } from './errors.js';
@@ -155,7 +155,7 @@ export async function runNetworkSets(ctx: CommandContext): Promise<number> {
     }
   } catch (e) {
     if (e instanceof ConnectionsError || e instanceof NotInitializedError) {
-      return ctx.fail(e.message);
+      return ctx.fail(getErrorMessage(e));
     }
     throw e;
   }

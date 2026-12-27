@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, importCandidateSealContext, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, verifyRegistration, type SignedAliases, type SignedNoticeRecipients, type SignedRegistration } from '@wadeck-app/machine-core';
+import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, importCandidateSealContext, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, verifyRegistration, type SignedAliases, type SignedNoticeRecipients, type SignedRegistration, getErrorMessage } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
@@ -27,7 +27,7 @@ function selfOf(configDir: string): MachineIdentity | Failure {
     return readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail('not-initialized', `${e.message}. Nothing was imported`);
+      return fail('not-initialized', `${getErrorMessage(e)}. Nothing was imported`);
     }
     throw e;
   }

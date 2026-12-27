@@ -1,4 +1,4 @@
-import { REQUESTS_LIST_MAX_GROUPS, recordRemoteRead, resolveMachineRef, sentSetView, verifyRequestsList, type ReadRequestsListAnswer, type SentSetState, type SignedRequestsList } from '@wadeck-app/machine-core';
+import { REQUESTS_LIST_MAX_GROUPS, recordRemoteRead, resolveMachineRef, sentSetView, verifyRequestsList, type ReadRequestsListAnswer, type SentSetState, type SignedRequestsList, getErrorMessage } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
 import { readMachine, type MachineIdentity } from './identity.js';
@@ -28,7 +28,7 @@ export async function openPeerSession(configDir: string, identity: MachineIdenti
     connection = readConnections(configDir).peers[peer.peerId];
   } catch (e) {
     if (e instanceof ConnectionsError) {
-      return { ok: false, reason: 'unreachable', message: e.message };
+      return { ok: false, reason: 'unreachable', message: getErrorMessage(e) };
     }
     throw e;
   }

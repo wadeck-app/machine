@@ -21,7 +21,7 @@ import {
   type SignedNoticeRecipients,
   type SignedPolicy,
   type SignedPolicyOp,
-  type SignedRegistration,
+  type SignedRegistration, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { adminRelayError } from './adminRelay.js';
@@ -501,7 +501,7 @@ export async function removeRevokedFromRelay(client: RelayClient, report: Distri
     await client.deleteMachine(revokedUuid);
   } catch (raw) {
     const e = adminRelayError(raw) as Error;
-    report.failures.push({ toUuid: revokedUuid, toName: revokedName, kind: 'machine', id: undefined, message: `could not remove "${revokedName}" from the relay: ${e.message}` });
+    report.failures.push({ toUuid: revokedUuid, toName: revokedName, kind: 'machine', id: undefined, message: `could not remove "${revokedName}" from the relay: ${getErrorMessage(e)}` });
     if (raw instanceof RelayError && (raw.status === 401 || raw.status === 0)) {
       report.aborted = true;
     }

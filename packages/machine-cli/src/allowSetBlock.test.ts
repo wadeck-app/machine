@@ -13,7 +13,7 @@ const PEER = '3b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 function viewOf(entries: unknown[], over: { name?: string; why?: string; peerName?: string; declined?: number[] } = {}): AdminSetView {
   const parsed = parseManifest(JSON.stringify({ v: 1, name: over.name ?? 'task remote', tool: 'task 1', entries }), 'sh');
   if (!parsed.ok) {
-    throw new Error(parsed.errors.map((e) => e.message).join('|'));
+    throw new Error(parsed.errors.map((problem) => problem.message).join('|'));
   }
   const wire = manifestToWire(parsed.manifest);
   const read = manifestOfWire(wire);

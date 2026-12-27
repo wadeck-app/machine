@@ -17,7 +17,7 @@ const proposal = [
 function manifestOf(entries: unknown[], aliases?: unknown, table?: readonly CommandAlias[]): Manifest {
   const r = parseManifest(doc(entries, aliases), 'sh', table);
   if (!r.ok) {
-    throw new Error(r.errors.map((e) => `${e.field}: ${e.message}`).join(' | '));
+    throw new Error(r.errors.map((problem) => `${problem.field}: ${problem.message}`).join(' | '));
   }
   return r.manifest;
 }
@@ -26,7 +26,7 @@ const refusal = (json: string, table?: readonly CommandAlias[]): string => {
   if (r.ok) {
     throw new Error('expected a refusal');
   }
-  return r.errors.map((e) => `${e.field}: ${e.message} FIX ${e.fix}`).join(' | ');
+  return r.errors.map((problem) => `${problem.field}: ${problem.message} FIX ${problem.fix}`).join(' | ');
 };
 
 describe('manifest aliases: shape', () => {

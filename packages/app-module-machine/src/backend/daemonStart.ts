@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The Start buttons of the admin page when the daemon is down (admin-ui.md, "Start the daemon"). Pure logic with spawn, files, clock and probes injected (no I/O here):
 //   - mode `orch`: ask orch to start the supervised job (`orch restart-job machine`, never `trigger`: it ignores the liveness check and starts a second instance), then wait;
@@ -161,7 +162,7 @@ async function startViaOrch(d: DaemonStartDeps, before: Before): Promise<DaemonS
     if (err.code === 'ENOENT') {
       throw new DaemonStartError('orch-missing', `orch is not installed (not found on the PATH of this app): install it, or press "${DIRECT_BUTTON}"`);
     }
-    throw new DaemonStartError('orch-failed', `orch could not be run (${err.message}): run \`orch status\` in a terminal, or press "${DIRECT_BUTTON}"`);
+    throw new DaemonStartError('orch-failed', `orch could not be run (${getErrorMessage(err)}): run \`orch status\` in a terminal, or press "${DIRECT_BUTTON}"`);
   }
   if (result.code !== 0) {
     throw new DaemonStartError('orch-refused', `orch did not start the job "${ORCH_JOB_ID}": ${orchText(result)}. Fix it in orch (\`orch logs --job ${ORCH_JOB_ID}\`), or press "${DIRECT_BUTTON}"`);
@@ -195,7 +196,7 @@ async function startDirect(d: DaemonStartDeps, before: Before): Promise<DaemonSt
   }
   let failure: DaemonStartError | undefined;
   child.once('error', (e) => {
-    failure = new DaemonStartError('spawn-failed', `could not start \`${line}\`: ${e.message}; ${TERMINAL_ADVICE}`);
+    failure = new DaemonStartError('spawn-failed', `could not start \`${line}\`: ${getErrorMessage(e)}; ${TERMINAL_ADVICE}`);
   });
   child.once('exit', (code, signal) => {
     failure = new DaemonStartError('exited', `the daemon exited before it answered (${code === null ? `signal ${String(signal)}` : `code ${code}`}): ${TERMINAL_ADVICE}`);

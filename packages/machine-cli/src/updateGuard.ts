@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isReleaseVersion } from '@wadeck-app/shared-cli/ReleaseVersion';
 import { writeFileAtomic } from './fsutil.js';
 import type { UpdateStateLike } from './updateNotice.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 /**
  * Two guards against an update that never takes effect and restarts the daemon again and again (orch saw 822 restarts in a day:
@@ -17,8 +18,6 @@ export const UPDATE_STARTS_FILE = 'update-starts.json';
 /** A start dated later than this (the clock was set back) is not a recent one: it would otherwise count until the clock catches up. */
 const CLOCK_SKEW_MS = 60_000;
 const isRecent = (t: number, now: number): boolean => now - t < UPDATE_LOOP_WINDOW_MS && t - now <= CLOCK_SKEW_MS;
-
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * The update says it installed a version this daemon is not running: the updater and this daemon do not look at the same
@@ -61,7 +60,7 @@ export function loadUpdateStarts(file: string): { starts: number[]; problem: str
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       return { starts: [], problem: null };
     }
-    return { starts: [], problem: `${file} cannot be read (${msg(e)}); it is treated as empty` };
+    return { starts: [], problem: `${file} cannot be read (${getErrorMessage(e)}); it is treated as empty` };
   }
   try {
     const parsed: unknown = JSON.parse(text);
@@ -70,7 +69,7 @@ export function loadUpdateStarts(file: string): { starts: number[]; problem: str
     }
     return { starts: [], problem: `${file} does not hold a list of times; it is treated as empty and rewritten` };
   } catch (e) {
-    return { starts: [], problem: `${file} is not valid JSON (${msg(e)}); it is treated as empty and rewritten` };
+    return { starts: [], problem: `${file} is not valid JSON (${getErrorMessage(e)}); it is treated as empty and rewritten` };
   }
 }
 
@@ -101,7 +100,7 @@ export function guardUpdates(opts: { version: string; state: UpdateStateLike | n
     try {
       starts = recordUpdateStart(opts.startsFile, opts.now);
     } catch (e) {
-      log(`ERROR ${opts.startsFile} could not be written (${msg(e)}): the restarts caused by updates cannot be counted, so the loop guard is limited to this start`);
+      log(`ERROR ${opts.startsFile} could not be written (${getErrorMessage(e)}): the restarts caused by updates cannot be counted, so the loop guard is limited to this start`);
       starts = [...loaded.starts, opts.now];
     }
     loop = updateStartLoopProblem(starts, opts.now);

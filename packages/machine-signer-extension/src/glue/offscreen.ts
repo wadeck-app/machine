@@ -4,6 +4,7 @@ import { handleInternalAtOffscreen } from '../routers.js';
 import { isOwnExtensionPage } from '../originGate.js';
 import { createSignerCore, type SignerCore } from '../signerCore.js';
 import { chromeApi } from './chromeTypes.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The offscreen document: the core with the real clock, the real unlock and the storage of the worker. The unlocked key lives in this document's memory only.
 
@@ -40,7 +41,7 @@ function startCore(): SignerCore {
     },
     // The worker shows it on the toolbar icon. A failure is loud: the lock itself already happened, only its display is wrong.
     onLockState: unlocked => {
-      void viaWorker(LOCK_STATE_TARGET, { unlocked }).catch((e: Error) => console.error(`machine signer: the toolbar icon was not updated (${e.message}). Reload the extension at chrome://extensions`));
+      void viaWorker(LOCK_STATE_TARGET, { unlocked }).catch((e: Error) => console.error(`machine signer: the toolbar icon was not updated (${getErrorMessage(e)}). Reload the extension at chrome://extensions`));
     },
     extVersion: __EXTENSION_VERSION__,
     newId: () => crypto.randomUUID(),

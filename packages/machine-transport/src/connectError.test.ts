@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import net from 'node:net';
-import { generateSigningKeyPair } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, getErrorMessage } from '@wadeck-app/machine-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { classifySocketError, connectToPeer, ConnectError, listenForPeers, type PeerListener } from './channel.js';
 
@@ -41,7 +41,7 @@ describe('typed connection failures (a wake must never fire on an authentication
     const e = await failureOf(attempt(port));
     expect(e.kind).toBe('refused');
     expect(e.code).toBe('ECONNREFUSED');
-    expect(e.message).toMatch(/^cannot reach 127\.0\.0\.1:\d+: /);
+    expect(getErrorMessage(e)).toMatch(/^cannot reach 127\.0\.0\.1:\d+: /);
   });
 
   it('a host that accepts and never answers: timeout', async () => {
@@ -53,14 +53,14 @@ describe('typed connection failures (a wake must never fire on an authentication
     closers.push(() => mute.close());
     const e = await failureOf(attempt((mute.address() as net.AddressInfo).port, { timeoutMs: 200 }));
     expect(e.kind).toBe('timeout');
-    expect(e.message).toMatch(/^no answer from .* within 0\.2 s$/);
+    expect(getErrorMessage(e)).toMatch(/^no answer from .* within 0\.2 s$/);
   });
 
   it('another key answers: pin-mismatch', async () => {
     const l = await listener(() => undefined);
     const e = await failureOf(attempt(l.port, { expected: generateSigningKeyPair().publicKey }));
     expect(e.kind).toBe('pin-mismatch');
-    expect(e.message).toMatch(/pinned/);
+    expect(getErrorMessage(e)).toMatch(/pinned/);
   });
 
   it('this machine is not registered there: auth-closed', async () => {
@@ -73,7 +73,7 @@ describe('typed connection failures (a wake must never fire on an authentication
     const l = await listener((key) => (key === client.publicKey ? { peerId: 'c', pairSecret: randomBytes(32) } : undefined));
     const e = await failureOf(attempt(l.port));
     expect(['auth-closed', 'pair-proof']).toContain(e.kind);
-    expect(e.message).toMatch(/pair secret/);
+    expect(getErrorMessage(e)).toMatch(/pair secret/);
   });
 
   it('something that is not the machine channel answers: protocol', async () => {

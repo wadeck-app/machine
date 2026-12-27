@@ -30,7 +30,7 @@ const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 function manifestOf(entries: unknown[] = [entry(), entry({ id: 'flow-list', text: 'flow list' }), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })]): Manifest {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', tool: 'task 1', entries }), 'sh');
   if (!r.ok) {
-    throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+    throw new Error(`test manifest invalid: ${r.errors.map((problem) => problem.message).join(' | ')}`);
   }
   return r.manifest;
 }

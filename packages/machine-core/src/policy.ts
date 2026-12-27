@@ -8,6 +8,7 @@ import { MAX_DOCUMENT_BYTES } from './document.js';
 import { signDocument, verifyDocument } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, matchTemplate, parseTemplate, type Template } from './template.js';
 import { TemplateError, type Platform } from './typedParams.js';
+import { getErrorMessage } from './errors.js';
 
 export const POLICY_DOMAIN = 'machine/policy/v1';
 /**
@@ -415,7 +416,7 @@ export function assertEntries(list: unknown, where: string, version: number, ali
         assertInputDeclaration(entry.input, where);
       } catch (e) {
         if (e instanceof InputDeclarationError) {
-          throw new Error(e.message);
+          throw new Error(getErrorMessage(e));
         }
         throw e;
       }

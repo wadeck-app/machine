@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { StoreError, probeHardLinks, type StoreEnv, type StoreFs } from '@wadeck-app/machine-core';
+import { StoreError, probeHardLinks, type StoreEnv, type StoreFs, getErrorMessage } from '@wadeck-app/machine-core';
 
 // Per-key store of the convergent policy model (convergent-policy-model.md 2, 6, 7, 9): the winning write of every key plus the tombstones of the last R days.
 // It MIMICS the generation store of the policy (policyStore.ts, machine-core policyGenerations.ts): immutable generation files published by an EXCLUSIVE hard link
@@ -83,7 +83,6 @@ const capsOf = (ctx: { caps?: WriteStoreCaps }): { bytes: number; keys: number; 
 });
 
 const codeOf = (e: unknown): string => (typeof e === 'object' && e !== null && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '');
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 const byteLength = (text: string): number => Buffer.byteLength(text, 'utf8');
 const isCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -95,7 +94,7 @@ function ioError(what: string, file: string, e: unknown): Error {
   if (codeOf(e) === '') {
     return e instanceof Error ? e : new Error(String(e));
   }
-  return new StoreError('store-io', `write store: ${what} on ${file} failed (${codeOf(e)}: ${messageOf(e)}): check the disk, the permissions and the free space of that folder, then run the command again`);
+  return new StoreError('store-io', `write store: ${what} on ${file} failed (${codeOf(e)}: ${getErrorMessage(e)}): check the disk, the permissions and the free space of that folder, then run the command again`);
 }
 
 const transientError = (what: string, file: string, code: string): StoreError =>
@@ -220,7 +219,7 @@ function parseGeneration<W>(ctx: WriteStoreCtx<W>, text: string, gen: number, fi
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    return damaged(`is not valid JSON (${messageOf(e)})`);
+    return damaged(`is not valid JSON (${getErrorMessage(e)})`);
   }
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     return damaged('is not a write store generation (the content is not an object)');
@@ -250,7 +249,7 @@ function parseGeneration<W>(ctx: WriteStoreCtx<W>, text: string, gen: number, fi
     try {
       write = ctx.codec.decode(item);
     } catch (e) {
-      return damaged(`holds a write that does not verify (entry ${index}: ${messageOf(e)})`);
+      return damaged(`holds a write that does not verify (entry ${index}: ${getErrorMessage(e)})`);
     }
     const key = ctx.codec.keyOf(write);
     if (writes.has(key)) {
@@ -383,7 +382,7 @@ function readMirrorSafe<W>(ctx: WriteStoreCtx<W>): { value: WriteMirror | null; 
   try {
     return { value: readWriteMirror(ctx.fs, mirrorPath(ctx)) };
   } catch (e) {
-    return { value: null, problem: messageOf(e) };
+    return { value: null, problem: getErrorMessage(e) };
   }
 }
 
@@ -393,7 +392,7 @@ export function readWriteStore<W>(ctx: WriteStoreCtx<W>): WriteStoreLine<W> {
   try {
     loaded = loadNewest(ctx);
   } catch (e) {
-    return { kind: 'refused', code: 'store-io', message: `${messageOf(e)}: no write is in force until it is fixed` };
+    return { kind: 'refused', code: 'store-io', message: `${getErrorMessage(e)}: no write is in force until it is fixed` };
   }
   return interpret(ctx, loaded, readMirrorSafe(ctx));
 }
@@ -535,7 +534,7 @@ function linkOrClassify<W>(ctx: WriteStoreCtx<W>, temp: string, target: string):
       }
       if (UNSUPPORTED_CODES.has(code)) {
         quiet(() => ctx.fs.unlink(temp));
-        throw unsupportedError(ctx.dir, code, messageOf(e));
+        throw unsupportedError(ctx.dir, code, getErrorMessage(e));
       }
       if (!TRANSIENT_CODES.has(code)) {
         quiet(() => ctx.fs.unlink(temp));
@@ -651,7 +650,7 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
       if (codeOf(e) === '' && !(e instanceof StoreError)) {
         throw e;
       }
-      mirror = { ok: false, message: `${messageOf(e)} (the write store is committed; a restore of an older store is not detected until the mirror is written: run the command again or fix the file)` };
+      mirror = { ok: false, message: `${getErrorMessage(e)} (the write store is committed; a restore of an older store is not detected until the mirror is written: run the command again or fix the file)` };
     }
     const warnings = [...p.warnings];
     if (!mirror.ok) {
@@ -660,7 +659,7 @@ export function commitWrites<W>(ctx: WriteStoreCtx<W>, incoming: readonly W[], o
     try {
       for (const f of collectWriteGarbage(ctx).failed) warnings.push(`[warn] ${ctx.fs.join(ctx.dir, f.name)} could not be removed (${f.code}): it is retried at the next commit`);
     } catch (e) {
-      warnings.push(`[warn] cleanup of old write store files failed (${messageOf(e)}): it is retried at the next commit`);
+      warnings.push(`[warn] cleanup of old write store files failed (${getErrorMessage(e)}): it is retried at the next commit`);
     }
     return { status: 'committed', gen, outcomes: p.outcomes, dropped: p.dropped, bytes: p.bytes, keys: p.keys, warnings, dirSync, mirror };
   }

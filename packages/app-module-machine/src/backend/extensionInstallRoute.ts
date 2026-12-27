@@ -3,6 +3,7 @@ import { ExtensionRefreshError, installedExtensionVersion, refreshAbility, refre
 import { EMBEDDED_EXTENSION } from './extensionEmbedded.generated.js';
 import { checkModuleHeader } from './guard.js';
 import { errorBody } from './errorBody.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `GET /extension-install`: where the signer extension lives, the build this page expects (`expectedVersion`, or `versionProblem` saying why not), the build the folder holds
 // now and whether the module can refresh it itself. `POST /extension-refresh`: the "Update the extension" button, which rewrites that folder (no terminal for the person).
@@ -35,7 +36,7 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
       try {
         installedVersion = installedExtensionVersion(install.outFolder);
       } catch (e) {
-        installedProblem = e instanceof Error ? e.message : String(e);
+        installedProblem = getErrorMessage(e);
       }
       return reply.code(200).send({
         ...install,
@@ -45,7 +46,7 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
         ...refreshAbility({ embedded: deps.embedded, repoRoot: install.repoRoot }),
       });
     } catch (err) {
-      return reply.code(500).send(errorBody(500, 'internal', `could not work out the extension folder: ${err instanceof Error ? err.message : String(err)}`));
+      return reply.code(500).send(errorBody(500, 'internal', `could not work out the extension folder: ${getErrorMessage(err)}`));
     }
   });
 
@@ -66,9 +67,9 @@ export function registerExtensionInstallRoute(ctx: RouteContext, configDir: () =
         return reply.code(200).send(result);
       } catch (err) {
         if (err instanceof ExtensionRefreshError) {
-          return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));
+          return reply.code(err.status).send(errorBody(err.status, err.kind, getErrorMessage(err)));
         }
-        return reply.code(500).send(errorBody(500, 'internal', `could not refresh the extension: ${err instanceof Error ? err.message : String(err)}`));
+        return reply.code(500).send(errorBody(500, 'internal', `could not refresh the extension: ${getErrorMessage(err)}`));
       }
     },
     { effect: 'write' },

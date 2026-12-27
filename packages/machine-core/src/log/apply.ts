@@ -1,6 +1,7 @@
 import type { OrderedLog } from './orderedLog.js';
 import type { SlotValue } from './slotValue.js';
 import type { ApplyRecord, ApplyStore } from './stores.js';
+import { getErrorMessage } from '../errors.js';
 
 // Apply side (ordered-log.md section 6): the `applied` cursor follows `decided` without ever blocking it. Commands are applied in log order, once per machine, deduped on proposalId.
 // `machine` fires no effect itself: the registered handler does. Not built here: resume token / position(), acks, `machine log resolve` (human CLI), compaction.
@@ -66,7 +67,7 @@ export class Applier {
     try {
       outcome = await this.deps.handler({ index, proposalId, at: entry.value.at, command: entry.value.command });
     } catch (e) {
-      outcome = { state: 'failed', cause: `the handler threw: ${e instanceof Error ? e.message : String(e)}`, fix: 'read the tool log on this machine; the entry stays recorded as failed, the log goes on' };
+      outcome = { state: 'failed', cause: `the handler threw: ${getErrorMessage(e)}`, fix: 'read the tool log on this machine; the entry stays recorded as failed, the log goes on' };
     }
     const record: ApplyRecord = { index, ...outcome };
     await store.setRecord(proposalId, record);

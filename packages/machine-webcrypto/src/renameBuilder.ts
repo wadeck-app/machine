@@ -7,6 +7,7 @@ import type { SignedNoticeRecipients } from './noticeRecipients.js';
 import { normalizeMachineName, type MachineEntry } from './reference.js';
 import { buildRenamedRegistration, buildRenamedSelfRegistration } from './renameRegistration.js';
 import { verifyBody, type AdminSigner } from './signed.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Rename from the page (decision 114; admin-ui.md, "Rename and aliases from the page"): what `machine admin rename <machine> <new-name>` signs and sends, built in the
 // browser with the unlocked admin key. Twin of machine-cli `adminRename.ts` (the plan, the re-issued registration) and `distribute.ts` `distributeRename` (the peer
@@ -58,8 +59,6 @@ export interface BuiltRename {
   /** What could not be built, per machine: the others are still built; the caller reports them with the retry command. */
   failures: RenameBuildFailure[];
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 async function assertSignedByAdmin(registration: SignedRegistration, adminPublicKey: string): Promise<void> {
   // The daemon serves these registrations through a backend the page does not trust: a registration is used (its identity key seals a document) only when the admin key signed it.
@@ -184,7 +183,7 @@ export async function buildRenameSelf(input: BuildRenameSelfInput): Promise<Buil
       }
       documents.push(await peerDocumentSealed({ adminPrivateKey: input.adminPrivateKey, adminUuid: input.self.uuid, now: input.now }, other, signed, sealed));
     } catch (e) {
-      failures.push({ toUuid: other.body.uuid, toName: other.body.name, kind: 'peer', message: errorText(e) });
+      failures.push({ toUuid: other.body.uuid, toName: other.body.name, kind: 'peer', message: getErrorMessage(e) });
     }
   }
   return { signed, newName, normalized: normalized.changed, documents, noticeRecipients: null, failures };

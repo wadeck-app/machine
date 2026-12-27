@@ -1,4 +1,4 @@
-import { ACTIVITY_DEFAULT_PAGE_SIZE } from '@wadeck-app/machine-core';
+import { ACTIVITY_DEFAULT_PAGE_SIZE, getErrorMessage } from '@wadeck-app/machine-core';
 import { activityPage, activityQueryOf, ActivityAnswerError, ActivityQueryError } from './activity.js';
 import { callDaemon, DaemonAuthError, DaemonCommandError, DaemonUnreachableError } from './daemonClient.js';
 import { errorBody } from './errorBody.js';
@@ -24,22 +24,22 @@ interface Failure {
 
 function failureOf(err: unknown): Failure {
   if (err instanceof ActivityQueryError) {
-    return errorBody(400, 'bad_query', err.message);
+    return errorBody(400, 'bad_query', getErrorMessage(err));
   }
   if (err instanceof DaemonUnreachableError) {
-    return errorBody(503, 'daemon_unreachable', err.message);
+    return errorBody(503, 'daemon_unreachable', getErrorMessage(err));
   }
   if (err instanceof DaemonAuthError) {
-    return errorBody(502, 'daemon_token_refused', err.message);
+    return errorBody(502, 'daemon_token_refused', getErrorMessage(err));
   }
   // An older daemon does not know the command: the fix is the update, not a retry.
-  if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
-    return errorBody(502, 'daemon_error', `${err.message}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
+  if (err instanceof DaemonCommandError && /Unknown command/.test(getErrorMessage(err))) {
+    return errorBody(502, 'daemon_error', `${getErrorMessage(err)}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
   }
   if (err instanceof DaemonCommandError || err instanceof ActivityAnswerError) {
-    return errorBody(502, 'daemon_error', err.message);
+    return errorBody(502, 'daemon_error', getErrorMessage(err));
   }
-  return errorBody(500, 'internal', err instanceof Error ? err.message : String(err));
+  return errorBody(500, 'internal', getErrorMessage(err));
 }
 
 /** The HTTP status of a refusal of the daemon command (the reason is the `kind`, with `_` for `-`). */

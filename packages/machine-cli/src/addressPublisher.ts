@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildAddressRecord, verifyAddressRecord, type AddressEntry, type SignedAddressRecord } from '@wadeck-app/machine-core';
+import { buildAddressRecord, verifyAddressRecord, type AddressEntry, type SignedAddressRecord, getErrorMessage } from '@wadeck-app/machine-core';
 import type { AdvertisedAddresses } from './addressDiscovery.js';
 import { writeFileAtomic } from './fsutil.js';
 import type { MachineIdentity } from './identity.js';
@@ -204,7 +204,7 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
         notOwner = true;
         failures = 0;
         blockedUntil = 0;
-        notice('not-owner', `address record NOT published: ${safe(e.message)}`);
+        notice('not-owner', `address record NOT published: ${safe(getErrorMessage(e))}`);
         return;
       }
       if (e instanceof RelayError && e.status === 403 && e.code === 'not_registered') {
@@ -212,10 +212,10 @@ export function createAddressPublisher(o: AddressPublisherOptions): AddressPubli
         notRegistered = true;
         failures = 0;
         blockedUntil = 0;
-        notice('not-registered', `address record NOT published: ${safe(e.message)}`);
+        notice('not-registered', `address record NOT published: ${safe(getErrorMessage(e))}`);
         return;
       }
-      backoff(e instanceof RelayError ? e.message : `cannot publish the address record: ${(e as Error).message}`, e instanceof RelayError ? e.retryAfterSeconds : undefined);
+      backoff(e instanceof RelayError ? getErrorMessage(e) : `cannot publish the address record: ${(e as Error).message}`, e instanceof RelayError ? e.retryAfterSeconds : undefined);
       return;
     }
     failures = 0;

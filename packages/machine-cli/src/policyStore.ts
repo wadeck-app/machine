@@ -30,7 +30,7 @@ import {
   type StoreCaps,
   type StoreEnv,
   type StoreFs,
-  PROBE_GAP_MS,
+  PROBE_GAP_MS, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { DeferredError } from './deferredError.js';
 import { readAdminPin } from './admin.js';
@@ -61,7 +61,6 @@ export interface StoreCtx {
 }
 
 const codeOf = (e: unknown): string => (typeof e === 'object' && e !== null && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '');
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 const at = (ctx: StoreCtx, name: string): string => ctx.fs.join(ctx.dir, name);
 const mirrorFile = (ctx: StoreCtx): string => at(ctx, NAMES.state);
@@ -104,7 +103,7 @@ function readLegacyFiles(ctx: StoreCtx): LegacyFile[] {
       if (codeOf(e) === 'ENOENT') {
         continue;
       }
-      out.push({ name, path, problem: `${path} cannot be read (${messageOf(e)})` });
+      out.push({ name, path, problem: `${path} cannot be read (${getErrorMessage(e)})` });
       continue;
     }
     out.push(verifiedBase(path, name, text, ctx.adminPublicKey));
@@ -133,7 +132,7 @@ function baseProblem(signed: SignedPolicy, adminPublicKey: string): string | und
   try {
     assertPolicyBody(signed.body);
   } catch (e) {
-    return `is signed but is not a policy this build reads (${messageOf(e)})`;
+    return `is signed but is not a policy this build reads (${getErrorMessage(e)})`;
   }
   return undefined;
 }
@@ -184,7 +183,7 @@ function readMirrorSafe(ctx: StoreCtx): MirrorRead {
   try {
     return { mirror: readMirror(ctx.fs, mirrorFile(ctx)) };
   } catch (e) {
-    return { mirror: null, problem: messageOf(e) };
+    return { mirror: null, problem: getErrorMessage(e) };
   }
 }
 
@@ -316,7 +315,7 @@ export function readStoreLine(ctx: StoreCtx): StoreLine {
   try {
     loaded = loadNewestGeneration(ctx.fs, ctx.env, ctx.dir);
   } catch (e) {
-    return { kind: 'refused', code: 'store-io', floor: 0, message: `${messageOf(e)}: no policy is in force until it is fixed` };
+    return { kind: 'refused', code: 'store-io', floor: 0, message: `${getErrorMessage(e)}: no policy is in force until it is fixed` };
   }
   const read = readMirrorSafe(ctx);
   const names = loaded.state === 'none' ? listNames(ctx) : [];
@@ -424,7 +423,7 @@ function settleLegacy(ctx: StoreCtx, actions: LegacyAction[]): SettleResult {
       if (e instanceof Error && e.name === 'SimulatedCrash') {
         throw e;
       }
-      result.warnings.push(`the new policy store is committed but ${file.path} (an older build's copy) cannot be moved aside (${messageOf(e)}): remove it by hand, otherwise it is read again at every load`);
+      result.warnings.push(`the new policy store is committed but ${file.path} (an older build's copy) cannot be moved aside (${getErrorMessage(e)}): remove it by hand, otherwise it is read again at every load`);
     }
   }
   return result;
@@ -435,7 +434,7 @@ function afterCommit(ctx: StoreCtx, warnings: string[]): void {
     const gc = collectGarbage(ctx.fs, ctx.env, ctx.dir);
     for (const f of gc.failed) warnings.push(`${at(ctx, f.name)} could not be removed (${f.code}): it is retried at the next commit`);
   } catch (e) {
-    warnings.push(`cleanup of old policy store files failed (${messageOf(e)}): it is retried at the next commit`);
+    warnings.push(`cleanup of old policy store files failed (${getErrorMessage(e)}): it is retried at the next commit`);
   }
 }
 
@@ -488,7 +487,7 @@ function readPendingReset(ctx: StoreCtx): PendingReset | undefined {
     if (codeOf(e) === 'ENOENT') {
       return undefined;
     }
-    throw new Error(`${pendingResetFile(ctx)} cannot be read (${messageOf(e)}): ask this machine for a new reset token (machine admin policy refresh <machine>)`);
+    throw new Error(`${pendingResetFile(ctx)} cannot be read (${getErrorMessage(e)}): ask this machine for a new reset token (machine admin policy refresh <machine>)`);
   }
   try {
     const raw = JSON.parse(text) as Partial<PendingReset> & { v?: unknown };
@@ -770,7 +769,7 @@ export function issueResetToken(ctx: StoreCtx): ResetToken {
   try {
     ctx.fs.writeFileAtomic(pendingResetFile(ctx), `${JSON.stringify(value, null, 2)}\n`);
   } catch (e) {
-    throw new Error(`${pendingResetFile(ctx)} cannot be written (${messageOf(e)}): check the folder permissions, then ask for the token again`);
+    throw new Error(`${pendingResetFile(ctx)} cannot be written (${getErrorMessage(e)}): check the folder permissions, then ask for the token again`);
   }
   return { state: 'issued', token, fileDigest: line.damaged.fileDigest, resetBase: line.floor, file: pendingResetFile(ctx) };
 }
@@ -821,6 +820,6 @@ export function reconcileAtStart(configDir: string, nowSeconds: number, log: (li
     for (const file of r.archived) log(`policy store: reconcile archived a file as ${file} (never deleted)`);
     for (const warning of r.warnings) log(`[warn] policy store: ${warning}`);
   } catch (e) {
-    log(`[fail] policy store: reconcile at start failed: ${messageOf(e)}`);
+    log(`[fail] policy store: reconcile at start failed: ${getErrorMessage(e)}`);
   }
 }

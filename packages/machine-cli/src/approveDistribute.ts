@@ -10,7 +10,7 @@ import {
   type SignedAliases,
   type SignedDocument,
   type SignedNoticeRecipients,
-  type SignedRegistration,
+  type SignedRegistration, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import type { DirectDelivery } from './directDelivery.js';
@@ -88,7 +88,7 @@ export async function approveDistribute(
     self = readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail('not-initialized', `${e.message}. Nothing was delivered`);
+      return fail('not-initialized', `${getErrorMessage(e)}. Nothing was delivered`);
     }
     throw e;
   }

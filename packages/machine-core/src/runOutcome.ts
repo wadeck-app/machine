@@ -151,9 +151,9 @@ export function failureDocument(code: RunCode, message: string): ErrorDocument {
 }
 
 /** A thrown error to a code. `unreachable`: the caller knows from the type of the error (no address, no connection, the wake could not help). */
-export function classifyRunFailure(error: { message: string; unreachable?: boolean }): RunCode {
-  if (error.message.startsWith('no answer from the peer within')) {
+export function classifyRunFailure(problem: { message: string; unreachable?: boolean }): RunCode {
+  if (problem.message.startsWith('no answer from the peer within')) {
     return 'timeout';
   }
-  return error.unreachable === true ? 'unreachable' : 'failed';
+  return problem.unreachable === true ? 'unreachable' : 'failed';
 }

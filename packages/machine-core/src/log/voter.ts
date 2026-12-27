@@ -4,6 +4,7 @@ import type { OrderedLog } from './orderedLog.js';
 import type { AcceptMsg, AcceptReply, DecidedReply, PrepareMsg, PrepareReply, Refusal, RefusalReason } from './messages.js';
 import { checkVotingSet, hashSlotValue, type LogCommand, type SlotValue } from './slotValue.js';
 import type { SlotVoterState, VoterStore } from './stores.js';
+import { getErrorMessage } from '../errors.js';
 
 // Voter side of single-decree Paxos per slot (ordered-log.md section 5), crash-fault model.
 // - State {promised, accepted} is read from the store at each call (no cache: a restart is a new Voter on the same store) and WRITTEN BEFORE the reply is built.
@@ -133,7 +134,7 @@ export class Voter {
     try {
       await this.deps.store.save(slot, state);
     } catch (e) {
-      throw new Error(`voter ${this.deps.self}: could not persist the state of slot ${slot} (${e instanceof Error ? e.message : String(e)}); NO reply was sent. Fix the disk or the store path, then retry`, { cause: e });
+      throw new Error(`voter ${this.deps.self}: could not persist the state of slot ${slot} (${getErrorMessage(e)}); NO reply was sent. Fix the disk or the store path, then retry`, { cause: e });
     }
   }
 }

@@ -18,7 +18,7 @@ import {
   type PolicyBody,
   type PolicyEditMany,
   type PolicyEntry,
-  type SetEntryPlan,
+  type SetEntryPlan, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { msysGuard } from './msysGuard.js';
 import { readPolicyRecord } from './policyRecord.js';
@@ -582,7 +582,7 @@ export async function runAllowSetAll(ctx: CommandContext, prompt: Prompt, ask: (
     return allowSetAllExit(result);
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) {
-      return fail(e.message, EXIT.reference);
+      return fail(getErrorMessage(e), EXIT.reference);
     }
     throw e;
   }

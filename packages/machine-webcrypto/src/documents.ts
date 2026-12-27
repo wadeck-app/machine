@@ -9,6 +9,7 @@ import { sealTo } from './seal.js';
 import { signBody, type AdminSigner } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from '@wadeck-app/machine-core/src/template.js';
 import { TemplateError } from '@wadeck-app/machine-core/src/typedParams.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Signing of what the admin page produces: registrations, policies, revocation lists, network aliases and the documents that carry them.
 // The shape validators are copies of the pure validators of machine-core (registration.ts, policy.ts, revocation.ts,
@@ -341,7 +342,7 @@ export function assertEntries(list: unknown, where: string, version: number, ali
         assertInputDeclaration(entry.input, where);
       } catch (e) {
         if (e instanceof InputDeclarationError) {
-          throw new Error(e.message);
+          throw new Error(getErrorMessage(e));
         }
         throw e;
       }

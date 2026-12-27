@@ -11,6 +11,7 @@ import { hashSlotValue, majority, type SlotValue } from './slotValue.js';
 import type { SlotVoterState } from './stores.js';
 import { Voter } from './voter.js';
 import { cmd, GENESIS } from './testCluster.js';
+import { getErrorMessage } from '../errors.js';
 
 // Seeded property tests of the ordered log core: 3-5 voters, a fake network that delays, reorders, drops and duplicates messages, concurrent proposers, voter restarts and crashes
 // between persist and reply. Everything (faults, backoff, timing) comes from one seeded PRNG (mulberry32), so a failing seed replays exactly:
@@ -281,7 +282,7 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
     try {
       await node(id).log.decide(value.index, certificate, value);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = getErrorMessage(e);
       if (msg.startsWith('SAFETY VIOLATION')) {
         stats.safetyViolations++;
         if (strict) {
@@ -336,7 +337,7 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
     try {
       return await fn(node(to).voter);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = getErrorMessage(e);
       if (!msg.includes('could not persist')) {
         fail(`voter ${to} threw unexpectedly: ${msg}`);
       }
@@ -443,7 +444,7 @@ async function simulate(seed: number, mode: Mode): Promise<Stats> {
             gaveUp.push(p);
           }
         } catch (e) {
-          taskErrors.push(`proposer ${pid}: ${e instanceof Error ? e.message : String(e)}`);
+          taskErrors.push(`proposer ${pid}: ${getErrorMessage(e)}`);
         } finally {
           tasksOpen--;
         }

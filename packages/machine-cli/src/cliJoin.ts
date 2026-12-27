@@ -16,7 +16,7 @@ import { runJoinVia } from './joinVia.js';
 import { createJoinLog, readJoinLogTail } from './joinLog.js';
 import { pickFromScan, realScan } from './joinScan.js';
 import { describeAddress } from './peerAddresses.js';
-import { parseAddress, type AddressEntry } from '@wadeck-app/machine-core';
+import { parseAddress, type AddressEntry, getErrorMessage } from '@wadeck-app/machine-core';
 import { PromptTimeoutError } from './prompt.js';
 import { chooseAllowList, type AllowListHow, type AllowListMode } from './allowListStep.js';
 import { readPolicyMode } from './policyMode.js';
@@ -291,7 +291,7 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     }
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     throw e;
   }
@@ -343,14 +343,14 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
       }
     } catch (e) {
       if (e instanceof AdminLoginInputError) {
-        return bad(problem(e.message, e.fix, e.detail));
+        return bad(problem(getErrorMessage(e), e.fix, e.detail));
       }
       // A relay that predates the scope: the message already names what to run next.
       if (e instanceof AccessLoginUnsupportedError) {
-        return fail(`${e.message}. What was created (identity, admin key) is kept`);
+        return fail(`${getErrorMessage(e)}. What was created (identity, admin key) is kept`);
       }
       if (e instanceof RelayError) {
-        return fail(`${e.message}. Nothing else was done; run \`machine setup\` again (what was created is kept)`);
+        return fail(`${getErrorMessage(e)}. Nothing else was done; run \`machine setup\` again (what was created is kept)`);
       }
       throw e;
     }
@@ -521,10 +521,10 @@ export async function runJoinCommand(ctx: CommandContext, o: JoinCommandOptions)
     const savedToken = o.setup && readRelayConfig(configDir) !== undefined ? '. The relay token of this machine is saved: run `machine setup` again, it is reused (no new login)' : '';
     jlog.line(`failed: ${(e as Error).message}`);
     if (e instanceof RelayError || e instanceof NotInitializedError) {
-      return fail(detailed(`${e.message}${savedToken}`));
+      return fail(detailed(`${getErrorMessage(e)}${savedToken}`));
     }
     if (e instanceof Error) {
-      e.message = detailed(e.message);
+      Object.assign(e, { message: detailed(getErrorMessage(e)) });
     }
     throw e;
   } finally {

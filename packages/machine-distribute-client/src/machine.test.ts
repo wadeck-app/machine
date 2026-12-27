@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, distribute, result, type Progress } from './index.js';
 import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
+import { getErrorMessage } from './errors.js';
 
 // The SDK against a fake daemon that speaks the protocol of docs/distribute-protocol.md over the real daemon-kit HTTP shape.
 
@@ -167,7 +168,7 @@ describe('typed errors', () => {
     const e = await failure(machine(d).distribute('<@queue> push x'));
     expect(e).toBeInstanceOf(cls);
     expect(e.code).toBe(code);
-    expect(e.message).toContain(`message of ${code}`);
+    expect(getErrorMessage(e)).toContain(`message of ${code}`);
     expect(e.fix).toContain(`fix for ${code}`);
   });
 
@@ -183,7 +184,7 @@ describe('typed errors', () => {
     const e = await failure(machine(d).distribute('<@queue> push x'));
     expect(e).toBeInstanceOf(NotDecidedError);
     expect(e.id).toBe('p1');
-    expect(e.message).toContain('no quorum reached');
+    expect(getErrorMessage(e)).toContain('no quorum reached');
     expect(e.fix).toMatch(/result\(.p1.\)/);
     expect(e.fix).toMatch(/not resubmit|do not resubmit/i);
   });
@@ -192,7 +193,7 @@ describe('typed errors', () => {
     const d = await start({ distributeSubmit: () => ({ nope: true }) });
     const e = await failure(machine(d).distribute('<@queue> push x'));
     expect(e.code).toBe('bad-answer');
-    expect(e.message).toMatch(/distributeSubmit/);
+    expect(getErrorMessage(e)).toMatch(/distributeSubmit/);
   });
 });
 
@@ -203,7 +204,7 @@ describe('abort', () => {
     ac.abort();
     const e = await failure(machine(d).distribute('<@queue> push x', { signal: ac.signal }));
     expect(e).toBeInstanceOf(AbortedError);
-    expect(e.message).toMatch(/nothing was submitted/);
+    expect(getErrorMessage(e)).toMatch(/nothing was submitted/);
     expect(d.requests).toHaveLength(0);
   });
 
@@ -216,7 +217,7 @@ describe('abort', () => {
     const e = await failure(p);
     expect(e).toBeInstanceOf(AbortedError);
     expect(e.id).toBe('p1');
-    expect(e.message).toMatch(/NOT cancelled/);
+    expect(getErrorMessage(e)).toMatch(/NOT cancelled/);
     expect(e.fix).toMatch(/result\(.p1.\)/);
   });
 
@@ -228,7 +229,7 @@ describe('abort', () => {
     const e = await failure(p);
     expect(e).toBeInstanceOf(AbortedError);
     expect(e.id).toBeUndefined();
-    expect(e.message).toMatch(/may have been submitted/);
+    expect(getErrorMessage(e)).toMatch(/may have been submitted/);
   });
 
   it('aborting during the pause of a reconnect rejects at once', async () => {

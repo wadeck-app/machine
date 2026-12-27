@@ -17,7 +17,7 @@ import {
   type WakeMethod,
   type WakeOutcome,
   type WakeRoute,
-  type WakeStep,
+  type WakeStep, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { ConnectError } from '@wadeck-app/machine-transport';
 import { AllAddressesFailedError, describeAddress, kindsOfConnectFailure } from './peerAddresses.js';
@@ -482,10 +482,10 @@ export async function connectWithWake(env: WakeEnv, target: PeerTarget, settings
   }
 
   if (outcome.outcome === 'send-failed') {
-    result({ outcome: 'send-failed', error: outcome.error.message });
+    result({ outcome: 'send-failed', error: getErrorMessage(outcome.error) });
     const step = outcome.packets + 1;
     throw new WakeError(
-      `the magic packet ${step}/${steps.length} could not be sent: ${outcome.error.message}. ${outcome.packets === 0 ? 'No packet was sent' : `${outcome.packets} earlier packet(s) were sent`}: fix the cause above, then run the command again`,
+      `the magic packet ${step}/${steps.length} could not be sent: ${getErrorMessage(outcome.error)}. ${outcome.packets === 0 ? 'No packet was sent' : `${outcome.packets} earlier packet(s) were sent`}: fix the cause above, then run the command again`,
     );
   }
 

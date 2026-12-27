@@ -8,6 +8,7 @@ import { NOTICE_RECIPIENTS_DOMAIN, nextNoticeRecipientsBody, sealedNoticeRecipie
 import { derivePairSecretFromSignature } from './pairSecret.js';
 import { sealTo } from './seal.js';
 import { verifyBody, type AdminSigner } from './signed.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Approve from the page, lot 5 (admin-ui.md): after the approval, the other peers learn the new machine and the new machine learns them. Built in the browser
 // with the SAME unlocked key as the approval (one passphrase), delivered by the daemon of the admin machine, which verifies every document against the pinned
@@ -52,8 +53,6 @@ export interface BuiltDistribution {
   /** What could not be built, per machine: the others are still built; the caller reports them with the retry command. */
   failures: DistributionBuildFailure[];
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 async function peerDocument(input: BuildDistributionInput, to: SignedRegistration, about: SignedRegistration, secret: string): Promise<SignedDocument> {
   const sealedPairSecret = await sealTo(to.body.identityPublicKey, decodeBase64urlStrict(secret, 32, 'pair secret'), pairSecretDocumentContext(input.adminUuid, to.body.uuid, about.body.uuid));
@@ -136,7 +135,7 @@ export async function buildDistribution(input: BuildDistributionInput): Promise<
     try {
       documents.push(await build());
     } catch (e) {
-      failures.push({ toUuid: to.body.uuid, toName: to.body.name, kind, message: errorText(e) });
+      failures.push({ toUuid: to.body.uuid, toName: to.body.name, kind, message: getErrorMessage(e) });
     }
   };
 

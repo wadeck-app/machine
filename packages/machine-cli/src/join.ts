@@ -1,6 +1,6 @@
 import { hostname as osHostname } from 'node:os';
 import type { AllowListMode } from './allowListStep.js';
-import { candidacyCode, finalCode, newCandidacyRandom } from '@wadeck-app/machine-core';
+import { candidacyCode, finalCode, newCandidacyRandom, getErrorMessage } from '@wadeck-app/machine-core';
 import { describeCopyOutcome, recordCopyAudit, type CopyState } from './adminKeyCopy.js';
 import { applyApproval, checkApproval, isAlreadyPinned } from './approval.js';
 import type { Timing } from './cliTypes.js';
@@ -280,7 +280,7 @@ export async function awaitDeviceApproval(o: AwaitDeviceApprovalOptions): Promis
         say(`[warn] the relay is rate limiting: next check in ${Math.ceil(wait / 1000)} s
 `);
       } else if (e.status === 0 || e.status >= 500) {
-        say(`[warn] ${e.message} (still waiting, retrying)
+        say(`[warn] ${getErrorMessage(e)} (still waiting, retrying)
 `);
       } else {
         throw e;
@@ -347,7 +347,7 @@ export async function waitForDecision(
         wait = Math.max(e.retryAfterSeconds !== undefined ? e.retryAfterSeconds * 1000 : DEFAULT_RETRY_MS, 0);
         options.warn(`[warn] the relay is rate limiting: next check in ${Math.ceil(wait / 1000)} s`);
       } else if (e.status === 0 || e.status >= 500) {
-        options.warn(`[warn] ${e.message} (still waiting, retrying)`);
+        options.warn(`[warn] ${getErrorMessage(e)} (still waiting, retrying)`);
       } else {
         throw e;
       }

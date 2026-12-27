@@ -3,8 +3,7 @@ import { ButtonAction, Card, HorizontalStack, Link, Notice, Text, usePollTick, V
 import { cancelAdminLogin, readAdminLogin, startAdminLogin, type AdminLoginState } from '../lib/adminLoginFlow.js';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { CommandNotice } from './CommandNotice.js';
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 type Login =
   | { phase: 'idle' }
@@ -48,7 +47,7 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
       },
       (e: unknown) => {
         if (alive) {
-          setProblem(`Could not read the state of the login: ${errorText(e)}`);
+          setProblem(`Could not read the state of the login: ${getErrorMessage(e)}`);
         }
       },
     );
@@ -79,7 +78,7 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
       },
       (e: unknown) => {
         if (alive) {
-          setProblem(`Could not read the state of the login: ${errorText(e)}`);
+          setProblem(`Could not read the state of the login: ${getErrorMessage(e)}`);
         }
       },
     );
@@ -96,7 +95,7 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
       return;
     }
     refreshed.current = true;
-    void Promise.resolve(onRefresh?.()).catch((e: unknown) => setProblem(`Could not load ${what} again: ${errorText(e)}`));
+    void Promise.resolve(onRefresh?.()).catch((e: unknown) => setProblem(`Could not load ${what} again: ${getErrorMessage(e)}`));
   }, [login.phase, onRefresh, what]);
 
   const start = async (): Promise<void> => {
@@ -106,7 +105,7 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
       setLogin(phaseOf(await startAdminLogin(backend)));
     } catch (e) {
       setLogin({ phase: 'idle' });
-      setProblem(`Could not start the login: ${errorText(e)}`);
+      setProblem(`Could not start the login: ${getErrorMessage(e)}`);
     }
   };
 
@@ -114,7 +113,7 @@ export function AdminLoginPanel({ what, onRefresh, api, pollMs, onWaiting }: { w
     try {
       setLogin(phaseOf(await cancelAdminLogin(backend)));
     } catch (e) {
-      setProblem(`Could not cancel the login: ${errorText(e)}`);
+      setProblem(`Could not cancel the login: ${getErrorMessage(e)}`);
     }
   };
 

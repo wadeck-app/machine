@@ -1,4 +1,5 @@
 import { connect, createServer } from 'node:net';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Test helper (named *.testUtil.ts: not a test file, never part of the module).
 //
@@ -38,7 +39,7 @@ function connectProbe(port: number): Promise<'refused' | 'answered'> {
       if (e.code === 'ECONNREFUSED') {
         resolve('refused');
       } else {
-        reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} failed with ${e.code ?? 'an error'} (${e.message}), not ECONNREFUSED`));
+        reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} failed with ${e.code ?? 'an error'} (${getErrorMessage(e)}), not ECONNREFUSED`));
       }
     });
   });

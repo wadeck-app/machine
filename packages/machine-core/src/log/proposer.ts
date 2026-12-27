@@ -4,6 +4,7 @@ import { buildCertificate, verifyCertificate, type DecisionCertificate } from '.
 import type { AcceptMsg, AcceptReply, PrepareMsg, PrepareReply, Refusal } from './messages.js';
 import { checkVotingSet, hashSlotValue, majority, type SlotValue } from './slotValue.js';
 import type { CounterStore } from './stores.js';
+import { getErrorMessage } from '../errors.js';
 
 // Proposer side (ordered-log.md section 5). The network is an injected Transport: `undefined` = unreachable (asleep, dropped). Replies are collected in the order of the voting set.
 // The proposer's own voter is just one of the transport targets: its promise and accept are persisted by that voter before they exist (steps "own promise / own accept").
@@ -55,7 +56,7 @@ export class Proposer {
     try {
       await this.deps.counterStore.save(next);
     } catch (e) {
-      throw new Error(`proposer ${this.deps.self}: could not persist the ballot counter ${next} (${e instanceof Error ? e.message : String(e)}); no ballot was used. Fix the disk or the store path, then retry`, { cause: e });
+      throw new Error(`proposer ${this.deps.self}: could not persist the ballot counter ${next} (${getErrorMessage(e)}); no ballot was used. Fix the disk or the store path, then retry`, { cause: e });
     }
     return { counter: next, proposer: this.deps.self };
   }

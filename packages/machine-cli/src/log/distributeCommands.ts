@@ -4,6 +4,7 @@ import type { AwaitTracker } from './awaitTracker.js';
 import { checkProtocol, DISTRIBUTE_ACCEPTS, DISTRIBUTE_PROTOCOL, type DistributeErrorCode, type DistributePhase } from './distributeProtocol.js';
 import { CMD_TOPIC, type LogNode } from './logService.js';
 import type { LogSettings } from './logSettings.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The two daemon commands of the awaited call (awaited-call.md section 3, docs/distribute-protocol.md): `distributeSubmit` starts it, `distributeWatch` is a HELD request
 // (long-poll) that the daemon ends when the state of the call changes, so the SDK never polls. Both are token-gated like every daemon command (hard rule 2).
@@ -48,7 +49,6 @@ export interface DistributeCommandsDeps {
 const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
 const starting = (): DistributeRefusal => refuse('starting', 'the log of the daemon is still starting', 'ask again in a moment');
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
-const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function distributeCommands(deps: DistributeCommandsDeps): { distributeSubmit: (payload?: unknown) => Promise<DistributeSubmitAnswer>; distributeWatch: (payload?: unknown) => Promise<DistributeWatchAnswer> } {
   let watchers = 0;
@@ -80,7 +80,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       try {
         predicted = deps.precheck(text);
       } catch (e) {
-        return refuse('precheck-failed', errText(e), 'fix the file named above, then run the call again');
+        return refuse('precheck-failed', getErrorMessage(e), 'fix the file named above, then run the call again');
       }
       const refusal = refusalOf(predicted, text);
       if (refusal !== undefined) {
@@ -90,7 +90,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       try {
         id = (await service.submit({ topic: CMD_TOPIC, args }, { awaited: true })).id;
       } catch (e) {
-        return refuse('submit-failed', `the daemon did not accept the command: ${errText(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
+        return refuse('submit-failed', `the daemon did not accept the command: ${getErrorMessage(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
       }
       return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS, watchHoldMs: deps.settings().watchHoldSeconds * 1000 }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}) };
     },
@@ -158,7 +158,7 @@ export function startAwaitTimer(awaits: Pick<AwaitTracker, 'open' | 'step'>, set
         next();
         return;
       }
-      awaits.step().catch((e: unknown) => log(`[warn] log: the awaited calls could not be checked: ${errText(e)}`)).finally(next);
+      awaits.step().catch((e: unknown) => log(`[warn] log: the awaited calls could not be checked: ${getErrorMessage(e)}`)).finally(next);
     }, settings().awaitProbeIntervalMs);
     timer.unref();
   };

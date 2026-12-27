@@ -3,11 +3,10 @@ import { ButtonAction, HorizontalStack, Notice, VerticalStack } from '@wadeck-ap
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { startDaemonFromPage, type StartMode } from '../lib/daemonStartFlow.js';
 import { CommandNotice } from './CommandNotice.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The daemon is meant to run as the supervised orch job, so the first button asks orch. The second button (not supervised) appears only after a start failed with orch,
 // and only a press starts it: there is no automatic fallback from one to the other.
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 type Phase = { phase: 'idle' } | { phase: 'starting'; mode: StartMode } | { phase: 'started' } | { phase: 'failed'; mode: StartMode; message: string };
 
@@ -28,14 +27,14 @@ export function DaemonStartPanel({ onRefresh, api }: { onRefresh: (() => Promise
       if (mode === 'orch') {
         setOrchFailed(true);
       }
-      setState({ phase: 'failed', mode, message: errorText(e) });
+      setState({ phase: 'failed', mode, message: getErrorMessage(e) });
       return;
     }
     setState({ phase: 'started' });
     try {
       await onRefresh?.();
     } catch (e) {
-      setProblem(`The daemon started, but the page could not load its data again: ${errorText(e)}`);
+      setProblem(`The daemon started, but the page could not load its data again: ${getErrorMessage(e)}`);
     }
   };
 

@@ -1,5 +1,5 @@
 import { createQueuePublisher } from '@wadeck-app/queue-sdk';
-import { MACHINE_QUEUE_SOURCE, machineEventDeclarations, type MachineEvent, type MachineEventDeclaration, type MachineEventSink } from '@wadeck-app/machine-core';
+import { MACHINE_QUEUE_SOURCE, machineEventDeclarations, type MachineEvent, type MachineEventDeclaration, type MachineEventSink, getErrorMessage } from '@wadeck-app/machine-core';
 
 // The adapter of the MachineEventSink port (machine-core/machineEvents.ts) to `@wadeck-app/queue-sdk`. The events are pushed in the background
 // AFTER the change is saved; whatever the queue does (not installed, stopped, refusing, slow), the command that caused the event is not
@@ -43,7 +43,6 @@ export interface QueueEventSink extends MachineEventSink {
 }
 
 const NO_REASON = 'the queue SDK gave no reason (run `queue status`, then `queue history`)';
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
   let publisher: EventPublisher | undefined = o.publisher;
@@ -64,7 +63,7 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
     try {
       outcome = await getPublisher().publishAndWait(event.name, event.payload);
     } catch (e) {
-      o.log(`queue event ${event.name} not delivered (it MAY be recorded: run \`queue history\`): the queue SDK failed unexpectedly: ${message(e)}`);
+      o.log(`queue event ${event.name} not delivered (it MAY be recorded: run \`queue history\`): the queue SDK failed unexpectedly: ${getErrorMessage(e)}`);
       return;
     }
     if (outcome.status === 'dropped') {
@@ -79,7 +78,7 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
     try {
       outcome = await getPublisher().registerEvents(MACHINE_QUEUE_SOURCE, [...machineEventDeclarations]);
     } catch (e) {
-      o.log(`queue event declaration not stored (it MAY be): ${message(e)}`);
+      o.log(`queue event declaration not stored (it MAY be): ${getErrorMessage(e)}`);
       return;
     }
     if (outcome.status === 'registered') {
@@ -114,7 +113,7 @@ export function createQueueEventSink(o: QueueEventSinkOptions): QueueEventSink {
       try {
         await publisher.flush();
       } catch (e) {
-        o.log(`flushing the queue SDK failed, events may be lost: ${message(e)}`);
+        o.log(`flushing the queue SDK failed, events may be lost: ${getErrorMessage(e)}`);
       }
     },
   };

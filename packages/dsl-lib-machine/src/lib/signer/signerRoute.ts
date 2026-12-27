@@ -3,6 +3,7 @@ import { createChromePort, type ChromeLike } from './chromePort.js';
 import { FAKE_EXTENSION_VERSION, createFakeExtensionPort, type FakeBehavior, type FakeExtension } from './fakePort.js';
 import { PortError, type Detection, type ExtensionPort } from './port.js';
 import { appFetcher } from '../shellApi.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Which route signs: the page passphrase (today, the DEFAULT) or the signer extension (`signOnlyWithExtension`, default OFF). One module-level store, like
 // adminKeyHolder, so every dialog and the key chip read the same answer. With the setting ON there is no fallback to the page passphrase: an absent extension
@@ -210,7 +211,7 @@ export const signerRoute = {
         // A module that gives neither the version nor the reason is an older module: said, not silent.
         versionProblem = typeof answer.versionProblem === 'string' ? answer.versionProblem : expectedVersion === undefined ? 'the machine module does not say which extension version it expects (older module?): update it' : undefined;
       } catch (e) {
-        installProblem = `the machine module did not say where to install (${e instanceof Error ? e.message : String(e)}); check that the module is running and up to date`;
+        installProblem = `the machine module did not say where to install (${getErrorMessage(e)}); check that the module is running and up to date`;
       }
       publish();
     })();
@@ -233,7 +234,7 @@ export const signerRoute = {
       installedVersion = answer.version;
     } catch (e) {
       refreshedTo = undefined;
-      refreshError = e instanceof Error ? e.message : String(e);
+      refreshError = getErrorMessage(e);
     } finally {
       refreshing = false;
       publish();

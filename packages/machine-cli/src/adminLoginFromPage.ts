@@ -3,6 +3,7 @@ import type { Timing } from './cliTypes.js';
 import { realTiming } from './join.js';
 import { AccessLoginUnsupportedError } from './relayClient.js';
 import { readRelayAdminConfig, readRelayConfig, relayAdminFile } from './relayStore.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `machine admin login` started FROM THE PAGE (admin-ui.md, "A failed source: three cases"): the Candidacies page says "this machine holds no admin relay token" and
 // offers a button instead of a command to copy. The daemon runs the very same console login as the CLI (adminLoginByConsole) in the background, keeps its state in memory and
@@ -101,7 +102,7 @@ export function createAdminLoginService(configDir: string, deps: AdminLoginDeps 
           }
         },
         (e: unknown) => {
-          const message = e instanceof Error ? e.message : String(e);
+          const message = getErrorMessage(e);
           // A newer start owns the state now (this one was cancelled): its end is of no interest.
           if (controller !== mine) {
             return;

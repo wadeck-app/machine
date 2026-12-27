@@ -44,7 +44,7 @@ const manifestJson = (entries: unknown[], over: Record<string, unknown> = {}): s
 function manifestOf(entries: unknown[] = [entry(), entry({ id: 'flow-show', text: 'flow show <flowId:name> --json' })], over: Record<string, unknown> = {}): Manifest {
   const r = parseManifest(manifestJson(entries, over), 'sh');
   if (!r.ok) {
-    throw new Error(`test manifest invalid: ${r.errors.map((e) => e.message).join(' | ')}`);
+    throw new Error(`test manifest invalid: ${r.errors.map((problem) => problem.message).join(' | ')}`);
   }
   return r.manifest;
 }
@@ -114,7 +114,7 @@ describe('manifestToWire', () => {
     const m = manifestOf([entry({ times: 50, why: 'list', stdin: { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k' } }), entry({ id: 'two', text: 'flow list', for: '30d' })], { tool: 'task 2026.12.1' });
     const again = parseManifest(JSON.stringify(manifestToWire(m)), 'ps');
     if (!again.ok) {
-      throw new Error(again.errors.map((e) => e.message).join('|'));
+      throw new Error(again.errors.map((problem) => problem.message).join('|'));
     }
     expect(again.manifest.entries.map((e) => [e.shell, e.shellFrom, e.text, e.times, e.for, e.stdin])).toEqual(m.entries.map((e) => [e.shell, 'entry', e.text, e.times, e.for, e.stdin]));
     expect(allowSetDigest(again.manifest)).toBe(allowSetDigest(m));

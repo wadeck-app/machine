@@ -8,7 +8,7 @@ import {
   signMessageRights,
   type MessageRightsBody,
   type MessageRightsEntry,
-  type SignedMessageRights,
+  type SignedMessageRights, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { readAdminPin, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
@@ -109,7 +109,7 @@ export async function runMessageRights(configDir: string, o: MessageRightsOption
         to = resolveMachine(configDir, r.to, now, self);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
-          throw new UnresolvedReferenceError(`${file}: rights[${i}]: ${e.message}`);
+          throw new UnresolvedReferenceError(`${file}: rights[${i}]: ${getErrorMessage(e)}`);
         }
         throw e;
       }

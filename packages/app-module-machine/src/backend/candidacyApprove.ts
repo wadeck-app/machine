@@ -3,6 +3,7 @@ import { approveCandidacy, findApprovable, isCandidacyId, RelayRequestError, typ
 import { callDaemon } from './daemonClient.js';
 import { errorBody, type ErrorBody } from './errorBody.js';
 import { checkModuleHeader } from './guard.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Approve from the page, lot 4 (admin-ui.md, threat-model.md "Approve from the page"). The admin passphrase and the unlocked key exist ONLY in the browser:
 // it signs the registrations, derives the pair secret and seals the approval. These routes carry what is already signed and sealed; they sign nothing, see
@@ -248,7 +249,7 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
         if (e instanceof RelayRequestError) {
           const tail = `. The candidate was NOT approved${imported ? '; its registration was already added to the peers of this machine (harmless, the candidate cannot use it before it is enrolled)' : ''}. Reload the page to see whether the candidacy is still pending`;
           const status = e.status === 0 ? 502 : e.status;
-          return reply.code(status).send(errorBody(status, e.status === 0 ? 'relay_error' : kindOfStatus(e.status), `${e.message}${tail}`));
+          return reply.code(status).send(errorBody(status, e.status === 0 ? 'relay_error' : kindOfStatus(e.status), `${getErrorMessage(e)}${tail}`));
         }
         throw e;
       }
@@ -257,7 +258,7 @@ export function registerApproveRoutes(ctx: RouteContext, deps: ApproveDeps): voi
       if (err instanceof RelayRequestError) {
         const status = err.status === 0 || err.status === 401 || err.status === 403 ? 502 : err.status;
         const kind = err.status === 0 || err.status === 401 || err.status === 403 ? 'relay_error' : kindOfStatus(err.status);
-        return reply.code(status).send(errorBody(status, kind, err.message));
+        return reply.code(status).send(errorBody(status, kind, getErrorMessage(err)));
       }
       const failure = deps.failureOf(err);
       return reply.code(failure.status).send(failure);

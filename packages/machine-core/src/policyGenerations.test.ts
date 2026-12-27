@@ -19,6 +19,7 @@ import {
   type StoreErrorCode,
 } from './policyGenerations.js';
 import { FakeStoreFs, SimulatedCrash, fakeEnv, type FakeEnv } from './storeFsFake.js';
+import { getErrorMessage } from './errors.js';
 
 const DIR = '/cfg';
 const MIRROR = '/cfg/policy-state.json';
@@ -131,7 +132,7 @@ describe('loader', () => {
     fs.fail('readFile', 'ENOENT', { times: 50, match: (p) => p === path(1) });
     const e = thrown(() => loadNewestGeneration(fs, env, DIR));
     expect(e.code).toBe('store-busy');
-    expect(e.message).toContain('run the command again');
+    expect(getErrorMessage(e)).toContain('run the command again');
     expect(fs.calls.filter((c) => c.startsWith('list ')).length).toBe(5);
   });
 
@@ -144,8 +145,8 @@ describe('loader', () => {
     fs.fail('readFile', 'EACCES', { times: 50, match: (p) => p === path(1) });
     const e = thrown(() => loadNewestGeneration(fs, env, DIR));
     expect(e).toMatchObject({ code: 'store-transient' });
-    expect(e.message).toContain('EACCES');
-    expect(e.message).toContain(path(1));
+    expect(getErrorMessage(e)).toContain('EACCES');
+    expect(getErrorMessage(e)).toContain(path(1));
   });
 });
 
@@ -298,7 +299,7 @@ describe('commitGeneration', () => {
     }, (p) => p === path(2));
     const e = thrown(() => addItem(fs, env, 'b'));
     expect(e.code).toBe('store-io');
-    expect(e.message).toContain(path(2));
+    expect(getErrorMessage(e)).toContain(path(2));
   });
 
   it('a generation that disappears right after the link is retried, not acknowledged', () => {
@@ -316,7 +317,7 @@ describe('commitGeneration', () => {
     for (let i = 2; i <= 6; i++) fs.before('link', () => void addItem(fs, b, `b${++n}`), (p) => p === path(i));
     const e = thrown(() => addItem(fs, env, 'mine'));
     expect(e.code).toBe('store-busy');
-    expect(e.message).toContain('run the command again');
+    expect(getErrorMessage(e)).toContain('run the command again');
   });
 
   it('numbers above the highest name even when it is damaged (a reset commit never reuses a name)', () => {
@@ -346,9 +347,9 @@ describe('error code table', () => {
     fs.fail('link', 'EPERM', { times: 1000, match: (p) => p === path(2) });
     const e = thrown(() => addItem(fs, env, 'b'));
     expect(e.code).toBe('store-transient');
-    expect(e.message).toContain('EPERM');
-    expect(e.message).toContain(path(2));
-    expect(e.message).toContain('virus scanner');
+    expect(getErrorMessage(e)).toContain('EPERM');
+    expect(getErrorMessage(e)).toContain(path(2));
+    expect(getErrorMessage(e)).toContain('virus scanner');
     expect(env.sleeps).toEqual([20, 40, 80, 160, 200, 200, 200, 200, 200]);
     expect(fs.names(DIR).filter((n) => n.startsWith(TEMP_PREFIX))).toEqual([]);
   });
@@ -359,8 +360,8 @@ describe('error code table', () => {
     fs.fail('link', c, { times: 1, match: (p) => p === path(2) });
     const e = thrown(() => addItem(fs, env, 'b'));
     expect(e.code).toBe('store-unsupported');
-    expect(e.message).toContain(c);
-    expect(e.message).toContain('whole policies');
+    expect(getErrorMessage(e)).toContain(c);
+    expect(getErrorMessage(e)).toContain('whole policies');
     expect(fs.names(DIR).filter((n) => n.startsWith(TEMP_PREFIX))).toEqual([]);
   });
 
@@ -382,7 +383,7 @@ describe('error code table', () => {
     fs.fail('link', 'EIO', { times: 1, match: (p) => p === path(2) });
     const e = thrown(() => addItem(fs, env, 'b'));
     expect(e.code).toBe('store-io');
-    expect(e.message).toContain('EIO');
+    expect(getErrorMessage(e)).toContain('EIO');
     expect(env.sleeps).toEqual([]);
   });
 
@@ -393,7 +394,7 @@ describe('error code table', () => {
     fs.fail('createFileSynced', 'ENOSPC', { times: 1, match: (p) => p.includes(TEMP_PREFIX) });
     const e = thrown(() => addItem(fs, env, 'b'));
     expect(e.code).toBe('store-io');
-    expect(e.message).toContain('free space');
+    expect(getErrorMessage(e)).toContain('free space');
   });
 });
 

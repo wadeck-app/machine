@@ -58,7 +58,7 @@ export const ADMIN_VIEW = 'the owner decides it on the Requests page of the admi
 
 type ManifestText = { ok: true; text: string } | { ok: false; kind: 'usage'; message: string; fix: string; detail?: string } | { ok: false; kind: 'invalid'; message: string; errors?: ManifestError[] };
 
-const invalid = (error: ManifestError): ManifestText => ({ ok: false, kind: 'invalid', message: error.message, errors: [error] });
+const invalid = (problem: ManifestError): ManifestText => ({ ok: false, kind: 'invalid', message: problem.message, errors: [problem] });
 
 function decode(bytes: Buffer): ManifestText {
   try {

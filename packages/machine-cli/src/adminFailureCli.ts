@@ -1,5 +1,5 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { SHELLS, type AdminAction, type AdminStage } from '@wadeck-app/machine-core';
+import { SHELLS, type AdminAction, type AdminStage, getErrorMessage } from '@wadeck-app/machine-core';
 import { makeCommands } from './commands.js';
 import { EXIT, UsageError, type CommandContext } from './cliTypes.js';
 import { MachineNameError } from './errors.js';
@@ -70,7 +70,7 @@ export function failureOfError(e: unknown): FailureFacts | undefined {
   if (e instanceof UsageError || e instanceof MachineNameError) {
     return undefined;
   }
-  const message = e instanceof Error ? e.message : String(e);
+  const message = getErrorMessage(e);
   if (e instanceof PromptTimeoutError || (e instanceof Error && e.cause instanceof PromptTimeoutError)) {
     return { stage: 'sign', reason: 'prompt-timeout', message };
   }

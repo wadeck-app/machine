@@ -1,4 +1,5 @@
 import { SIGNER_PROTOCOL_VERSION, type PageMessage, type StatusReply } from '@wadeck-app/machine-webcrypto';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The page side of the signer extension (spec browser-signer-extension.md sections 5, 6, 11): the ONE interface the flows talk to. The real implementation is
 // `createChromePort` (chrome.runtime.sendMessage), the tests and the dev scenarios use `createFakeExtensionPort`. Nothing here is silent: a port that cannot
@@ -107,7 +108,7 @@ export async function detectVia(port: Pick<ExtensionPort, 'send'>): Promise<Dete
     return { state: 'present', code: 'ok', reason: reply.extVersion === undefined ? 'the extension answered (it does not report its version)' : `the extension answered (version ${reply.extVersion.slice(0, 40)})`, status: reply };
   } catch (e) {
     if (e instanceof PortError) {
-      return { state: e.state, code: e.code, reason: e.message };
+      return { state: e.state, code: e.code, reason: getErrorMessage(e) };
     }
     return { state: 'unknown', code: 'chrome-error', reason: `${REASON['chrome-error']}: ${(e as Error).message}` };
   }

@@ -101,7 +101,7 @@ import {
   type PolicyMode,
   type SignedRevocation,
   type Shell,
-  type SigningKeyPair,
+  type SigningKeyPair, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
@@ -435,7 +435,7 @@ class PeerService {
       const watched = await (carrier.watch ?? watchNext(session));
       carrier.watch = undefined;
       if (watched.kind === 'closed') {
-        const why = watched.error.message;
+        const why = getErrorMessage(watched.error);
         // A plain disconnect is normal; a broken frame or protocol error is something an admin wants to see.
         if (why !== 'connection closed') {
           this.recordQuiet({ event: 'session-error', source: session.peerId, error: why });
@@ -1086,7 +1086,7 @@ class PeerService {
         const seen = settled as Watched | undefined;
         if (seen?.kind === 'closed') {
           // Why, in the audit line: the daemon was stopping (a restart cuts every hold, memory only), or the read error of the connection (the caller left, the network broke, a timeout).
-          finish('disconnected', { closedBy: this.stoppingFor !== undefined ? `the daemon was stopping (${this.stoppingFor})` : seen.error.message.slice(0, 200) });
+          finish('disconnected', { closedBy: this.stoppingFor !== undefined ? `the daemon was stopping (${this.stoppingFor})` : getErrorMessage(seen.error).slice(0, 200) });
           return { kind: 'dropped' };
         }
         if (seen?.kind === 'message') {

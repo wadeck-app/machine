@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveMachineRef, type PeerConnection } from '@wadeck-app/machine-core';
+import { resolveMachineRef, type PeerConnection, getErrorMessage } from '@wadeck-app/machine-core';
 import { pinnedOf, realInterfaces, realSleep } from './cliWake.js';
 import type { WakeIo } from './cliTypes.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
@@ -106,7 +106,7 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
         connection = readConnections(configDir).peers[peer.peerId];
       } catch (e) {
         if (e instanceof ConnectionsError) {
-          return done(who, { state: 'failed', message: e.message }, { reason: 'connections' });
+          return done(who, { state: 'failed', message: getErrorMessage(e) }, { reason: 'connections' });
         }
         throw e;
       }
@@ -172,16 +172,16 @@ export function createWakeForDelivery(deps: WakeForDeliveryDeps): WakeForDeliver
           return done(who, { state: 'rate-limited', message: `"${peer.name}" does not answer and was already woken ${used} time(s) in the last hour (limit wakeRatePerHour = ${limit}): no packet sent. Wait, or raise the limit in ${wakeDeliverySettingsFile(configDir)} ({"v": 1, "wakeRatePerHour": <n>})` }, { used, limit });
         }
         if (e instanceof WakeError) {
-          return done(who, { state: 'failed', message: e.message });
+          return done(who, { state: 'failed', message: getErrorMessage(e) });
         }
         if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) {
-          return done(who, { state: 'failed', message: e.message });
+          return done(who, { state: 'failed', message: getErrorMessage(e) });
         }
         return done(who, { state: 'failed', message: `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}` });
       }
     } catch (e) {
       if (e instanceof WakeDeliverySettingsError || e instanceof RateStateError || e instanceof WakeAuditError) {
-        return { state: 'failed', message: e.message };
+        return { state: 'failed', message: getErrorMessage(e) };
       }
       return { state: 'failed', message: `wake of "${target.name}" failed: ${(e as Error).message}` };
     }

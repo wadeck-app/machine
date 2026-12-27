@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { insecureTlsProblem } from './candidacies.js';
 import { SECRETS_DIRNAME } from './configDir.js';
 import { callDaemon } from './daemonClient.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Update test of app-core-cli: GET /api/modules/machine/health (module-authoring.md, "Update test of app-core-cli").
 // READ ONLY: this file never writes, creates or deletes anything, and never puts a token or a key in an answer.
@@ -168,7 +169,7 @@ function causeText(e: unknown): string {
     return `no answer within ${NETWORK_TIMEOUT_MS / 1000} s`;
   }
   const inner = err.cause?.code ?? err.cause?.message;
-  return printable(inner !== undefined ? `${err.message}: ${inner}` : err.message);
+  return printable(inner !== undefined ? `${getErrorMessage(err)}: ${inner}` : getErrorMessage(err));
 }
 
 /** GET /api/whoami with the token: authenticated, cheap, no side effect. The token only goes in the Authorization header. */

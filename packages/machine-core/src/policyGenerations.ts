@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { getErrorMessage } from './errors.js';
 
 // Generation files of the policy store and their commit protocol (policy-deltas-candidate.md 2.5, 2.7, 12). The file system is INJECTED (`StoreFs`): this module
 // does no I/O of its own, so every crash, race and error code of the protocol is testable with a fake. The real adapter lives in machine-cli (`storeFs.ts`).
@@ -66,7 +67,6 @@ export class StoreError extends Error {
 }
 
 const codeOf = (e: unknown): string => (typeof e === 'object' && e !== null && typeof (e as { code?: unknown }).code === 'string' ? (e as { code: string }).code : '');
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const sha256 = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 /**
@@ -142,7 +142,7 @@ const ioError = (what: string, file: string, e: unknown): Error =>
     ? e instanceof Error
       ? e
       : new Error(String(e))
-    : new StoreError('store-io', `policy store: ${what} on ${file} failed (${codeOf(e) || 'no code'}: ${messageOf(e)}): check the disk, the permissions and the free space of that folder, then run the command again`);
+    : new StoreError('store-io', `policy store: ${what} on ${file} failed (${codeOf(e) || 'no code'}: ${getErrorMessage(e)}): check the disk, the permissions and the free space of that folder, then run the command again`);
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 // Loader
@@ -204,7 +204,7 @@ function parseGeneration(text: string, gen: number, file: string): LoadedGenerat
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    return damaged('unparseable', messageOf(e));
+    return damaged('unparseable', getErrorMessage(e));
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
     return damaged('bad-shape', 'the content is not an object');
@@ -370,12 +370,12 @@ export function probeHardLinks(fs: StoreFs, env: StoreEnv, dir: string): ProbeRe
     } catch (e) {
       const code = codeOf(e);
       if (UNSUPPORTED_CODES.has(code) || code === 'EPERM') {
-        return { state: 'unsupported', code, message: messageOf(e) };
+        return { state: 'unsupported', code, message: getErrorMessage(e) };
       }
       if (code === '') {
         throw e;
       }
-      return { state: 'inconclusive', code, message: messageOf(e) };
+      return { state: 'inconclusive', code, message: getErrorMessage(e) };
     } finally {
       for (const p of [b, a]) {
         try {
@@ -527,7 +527,7 @@ export function commitGeneration<R>(fs: StoreFs, env: StoreEnv, options: CommitO
       mirror = { ok: true, value: writeMirrorMax(fs, env, options.mirrorFile, { version: plan.write.version, highestSeen: plan.write.highestSeen, gen }, options) };
     } catch (e) {
       // The store is committed and authoritative; a lagging mirror only matters to a stale old build. Loud, not fatal.
-      mirror = { ok: false, message: `${messageOf(e)} (the policy store is committed; an older build will not see the new floor until the mirror is written: run the command again or fix the file)` };
+      mirror = { ok: false, message: `${getErrorMessage(e)} (the policy store is committed; an older build will not see the new floor until the mirror is written: run the command again or fix the file)` };
     }
     return { status: 'committed', gen, digest, record, dirSync, mirror, attempts: attempt, result: plan.result };
   }
@@ -565,7 +565,7 @@ function linkOrClassify(fs: StoreFs, env: StoreEnv, dir: string, temp: string, t
       }
       if (UNSUPPORTED_CODES.has(code)) {
         quiet(() => fs.unlink(temp));
-        throw unsupportedError(dir, code, messageOf(e));
+        throw unsupportedError(dir, code, getErrorMessage(e));
       }
       if (!TRANSIENT_CODES.has(code)) {
         quiet(() => fs.unlink(temp));

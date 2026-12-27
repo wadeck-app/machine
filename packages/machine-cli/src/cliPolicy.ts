@@ -1,7 +1,7 @@
 import { nextBlock, nextLines } from './nextBlock.js';
 import { runRequests } from './cliRequests.js';
 import { REQUESTS_FULL } from './pendingHint.js';
-import { InputDeclarationError, SHELLS, type Shell } from '@wadeck-app/machine-core';
+import { InputDeclarationError, SHELLS, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
 import { inputOf } from './allowText.js';
 import { msysGuard } from './msysGuard.js';
 import type { Prompt } from './admin.js';
@@ -232,7 +232,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       declared = inputOf(args);
     } catch (e) {
       if (e instanceof InputDeclarationError) {
-        return bad(problem(`${e.message}. Nothing was signed.`, `machine policy allow --stdin text --stdin-chars letters+digits+space -- <command>`));
+        return bad(problem(`${getErrorMessage(e)}. Nothing was signed.`, `machine policy allow --stdin text --stdin-chars letters+digits+space -- <command>`));
       }
       throw e;
     }
@@ -252,10 +252,10 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     return editExit(r);
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) {
-      return fail(e.message, EXIT.reference);
+      return fail(getErrorMessage(e), EXIT.reference);
     }
     if (e instanceof NotInitializedError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     throw e;
   }

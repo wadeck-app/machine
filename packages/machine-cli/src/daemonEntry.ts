@@ -14,7 +14,7 @@ import { readMachine } from './identity.js';
 import { installRevocation, loadNetwork, recordRevocationSeen, revocationState, type Network } from './network.js';
 import { HandledIds } from './handledIds.js';
 import { startInboxLoop, type InboxLoop, type InboxTimer } from './inboxLoop.js';
-import { ALLOW_SYNC_TOPIC, AUDIT_RETENTION_DAYS, HoldTable, keyId } from '@wadeck-app/machine-core';
+import { ALLOW_SYNC_TOPIC, AUDIT_RETENTION_DAYS, HoldTable, keyId, getErrorMessage } from '@wadeck-app/machine-core';
 import { networkInterfaces } from 'node:os';
 import { createCategoryReader } from './discoveryCategories.js';
 import { createDiscoveryService, realDiscoverySocket, type DiscoveryService, type DiscoverySocketFactory } from './discoveryService.js';
@@ -140,7 +140,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     self = readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      throw new Error(`cannot start the daemon: ${e.message}`);
+      throw new Error(`cannot start the daemon: ${getErrorMessage(e)}`);
     }
     throw e;
   }

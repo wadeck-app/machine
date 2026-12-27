@@ -14,7 +14,7 @@ const entry = (over: Record<string, unknown> = {}): Record<string, unknown> => (
 function manifestOf(entries: unknown[]): Manifest {
   const r = parseManifest(JSON.stringify({ v: 1, name: 'task remote', entries }), 'sh');
   if (!r.ok) {
-    throw new Error(r.errors.map((e) => e.message).join(' | '));
+    throw new Error(r.errors.map((problem) => problem.message).join(' | '));
   }
   return r.manifest;
 }

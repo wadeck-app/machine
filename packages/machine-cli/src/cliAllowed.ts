@@ -2,7 +2,7 @@ import { problemLine } from './problemLine.js';
 import { join } from 'node:path';
 import { readAdminPin } from './admin.js';
 import { pendingNotice, takeRecordNotices } from './policyRecord.js';
-import { blockedList, commandAliasView, entryKey, resolveMachineRef, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
+import { blockedList, commandAliasView, entryKey, resolveMachineRef, type PolicyBody, type PolicyEntry, getErrorMessage } from '@wadeck-app/machine-core';
 import { FileUsageStore } from './stores.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { blockedSection } from './blockText.js';
@@ -103,10 +103,10 @@ export function runAllowed(ctx: CommandContext): number {
     return EXIT.ok;
   } catch (e) {
     if (e instanceof UnresolvedReferenceError) {
-      return fail(e.message, EXIT.reference);
+      return fail(getErrorMessage(e), EXIT.reference);
     }
     if (e instanceof NotInitializedError) {
-      return fail(e.message);
+      return fail(getErrorMessage(e));
     }
     // A policy record that cannot be read names its file and the fix (readPolicyRecord): shown as the failure of this command, never as "no policy".
     return fail((e as Error).message);

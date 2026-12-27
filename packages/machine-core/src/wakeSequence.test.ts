@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planWakeSteps, type ConnectFailureKind } from './wake.js';
 import { runWakeSequence, type SentStep, type WakeEvent, type WakeSequenceDeps, type WakeSequenceOptions } from './wakeSequence.js';
+import { getErrorMessage } from './errors.js';
 
 /** A clock that only moves when the code sleeps or a fake connection says it took time. */
 function harness(options: { upAtMs?: number; connectCostMs?: number; failure?: ConnectFailureKind[]; afterUp?: ConnectFailureKind[]; daemonAtMs?: number } = {}) {
@@ -177,7 +178,7 @@ describe('runWakeSequence', () => {
     const r = await runWakeSequence(h.deps, options());
     expect(r.outcome).toBe('send-failed');
     if (r.outcome === 'send-failed') {
-      expect(r.error.message).toMatch(/EACCES/);
+      expect(getErrorMessage(r.error)).toMatch(/EACCES/);
       expect(r.packets).toBe(0);
     }
   });

@@ -2,7 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
 import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
-import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -93,7 +93,7 @@ export function runHint(configDir: string, name: string, uuid: string, shell: Sh
     if (!(e instanceof ConnectionsError)) {
       throw e;
     }
-    say(`[warn] ${e.message}: the command below names the shell explicitly\n`);
+    say(`[warn] ${getErrorMessage(e)}: the command below names the shell explicitly\n`);
   }
   const quoted = commandForHint(command);
   if (picked === shell) {
@@ -201,9 +201,9 @@ export function chooseTargetShell(configDir: string, o: { verb: 'allow' | 'block
       throw e;
     }
     if (o.shell === undefined) {
-      throw new ShellChoiceError(e.message, `repair that file (or remove it), or give the shell now: machine admin ${o.verb} ${o.reference} --shell <cmd|ps|sh|bash> -- <command>`);
+      throw new ShellChoiceError(getErrorMessage(e), `repair that file (or remove it), or give the shell now: machine admin ${o.verb} ${o.reference} --shell <cmd|ps|sh|bash> -- <command>`);
     }
-    (o.warn ?? o.say)(`[warn] ${e.message}: the shell typed is used without being checked against the default of "${target.name}"\n`);
+    (o.warn ?? o.say)(`[warn] ${getErrorMessage(e)}: the shell typed is used without being checked against the default of "${target.name}"\n`);
   }
   const r = resolveTargetShell({ verb: o.verb, reference: o.reference, targetName: target.name, toSelf, selfPlatform: process.platform, peerDefault, explicit: o.shell });
   if (!r.ok) {

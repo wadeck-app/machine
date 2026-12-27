@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Where the page tells the human to build and load the signer extension (spec browser-signer-extension.md section 11). The CLI is a bundle, so the repository is
 // NOT knowable in general: `repoRoot` is only given when a parent of the start folder holds the build script, and is left out otherwise (never guessed).
@@ -65,6 +66,6 @@ export async function expectedExtensionVersion(repoRoot: string | undefined, loa
     const compute = await load(repoRoot);
     return { expectedVersion: compute(repoRoot) };
   } catch (e) {
-    return { versionProblem: `could not compute the expected extension version (${e instanceof Error ? e.message : String(e)}): check that git is on the PATH of the machine module and that ${repoRoot} is a git checkout of the machine repository` };
+    return { versionProblem: `could not compute the expected extension version (${getErrorMessage(e)}): check that git is on the PATH of the machine module and that ${repoRoot} is a git checkout of the machine repository` };
   }
 }

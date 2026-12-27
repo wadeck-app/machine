@@ -2,6 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { getErrorMessage } from './errors.js';
 
 // A loopback daemon for the tests: the same HTTP shape as the daemon-kit server (POST /<command>, bearer token of <configDir>/health_token, port file config.port, answer
 // { result }, 404 for an unknown command, 401 for a bad token). Not part of the published package.
@@ -54,7 +55,7 @@ export async function startFakeDaemon(handlers: Record<string, Handler>, existin
         }
         Promise.resolve(handler(payload)).then(
           (result) => send(200, { result }),
-          (e: unknown) => send(500, { error: e instanceof Error ? e.message : String(e) }),
+          (e: unknown) => send(500, { error: getErrorMessage(e) }),
         );
       });
     });

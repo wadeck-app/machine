@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { chooseCarriers, classifyCarryRefusal, type DocumentKind, type PolicyBody, type SignedDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
+import { chooseCarriers, classifyCarryRefusal, type DocumentKind, type PolicyBody, type SignedDocument, type SignedNoticeRecipients, getErrorMessage } from '@wadeck-app/machine-core';
 import type { DirectAttempt } from './directDelivery.js';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
@@ -66,7 +66,7 @@ function load(configDir: string, now: number): { entries: OriginEntry[]; pruned:
     raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch (e) {
     if (e instanceof SyntaxError) {
-      throw new Error(`${file} is not valid JSON (${e.message}): ${fixFile(file)}`);
+      throw new Error(`${file} is not valid JSON (${getErrorMessage(e)}): ${fixFile(file)}`);
     }
     throw new Error(`${file} cannot be read (${(e as Error).message}): check its permissions, or ${fixFile(file)}`);
   }

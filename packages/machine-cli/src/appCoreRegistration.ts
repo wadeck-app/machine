@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { recordAppCoreStatus, type AppCoreOutcome } from './appCoreStatus.js';
 import { describeRegistration, describeRegistrationFailure, registerModule, resolveConfigDir } from '@wadeck-app/app-core-sdk/register';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 /*
  * Talking to app-core (the port, the POST, the pickup file when it is not running, the wording of each
@@ -16,7 +17,7 @@ import { describeRegistration, describeRegistrationFailure, registerModule, reso
 export const APP_CORE_MODULE_ID = 'machine';
 
 function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
+  return getErrorMessage(err);
 }
 
 /** The first words of the line logged when registration is skipped under the temporary folder (the CLI sends such a line to stderr). */

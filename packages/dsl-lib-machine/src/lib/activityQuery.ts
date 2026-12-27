@@ -1,4 +1,5 @@
 import type { SourceError } from './loadFailure.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The model of the Activity page: the rows and pages the route answers, the filters, and the address / route URL they make (pure: the component only reads and writes them).
 
@@ -106,6 +107,6 @@ export const grouped = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?
 /** A failed read as the page's `$sourceErrors` carries it: the message and, when the fetcher gives one, the HTTP status. */
 export function sourceErrorOf(e: unknown): SourceError {
   const status = typeof e === 'object' && e !== null ? (e as { status?: unknown }).status : undefined;
-  const message = e instanceof Error ? e.message : String(e);
+  const message = getErrorMessage(e);
   return typeof status === 'number' ? { message, status } : { message };
 }

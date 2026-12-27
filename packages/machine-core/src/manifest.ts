@@ -8,6 +8,7 @@ import { unallowableCommand } from './policyEdit.js';
 import { suggestPattern } from './suggestPattern.js';
 import { canonicalEntry, parseTemplate, placeholderShape, type EntryText } from './template.js';
 import { TemplateError } from './typedParams.js';
+import { getErrorMessage } from './errors.js';
 
 // The manifest v1 of allow-set-request.md (decisions 157 to 163): the list of commands a tool needs, written by the tool, read by a human or an agent.
 // Phase 1, the part with NO wire change: a strict validator and a summary. Pure, no I/O.
@@ -112,9 +113,9 @@ function error(field: string, message: string, fix: string, at?: { id?: string; 
 }
 
 /** One line, printable ASCII: `entry "flow-show" (#2), field text: <cause>. Fix: <fix>`. */
-export function formatManifestError(e: ManifestError): string {
-  const where = e.entry === undefined ? `field ${e.field}` : `entry "${e.entry}" (#${e.index ?? '?'}), field ${e.field}`;
-  return ascii(`${where}: ${e.message.replace(/[.\s]+$/, '')}. Fix: ${e.fix}`);
+export function formatManifestError(problem: ManifestError): string {
+  const where = problem.entry === undefined ? `field ${problem.field}` : `entry "${problem.entry}" (#${problem.index ?? '?'}), field ${problem.field}`;
+  return ascii(`${where}: ${problem.message.replace(/[.\s]+$/, '')}. Fix: ${problem.fix}`);
 }
 
 /** The first key written twice in the same object of a document that JSON.parse already accepted, or undefined. */
@@ -301,11 +302,11 @@ function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; ind
     if (!(e instanceof InputDeclarationError)) {
       throw e;
     }
-    const message = e.message.replace(/--stdin-chars/g, 'stdin.chars').replace(/--stdin-max/g, 'stdin.max');
-    if (e.message.includes('--stdin-max')) {
+    const message = getErrorMessage(e).replace(/--stdin-chars/g, 'stdin.chars').replace(/--stdin-max/g, 'stdin.max');
+    if (getErrorMessage(e).includes('--stdin-max')) {
       return fail('max', message, 'give max as a text: "64k" (KiB, at most 512k) or a number of bytes as a text, for example "65536"');
     }
-    if (e.message.includes('--stdin-chars')) {
+    if (getErrorMessage(e).includes('--stdin-chars')) {
       return fail('chars', message, 'list the families as ["letters","digits","space"] (json goes with format json; utf8-text stands alone or with json; the whole list: machine admin allow --help)');
     }
     return fail('format', message, `write "format":"text" or "format":"json" (xml is not built)`);

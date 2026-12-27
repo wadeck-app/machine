@@ -4,6 +4,7 @@ import { delimiter, dirname, join, posix, resolve } from 'node:path';
 import { ConfigDir } from '@wadeck-app/shared-cli/ConfigDir';
 import { daemonPortFile, readDaemonState, type DaemonState } from './daemonPortFile.js';
 import { pruneStaged, type FsLike, type PruneResult } from './legacyLauncher.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Registration of the daemon as an orch startup job (spec: startup.md, packaging.md, decisions 126 and 127). Library only: no I/O besides
 // running orch and removing the staged launchers of an older release.
@@ -305,7 +306,7 @@ function runOrch(ctx: StartupContext, args: string[]): Promise<OrchResult> {
     child.stderr.on('data', (c: Buffer) => (stderr += c.toString()));
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      reject(e.code === 'ENOENT' ? new OrchNotInstalledError() : new StartupError(`cannot run orch: ${e.message}`));
+      reject(e.code === 'ENOENT' ? new OrchNotInstalledError() : new StartupError(`cannot run orch: ${getErrorMessage(e)}`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);

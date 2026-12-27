@@ -20,6 +20,7 @@ import {
 import { PortError, type ExtensionPort } from './port.js';
 import { domainWords } from './extensionCoverage.js';
 import { signerRoute } from './signerRoute.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The page side of ONE signature: the page proposes `{ domain, body }`, the extension shows it, a human clicks in its popup, the signature comes back and is
 // checked here against the admin key this machine pinned. The page never holds a key or a passphrase on this route.
@@ -72,9 +73,9 @@ function portFailure(e: unknown): SignerError {
       return new SignerError('timeout', `The extension did not answer in time (nobody clicked Sign or Refuse in its window, or the window is hidden behind another one). Open the extension window, or ask again. ${NOTHING_SIGNED}`);
     }
     if (e.state === 'absent') {
-      return new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${e.message}. ${NOTHING_SIGNED}`);
+      return new SignerError('absent', `Signing needs the Machine signer extension, which this browser does not report: ${getErrorMessage(e)}. ${NOTHING_SIGNED}`);
     }
-    return new SignerError('unreachable', `The Machine signer extension is not reachable: ${e.message}. Check it with Check again, or reload the page. ${NOTHING_SIGNED}`);
+    return new SignerError('unreachable', `The Machine signer extension is not reachable: ${getErrorMessage(e)}. Check it with Check again, or reload the page. ${NOTHING_SIGNED}`);
   }
   return new SignerError('unreachable', `The Machine signer extension is not reachable: ${(e as Error).message}. ${NOTHING_SIGNED}`);
 }
@@ -212,7 +213,7 @@ async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send'
 
 function operationFailure(e: unknown): never {
   if (e instanceof OperationReplyError) {
-    throw new SignerError('bad-reply', e.message);
+    throw new SignerError('bad-reply', getErrorMessage(e));
   }
   throw e;
 }

@@ -1,5 +1,6 @@
 import type { AdminAction, AdminStage } from '@wadeck-app/machine-core';
 import type { AllowApi } from './allowFlow.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // A FAILED admin action of the page leaves ONE line in the audit log of this machine (decision 125, threat-model.md "Failed admin actions"). The refusal happens here, in the
 // browser (the text the policy cannot hold, a base the pinned key did not sign, a wrong passphrase), before any daemon route: this is the ONE place that tells the daemon, so no flow
@@ -44,7 +45,7 @@ const reasonOf = (error: unknown, stage: AdminStage): string => {
  * both call). Undefined when nothing was attempted (a PIN that was not entered).
  */
 export async function reportAdminFailure(api: AllowApi, what: FailedAction, error: unknown, stage: AdminStage): Promise<AuditNote | undefined> {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = getErrorMessage(error);
   if (NOT_ATTEMPTED.test(message)) {
     return undefined;
   }
@@ -66,7 +67,7 @@ export async function reportAdminFailure(api: AllowApi, what: FailedAction, erro
     await api.post('/admin-action-failed', body);
     note = { recorded: true, text: 'This failure is recorded in the audit log of this machine (Activity page, or the command machine log).' };
   } catch (e) {
-    note = { recorded: false, text: `Could not be recorded in the audit log: ${e instanceof Error ? e.message : String(e)}` };
+    note = { recorded: false, text: `Could not be recorded in the audit log: ${getErrorMessage(e)}` };
   }
   if (isObject(error)) {
     notes.set(error, note);

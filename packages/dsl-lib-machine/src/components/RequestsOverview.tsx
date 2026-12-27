@@ -69,6 +69,10 @@ export interface RequestsOverviewProps {
   onRefresh?: (source?: string) => Promise<void>;
 }
 
+function sameSourceFailure(a: SourceError, b: SourceError): boolean {
+  return a.message === b.message && a.status === b.status;
+}
+
 /**
  * The held and refused requests of ALL the trusted machines, with a machine filter. This machine's own come from the page; the others are loaded on
  * demand by the admin machine: the page signs a read-only requests-list per peer IN THE BROWSER with the admin key (passphrase asked once, then the unlocked key is kept in the page's memory for the chosen idle time: decision 92; the passphrase is never
@@ -144,7 +148,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   // The same cause for both sources (the daemon is down: both reads fail the same way) is ONE alert with ONE Retry, naming both.
   const first = present[0];
   const second = present[1];
-  const sameCause = first !== undefined && second !== undefined && first.error.message === second.error.message && first.error.status === second.error.status;
+  const sameCause = first !== undefined && second !== undefined && sameSourceFailure(first.error, second.error);
   const alerts = sameCause
     ? [<SourceFailureNotice key={first.key} source={first.key} subject={`${SOURCE_SUBJECTS[first.key] ?? first.key} and ${SOURCE_SUBJECTS[second.key] ?? second.key}`} error={first.error} onRefresh={refresh} />]
     : present.map(({ key, error }) => <SourceFailureNotice key={key} source={key} error={error} onRefresh={refresh} />);

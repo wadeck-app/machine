@@ -4,6 +4,7 @@ import { buildDocument, documentId, DOCUMENT_RETENTION_SECONDS, REGISTRATION_DOM
 import { keyId } from './keys.js';
 import { nextNoticeRecipientsBody, sealedNoticeRecipientsDocument, signNoticeRecipients, type SignedNoticeRecipients } from './noticeRecipients.js';
 import { verifyBody, type AdminSigner } from './signed.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // Revoke from the page (admin-ui.md, "Revoke from the page"): what `machine admin revoke` signs and sends, built in the browser with the unlocked admin key. Twin of
 // machine-cli `adminRevoke.ts` (the union list, dated above the held version) and `distribute.ts` `distributeRevocation` (one revocation document per machine still
@@ -45,8 +46,6 @@ export interface BuiltRevocation {
   /** What could not be built, per machine: the others are still built; the caller reports them with the retry command. */
   failures: RevocationBuildFailure[];
 }
-
-const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Grow-only union, highest serial per machine, sorted by uuid: machine-core `mergeRevocations`. */
 function union(...lists: RevocationEntry[][]): RevocationEntry[] {
@@ -95,7 +94,7 @@ export async function buildRevocation(input: BuildRevocationInput): Promise<Buil
     try {
       documents.push(await build());
     } catch (e) {
-      failures.push({ toUuid: to.body.uuid, toName: to.body.name, kind, message: errorText(e) });
+      failures.push({ toUuid: to.body.uuid, toName: to.body.name, kind, message: getErrorMessage(e) });
     }
   };
 

@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createDaemonClient, DaemonAuthError, DaemonCommandNotFoundError, DaemonNotRunningError as KitNotRunning } from '@wadeck-app/singleton-daemon-kit';
-import { AbortedError, BadAnswerError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, fromRefusal, MachineDistributeError, NotDecidedError, SdkTooOldError } from './errors.js';
+import { AbortedError, BadAnswerError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, fromRefusal, getErrorMessage, MachineDistributeError, NotDecidedError, SdkTooOldError } from './errors.js';
 import { isRefusal, isSubmit, isWatch, KNOWN_MACHINE_STATES, PROTOCOL, type MachineState, type WireMachine, type WireSubmit, type WireWatch } from './protocol.js';
 import { majorOf, satisfies } from './semver.js';
 
@@ -146,19 +146,19 @@ async function send(ctx: Ctx, command: string, payload: unknown, timeoutMs?: num
     return await ctx.client.send(command, payload, timeoutMs === undefined ? undefined : { timeoutMs });
   } catch (e) {
     if (e instanceof KitNotRunning) {
-      throw new DaemonNotRunningError(e.message);
+      throw new DaemonNotRunningError(getErrorMessage(e));
     }
     if (e instanceof DaemonCommandNotFoundError) {
-      throw new DaemonTooOldError(`the daemon does not know "${command}": it is older than this SDK (${e.message})`);
+      throw new DaemonTooOldError(`the daemon does not know "${command}": it is older than this SDK (${getErrorMessage(e)})`);
     }
     if (e instanceof DaemonAuthError) {
-      throw new DistributeRefusedError('daemon-auth', `the daemon refused the token of ${ctx.configDir} (${e.message})`, 'another daemon (another config dir) may answer on that port: check the configDir option and `machine status`');
+      throw new DistributeRefusedError('daemon-auth', `the daemon refused the token of ${ctx.configDir} (${getErrorMessage(e)})`, 'another daemon (another config dir) may answer on that port: check the configDir option and `machine status`');
     }
     // a daemon that dies while a request is held cuts the connection: the kit client does not map that to "not running"
-    if (e instanceof Error && /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE/.test(e.message)) {
-      throw new DaemonNotRunningError(`connection lost (${e.message})`);
+    if (e instanceof Error && /socket hang up|ECONNRESET|ECONNREFUSED|EPIPE/.test(getErrorMessage(e))) {
+      throw new DaemonNotRunningError(`connection lost (${getErrorMessage(e)})`);
     }
-    throw new DistributeRefusedError('daemon-error', `the daemon failed on "${command}": ${e instanceof Error ? e.message : String(e)}`, 'check `machine status`, then run the call again');
+    throw new DistributeRefusedError('daemon-error', `the daemon failed on "${command}": ${getErrorMessage(e)}`, 'check `machine status`, then run the call again');
   }
 }
 
@@ -214,7 +214,7 @@ async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeO
         throw e;
       }
       w = 'retry';
-      lastCause = e.message;
+      lastCause = getErrorMessage(e);
     }
     if (w === 'retry') {
       awaySince ??= Date.now();

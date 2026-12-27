@@ -1,7 +1,7 @@
 import net from 'node:net';
 import { createHmac, randomBytes } from 'node:crypto';
 import tls from 'node:tls';
-import { generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, type SigningKeyPair, getErrorMessage } from '@wadeck-app/machine-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { INTRODUCTION_FIRST_PROOF_WAIT_MS } from '@wadeck-app/machine-core';
 import { mintCertificate } from './cert.js';
@@ -224,11 +224,11 @@ describe('open window', () => {
   it('the client names the likely causes when the listener closes on its proof (wrong PIN, window closed or expired, 3 wrong PINs) and the fix, without a key word of the old flow', async () => {
     const h = await start();
     const error = await guest(h, randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
-    expect(error.message).toMatch(/PIN is wrong/);
-    expect(error.message).toMatch(/3 wrong PINs/);
-    expect(error.message).toMatch(/15 minutes/);
-    expect(error.message).toMatch(/machine admin invite/);
-    expect(error.message).not.toMatch(/introduction key|10 minutes/);
+    expect(getErrorMessage(error)).toMatch(/PIN is wrong/);
+    expect(getErrorMessage(error)).toMatch(/3 wrong PINs/);
+    expect(getErrorMessage(error)).toMatch(/15 minutes/);
+    expect(getErrorMessage(error)).toMatch(/machine admin invite/);
+    expect(getErrorMessage(error)).not.toMatch(/introduction key|10 minutes/);
   });
 
   it.each([
@@ -248,7 +248,7 @@ describe('open window', () => {
   it('the client names an older or newer machine among the causes when the listener closes on its proof', async () => {
     const h = await start();
     const error = await guest(h, randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
-    expect(error.message).toMatch(/older version of machine.*update both machines/);
+    expect(getErrorMessage(error)).toMatch(/older version of machine.*update both machines/);
   });
 
   it('one address cannot hold every guest slot: past the per-address cap its connections are dropped with a reason, a slot comes back when one closes', async () => {
@@ -417,8 +417,8 @@ describe('two steps (decision #396): the key is read first, the PIN proof is sen
     const channel = await openGuestChannel({ identity: h.stranger, host: '127.0.0.1', port: h.listener.port });
     closers.push(() => channel.close());
     const error = await channel.prove(randomBytes(32)).then(() => new Error('connected'), (e: Error) => e);
-    expect(error.message).toMatch(/PIN is wrong/);
-    expect(error.message).toMatch(/machine admin invite/);
+    expect(getErrorMessage(error)).toMatch(/PIN is wrong/);
+    expect(getErrorMessage(error)).toMatch(/machine admin invite/);
     expect(h.failures).toHaveLength(1);
   });
 
@@ -517,8 +517,8 @@ describe('a REGISTERED key that knocks as a guest (already enrolled machine join
     const registeredKey = generateSigningKeyPair();
     const h = await start({ registered: { key: registeredKey.publicKey, secret: randomBytes(32) } });
     const error = await connectAsGuest({ identity: registeredKey, host: '127.0.0.1', port: h.listener.port, introductionSecret: h.secret }).then(() => new Error('connected'), (e: Error) => e);
-    expect(error.message).toMatch(/already registered/);
-    expect(error.message).toMatch(/machine admin revoke/);
+    expect(getErrorMessage(error)).toMatch(/already registered/);
+    expect(getErrorMessage(error)).toMatch(/machine admin revoke/);
     await until(() => h.knocks.length === 1, 'knock reported');
     expect(h.knocks[0]).toMatchObject({ peerId: 'registered-1', peerPublicKey: registeredKey.publicKey, remoteAddress: '127.0.0.1' });
     expect(h.rejections.some((r) => /registered-1 is already registered on this machine and sent an introduction proof/.test(r))).toBe(true);

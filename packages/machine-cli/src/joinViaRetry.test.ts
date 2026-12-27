@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { formatFullKeyFingerprint, formatKeyFingerprint, generateSigningKeyPair, keyId } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, formatKeyFingerprint, generateSigningKeyPair, keyId, getErrorMessage } from '@wadeck-app/machine-core';
 import { ConnectError, type GuestChannel, type PeerSession } from '@wadeck-app/machine-transport';
 import { runJoinVia, type JoinViaOptions } from './joinVia.js';
 import { cliRaw } from './testing.js';
@@ -88,7 +88,7 @@ describe('a wrong PIN is retyped in the same command', () => {
     const first = channel([refusing()]);
     const second = channel([session([{ type: 'candidacy-result', status: 'rejected' }])]);
     const r = await run([first, second], ['1111', '4821']);
-    expect(r.error.message).toMatch(/rejected/);
+    expect(getErrorMessage(r.error)).toMatch(/rejected/);
     expect(r.said).toBe(`${HEADER}${WRONG(1)}PIN accepted.\n`);
     expect(r.prompts).toEqual(['PIN (4 digits): ', 'PIN (4 digits): ']);
     expect(r.opened).toBe(2);
@@ -112,7 +112,7 @@ describe('a wrong PIN is retyped in the same command', () => {
   it('three wrong PINs: two retries, then a short message and the command ends telling to run invite again', async () => {
     const r = await run([channel([refusing()]), channel([refusing()]), channel([refusing()])], ['1111', '2222', '3333']);
     expect(r.said).toBe(`${HEADER}${WRONG(1)}${WRONG(2)}Wrong PIN (attempt 3 of 3). The other machine closes its window after 3 wrong PINs.\n`);
-    expect(r.error.message).toBe('3 wrong PINs: nothing was enrolled. Run `machine admin invite` on the machine of the network for a new PIN, then `machine join` here again');
+    expect(getErrorMessage(r.error)).toBe('3 wrong PINs: nothing was enrolled. Run `machine admin invite` on the machine of the network for a new PIN, then `machine join` here again');
     expect(r.opened).toBe(3);
     expect(r.logged.filter((l) => l.startsWith('proof sent'))).toEqual(['proof sent (attempt 1 of 3)', 'proof sent (attempt 2 of 3)', 'proof sent (attempt 3 of 3)']);
   });
@@ -136,20 +136,20 @@ describe('a wrong PIN is retyped in the same command', () => {
 
   it('three malformed PINs end the command with the rule of the PIN, never repeating what was typed', async () => {
     const r = await run([channel([])], ['a', 'b', 'c']);
-    expect(r.error.message).toMatch(/^the PIN has exactly 4 digits and nothing else; what was typed is not that\./);
-    expect(r.error.message).not.toMatch(/\bc\b: /);
+    expect(getErrorMessage(r.error)).toMatch(/^the PIN has exactly 4 digits and nothing else; what was typed is not that\./);
+    expect(getErrorMessage(r.error)).not.toMatch(/\bc\b: /);
   });
 
   it('the second connection presents ANOTHER key: aborted, the PIN is not sent to it', async () => {
     const impostor = channel([session([])], { key: other.publicKey });
     const r = await run([channel([refusing()]), impostor], ['1111', '4821']);
-    expect(r.error.message).toBe(`${WHERE} presented another key on the second connection than on the first (${formatKeyFingerprint(keyId(other.publicKey))} instead of ${formatKeyFingerprint(keyId(host.publicKey))}): something else answers at this address. Nothing more was sent. run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`);
+    expect(getErrorMessage(r.error)).toBe(`${WHERE} presented another key on the second connection than on the first (${formatKeyFingerprint(keyId(other.publicKey))} instead of ${formatKeyFingerprint(keyId(host.publicKey))}): something else answers at this address. Nothing more was sent. run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`);
     expect(impostor.proofs).toBe(0);
   });
 
   it('the other machine cannot be reached again after a wrong PIN: the cause and the fix, no loop', async () => {
     const r = await run([channel([refusing()]), new ConnectError('cannot reach 192.168.1.220:47921: connect ECONNREFUSED', 'refused', 'ECONNREFUSED')], ['1111', '4821']);
-    expect(r.error.message).toMatch(/^cannot reconnect to 192\.168\.1\.220:47921 to type the PIN again \(.*ECONNREFUSED.*\): its window may be closed\. run `machine admin invite` again/);
+    expect(getErrorMessage(r.error)).toMatch(/^cannot reconnect to 192\.168\.1\.220:47921 to type the PIN again \(.*ECONNREFUSED.*\): its window may be closed\. run `machine admin invite` again/);
     expect(r.said).toBe(`${HEADER}${WRONG(1)}`);
     expect(r.logged).toContain('connect 192.168.1.220:47921: failed (refused): cannot reach 192.168.1.220:47921: connect ECONNREFUSED');
   });
@@ -159,7 +159,7 @@ describe('a host that closed the idle connection, Ctrl-C, a prompt that cannot r
   it('the connection was closed by the other machine while the PIN was typed: no proof is sent, the window is named', async () => {
     const ch = channel([], { closed: true });
     const r = await run([ch], ['4821']);
-    expect(r.error.message).toBe(`${WHERE} closed the connection while the PIN was being typed: its window was closed or has run out (a PIN lives 15 minutes at most), or the machine stopped. Nothing was sent: run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`);
+    expect(getErrorMessage(r.error)).toBe(`${WHERE} closed the connection while the PIN was being typed: its window was closed or has run out (a PIN lives 15 minutes at most), or the machine stopped. Nothing was sent: run \`machine admin invite\` again on the machine of the network if its window is gone, then \`machine join\` here again`);
     expect(ch.proofs).toBe(0);
     expect(r.logged).toContain('channel closed by the other machine before the proof was sent');
   });
@@ -175,7 +175,7 @@ describe('a host that closed the idle connection, Ctrl-C, a prompt that cannot r
     await new Promise((r) => setTimeout(r, 20));
     controller.abort();
     const r = await done;
-    expect(r.error.message).toMatch(/^interrupted: nothing was sent\./);
+    expect(getErrorMessage(r.error)).toMatch(/^interrupted: nothing was sent\./);
     expect(closedByUs).toBe(true);
     expect(ch.proofs).toBe(0);
     expect(r.logged.at(-1)).toMatch(/^PIN prompt ended: interrupted: nothing was sent\./);
@@ -183,14 +183,14 @@ describe('a host that closed the idle connection, Ctrl-C, a prompt that cannot r
 
   it('the other machine cannot be reached: the cause is logged with its kind, the person reads the way out', async () => {
     const r = await run([new ConnectError('cannot reach 192.168.1.220:47921: connect EHOSTUNREACH', 'unreachable', 'EHOSTUNREACH')], []);
-    expect(r.error.message).toMatch(/must reach 192\.168\.1\.220:47921 directly/);
+    expect(getErrorMessage(r.error)).toMatch(/must reach 192\.168\.1\.220:47921 directly/);
     expect(r.logged).toEqual(['connect 192.168.1.220:47921: failed (unreachable): cannot reach 192.168.1.220:47921: connect EHOSTUNREACH']);
   });
 
   it('an announced fingerprint that differs: logged with both values, nothing sent', async () => {
     const ch = channel([]);
     const r = await run([ch], [], { announcedFingerprint: 'DEAD-BEEF' });
-    expect(r.error.message).toMatch(/not the one announced/);
+    expect(getErrorMessage(r.error)).toMatch(/not the one announced/);
     expect(r.logged).toEqual([CONNECT_OK, `fingerprint presented ${formatKeyFingerprint(keyId(host.publicKey))} differs from the announced one DEAD-BEEF: aborted, nothing sent`]);
     expect(ch.proofs).toBe(0);
   });

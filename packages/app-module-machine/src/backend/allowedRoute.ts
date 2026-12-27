@@ -1,6 +1,7 @@
 import { allowedPage, AllowedAnswerError } from './allowed.js';
 import { callDaemon, DaemonAuthError, DaemonCommandError, DaemonUnreachableError } from './daemonClient.js';
 import { errorBody } from './errorBody.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // `GET /allowed`: the Allowed page. A plain read route (no PIN, no header): it exposes the allow lists this machine already holds, as text.
 // No network call, no key, no signature, nothing written: the daemon reads local files only.
@@ -23,19 +24,19 @@ interface Failure {
 
 function failureOf(err: unknown): Failure {
   if (err instanceof DaemonUnreachableError) {
-    return errorBody(503, 'daemon_unreachable', err.message);
+    return errorBody(503, 'daemon_unreachable', getErrorMessage(err));
   }
   if (err instanceof DaemonAuthError) {
-    return errorBody(502, 'daemon_token_refused', err.message);
+    return errorBody(502, 'daemon_token_refused', getErrorMessage(err));
   }
   // An older daemon does not know the command: the fix is the update, not a retry.
-  if (err instanceof DaemonCommandError && /Unknown command/.test(err.message)) {
-    return errorBody(502, 'daemon_error', `${err.message}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
+  if (err instanceof DaemonCommandError && /Unknown command/.test(getErrorMessage(err))) {
+    return errorBody(502, 'daemon_error', `${getErrorMessage(err)}: the daemon is older than this module, update it with \`machine cli update\` and restart it`);
   }
   if (err instanceof DaemonCommandError || err instanceof AllowedAnswerError) {
-    return errorBody(502, 'daemon_error', err.message);
+    return errorBody(502, 'daemon_error', getErrorMessage(err));
   }
-  return errorBody(500, 'internal', err instanceof Error ? err.message : String(err));
+  return errorBody(500, 'internal', getErrorMessage(err));
 }
 
 export function registerAllowedRoute(ctx: RouteContext, configDir: () => string): void {

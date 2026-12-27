@@ -9,6 +9,7 @@ import { connectionsFile } from './connectionsStore.js';
 import { readMachine } from './identity.js';
 import type { CliLog } from './cliLog.js';
 import { cli, provision, type PolicyDraftEntry } from './testing.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 /** `machine` with a fake command log: what the person sees (out, err) and what only the log keeps (details). */
 async function cliLogged(configDir: string, args: string[]) {
@@ -80,7 +81,7 @@ function variant(name: string, env: NodeJS.ProcessEnv, args: string[], stdin: 'i
       child.stderr?.on('data', (c: Buffer) => (err += c.toString('utf8')));
       child.on('error', (e) => {
         clearTimeout(timer);
-        finish(`could not start after ${took()}: ${e.message}`);
+        finish(`could not start after ${took()}: ${getErrorMessage(e)}`);
       });
       child.on('close', (code, signal) => {
         clearTimeout(timer);
@@ -204,7 +205,7 @@ function processTree(): Promise<string> {
     child.stderr.on('data', (c: Buffer) => (text += c.toString('utf8')));
     child.on('error', (e) => {
       clearTimeout(timer);
-      resolve(`(process snapshot could not start: ${e.message})`);
+      resolve(`(process snapshot could not start: ${getErrorMessage(e)})`);
     });
     child.on('close', (code) => {
       clearTimeout(timer);

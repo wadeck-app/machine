@@ -4,6 +4,7 @@ import { armSelfCheck, type SelfCheckTarget } from './selfCheckTarget.js';
 import { machineHealthCheck } from './healthCheck.js';
 import { durationText, isRetryable, retryDelayMs } from './retryBackoff.js';
 import type { UpdateRecords } from './updateRecords.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The logic of the updater entry (entry.ts), with every side effect injected so that tests never run npm, touch the install
 // or spawn a process. Must NOT import any machine runtime module: the updater runs from the install it is about to replace.
@@ -29,8 +30,6 @@ export interface UpdaterMainDeps {
   /** The post-update-pending and update-blocked records (updateRecords.ts). */
   records: UpdateRecords;
 }
-
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** What of a post-update output is kept in the log and the record: the tail, where the reason is. */
 const MAX_OUTPUT = 2000;
@@ -64,7 +63,7 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
       try {
         npmRoot = deps.npmRootGlobal().trim();
       } catch (e) {
-        throw new Error(`cannot resolve 'npm root -g': ${message(e)}`);
+        throw new Error(`cannot resolve 'npm root -g': ${getErrorMessage(e)}`);
       }
     }
     return npmRoot;
@@ -77,7 +76,7 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
     try {
       resolved = deps.resolveTarget(globalRoot());
     } catch (e) {
-      resolved = { ok: false, reason: message(e) };
+      resolved = { ok: false, reason: getErrorMessage(e) };
     }
     const armed = armSelfCheck({ nodeExe: deps.nodeExe, resolved, interrupted });
     if (armed.abort !== undefined) {
@@ -130,15 +129,15 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
           try {
             deps.records.writeBlocked({ ...blocked, skipLogged: true });
           } catch (e) {
-            deps.log('error', `${pkgName} cannot update the record of the blocked update: ${message(e)}`);
+            deps.log('error', `${pkgName} cannot update the record of the blocked update: ${getErrorMessage(e)}`);
           }
         }
         return { defer: true as const, retryIn: BLOCKED_RETRY_IN_MS };
       },
     });
   } catch (e) {
-    deps.log('error', `${pkgName} updater failed: ${message(e)}`);
-    deps.stderr(`[fail] the updater failed: ${message(e)}. State: ${configDir}/update-state.json; log: \`machine cli logs\`; by hand: npm install -g ${pkgName}@latest\n`);
+    deps.log('error', `${pkgName} updater failed: ${getErrorMessage(e)}`);
+    deps.stderr(`[fail] the updater failed: ${getErrorMessage(e)}. State: ${configDir}/update-state.json; log: \`machine cli logs\`; by hand: npm install -g ${pkgName}@latest\n`);
     return 1;
   }
 
@@ -162,7 +161,7 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
       try {
         deps.records.writeBlocked({ version: state.targetVersion, error: `${state.status === 'failed' ? 'failed' : 'was rolled back'} (${error})`, timestamp: deps.now(), retryable, attempts });
       } catch (e) {
-        deps.log('error', `${pkgName} cannot record the failed update, so it will be retried automatically: ${message(e)}`);
+        deps.log('error', `${pkgName} cannot record the failed update, so it will be retried automatically: ${getErrorMessage(e)}`);
       }
     }
     deps.stderr(`[fail] update to v${state.targetVersion ?? '?'} ${state.status === 'failed' ? 'failed' : 'was rolled back'}: ${state.error ?? 'no reason recorded'} (state: ${configDir}/update-state.json; log: \`machine cli logs\`)\n`);
@@ -175,21 +174,21 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
   try {
     deps.records.clearBlocked();
   } catch (e) {
-    deps.log('warn', `${pkgName} cannot clear the record of the blocked update: ${message(e)}`);
+    deps.log('warn', `${pkgName} cannot clear the record of the blocked update: ${getErrorMessage(e)}`);
   }
   // Before post-update (which may restart the daemon): the daemon consumes update-state.json at its start, and a rollback needs the versions.
   try {
     deps.records.writeLastUpdate({ previousVersion: state.previousVersion ?? currentVersion, targetVersion: state.targetVersion, timestamp: deps.now() });
   } catch (e) {
-    deps.log('error', `${pkgName} cannot record the update for a rollback: ${message(e)}`);
-    deps.stderr(`[warn] cannot record the update for \`machine cli rollback\` (${message(e)}): once the daemon has started, a rollback needs: npm install -g ${pkgName}@${currentVersion}\n`);
+    deps.log('error', `${pkgName} cannot record the update for a rollback: ${getErrorMessage(e)}`);
+    deps.stderr(`[warn] cannot record the update for \`machine cli rollback\` (${getErrorMessage(e)}): once the daemon has started, a rollback needs: npm install -g ${pkgName}@${currentVersion}\n`);
   }
   deps.stderr(`[ok] updated machine to v${state.targetVersion} (was v${currentVersion})\n`);
   let root: string;
   try {
     root = globalRoot();
   } catch (e) {
-    deps.stderr(`[fail] the update is installed but post-update could not run: ${message(e)}. Finish by hand: machine cli post-update\n`);
+    deps.stderr(`[fail] the update is installed but post-update could not run: ${getErrorMessage(e)}. Finish by hand: machine cli post-update\n`);
     return 1;
   }
   const post = await deps.spawnPostUpdate(root);
@@ -202,7 +201,7 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
     try {
       deps.records.writePending({ targetVersion: state.targetVersion, error: tail(post.output) || `exit ${post.code}, no output`, timestamp: deps.now() });
     } catch (e) {
-      deps.log('error', `${pkgName} cannot record the failed post-update, so it will not be retried: ${message(e)}`);
+      deps.log('error', `${pkgName} cannot record the failed post-update, so it will not be retried: ${getErrorMessage(e)}`);
     }
     deps.stderr(`[fail] the update is installed, but post-update failed (exit ${post.code}): the startup job or the running daemon may still use v${currentVersion}. Fix the cause above, then run: machine cli post-update\n`);
     return 1;
@@ -210,7 +209,7 @@ export async function updaterMain(deps: UpdaterMainDeps): Promise<number> {
   try {
     deps.records.clearPending();
   } catch (e) {
-    deps.log('warn', `${pkgName} cannot clear the post-update record: ${message(e)}`);
+    deps.log('warn', `${pkgName} cannot clear the post-update record: ${getErrorMessage(e)}`);
   }
   return 0;
 }
@@ -219,7 +218,7 @@ function markSkipLogged(deps: UpdaterMainDeps, blocked: NonNullable<ReturnType<U
   try {
     deps.records.writeBlocked({ ...blocked, skipLogged: true });
   } catch (e) {
-    deps.log('error', `${deps.pkgName} cannot update the record of the blocked update: ${message(e)}`);
+    deps.log('error', `${deps.pkgName} cannot update the record of the blocked update: ${getErrorMessage(e)}`);
   }
 }
 
@@ -227,7 +226,7 @@ function readBlocked(deps: UpdaterMainDeps): ReturnType<UpdateRecords['readBlock
   try {
     return deps.records.readBlocked();
   } catch (e) {
-    deps.log('error', `${deps.pkgName} ${message(e)}`);
+    deps.log('error', `${deps.pkgName} ${getErrorMessage(e)}`);
     return null;
   }
 }
@@ -238,7 +237,7 @@ async function retryPendingPostUpdate(deps: UpdaterMainDeps, globalRoot: () => s
   try {
     pending = deps.records.readPending();
   } catch (e) {
-    deps.log('error', `${pkgName} ${message(e)}`);
+    deps.log('error', `${pkgName} ${getErrorMessage(e)}`);
     return;
   }
   if (pending === null) {
@@ -249,7 +248,7 @@ async function retryPendingPostUpdate(deps: UpdaterMainDeps, globalRoot: () => s
   try {
     post = await deps.spawnPostUpdate(globalRoot());
   } catch (e) {
-    post = { code: 1, output: message(e) };
+    post = { code: 1, output: getErrorMessage(e) };
   }
   try {
     if (post.code === 0) {
@@ -260,6 +259,6 @@ async function retryPendingPostUpdate(deps: UpdaterMainDeps, globalRoot: () => s
       deps.records.writePending({ ...pending, error: tail(post.output) || `exit ${post.code}, no output`, timestamp: deps.now() });
     }
   } catch (e) {
-    deps.log('error', `${pkgName} cannot update the post-update record: ${message(e)}`);
+    deps.log('error', `${pkgName} cannot update the post-update record: ${getErrorMessage(e)}`);
   }
 }

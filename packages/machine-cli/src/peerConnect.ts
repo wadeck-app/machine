@@ -1,4 +1,4 @@
-import { destinationProblem, parseAddress, type AddressEntry, type ConnectFailureKind, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { destinationProblem, parseAddress, type AddressEntry, type ConnectFailureKind, type SigningKeyPair, getErrorMessage } from '@wadeck-app/machine-core';
 import { connectToPeer, ConnectError, type PeerSession } from '@wadeck-app/machine-transport';
 import { whenText } from './humanTime.js';
 import { connectFirst, CONNECT_TIMEOUT_MS, describeAddress, PeerAddressError, readPeerRecords, RelayUnavailableError, resolvePeerAddresses } from './peerAddresses.js';
@@ -105,7 +105,7 @@ export async function resolvePeerTarget(configDir: string, peer: PeerToReach, op
       throw e;
     }
     try {
-      const remembered = rememberedTarget(configDir, peer, e.message, options);
+      const remembered = rememberedTarget(configDir, peer, getErrorMessage(e), options);
       return { ...remembered, addresses: withoutDuplicates([...hints, ...remembered.addresses]) };
     } catch (memory) {
       // Nothing signed is known, but the peer announced itself on the LAN: that address is worth one attempt (the TLS pin decides).

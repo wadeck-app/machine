@@ -1,4 +1,4 @@
-import { resolveMachineRef } from '@wadeck-app/machine-core';
+import { resolveMachineRef, getErrorMessage } from '@wadeck-app/machine-core';
 import { pinnedOf, realInterfaces, realSleep } from './cliWake.js';
 import type { WakeIo } from './cliTypes.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
@@ -41,7 +41,7 @@ export async function wakePeerCommand(configDir: string, payload: unknown, now: 
     connection = readConnections(configDir).peers[peer.peerId];
   } catch (e) {
     if (e instanceof ConnectionsError) {
-      return fail('failed', e.message);
+      return fail('failed', getErrorMessage(e));
     }
     throw e;
   }
@@ -82,10 +82,10 @@ export async function wakePeerCommand(configDir: string, payload: unknown, now: 
     return { ok: true, peer: { uuid: peer.peerId, name: peer.name }, woke: result.wake !== undefined, address: describeAddress(result.connected.address) };
   } catch (e) {
     if (e instanceof WakeError) {
-      return fail('no-answer', e.message);
+      return fail('no-answer', getErrorMessage(e));
     }
     if (e instanceof PeerAddressError || e instanceof WakeStateError || e instanceof WakeAuditError || e instanceof ConnectionsError) {
-      return fail('failed', e.message);
+      return fail('failed', getErrorMessage(e));
     }
     // A connection failure that waking cannot cure (not registered there, another key...): the original message says which.
     return fail('unreachable', `cannot reach ${peer.name}: ${(e as Error).message}${warnings.length > 0 ? ` (${warnings.join('; ')})` : ''}`);

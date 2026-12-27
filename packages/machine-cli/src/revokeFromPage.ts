@@ -16,7 +16,7 @@ import {
   type SignedDocument,
   type SignedNoticeRecipients,
   type SignedRegistration,
-  type SignedRevocation,
+  type SignedRevocation, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -66,7 +66,7 @@ function selfOf(configDir: string): MachineIdentity | Failure {
     return readMachine(configDir);
   } catch (e) {
     if (e instanceof NotInitializedError) {
-      return fail('not-initialized', `${e.message}. Nothing was signed`);
+      return fail('not-initialized', `${getErrorMessage(e)}. Nothing was signed`);
     }
     throw e;
   }

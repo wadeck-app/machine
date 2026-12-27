@@ -1,4 +1,4 @@
-import { classifyRunFailure, failureDocument, refusalDocument, resultDocument, type RefusedAnswer, type ResultAnswer, type RunCode, type RunDocument } from '@wadeck-app/machine-core';
+import { classifyRunFailure, failureDocument, refusalDocument, resultDocument, type RefusedAnswer, type ResultAnswer, type RunCode, type RunDocument, getErrorMessage } from '@wadeck-app/machine-core';
 import { PeerAddressError } from './peerAddresses.js';
 import { WakeError } from './wakeConnect.js';
 import { ConnectError } from '@wadeck-app/machine-transport';
@@ -41,7 +41,7 @@ export function createRunReporter(json: boolean, stdout: (text: string) => void)
     result: (answer, machine) => print(resultDocument(answer, machine !== undefined ? { machine } : undefined)),
     refusal: (answer, message, context) => print(refusalDocument(answer, message, context)),
     thrown: (error) => {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       // The type says "no way to reach it": no address, every address failed, the wake could not help, a connection that did not open.
       const unreachable = error instanceof PeerAddressError || error instanceof WakeError || error instanceof ConnectError;
       print(failureDocument(classifyRunFailure({ message, unreachable }), message));

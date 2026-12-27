@@ -7,6 +7,7 @@ import { defaultKeepAwakeWrapper, launchSpec, resolveOnPath, scrubEnv, windowsSy
 import { activeTimeout, type SuspendSettings } from './activeTimeout.js';
 import { detectOemCodePage } from './oemCodePage.js';
 import { decodeOutput } from './outputDecode.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 export interface RunOptions {
   shell: Shell;
@@ -144,7 +145,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
         }
         timer.stop();
         stop();
-        reject(new Error(`cannot write the input to "${options.shell}": ${e.message}`));
+        reject(new Error(`cannot write the input to "${options.shell}": ${getErrorMessage(e)}`));
       });
       child.stdin.end(Buffer.from(options.stdin));
     }
@@ -229,13 +230,13 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
       stream.on('error', (e) => {
         timer.stop();
         stop();
-        reject(new Error(`cannot read the output of "${options.shell}": ${e.message}`));
+        reject(new Error(`cannot read the output of "${options.shell}": ${getErrorMessage(e)}`));
       });
     }
     child.on('error', (e: NodeJS.ErrnoException) => {
       timer.stop();
       const hint = e.code === 'ENOENT' ? `: "${spec.file}" is not installed or not on PATH on this machine; install it or remove the policy entries that use shell "${options.shell}"` : '';
-      reject(new Error(`cannot start shell "${options.shell}" (${e.message})${hint}`));
+      reject(new Error(`cannot start shell "${options.shell}" (${getErrorMessage(e)})${hint}`));
     });
     child.on('close', (code) => settle(code));
   });

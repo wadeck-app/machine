@@ -1,4 +1,4 @@
-import { parseSetView, planSetAliases, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell } from '@wadeck-app/machine-core';
+import { parseSetView, planSetAliases, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
 
 // The sets of commands that callers asked for (allow-set-request.md, slice 3), as the Requests page shows them. The daemon returns the stored manifests; this file re-reads every
 // one with the strict parser of machine-core (the admin machine never trusts a field the target computed), computes the status of each entry against the policy this machine last
@@ -144,7 +144,6 @@ export interface LoadSetsInput {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** What the page says when the policy of a machine cannot be read for the statuses: the reason and what that changes (the statuses assume nothing is allowed yet). */
 export function withoutPolicyNote(machineName: string, cause: string): string {
@@ -169,7 +168,7 @@ export async function policyForStatuses(call: LoadSetsInput['call'], machine: { 
     const text = isObject(answer) && typeof answer['message'] === 'string' ? answer['message'] : 'the daemon refused the allowContext command';
     return { note: withoutPolicyNote(machine.name, reason === 'no-admin-key' ? 'this machine holds no admin key, so it cannot sign for it anyway' : text) };
   } catch (e) {
-    return { note: withoutPolicyNote(machine.name, message(e)) };
+    return { note: withoutPolicyNote(machine.name, getErrorMessage(e)) };
   }
 }
 
@@ -179,7 +178,7 @@ export async function loadSets(input: LoadSetsInput): Promise<LoadedSets> {
   try {
     answer = await input.call('allowSetLocal', { op: 'open' });
   } catch (e) {
-    const text = message(e);
+    const text = getErrorMessage(e);
     return { sets: [], setsError: /Unknown command/.test(text) ? `The daemon is older than this page and does not know allow sets: update it with \`machine cli update\` and restart it. Sets of commands asked for by callers are not shown until then.` : `The sets of commands that callers asked for could not be read: ${text}` };
   }
   if (!isObject(answer) || answer['ok'] !== true || answer['op'] !== 'open' || !Array.isArray(answer['sets'])) {

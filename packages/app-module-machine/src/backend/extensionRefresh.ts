@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { EXTENSION_BUILD_SCRIPT, EXTENSION_OUT_DIRNAME } from './extensionInstall.js';
+import { getErrorMessage } from '@wadeck-app/machine-core';
 
 // The "Update the extension" button of the pages: the module rewrites `<configDir>/signer-extension` itself, so nobody opens a terminal. Two sources:
 //  - the PREBUILT extension that ships inside the module (built once at packaging by scripts/embedExtension.mjs from the same build.mjs, with a placeholder page origin);
@@ -69,7 +70,7 @@ function readManifest(folder: string): Record<string, unknown> | undefined {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
   } catch (e) {
-    throw new Error(`${path} is not valid JSON (${e instanceof Error ? e.message : String(e)}): refresh the extension folder from the page, or delete the folder and load it again`);
+    throw new Error(`${path} is not valid JSON (${getErrorMessage(e)}): refresh the extension folder from the page, or delete the folder and load it again`);
   }
 }
 
@@ -92,7 +93,7 @@ const defaultBuild = (request: BuildRequest): Promise<void> =>
       if (error === null) {
         resolveBuild();
       } else {
-        reject(new Error(`${stderr.trim() || stdout.trim() || error.message}`.slice(0, 800)));
+        reject(new Error(`${stderr.trim() || stdout.trim() || getErrorMessage(error)}`.slice(0, 800)));
       }
     });
   });
@@ -140,7 +141,7 @@ function refreshFromPrebuilt(out: string, origins: string[], embedded: EmbeddedE
     }
     writeFileSync(join(root, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   } catch (e) {
-    throw new ExtensionRefreshError(500, 'write_failed', `could not write the extension folder ${root} (${e instanceof Error ? e.message : String(e)}). Fix: check that the folder is writable and that no program holds its files open, then press Update the extension again`);
+    throw new ExtensionRefreshError(500, 'write_failed', `could not write the extension folder ${root} (${getErrorMessage(e)}). Fix: check that the folder is writable and that no program holds its files open, then press Update the extension again`);
   }
 }
 
@@ -173,7 +174,7 @@ export async function refreshExtension(configDir: string, origin: string, deps: 
     try {
       await (deps.runBuild ?? defaultBuild)({ repoRoot: deps.repoRoot, out, origins });
     } catch (e) {
-      throw new ExtensionRefreshError(500, 'build_failed', `the build of the extension failed in ${deps.repoRoot}: ${e instanceof Error ? e.message : String(e)}. Fix: read the message above (git and node must work in that folder), then press Update the extension again`);
+      throw new ExtensionRefreshError(500, 'build_failed', `the build of the extension failed in ${deps.repoRoot}: ${getErrorMessage(e)}. Fix: read the message above (git and node must work in that folder), then press Update the extension again`);
     }
   } else {
     source = 'prebuilt';
