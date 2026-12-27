@@ -232,6 +232,11 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      cmdSlowPercent (25, 1 to 100): a command that succeeds in more than this percent
                                      of cmdTimeoutMs is done with a "slow" note (in result and status): make the tool
                                      faster before one exceeds the timeout, is killed and leaves the machine divergent.
+                                     The timeout counts ACTIVE time: a suspend of this machine (sleep) is not counted
+                                     (a done note says "a suspend of N ms was not counted"). cmdSuspendTickMs (1000,
+                                     1 to cmdTimeoutMs): period of the clock check, also the granularity of the timeout;
+                                     cmdSuspendGapMs (5000, 1 to 3600000): a check later than expected by more than this
+                                     is a suspend.
                                      result <id>: the state of one command (exit 1 when failed).
                                      status: caught up or behind by n, and the divergent marker: the FIRST command that failed here (failed or
                                      unsupported, not refused) leaves this machine different from the others for good: no replay, no resync. Repair

@@ -4,6 +4,7 @@ import { accessSync, constants } from 'node:fs';
 import { homedir } from 'node:os';
 import type { Shell } from '@wadeck-app/machine-core';
 import { defaultKeepAwakeWrapper, launchSpec, resolveOnPath, scrubEnv, windowsSystemRoot, withKeepAwake } from './launch.js';
+import { activeTimeout, type SuspendSettings } from './activeTimeout.js';
 import { detectOemCodePage } from './oemCodePage.js';
 import { decodeOutput } from './outputDecode.js';
 
@@ -11,6 +12,8 @@ export interface RunOptions {
   shell: Shell;
   command: string;
   timeoutMs: number;
+  /** Absent: `timeoutMs` is wall time. Present: it counts active time only, a suspend of the machine is not counted (activeTimeout.ts) and is reported in `suspendedMs`. */
+  suspend?: SuspendSettings;
   /** Applied to stdout and to stderr separately. */
   maxOutputBytes: number;
   /** Environment to scrub; defaults to this process's. */
@@ -49,7 +52,10 @@ export interface RunResult {
   outputNotUtf8: boolean;
   /** The output was not UTF-8 and was converted from this code page of the machine (for example `cp850`); absent otherwise. */
   decodedFrom?: string;
+  /** Active duration: the wall time without `suspendedMs`. */
   durationMs: number;
+  /** Wall time of a suspend of the machine that was not counted in the timeout and in `durationMs`; absent when none. */
+  suspendedMs?: number;
 }
 
 function killTree(pid: number, env: Record<string, string | undefined>, fallback: () => void, taskkill: NonNullable<RunOptions['taskkill']>): void {
@@ -130,7 +136,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
         if (e.code === 'EPIPE' || e.code === 'EOF' || e.code === 'ERR_STREAM_DESTROYED' || e.code === 'ECONNRESET') {
           return;
         }
-        clearTimeout(timer);
+        timer.stop();
         stop();
         reject(new Error(`cannot write the input to "${options.shell}": ${e.message}`));
       });
@@ -150,7 +156,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
         return;
       }
       settled = true;
-      clearTimeout(timer);
+      timer.stop();
       clearTimeout(grace);
       // Only the output is converted, after the command ran: the approved string is never touched (T-15). The OEM code page is
       // asked only for output that is not UTF-8, and only on Windows for the shells that write it (cmd, ps).
@@ -165,7 +171,8 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
           truncated,
           outputNotUtf8: o.lossy || e.lossy,
           ...(decodedFrom !== undefined ? { decodedFrom } : {}),
-          durationMs: Date.now() - started,
+          durationMs: Date.now() - started - timer.suspendedMs(),
+          ...(timer.suspendedMs() > 0 ? { suspendedMs: timer.suspendedMs() } : {}),
         });
       }, reject);
     };
@@ -201,21 +208,25 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
     };
     child.stdout.on('data', (c: Buffer) => (outBytes = keep(c, out, outBytes)));
     child.stderr.on('data', (c: Buffer) => (errBytes = keep(c, err, errBytes)));
-    const timer = setTimeout(() => {
-      if (stop()) {
-        timedOut = true;
-      }
-    }, options.timeoutMs);
+    const timer = activeTimeout({
+      timeoutMs: options.timeoutMs,
+      ...(options.suspend !== undefined ? { suspend: options.suspend } : {}),
+      onTimeout: () => {
+        if (stop()) {
+          timedOut = true;
+        }
+      },
+    });
     // A broken pipe must become a rejected run, never an uncaught exception in the daemon.
     for (const stream of [child.stdout, child.stderr]) {
       stream.on('error', (e) => {
-        clearTimeout(timer);
+        timer.stop();
         stop();
         reject(new Error(`cannot read the output of "${options.shell}": ${e.message}`));
       });
     }
     child.on('error', (e: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
+      timer.stop();
       const hint = e.code === 'ENOENT' ? `: "${spec.file}" is not installed or not on PATH on this machine; install it or remove the policy entries that use shell "${options.shell}"` : '';
       reject(new Error(`cannot start shell "${options.shell}" (${e.message})${hint}`));
     });

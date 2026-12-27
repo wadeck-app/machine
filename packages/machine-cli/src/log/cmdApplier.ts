@@ -150,6 +150,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           command: decision.command,
           ...(decision.entry.input !== undefined ? { stdin: stdin ?? new Uint8Array(0) } : {}),
           timeoutMs: settings.cmdTimeoutMs,
+          suspend: { tickMs: settings.cmdSuspendTickMs, gapMs: settings.cmdSuspendGapMs },
           maxOutputBytes: settings.cmdMaxOutputBytes,
           // the context of the command, set by the daemon: never part of the replicated text
           extraEnv: {
@@ -176,8 +177,10 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
         throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine');
       }
+      // a suspend of the machine is not counted (the timeout is active time): said when it happened, never silent
+      const suspend = r.suspendedMs === undefined ? '' : `a suspend of ${r.suspendedMs} ms was not counted`;
       if (r.timedOut) {
-        throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms (timeout)`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
+        throw refuse(`${name} was killed after ${settings.cmdTimeoutMs} ms${suspend === '' ? ' (timeout)' : ` of active time (${suspend})`}`, 'make the tool answer faster, or raise "cmdTimeoutMs" in log-settings.json on this machine');
       }
       if (r.truncated) {
         throw refuse(`${name} wrote more than ${settings.cmdMaxOutputBytes} bytes and was stopped`, 'the tool must keep its output short (logs go to a file), or raise "cmdMaxOutputBytes" in log-settings.json on this machine');
@@ -188,10 +191,12 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const slow = r.durationMs * 100 > settings.cmdTimeoutMs * settings.cmdSlowPercent
           ? `slow: "${body.text}" took ${r.durationMs} ms (more than ${settings.cmdSlowPercent} % of cmdTimeoutMs ${settings.cmdTimeoutMs}): the tool must answer faster, a command longer than the timeout is killed and this machine becomes divergent`
           : '';
-        if (slow === '') {
-          return first === '' ? undefined : { kind: 'done', note: first };
+        const note = [slow, suspend, first === '' ? '' : `stderr: ${first}`].filter((p) => p !== '');
+        if (note.length === 0) {
+          return undefined;
         }
-        return { kind: 'done', note: first === '' ? slow : `${slow}; stderr: ${first}` };
+        // the stderr line alone stays as before (no prefix) when nothing else is told
+        return { kind: 'done', note: note.length === 1 && first !== '' ? first : note.join('; ') };
       }
       if (r.exitCode === EXIT_REFUSED) {
         return { kind: 'refused', reason: first === '' ? `${name} refused the command (exit ${EXIT_REFUSED}, nothing on stderr)` : first };

@@ -180,6 +180,23 @@ describe('replicated alias command: result mapping', () => {
     await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 1234 ms.*cmdTimeoutMs/s);
     expect(runs[0]?.timeoutMs).toBe(1234);
   });
+  it('passes the suspend settings (tick and gap) to the launcher, defaults 1000 and 5000', async () => {
+    await apply(cmd('<@tool> push build.done'));
+    expect(runs[0]?.suspend).toEqual({ tickMs: 1000, gapMs: 5000 });
+    writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdSuspendTickMs: 200, cmdSuspendGapMs: 700 }));
+    await apply(cmd('<@tool> push build.done'));
+    expect(runs[1]?.suspend).toEqual({ tickMs: 200, gapMs: 700 });
+  });
+  it('a suspend gap that was not counted is told in the done note, and the slow test uses the active duration', async () => {
+    answer = result({ durationMs: 300, suspendedMs: 46_000 });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted' });
+    answer = result({ durationMs: 300, suspendedMs: 46_000, stderr: 'warn x' });
+    expect(await apply(cmd('<@tool> push build.done'))).toEqual({ kind: 'done', note: 'a suspend of 46000 ms was not counted; stderr: warn x' });
+  });
+  it('a real timeout after a suspend says how much was not counted', async () => {
+    answer = result({ exitCode: null, timedOut: true, suspendedMs: 46_000 });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/killed after 30000 ms of active time \(a suspend of 46000 ms was not counted\)/);
+  });
   it('a fast command leaves no slow note', async () => {
     answer = result({ durationMs: 7500 });
     expect(await apply(cmd('<@tool> push build.done'))).toBeUndefined();
@@ -210,6 +227,13 @@ describe('replicated alias command: result mapping', () => {
 describe('log-settings.json limits of the alias command', () => {
   it('defaults: 30 s, 32768 bytes in, 4096 bytes out', () => {
     expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 32_768, cmdMaxOutputBytes: 4096, cmdSlowPercent: 25 });
+  });
+  it('suspend settings: defaults 1000 / 5000, refuse a tick or a gap of 0 or a tick above the timeout, with the fix', () => {
+    expect(readLogSettings(dir)).toMatchObject({ cmdSuspendTickMs: 1000, cmdSuspendGapMs: 5000 });
+    for (const bad of [{ cmdSuspendTickMs: 0 }, { cmdSuspendGapMs: 0 }, { cmdTimeoutMs: 500, cmdSuspendTickMs: 1000 }]) {
+      writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, ...bad }));
+      expect(() => readLogSettings(dir)).toThrow(/cmdSuspend(Tick|Gap)Ms.*delete the file/s);
+    }
   });
   it('refuses cmdSlowPercent 0 or above 100 with the fix', () => {
     for (const bad of [0, 101]) {
