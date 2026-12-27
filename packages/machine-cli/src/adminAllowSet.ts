@@ -18,6 +18,7 @@ import {
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, type Prompt } from './admin.js';
 import { localSets, resolveFailure, resolveLocal } from './allowSetLocalClient.js';
+import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { policyAuditVia } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
@@ -248,16 +249,16 @@ export async function runAllowSet(ctx: CommandContext, prompt: Prompt, ask: (lab
     }
 
     // ----- y/N, then the passphrase (asked once for another machine: it read the set above).
-    let answer: string;
+    let confirmed: boolean;
     try {
-      answer = await ask(`Allow this on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
+      confirmed = await confirmYes(ask, `Allow this on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
     } catch (e) {
-      if (e instanceof PromptTimeoutError) {
+      if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
         throw e;
       }
       throw new Error(`no terminal to confirm the policy: run \`machine admin allow-set ${reference} ${setId} ...\` in a terminal window. Nothing was signed`);
     }
-    if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+    if (!confirmed) {
       throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
     }
     if (pair === undefined) {

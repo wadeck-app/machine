@@ -9,6 +9,7 @@ import { recordOp } from './opOutbox.js';
 import { ensureWritesCapability } from './opsCapabilityProbe.js';
 import { exportMachineInfo } from './network.js';
 import { noteOpsLevel } from './opsCapabilityStore.js';
+import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
@@ -100,16 +101,16 @@ export async function tryAllowOp(configDir: string, o: AllowOpInput): Promise<Al
   );
   o.detail?.(`allow op ${body.id} for "${target.name}" (${target.uuid}): 1 item, window ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days, format ${body.v}`);
 
-  let answer: string;
+  let confirmed: boolean;
   try {
-    answer = await o.ask(`Allow this on "${target.name}": sign it WITHOUT reading ${target.name} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days for delivery) and send it? [y/N] `);
+    confirmed = await confirmYes(o.ask, `Allow this on "${target.name}": sign it WITHOUT reading ${target.name} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days for delivery) and send it? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) {
+    if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
       throw e;
     }
     throw new Error(`no terminal to confirm the allow: run \`machine admin allow ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+  if (!confirmed) {
     throw new Error('not confirmed: the allow was not confirmed. Nothing was signed or sent');
   }
 

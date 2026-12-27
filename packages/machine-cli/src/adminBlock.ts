@@ -2,6 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import type { BlockedEntryView, DenyEdit, DenyEntry, Shell } from '@wadeck-app/machine-core';
 import { blockedList, nextDenyBody, signPolicy } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
+import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { tryRestrictionOp } from './adminRestrictionOp.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
@@ -166,16 +167,16 @@ export async function runBlock(configDir: string, o: BlockOptions): Promise<Bloc
     o.say(`${prepared.fromNothing}\n`);
   }
 
-  let answer: string;
+  let confirmed: boolean;
   try {
-    answer = await o.ask(`${o.mode === 'block' ? 'Block' : 'Remove the block of'} this on ${quotedName}: sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
+    confirmed = await confirmYes(o.ask, `${o.mode === 'block' ? 'Block' : 'Remove the block of'} this on ${quotedName}: sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) {
+    if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
       throw e;
     }
     throw new Error(`no terminal to confirm the policy: run \`machine admin block ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+  if (!confirmed) {
     throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
   }
 

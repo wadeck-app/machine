@@ -4,6 +4,7 @@ import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyReco
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
 import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
+import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
 import { tryRestrictionOp } from './adminRestrictionOp.js';
 import { tryAllowOp } from './adminAllowOp.js';
@@ -423,16 +424,16 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
   }
 
-  let answer: string;
+  let confirmed: boolean;
   try {
-    answer = await o.ask(`${o.mode === 'max-entries' ? `Set the cap of a list to ${o.maxEntries as number}` : o.mode === 'allow' ? 'Allow this' : 'Remove this'} on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
+    confirmed = await confirmYes(o.ask, `${o.mode === 'max-entries' ? `Set the cap of a list to ${o.maxEntries as number}` : o.mode === 'allow' ? 'Allow this' : 'Remove this'} on "${target.name}": sign policy version ${body.version} and ${toSelf ? 'install it on this machine' : 'send it'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) {
+    if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
       throw e;
     }
     throw new Error(`no terminal to confirm the policy: run \`machine admin allow ${o.reference} ...\` in a terminal window. Nothing was signed`);
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
+  if (!confirmed) {
     throw new Error('not confirmed: the policy was not confirmed. Nothing was signed or sent');
   }
 

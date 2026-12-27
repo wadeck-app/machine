@@ -38,6 +38,7 @@ import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { planMessageRightsAdd, signAndSendMessageRights, type MessageRightsAddPlan, type MessageRightsOptions } from './adminMessageRights.js';
 import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
+import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { readPeerMode } from './peerModes.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
@@ -362,6 +363,8 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       }
       for (const n of base.notes) o.say(`${n}\n`);
     } else if (!base.toSelf) {
+      // The read can wake a sleeping machine (seconds of silence): say what is going on so that nobody types ahead.
+      o.say(`[info] reading ${name}... (a sleeping machine is woken first, this can take a while)\n`);
       const fetched = await readVerifiedBase(configDir, { pin: base.pin, target: base.target }, { withSession: o.sessionFor(row.ref), key: (pair as NonNullable<typeof pair>).privateKeyPkcs8, now: o.now });
       if (!fetched.ok) {
         row.verdict = skip(
@@ -416,18 +419,20 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   }
 
   // Phase 4: one question for all, then each policy is signed and sent on its own.
-  let answer: string;
+  o.say('[info] Do not press Enter yet: the question comes next.\n');
+  let confirmed: boolean;
   try {
     const what = [...(changes.length > 0 ? [`${count(changes.length, 'policy', 'policies')} (one per machine marked "sign" above)`] : []), ...(rightsToSign === undefined ? [] : [`the message rights (${count(rightsToSign.added, 'right', 'rights')} added, listed above)`])].join(' and ');
-    answer = await o.ask(`Sign ${what} and send ${changes.length + (rightsToSign === undefined ? 0 : 1) === 1 ? 'it' : 'them'}? [y/N] `);
+    confirmed = await confirmYes(o.ask, `Sign ${what} and send ${changes.length + (rightsToSign === undefined ? 0 : 1) === 1 ? 'it' : 'them'}? [y/N] `);
   } catch (e) {
-    if (e instanceof PromptTimeoutError) {
+    if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
       throw e;
     }
     throw new Error('no terminal to confirm the policies: run `machine admin allow-set-all ...` in a terminal window. Nothing was signed');
   }
-  if (!/^\s*(y|yes)\s*$/i.test(answer)) {
-    throw new Error('not confirmed: nothing was confirmed. Nothing was signed or sent');
+  if (!confirmed) {
+    o.say('[info] cancelled: nothing was signed or sent\n');
+    throw new Error('not confirmed: you answered n. Nothing was signed or sent');
   }
   o.say('Signing...\n');
   const key = (pair as NonNullable<typeof pair>).privateKeyPkcs8;

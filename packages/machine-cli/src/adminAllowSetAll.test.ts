@@ -226,6 +226,38 @@ describe('machine admin allow-set-all: one unlock, one review, N signed policies
     expect(run.signed).toHaveLength(0);
   });
 
+  it('an empty answer (type-ahead Enter) does not abort: the question is asked again with the hint, then y signs', async () => {
+    const answers = ['', 'y'];
+    const { run, call } = setup({ machines: ['server'], ask: async (l) => (run.asked.push(l), answers.shift() as string) });
+    const r = await call();
+    expect(states(r)).toEqual({ server: 'installed' });
+    expect(run.asked).toHaveLength(2);
+    expect(run.asked[1]).toMatch(/^Type y then Enter to sign, n then Enter to cancel\.\nSign /);
+  });
+
+  it('three empty answers fail saying so and what to do; nothing is signed', async () => {
+    const { run, call } = setup({ ask: async (l) => (run.asked.push(l), '') });
+    await expect(call()).rejects.toThrow(/3 empty answers.*run the same command again in a terminal window and answer the question that appears with y then Enter/);
+    expect(run.signed).toHaveLength(0);
+  });
+
+  it('n says "[info] cancelled: nothing was signed or sent" and signs nothing', async () => {
+    const { run, call } = setup({ ask: async () => 'n' });
+    await expect(call()).rejects.toThrow(/not confirmed/);
+    expect(screen(run)).toContain('[info] cancelled: nothing was signed or sent');
+    expect(run.signed).toHaveLength(0);
+  });
+
+  it('progress lines come before the question: one per machine read, then "do not press Enter yet"', async () => {
+    let seen = '';
+    const { run, call } = setup({ machines: ['laptop', 'server'], ask: async (l) => ((seen = screen(run)), run.asked.push(l), 'y') });
+    await call();
+    const at = (s: string): number => seen.indexOf(s);
+    expect(at('[info] reading laptop')).toBeGreaterThanOrEqual(0);
+    expect(at('[info] reading server')).toBeGreaterThan(at('[info] reading laptop'));
+    expect(at('[info] Do not press Enter yet: the question comes next.')).toBeGreaterThan(at('[info] reading server'));
+  });
+
   it('a manifest that is not valid fails BEFORE the passphrase, naming the problem', async () => {
     const { run, call } = setup({ manifest: JSON.stringify({ v: 1, name: 'x', entries: [] }) });
     await expect(call()).rejects.toThrow(/manifest not valid/);
