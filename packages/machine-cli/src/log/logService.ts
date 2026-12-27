@@ -403,7 +403,7 @@ export class LogNode implements LogService {
     for (const e of Object.entries(this.applied.results)) if (e[1].state === 'failed' && e[1].index > through && (first === undefined || e[1].index < first[1].index)) {
       first = e;
     }
-    return first === undefined ? undefined : { index: first[1].index, cause: String(first[1].reason), fix: `${String(first[1].fix)}. ${NO_RESYNC_FIX}` };
+    return first === undefined ? undefined : { index: first[1].index, cause: String(first[1].reason), fix: 'If the tool state is fine since then (a later command of the tool succeeded): machine distribute status --acknowledge. Otherwise repair the state of the tool on this machine first: a failed command is never replayed here' };
   }
 
   result(id: string): LogResult {

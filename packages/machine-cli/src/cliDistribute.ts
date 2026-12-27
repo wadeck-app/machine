@@ -27,7 +27,21 @@ function detailText(r: LogResult): string {
   return parts.length === 0 ? '' : `${parts.join(', ')}\n`;
 }
 
-const warnDivergent = (ctx: CommandContext, d: DivergentSince): void => ctx.out.warn(`this machine is DIVERGENT since entry ${d.index}: ${d.cause}`, d.fix);
+// a long quoted command line becomes its script and verb ("C:\x y\node.exe C:\t\cmd.js apply --stdin ..." -> "cmd.js apply")
+function shortCommand(quoted: string): string {
+  const words = quoted.split(' ');
+  const at = Math.max(0, words.map((w) => /[\\/]/.test(w)).lastIndexOf(true));
+  const verbs = words.slice(at + 1).filter((w, i, all) => all.slice(0, i + 1).every((x) => !x.startsWith('-'))).slice(0, 2);
+  return [words[at]!.split(/[\\/]/).pop(), ...verbs].join(' ');
+}
+
+// one line: the applier error without its inner "Fix:" (the full reason stays in `result <id>` and `--json`), bounded
+function shortCause(cause: string): string {
+  const short = cause.replace(/"([^"]{60,})"/g, (_m, q: string) => `"${shortCommand(q)}"`).replace(/\.?\s*Fix:[\s\S]*$/, '');
+  return short.length > 160 ? `${short.slice(0, 157)}...` : short;
+}
+
+const warnDivergent = (ctx: CommandContext, d: DivergentSince): void => ctx.out.warn(`this machine is DIVERGENT since entry ${d.index}: ${shortCause(d.cause)}`, d.fix);
 
 /** `distribute status [--acknowledge]`: how far the apply is, the divergent marker; --acknowledge clears the marker (the daemon audits it). */
 async function runStatus(ctx: CommandContext, port: DistributePort): Promise<number> {

@@ -234,6 +234,19 @@ describe('divergent marker (MACH-283)', () => {
     expect(JSON.parse(j.out)).toEqual({ applied: 5, decided: 8, divergentSince: marker });
   });
 
+  it('status prints a short one-line cause (command shortened, inner Fix dropped, bounded) and one single Fix', async () => {
+    const long = { index: 18, cause: `the applier of "cmd" threw: "C:\\Program Files\\nodejs\\node.exe C:\\tools\\cmd\\bin\\cmd.js apply --stdin ${'x'.repeat(200)}" failed with exit code 1: [fail] the standard input is empty. Fix: pipe a file ${'y'.repeat(200)}`, fix: 'If the tool state is fine since then (a later command of the tool succeeded): machine distribute status --acknowledge' };
+    const r = await run(['status'], fakePort([], { status: async () => ({ applied: 20, decided: 20, divergentSince: long }) }));
+    const warn = r.err.split('\n').filter((l) => l.includes('DIVERGENT'));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain('DIVERGENT since entry 18: the applier of "cmd" threw: "cmd.js apply" failed with exit code 1: [fail] the standard input is empty');
+    expect(warn[0]!.length).toBeLessThan(260);
+    expect(r.err.match(/Fix:/g)).toHaveLength(1);
+    expect(r.err).toContain('Fix: If the tool state is fine since then (a later command of the tool succeeded): machine distribute status --acknowledge');
+    const j = await run(['status'], fakePort([], { status: async () => ({ applied: 20, decided: 20, divergentSince: long }) }), true);
+    expect(JSON.parse(j.out).divergentSince.cause).toBe(long.cause);
+  });
+
   it('status shows the newest note of a done command', async () => {
     const r = await run(['status'], fakePort([], { status: async () => ({ applied: 5, decided: 5, lastNote: { index: 4, note: 'slow: "x" took 9 ms' } }) }));
     expect(r.out).toContain('note (entry 4): slow: "x" took 9 ms');

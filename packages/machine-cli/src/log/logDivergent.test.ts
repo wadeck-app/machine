@@ -74,7 +74,10 @@ describe('divergent marker derived from the results (MACH-320)', () => {
     c.m('m2').appliedStore.state = { applied: 3, results: { a: { index: 1, state: 'done' }, b: oldFailed, c: { index: 3, state: 'failed', reason: 'later', fix: 'x' } } };
     c.restart('m2');
     const marker = (await c.m('m2').node.status()).divergentSince;
-    expect(marker).toMatchObject({ index: 2, cause: 'disk full', fix: expect.stringContaining('machine distribute status --acknowledge') });
+    expect(marker).toMatchObject({ index: 2, cause: 'disk full' });
+    // pinned one-line fix: the cause is in the warning, the applier fix stays in `result <id>`
+    expect(marker?.fix).toBe('If the tool state is fine since then (a later command of the tool succeeded): machine distribute status --acknowledge. Otherwise repair the state of the tool on this machine first: a failed command is never replayed here');
+    expect(marker?.fix).not.toContain('repair it');
     expect(c.m('m2').node.result('a').divergent).toEqual(marker);
     expect(c.logs.some((l) => l.includes('DIVERGENT since entry 2'))).toBe(true);
   });
