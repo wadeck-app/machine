@@ -118,7 +118,7 @@ Commands:
   admin alias set|rm|list|send       network aliases (box = thinkcentre)
   admin allow <machine> -- <command>   allow one command (typed template, --times/--for/--until)
   admin allow-set <machine> <set-id>   decide a set of commands a caller asked for
-  admin allow-set-all [--manifest <file>] [--alias-defs|--replace-alias|--drop-alias|--message-right]  a manifest on several machines, message rights, one passphrase
+  admin allow-set-all [--manifest <file>] [...]   a manifest (and message rights) on several machines, one passphrase
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here

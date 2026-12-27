@@ -237,6 +237,15 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      1 to cmdTimeoutMs): period of the clock check, also the granularity of the timeout;
                                      cmdSuspendGapMs (5000, 1 to 3600000): a check later than expected by more than this
                                      is a suspend.
+                                     Awaited call (SDK machine-distribute-client), log-settings.json of the origin:
+                                     awaitProbeIntervalMs (5000) and awaitProbeMisses (3): probes of a silent machine
+                                     before it is unreachable; awaitCeilingSeconds (600): from the submit, a machine
+                                     still silent is unreachable (outcome unknown, not "not applied");
+                                     awaitMaxReasonChars (200): bound of the refusal reason (first stderr line of an
+                                     exit 10: never put a secret in it); awaitMaxRejectsPerSender (100): rejected
+                                     outcomes audited per sender; watchHoldSeconds (25) and awaitMaxWatchers (64):
+                                     held watch requests of the local daemon. On each machine: outcomeLifetimeSeconds
+                                     (86400): an outcome is reported to the origin only while the command is younger.
                                      result <id>: the state of one command (exit 1 when failed).
                                      status: caught up or behind by n, and the divergent marker: the FIRST command that failed here (failed or
                                      unsupported, not refused) leaves this machine different from the others for good: no replay, no resync. Repair
