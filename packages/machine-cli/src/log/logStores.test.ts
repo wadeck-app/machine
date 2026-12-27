@@ -119,3 +119,12 @@ describe('divergent marker in applied.json (MACH-283)', () => {
     expect(() => new FileAppliedStore(dir).read()).toThrow(/applied\.json is corrupt.*divergentSince/);
   });
 });
+
+describe('applied store: acknowledgedThrough (MACH-320)', () => {
+  it('survives a reopen and a malformed one is refused', () => {
+    new FileAppliedStore(dir).write({ applied: 4, results: {}, acknowledgedThrough: 4 });
+    expect(new FileAppliedStore(dir).read()).toEqual({ applied: 4, results: {}, acknowledgedThrough: 4 });
+    writeFileSync(join(logDir(dir), 'applied.json'), '{"v":1,"applied":1,"results":{},"acknowledgedThrough":"x"}');
+    expect(() => new FileAppliedStore(dir).read()).toThrow(/applied\.json is corrupt/);
+  });
+});

@@ -150,6 +150,8 @@ export interface AppliedState {
   started?: { index: number; topic: string };
   /** Set by the FIRST failed or unsupported apply, never moved: this machine's replicated state then differs from the others for good (no replay, no snapshot). Cleared only by `machine distribute status --acknowledge`. */
   divergentSince?: DivergentSince;
+  /** Set by the acknowledge: the failed results up to this index no longer make this machine divergent (the marker is also derived from the failed results, so a state written before the marker existed is divergent too). */
+  acknowledgedThrough?: number;
 }
 export interface AppliedStore {
   read(): AppliedState;
@@ -185,7 +187,11 @@ export class FileAppliedStore implements AppliedStore {
         if (divergent !== undefined && (!isObject(divergent) || !Number.isSafeInteger(divergent['index']) || typeof divergent['cause'] !== 'string' || typeof divergent['fix'] !== 'string')) {
           throw new Error('unexpected shape of "divergentSince"');
         }
-        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}), ...(divergent !== undefined ? { divergentSince: divergent as DivergentSince } : {}) };
+        const through = raw['acknowledgedThrough'];
+        if (through !== undefined && !Number.isSafeInteger(through)) {
+          throw new Error('unexpected shape of "acknowledgedThrough"');
+        }
+        return { applied: raw['applied'] as number, results: raw['results'] as Record<string, AppliedOutcome>, ...(started !== undefined ? { started: started as { index: number; topic: string } } : {}), ...(divergent !== undefined ? { divergentSince: divergent as DivergentSince } : {}), ...(through !== undefined ? { acknowledgedThrough: through as number } : {}) };
       }) ?? { applied: 0, results: {} }
     );
   }

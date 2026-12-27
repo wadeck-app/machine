@@ -64,3 +64,35 @@ describe('divergent marker of the ordered log', () => {
     expect(await c.m('m1').node.status()).toEqual({ applied: 1, decided: 1 });
   });
 });
+
+describe('divergent marker derived from the results (MACH-320)', () => {
+  const oldFailed = { index: 2, state: 'failed' as const, reason: 'disk full', fix: 'repair it' };
+
+  it('a failed result written by a build without the marker is divergent at read time, on status and on result', async () => {
+    const c = makeTestCluster(3, { startAll: false });
+    // state of a build that did not set the marker: a failed result, no divergentSince
+    c.m('m2').appliedStore.state = { applied: 3, results: { a: { index: 1, state: 'done' }, b: oldFailed, c: { index: 3, state: 'failed', reason: 'later', fix: 'x' } } };
+    c.restart('m2');
+    const marker = (await c.m('m2').node.status()).divergentSince;
+    expect(marker).toMatchObject({ index: 2, cause: 'disk full', fix: expect.stringContaining('machine distribute status --acknowledge') });
+    expect(c.m('m2').node.result('a').divergent).toEqual(marker);
+    expect(c.logs.some((l) => l.includes('DIVERGENT since entry 2'))).toBe(true);
+  });
+
+  it('acknowledge clears it for good: the old failed results do not bring it back, a NEW failure does', async () => {
+    const c = makeTestCluster(3, { extraAppliers: extra });
+    await submit(c, 'boom');
+    // what an older build wrote: the failed result without the marker
+    const { divergentSince: _marker, ...old } = c.m('m2').appliedStore.state;
+    c.m('m2').appliedStore.state = old;
+    c.restart('m2');
+    expect((await c.m('m2').node.status()).divergentSince).toMatchObject({ index: 1 });
+    expect(c.m('m2').node.acknowledge()).toMatchObject({ index: 1 });
+    expect((await c.m('m2').node.status()).divergentSince).toBeUndefined();
+    c.restart('m2');
+    expect((await c.m('m2').node.status()).divergentSince).toBeUndefined();
+    expect(c.m('m2').node.acknowledge()).toBeUndefined();
+    await submit(c, 'boom');
+    expect((await c.m('m2').node.status()).divergentSince).toMatchObject({ index: 2 });
+  });
+});

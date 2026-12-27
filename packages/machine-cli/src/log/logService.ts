@@ -194,6 +194,8 @@ export class LogNode implements LogService {
   private readonly driving = new Set<string>();
   private readonly fetching = new Map<string, Promise<boolean>>();
   private readonly lastContact = new Map<string, number>();
+  /** Why the last message to a peer was not taken (a peer on an older build refuses the new messages): shown in the reason of a command that finds no quorum. */
+  private readonly sendFailure = new Map<string, string>();
   private applied: AppliedState;
   /** Slots learned through `log-entries` (or an 'already decided' answer) in this process, not through a live decide round. */
   private readonly fetchedSlots = new Set<number>();
@@ -209,17 +211,26 @@ export class LogNode implements LogService {
   constructor(private readonly deps: LogServiceDeps) {
     const { stores } = deps;
     this.applied = stores.applied.read();
-    let dropped = false;
+    let changed = false;
     // a corrupt pending.json throws here, naming the file: the daemon does not start on a state it cannot trust
     for (const r of stores.pending?.read() ?? []) {
       // crash between the applied write and the removal of the record: the outcome stands, the record is dropped
       if (this.applied.results[r.proposalId] !== undefined) {
-        dropped = true;
+        changed = true;
         continue;
       }
-      this.proposals.set(r.proposalId, { id: r.proposalId, command: r.command, reason: 'queued again after a daemon restart', attempts: r.attempts, ...(r.failed !== undefined ? { failed: r.failed } : {}) });
+      // a command queued before the restart is checked again: its signature may be missing (older build) or made with a key that was re-registered since, every voter would refuse it
+      let failed = r.failed;
+      if (failed === undefined) {
+        const check = checkCommandOrigin(r.command, deps.resolveKey);
+        if (!check.ok) {
+          failed = { cause: `the command was queued before the restart but can no longer be decided: ${check.cause}`, fix: 'nothing was applied: submit the command again with `machine distribute` (a new submit signs it with the current key)' };
+          changed = true;
+        }
+      }
+      this.proposals.set(r.proposalId, { id: r.proposalId, command: r.command, reason: 'queued again after a daemon restart', attempts: r.attempts, ...(failed !== undefined ? { failed } : {}) });
     }
-    if (dropped) {
+    if (changed) {
       this.persist();
     }
     this.log = new OrderedLog({ store: stores.decided, genesis: LOG_GENESIS, votingSetFor: () => this.voterSet, resolveKey: deps.resolveKey });
@@ -322,13 +333,26 @@ export class LogNode implements LogService {
     store.write([...live, ...failed.slice(-this.deps.settings().resultHistory)]);
   }
 
+  /** The stored marker, else the first failed result not acknowledged yet (a state written before the marker existed, or by a build that did not set it). */
+  private divergence(): DivergentSince | undefined {
+    if (this.applied.divergentSince !== undefined) {
+      return this.applied.divergentSince;
+    }
+    const through = this.applied.acknowledgedThrough ?? 0;
+    let first: [string, AppliedOutcome] | undefined;
+    for (const e of Object.entries(this.applied.results)) if (e[1].state === 'failed' && e[1].index > through && (first === undefined || e[1].index < first[1].index)) {
+      first = e;
+    }
+    return first === undefined ? undefined : { index: first[1].index, cause: String(first[1].reason), fix: `${String(first[1].fix)}. ${NO_RESYNC_FIX}` };
+  }
+
   result(id: string): LogResult {
-    const divergent = this.applied.divergentSince;
+    const divergent = this.divergence();
     return { ...this.outcomeOf(id), ...(divergent !== undefined ? { divergent } : {}) };
   }
 
   async status(): Promise<LogStatus> {
-    const divergentSince = this.applied.divergentSince;
+    const divergentSince = this.divergence();
     let lastNote: { index: number; note: string } | undefined;
     for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) {
       lastNote = { index: o.index, note: o.note };
@@ -338,12 +362,14 @@ export class LogNode implements LogService {
 
   /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */
   acknowledge(): DivergentSince | undefined {
-    const { divergentSince, ...rest } = this.applied;
+    const divergentSince = this.divergence();
     if (divergentSince === undefined) {
       return undefined;
     }
-    this.deps.stores.applied.write(rest);
-    this.applied = rest;
+    const { divergentSince: _cleared, ...rest } = this.applied;
+    const next: AppliedState = { ...rest, acknowledgedThrough: this.applied.applied };
+    this.deps.stores.applied.write(next);
+    this.applied = next;
     return divergentSince;
   }
 
@@ -372,7 +398,7 @@ export class LogNode implements LogService {
     this.started = true;
     this.stopped = false;
     this.decidedAtStart = this.deps.stores.decided.last();
-    const d = this.applied.divergentSince;
+    const d = this.divergence();
     if (d !== undefined) {
       this.deps.log(`[warn] ordered log: this machine is DIVERGENT since entry ${d.index}: ${d.cause}. Fix: ${d.fix}`);
     }
@@ -530,11 +556,15 @@ export class LogNode implements LogService {
         to,
         settle: (reply) => {
           clearTimeout(timer);
+          if (reply !== undefined) {
+            this.sendFailure.delete(to);
+          }
           resolve(reply);
         },
       });
       this.send(to, topic, { rid, ...body }, this.deps.settings().requestLifetimeSeconds).catch((e) => {
         this.deps.log(`[warn] log: ${topic} to ${this.name(to)} was not sent: ${errText(e)}`);
+        this.sendFailure.set(to, errText(e));
         this.settle(rid, to, undefined);
       });
     });
@@ -732,8 +762,8 @@ export class LogNode implements LogService {
       // the cursor moves AFTER the applier returned, and clears the start record in the same write
       const results = outcome === undefined ? this.applied.results : this.bounded({ ...this.applied.results, [proposalId]: outcome });
       // the FIRST failed (or unsupported) apply marks this machine divergent for good; refused and done never do
-      const divergentSince = this.applied.divergentSince ?? (outcome?.state === 'failed' ? { index, cause: String(outcome.reason), fix: `${String(outcome.fix)}. ${NO_RESYNC_FIX}` } : undefined);
-      const next: AppliedState = { applied: index, results, ...(divergentSince !== undefined ? { divergentSince } : {}) };
+      const divergentSince = this.divergence() ?? (outcome?.state === 'failed' ? { index, cause: String(outcome.reason), fix: `${String(outcome.fix)}. ${NO_RESYNC_FIX}` } : undefined);
+      const next: AppliedState = { applied: index, results, ...(divergentSince !== undefined ? { divergentSince } : {}), ...(this.applied.acknowledgedThrough !== undefined ? { acknowledgedThrough: this.applied.acknowledgedThrough } : {}) };
       this.deps.stores.applied.write(next);
       this.applied = next;
       // the proposal is applied here: its record is not pending any more (the outcome answers `result`)
@@ -758,6 +788,14 @@ export class LogNode implements LogService {
 
   private name(uuid: string): string {
     return this.deps.nameOf?.(uuid) ?? uuid;
+  }
+
+  /** For each missing machine that did not take the message: its own error, and the update to run there (the cause of a mixed-version network). */
+  private refusedBy(missing: readonly string[]): string {
+    return missing
+      .filter((m) => this.sendFailure.has(m))
+      .map((m) => `; ${this.name(m)} did not take the message (${this.sendFailure.get(m)}): if it runs an older build, run \`machine cli update\` on ${this.name(m)}`)
+      .join('');
   }
 
   private transport(reached: readonly string[]): Transport {
@@ -838,7 +876,7 @@ export class LogNode implements LogService {
         continue;
       }
       if (prepared.kind === 'no-quorum') {
-        p.reason = `${prepared.cause} (round ${attempt} of ${max}): ${prepared.fix}`;
+        p.reason = `${prepared.cause}${this.refusedBy(prepared.missing)} (round ${attempt} of ${max}): ${prepared.fix}`;
         await this.backoff();
         continue;
       }
@@ -859,7 +897,7 @@ export class LogNode implements LogService {
       if (accepted.kind === 'nacked') {
         seenCounter = Math.max(seenCounter, accepted.highest.counter);
       }
-      p.reason = accepted.kind === 'nacked' ? `another proposer is working on slot ${slot}: retrying after a short random wait (round ${attempt} of ${max})` : `${accepted.cause} (round ${attempt} of ${max}): ${accepted.fix}`;
+      p.reason = accepted.kind === 'nacked' ? `another proposer is working on slot ${slot}: retrying after a short random wait (round ${attempt} of ${max})` : `${accepted.cause}${this.refusedBy(accepted.missing)} (round ${attempt} of ${max}): ${accepted.fix}`;
       await this.backoff();
     }
     if (!this.stopped) {

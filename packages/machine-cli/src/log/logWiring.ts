@@ -46,6 +46,11 @@ export function neverQueuedWire(senderDeps: () => AppMessageSenderDeps & { outbo
   };
 }
 
+/** The key every voter checks a command or a vote against: this machine's own key, or the key pinned by the CURRENT registration of a peer (none when it is revoked, expired or re-registered under another key). */
+export function originKeyResolver(self: Pick<MachineIdentity, 'uuid'> & { identity: { publicKey: string } }, network: () => Pick<Network, 'directory'>): (uuid: string) => string | undefined {
+  return (uuid) => (uuid === self.uuid ? self.identity.publicKey : network().directory.find(uuid)?.identityPublicKey);
+}
+
 /** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
 export function createDaemonLog(o: DaemonLogOptions): LogNode {
   let cached: { at: number; settings: LogSettings } = { at: Date.now(), settings: readLogSettings(o.configDir) };
@@ -118,7 +123,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode {
     wire,
     peers: peerIds,
     probe,
-    resolveKey: (uuid) => (uuid === o.self.uuid ? o.self.identity.publicKey : o.network().directory.find(uuid)?.identityPublicKey),
+    resolveKey: originKeyResolver(o.self, o.network),
     nameOf: (uuid) => (uuid === o.self.uuid ? o.self.name : (o.network().directory.find(uuid)?.name ?? uuid)),
     now: o.now,
     settings,
@@ -141,10 +146,11 @@ const starting = (): { ok: false; message: string } => ({ ok: false, message: 't
 export type LogStatusAnswer = { ok: true; status: LogStatus } | { ok: false; message: string };
 export type LogAcknowledgeAnswer = { ok: true; cleared?: DivergentSince } | { ok: false; message: string };
 
-/** `audit`: the audit log of the daemon (the acknowledge of a divergent marker is written there BEFORE the marker is cleared). */
+/** `audit`: the audit log of the daemon (the acknowledge of a divergent marker is written there BEFORE the marker is cleared). `actor`: the id of this machine, who the acknowledge is attributed to (a local act, see ordered-log.md "Divergent marker"). */
 export function logCommands(
   service: () => Pick<LogNode, 'submit' | 'result' | 'status' | 'acknowledge'> | undefined,
   audit: (record: Record<string, Json>) => void,
+  actor: string,
 ): { logSubmit: (payload?: unknown) => Promise<LogSubmitAnswer>; logResult: (payload?: unknown) => Promise<LogResultAnswer>; logStatus: () => Promise<LogStatusAnswer>; logAcknowledge: () => Promise<LogAcknowledgeAnswer> } {
   return {
     async logStatus() {
@@ -161,7 +167,7 @@ export function logCommands(
         return { ok: true };
       }
       try {
-        audit({ ts: new Date().toISOString(), event: 'divergent-acknowledged', index: marker.index, cause: marker.cause });
+        audit({ ts: new Date().toISOString(), event: 'divergent-acknowledged', actor, index: marker.index, cause: marker.cause });
       } catch (e) {
         return { ok: false, message: `cannot write the audit line (${(e as Error).message}): the marker was NOT cleared. Fix the cause named here (the audit log of this daemon), then run the command again` };
       }
