@@ -21,6 +21,8 @@ export interface DistributeOptions extends MachineOptions {
   signal?: AbortSignal;
   /** Called each time the daemon reports a change. For logs and UI; it has no effect on the result. */
   onProgress?: (progress: Progress) => void;
+  /** Called once with the id of the command, right after the daemon accepted it and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)`. */
+  onSubmitted?: (id: string) => void;
 }
 
 export interface Progress {
@@ -246,6 +248,7 @@ export async function distribute(command: string, options: DistributeOptions = {
   }
   const ctx = context(options);
   const sub = await submit(ctx, command, options.stdin, options.signal);
+  options.onSubmitted?.(sub.id);
   return follow(ctx, sub.id, sub.daemon.watchHoldMs, options);
 }
 

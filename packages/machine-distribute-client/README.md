@@ -15,7 +15,7 @@ It talks to the daemon of this machine (loopback HTTP, token of `<configDir>/hea
 
 | Call | Result |
 |---|---|
-| `distribute(command, { stdin, signal, onProgress, configDir })` | `DistributeResult`, once every awake machine is `applied`, `refused`, `failed` or `unreachable`; sleeping machines are `pending-delivered-on-wake` and never block |
+| `distribute(command, { stdin, signal, onProgress, onSubmitted, configDir })` | `DistributeResult`, once every awake machine is `applied`, `refused`, `failed` or `unreachable`; sleeping machines are `pending-delivered-on-wake` and never block |
 | `result(id, { configDir })` | the same result for an id, final or in progress; does not wait |
 
 A machine that refused, failed or did not answer is data in `machines[]`, not a rejection. The call rejects only when the command was not submitted or the wait itself broke; every rejection is a `MachineDistributeError` with `code`, `message`, `fix` and, once submitted, `id`.

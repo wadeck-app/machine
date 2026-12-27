@@ -73,6 +73,20 @@ describe('distribute', () => {
     ]);
   });
 
+  it('tells the id once, as soon as the daemon accepted the command and before it waits (onSubmitted)', async () => {
+    const d = await start(scripted([watchAnswer(1, { phase: 'deciding', index: undefined, machines: [], reason: 'waiting for a quorum' }), finalAnswer(2)]));
+    const seen: string[] = [];
+    const order: string[] = [];
+    const r = await machine(d).distribute('<@queue> push x', {
+      onSubmitted: (id) => {
+        seen.push(id);
+        order.push(`submitted after ${d.requests.length} request(s)`);
+      },
+    });
+    expect(seen).toEqual([r.id]);
+    expect(order).toEqual(['submitted after 1 request(s)']);
+  });
+
   it('does not repeat onProgress for an answer whose revision did not move (the daemon hold elapsed)', async () => {
     const d = await start(scripted([watchAnswer(1), watchAnswer(1), finalAnswer(2)]));
     const progress: Progress[] = [];

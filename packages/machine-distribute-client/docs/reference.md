@@ -23,6 +23,7 @@ There is no option for the wait itself: the daemon holds each request and answer
 | `stdin` | Body of the command |
 | `signal` | `AbortSignal`; see Abort |
 | `onProgress` | `({ phase, awaiting, reason? })`, called at each change reported by the daemon; no effect on the result. An exception thrown by it rejects the call |
+| `onSubmitted` | `(id)`, called once right after the daemon accepted the command and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)` |
 
 Resolves with:
 
