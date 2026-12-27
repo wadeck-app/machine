@@ -55,9 +55,8 @@ export function watchedAction(command: string, rest: string[], args: { list: boo
       return { action: 'distribute', ...named };
     case 'sign-policy':
       return { action: 'sign-policy' };
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 export interface FailureFacts {

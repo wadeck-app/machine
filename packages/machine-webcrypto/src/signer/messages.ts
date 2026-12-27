@@ -272,7 +272,9 @@ function walkBody(value: unknown, path: string, depth: number, state: Walk): Mes
       return refuse('wrong-type', path, `${path} is undefined: remove the key or give it a value`);
     case 'object':
       break;
-    default:
+    case 'function':
+    case 'symbol':
+    case 'bigint':
       return refuse('wrong-type', path, `${path} is a ${typeof value}, which cannot be signed: send plain JSON`);
   }
   if (value === null) {

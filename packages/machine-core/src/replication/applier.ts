@@ -276,9 +276,8 @@ export class Applier {
       case 'message-rights':
         // Not part of the replication study (a replace-newer manifest signed for the whole network, not modelled here): loud, never a silent guess.
         throw new Error(`document ${doc.id} is a message-rights manifest: the replication simulation does not model it (timelines never generate one)`);
-      default:
-        return this.decideSingle(doc, doc.kind);
     }
+    return this.decideSingle(doc, doc.kind);
   }
 
   private decidePeer(doc: SimDoc): Outcome {

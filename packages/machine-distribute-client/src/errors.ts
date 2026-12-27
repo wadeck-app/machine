@@ -110,7 +110,6 @@ export function fromRefusal(r: { code: string; message: string; fix: string }, i
       return new DaemonTooOldError(r.message, r.fix);
     case 'starting':
       return new StartingError(r.message, r.fix, id);
-    default:
-      return new DistributeRefusedError(r.code, r.message, id === undefined ? r.fix : `${r.fix} (call ${id})`, id);
   }
+  return new DistributeRefusedError(r.code, r.message, id === undefined ? r.fix : `${r.fix} (call ${id})`, id);
 }

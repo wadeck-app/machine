@@ -139,9 +139,8 @@ export function closedSentence(reason: IntroductionCloseReason | undefined): str
       return 'The window closed after the decision on the machine that joined. Open a new window to add another one.';
     case 'stopped':
       return 'The window closed because the daemon of this machine stopped. Start it again, then open a new window.';
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 function parseCandidateRow(value: unknown): ApproveRow {

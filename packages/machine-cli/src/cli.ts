@@ -939,9 +939,8 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
       case 'alias':
         // Removed (2026-11-29, user): loud, with the way out, never a silent no-op.
         return usageFail(LOCAL_ALIASES_REMOVED);
-      default:
-        return usageFail({ cause: `unknown command "${command}".`, fix: 'machine --help' });
     }
+    return usageFail({ cause: `unknown command "${command}".`, fix: 'machine --help' });
   } catch (e) {
     // A wrong admin passphrase (after the tries of the command): cause and fix on the screen, the key file path in the log.
     if (e instanceof WrongPassphraseError) {

@@ -826,9 +826,8 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
           return { state: 'different', note: cut(`this command is allowed on this machine for the shell ${d.allowedShells.join(', ')}, not for "${item.shell}": the admin allows it for "${item.shell}" too, or the manifest names the right shell`) };
         }
         return { state: 'unknown' };
-      default:
-        return { state: 'refused', note: cut(`this text can never be allowed: ${d.message}`) };
     }
+    return { state: 'refused', note: cut(`this text can never be allowed: ${d.message}`) };
   }
   const { entries, own } = effectiveList(policy, ctx.peer);
   const scope = own ? ctx.peer : 'default';

@@ -8,7 +8,7 @@ const sources = readdirSync(here).filter(f => f.endsWith('.ts') && !f.endsWith('
 
 describe('the signer folder is pure: no browser extension API, no DOM, no Node', () => {
   it('finds the sources (the scan is not vacuous)', () => {
-    expect(sources).toEqual(expect.arrayContaining(['domains.ts', 'messages.ts', 'summary.ts', 'decide.ts', 'prepare.ts', 'index.ts']));
+    expect(sources).toEqual(expect.arrayContaining(['domains.ts', 'messages.ts', 'summary.ts', 'decide.ts', 'prepare.ts']));
   });
 
   it.each(sources)('%s', file => {

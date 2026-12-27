@@ -109,7 +109,7 @@ function useKeyClock(expiresAt: number, active: boolean): { now: number; read: (
 
 // The tooltip of the chip: the EXACT time left (read again when the pointer enters, see useKeyClock), the clock time of the lock, then what the key is.
 export function chipTip(expiresAt: number, now: number): string {
-  const at = new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const at = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(expiresAt));
   return `Locks in ${spokenCountdown(expiresAt - now)} (at ${at}). ${PILL_TIP}`;
 }
 

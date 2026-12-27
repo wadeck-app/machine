@@ -994,13 +994,167 @@ export { composePolicy, type ComposeResult, type WriteEffect, type WriteState } 
 export { PEER_RUN_LIMIT_SECONDS, PEER_RUN_WAY_OUT, runStoppedByLimitText } from './peerRunLimit.js';
 export { queryWritesCapability } from './opsCapability.js';
 export { PAYLOAD_MAX_BYTES, admitTaskWrite, canonicalReplicated, checkTaskWrite, compareTaskWrites, emptyReplicatedStore, forgetOldWrites, mergeReplicatedStores, parseTaskKey, planSync, summaryOf, writesFor, type ReplicatedStore, type StoreRefusal, type SummaryEntry, type SyncSummary, type TaskAdmitOutcome, type TaskAdmitResult, type TaskKey, type TaskWrite } from './replicatedStore.js';
-export * from './appMessage.js';
-export * from './appMessageDedupe.js';
-export * from './appMessageOutbox.js';
-export * from './appMessageWire.js';
+export {
+  APP_MESSAGE_ACK_DOMAIN,
+  APP_MESSAGE_DEFAULT_LIFETIME_SECONDS,
+  APP_MESSAGE_DOMAIN,
+  APP_MESSAGE_ID_PATTERN,
+  APP_MESSAGE_MAX_BYTES,
+  APP_MESSAGE_MAX_LIFETIME_SECONDS,
+  APP_MESSAGE_MAX_PAYLOAD_BYTES,
+  type AppMessageAckBody,
+  type AppMessageAckResult,
+  type AppMessageBody,
+  type AppMessageFailure,
+  type AppMessageResult,
+  appMessageSealContext,
+  type AppMessageVerifyContext,
+  buildAppMessage,
+  type BuildAppMessageInput,
+  newAppMessageId,
+  signAppMessageAck,
+  type SignedAppMessage,
+  type SignedAppMessageAck,
+  verifyAppMessage,
+  verifyAppMessageAck,
+} from './appMessage.js';
+export {
+  abandonConsume,
+  assertDedupeState,
+  beginConsume,
+  type BeginResult,
+  DEDUPE_MAX_ENTRIES,
+  DEDUPE_MIN_TTL_SECONDS,
+  type DedupeEntry,
+  dedupeKeepUntil,
+  type DedupeState,
+  emptyDedupe,
+  finishConsume,
+  pruneDedupe,
+} from './appMessageDedupe.js';
+export {
+  type AckOutcome,
+  applyAck,
+  assertOutboxState,
+  emptyOutbox,
+  enqueueOutbox,
+  markAttempts,
+  OUTBOX_MAX_ENTRIES,
+  OUTBOX_RETRY_BASE_SECONDS,
+  OUTBOX_RETRY_MAX_SECONDS,
+  type OutboxEntry,
+  type OutboxState,
+  removeFromOutbox,
+  retryDelaySeconds,
+  scheduleOutbox,
+  type ScheduleResult,
+} from './appMessageOutbox.js';
+export {
+  APP_MESSAGE_ANSWER_TEXT_MAX,
+  APP_MESSAGE_ANSWER_TYPE,
+  APP_MESSAGE_FRAME_TYPE,
+  type AppMessageAnswer,
+  type AppMessageAnswerParsed,
+  appMessageFrame,
+  type AppMessageStatus,
+  MAX_APP_MESSAGES_PER_MINUTE,
+  parseAppMessageAnswer,
+} from './appMessageWire.js';
 
 // ordered log (block 6): per-slot Paxos, certificates, apply, store interfaces
-export * from './log/index.js';
+export {
+  ACCEPTED_DOMAIN,
+  type AcceptedBody,
+  signAccepted,
+  type SignedAccepted,
+  verifyAccepted,
+  verifyAcceptedSignature,
+} from './log/accepted.js';
+export {
+  Applier,
+  type ApplierDeps,
+  type ApplyContext,
+  type ApplyHandler,
+  type ApplyStep,
+  type HandlerOutcome,
+} from './log/apply.js';
+export {
+  type Ballot,
+  compareBallots,
+  parseBallot,
+  randomizedBackoffMs,
+} from './log/ballot.js';
+export {
+  buildCertificate,
+  type BuildCertificateInput,
+  type CertificateContext,
+  type CertificateFailure,
+  type CertificateResult,
+  type DecisionCertificate,
+  verifyCertificate,
+} from './log/certificate.js';
+export {
+  checkCommandOrigin,
+  COMMAND_DOMAIN,
+  signCommand,
+} from './log/commandSignature.js';
+export {
+  EquivocationDetector,
+  type EquivocationResult,
+} from './log/equivocation.js';
+export {
+  MemoryApplyStore,
+  MemoryCounterStore,
+  MemoryDecidedStore,
+  MemoryVoterStore,
+} from './log/memoryStores.js';
+export {
+  type AcceptedReply,
+  type AcceptMsg,
+  type AcceptReply,
+  type DecidedReply,
+  type Nack,
+  type PrepareMsg,
+  type PrepareReply,
+  type PromiseReply,
+} from './log/messages.js';
+export {
+  OrderedLog,
+  type OrderedLogDeps,
+} from './log/orderedLog.js';
+export {
+  type AcceptOutcome,
+  type Decided,
+  type Nacked,
+  type NoQuorum,
+  type PrepareOutcome,
+  Proposer,
+  type ProposerDeps,
+  type Transport,
+} from './log/proposer.js';
+export {
+  checkVotingSet,
+  hashSlotValue,
+  type LogCommand,
+  majority,
+  SLOT_VALUE_DOMAIN,
+  type SlotValue,
+} from './log/slotValue.js';
+export {
+  type ApplyRecord,
+  type ApplyState,
+  type ApplyStore,
+  type CounterStore,
+  type DecidedEntry,
+  type DecidedStore,
+  type SlotVoterState,
+  type VoterStore,
+} from './log/stores.js';
+export {
+  type CommandCheck,
+  Voter,
+  type VoterDeps,
+} from './log/voter.js';
 export {
   MACHINE_EVENT_NAMES,
   MACHINE_QUEUE_SOURCE,
@@ -1018,5 +1172,30 @@ export {
   type PolicyChangeFields,
   type RequestDecidedFields,
 } from './machineEvents.js';
-export * from './awaitAggregate.js';
-export * from './awaitOutcomeWire.js';
+export {
+  type AwaitAuditEntry,
+  type AwaitEvent,
+  type AwaitMachineOutcome,
+  type AwaitMachineRef,
+  type AwaitMachineState,
+  type AwaitNotDecided,
+  type AwaitOutcomeBody,
+  awaitProgress,
+  type AwaitRejectCause,
+  type AwaitResult,
+  type AwaitSettings,
+  awaitSettled,
+  type AwaitSleeperRef,
+  type AwaitState,
+  type AwaitView,
+  createAwait,
+  reduceAwait,
+} from './awaitAggregate.js';
+export {
+  type AwaitOutcomeWire,
+  buildOutcomeBody,
+  decodeOutcomeBody,
+  type DecodeOutcomeResult,
+  OUTCOME_CODES,
+  type OutcomeReportInput,
+} from './awaitOutcomeWire.js';

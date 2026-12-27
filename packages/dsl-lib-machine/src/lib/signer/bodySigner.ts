@@ -133,9 +133,8 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
     case 'unknown-type':
     case 'bad-version':
       return new SignerError('rejected', `The extension does not understand ${what} (${code}). ${words} ${NOTHING_SIGNED}`);
-    default:
-      return new SignerError('rejected', `The extension refused the request. ${words} ${NOTHING_SIGNED}${technical}`);
   }
+  return new SignerError('rejected', `The extension refused the request. ${words} ${NOTHING_SIGNED}${technical}`);
 }
 
 // The asks that wait for the extension right now. The dialog cancels them (Cancel, the cross, Escape): each one rejects at once and its later reply, if any, is dropped.

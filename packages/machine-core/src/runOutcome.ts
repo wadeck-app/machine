@@ -92,9 +92,8 @@ function refusalCode(reason: string, sentInput: boolean): RunCode {
     // `malformed` for a damaged request and the protocol carries no version: the code is kept (released contract), the text says it is ambiguous (malformedInputAdvice).
     case 'malformed':
       return sentInput ? 'target-too-old' : 'refused:other';
-    default:
-      return 'refused:other';
   }
+  return 'refused:other';
 }
 
 /** A command that ran: the peer's answer as is, plus the code and a sentence. The exit code of the command is NOT a code: it stays in `exitCode`. */

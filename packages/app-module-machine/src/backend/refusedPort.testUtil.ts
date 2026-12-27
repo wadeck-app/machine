@@ -31,10 +31,10 @@ async function reserveEphemeralPort(): Promise<number> {
 function connectProbe(port: number): Promise<'refused' | 'answered'> {
   return new Promise((resolve, reject) => {
     const socket = connect({ host: '127.0.0.1', port });
-    const timer = setTimeout(() => { socket.destroy(); reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} neither connected nor failed within 5000 ms`)); }, 5000);
-    socket.once('connect', () => { clearTimeout(timer); socket.destroy(); resolve('answered'); });
+    // The socket's own idle timeout: no connect and no error within 5 s.
+    socket.setTimeout(5000, () => { socket.destroy(); reject(new Error(`refusedPort: the connect attempt on 127.0.0.1:${port} neither connected nor failed within 5000 ms`)); });
+    socket.once('connect', () => { socket.destroy(); resolve('answered'); });
     socket.once('error', (e: NodeJS.ErrnoException) => {
-      clearTimeout(timer);
       if (e.code === 'ECONNREFUSED') {
         resolve('refused');
       } else {

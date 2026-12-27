@@ -28,7 +28,7 @@ export interface HolderSnapshot {
 
 /** `14:32`: the wall-clock time of an instant, in the language and 12/24 h style of the browser, to the minute (the "Locks at" line of the key chip). */
 export function formatClock(epochMs: number): string {
-  return new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }).format(new Date(epochMs));
 }
 
 // The globals are read at each call (not captured), so fake timers installed by a test are the ones in force.

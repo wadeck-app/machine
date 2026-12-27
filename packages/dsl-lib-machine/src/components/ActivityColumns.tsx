@@ -14,7 +14,7 @@ export const COLUMNS: Array<TableColumn<ActivityRowData>> = [
   { key: 'whenText', label: 'When', muted: true, nowrap: true, render: (r) => <Tooltip content={r.ts}><Text tone="inherit" text={r.whenText} /></Tooltip> },
   {
     key: 'fromText',
-    label: 'From → To',
+    label: 'From -> To',
     nowrap: true,
     // Two intentional lines (the direction and the shell are short facts of the route, a column each made the table scroll sideways): the second one is muted.
     render: (r) => (

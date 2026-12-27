@@ -261,9 +261,8 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
         }
         behavior.paired = true;
         return { v: SIGNER_PROTOCOL_VERSION, ok: true };
-      default:
-        return { ok: false, code: 'internal', message: `the fake extension does not model "${message.type}"` };
     }
+    return { ok: false, code: 'internal', message: `the fake extension does not model "${message.type}"` };
   }
 
   const port: FakeExtension = {

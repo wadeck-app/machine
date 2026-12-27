@@ -117,7 +117,7 @@ describe('the timeline', () => {
   it('has a column each for the time, the route, the command, the result, the exit code and the run time (direction, shell and wait are second lines)', async () => {
     render(<ActivityLog />);
     await screen.findByText('echo 1');
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'From \u2192 To', 'Command', 'Result', 'Exit', 'Ran for']);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['When', 'From -> To', 'Command', 'Result', 'Exit', 'Ran for']);
   });
 
   it('shows the exit code (0, 127, timed out, killed) and a dash when no command ran, with the explanation as tooltip', async () => {

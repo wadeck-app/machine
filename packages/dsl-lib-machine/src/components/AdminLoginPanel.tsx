@@ -21,9 +21,8 @@ const phaseOf = (state: AdminLoginState): Login => {
       return { phase: 'approved' };
     case 'failed':
       return { phase: 'failed', message: state.message };
-    default:
-      return { phase: 'idle' };
   }
+  return { phase: 'idle' };
 };
 
 /**

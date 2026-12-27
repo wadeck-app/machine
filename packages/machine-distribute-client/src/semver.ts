@@ -37,9 +37,8 @@ export function satisfies(version: string, range: string): boolean {
         return c <= 0;
       case '<':
         return c < 0;
-      default:
-        return c === 0;
     }
+    return c === 0;
   });
 }
 

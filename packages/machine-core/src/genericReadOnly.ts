@@ -69,9 +69,8 @@ function wordFlagSlot(rule: ReadOnlyRule, flag: string): Slot | undefined {
       return { label: 'process', type: NAME_TYPE };
     case '-Name':
       return { label: rule.name === 'Get-Service' ? 'service' : 'process', type: NAME_TYPE };
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 function valueSlot(rule: ReadOnlyRule, flag: string, kind: string): Slot | undefined {

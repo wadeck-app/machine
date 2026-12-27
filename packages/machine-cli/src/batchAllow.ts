@@ -560,9 +560,8 @@ export function batchWaitEnd(outcome: string, machine: string, ack: AllowSetAck)
       return { cause: 'the set was withdrawn while waiting', fix: 'send the manifest again to ask again' };
     case 'expired':
       return { cause: `the set expired on ${machine} without a decision`, fix: 'send the manifest again, with a longer --ttl if the owner needs more time' };
-    default:
-      return { cause: `still waiting: no command is allowed on ${machine} yet and the --wait is over (the set stays there until it expires)`, fix: 'read it again: machine batch-allow ' + machine + ' --manifest <file|-> --status' };
   }
+  return { cause: `still waiting: no command is allowed on ${machine} yet and the --wait is over (the set stays there until it expires)`, fix: 'read it again: machine batch-allow ' + machine + ' --manifest <file|-> --status' };
 }
 
 export function formatHuman(i: { machine: string; mode: 'submit' | 'status' | 'withdraw'; ack: AllowSetAck; rows: Row[]; proposedAliases: ProposedDefinition[]; setLine: string; step: string; manifestLabel: string | undefined; preview: boolean }): string {

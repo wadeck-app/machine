@@ -326,9 +326,8 @@ function orchFailure(result: OrchResult, args: string[], retry: string): Startup
       );
     case 1:
       return new StartupError(`orch failed (exit 1): ${output || '(no message)'}\nfix what orch reports, then run \`${retry}\` again`);
-    default:
-      return new StartupError(`orch failed (exit ${result.code}) on \`orch ${args.join(' ')}\`: ${output || '(no message)'}\nrun \`orch status\`, then \`${retry}\` again`);
   }
+  return new StartupError(`orch failed (exit ${result.code}) on \`orch ${args.join(' ')}\`: ${output || '(no message)'}\nrun \`orch status\`, then \`${retry}\` again`);
 }
 
 /** `added machine`, or JSON in which one string field holds the outcome (the JSON shape is not part of the frozen contract). */

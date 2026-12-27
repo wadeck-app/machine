@@ -429,7 +429,6 @@ function applyFailure(r: ApplyResult): { reason: string; message: string } {
       return { reason: 'invalid-admin-key', message: r.message };
     case 'not-enrolled':
       return { reason: 'not-enrolled', message: 'this machine has not pinned an admin key yet: finish `machine join`' };
-    default:
-      return { reason: 'cannot-apply', message: `unexpected applier status ${(r as { status: string }).status}` };
   }
+  return { reason: 'cannot-apply', message: `unexpected applier status ${(r as { status: string }).status}` };
 }

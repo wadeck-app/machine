@@ -27,9 +27,8 @@ function typedRetry(verb: MsysVerb, reference: string, original: string): string
       return 'machine policy allow -- ' + original;
     case 'policy-block':
       return 'machine policy block -- ' + original;
-    default:
-      return undefined;
   }
+  return undefined;
 }
 
 // What each refusing verb did NOT do, and where the text came from when it is not typed on the command line.

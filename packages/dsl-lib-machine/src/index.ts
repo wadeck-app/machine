@@ -16,7 +16,13 @@ export { CandidaciesTable } from './components/CandidaciesTable.js';
 export type { CandidaciesTableProps, CandidacyTableRow } from './components/CandidaciesTable.js';
 export { MachinesTable } from './components/MachinesTable.js';
 export type { MachineTableRow, MachinesTableProps } from './components/MachinesTable.js';
-export * from './lib/signer/index.js';
+export { PortError, STATUS_TIMEOUT_MS, detectVia, type Detection, type DetectState, type ExtensionPort, type PortFailureCode, type SendOptions } from './lib/signer/port.js';
+export { createChromePort, type ChromeLike } from './lib/signer/chromePort.js';
+export { createFakeExtensionPort, generateFakeKey, type FakeBehavior, type FakeExtension, type FakeKey, type PopupDecision, type UnlockOutcome } from './lib/signer/fakePort.js';
+export { NOTHING_SIGNED, REFUSAL_WORDS, SIGN_TIMEOUT_MS, SignerError, cancelPendingExtensionAsks, hasPendingExtensionAsks, subscribePendingExtensionAsks, createExtensionBodySigner, withSigner, type SignerErrorCode, type SignerIdentity } from './lib/signer/bodySigner.js';
+export { SCENARIO_GLOBAL, SETTING_KEY, signerRoute, type RouteSnapshot, type ScenarioSigner } from './lib/signer/signerRoute.js';
+export { BUILD_SCRIPT, installSteps, pairSteps, type InstallInfo, type InstallStep } from './lib/signer/guide.js';
+export { PAIR_TIMEOUT_MS, pairExtension } from './lib/signer/pairing.js';
 export { ConfirmSignModal } from './components/ConfirmSignModal.js';
 export type { ConfirmSignModalProps } from './components/ConfirmSignModal.js';
 

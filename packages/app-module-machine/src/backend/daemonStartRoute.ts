@@ -16,7 +16,12 @@ interface ReplyLike {
   send(body: unknown): unknown;
 }
 
+/** Opaque handle of a module timer (the app-core ModuleContext clears them on unload). */
+type TimerHandle = unknown;
+
 interface RouteContext {
+  setTimeout: (fn: () => void, ms: number) => TimerHandle;
+  clearTimeout: (handle: TimerHandle) => void;
   registerRoute(method: string, subPath: string, handler: (req: unknown, reply: ReplyLike) => unknown, options?: { effect: 'read' | 'write' | 'sensitive' }): void;
 }
 
@@ -38,7 +43,7 @@ function answers(port: number): Promise<boolean> {
   });
 }
 
-function runOrch(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+function runOrch(ctx: RouteContext, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     let child;
     if (process.platform === 'win32') {
@@ -53,14 +58,14 @@ function runOrch(args: string[]): Promise<{ code: number; stdout: string; stderr
     }
     let stdout = '';
     let stderr = '';
-    const timer = setTimeout(() => {
+    const timer = ctx.setTimeout(() => {
       child.kill();
       reject(new Error(`orch did not answer within ${ORCH_TIMEOUT_MS / 1000} s`));
     }, ORCH_TIMEOUT_MS);
     child.stdout.on('data', (c: Buffer) => { stdout += c.toString(); });
     child.stderr.on('data', (c: Buffer) => { stderr += c.toString(); });
-    child.on('error', (e) => { clearTimeout(timer); reject(e); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? 1, stdout, stderr }); });
+    child.on('error', (e) => { ctx.clearTimeout(timer); reject(e); });
+    child.on('close', (code) => { ctx.clearTimeout(timer); resolve({ code: code ?? 1, stdout, stderr }); });
   });
 }
 
@@ -74,7 +79,7 @@ function isAlive(pid: number): boolean {
   }
 }
 
-function realDeps(configDir: string): DaemonStartDeps {
+function realDeps(ctx: RouteContext, configDir: string): DaemonStartDeps {
   return {
     configDir,
     defaultConfigDir: ConfigDir.get('machine'),
@@ -97,8 +102,8 @@ function realDeps(configDir: string): DaemonStartDeps {
       const child = spawn(command, args, options);
       return { pid: child.pid, once: (event, cb) => child.once(event, cb), unref: () => child.unref() };
     },
-    runOrch,
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    runOrch: (args) => runOrch(ctx, args),
+    sleep: (ms) => new Promise((resolve) => { ctx.setTimeout(() => resolve(), ms); }),
     now: () => Date.now(),
     timeoutMs: START_TIMEOUT_MS,
     pollMs: POLL_MS,
@@ -127,7 +132,7 @@ export function registerDaemonStartRoute(
     }
     running = true;
     try {
-      return reply.code(200).send(await start(realDeps(configDir()), mode));
+      return reply.code(200).send(await start(realDeps(ctx, configDir()), mode));
     } catch (err) {
       if (err instanceof DaemonStartError) {
         return reply.code(err.status).send(errorBody(err.status, err.kind, err.message));

@@ -521,9 +521,8 @@ describe('deny: property test of DL-10 over generated policies and edits (determ
             return nextPolicyBodyMany(start, ctx, [allowOf(), allowOf()]);
           case 4:
             return nextPolicyBodyRemoveMany(start, ctx, [ref()]);
-          default:
-            return nextPolicyBodyRenewMany(start, ctx, [ref()], rand() < 0.5 ? undefined : { maxCalls: 3 });
         }
+        return nextPolicyBodyRenewMany(start, ctx, [ref()], rand() < 0.5 ? undefined : { maxCalls: 3 });
       };
       let result: unknown;
       try {

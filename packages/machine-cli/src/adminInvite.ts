@@ -40,9 +40,8 @@ const describeEnd = (status: Extract<IntroductionStatusAnswer, { ok: true }>, mi
       return { text: `\n  [warn] the window ran out after ${minutes} minutes with no decision: nothing was enrolled. Run \`machine admin invite\` again when the new machine is ready\n`, code: EXIT.failure };
     case 'failure-cap':
       return { text: '\n  [error] the window was closed after 3 wrong proofs (a wrong PIN typed three times, or something on the network guessing): the PIN is void. See the audit log (`machine log`, introduction-failed). Run `machine admin invite` again for a new window and a new PIN\n', code: EXIT.failure };
-    default:
-      return { text: '\n  [warn] the window ended because the daemon stopped: nothing was enrolled. Start the daemon and run `machine admin invite` again\n', code: EXIT.failure };
   }
+  return { text: '\n  [warn] the window ended because the daemon stopped: nothing was enrolled. Start the daemon and run `machine admin invite` again\n', code: EXIT.failure };
 };
 
 /** The hidden passphrase prompt and the visible question line of this command (already bound by the prompt time limit): the approval asked in the foreground uses them. */

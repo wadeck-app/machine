@@ -67,9 +67,8 @@ export function classifySocketError(code: string | undefined): ConnectFailureKin
     case 'ECONNRESET':
     case 'EPROTO':
       return 'protocol';
-    default:
-      return code?.startsWith('ERR_SSL') || code?.startsWith('ERR_TLS') ? 'protocol' : 'unknown';
   }
+  return code?.startsWith('ERR_SSL') || code?.startsWith('ERR_TLS') ? 'protocol' : 'unknown';
 }
 
 function proofFor(socket: tls.TLSSocket, pairSecret: Buffer, role: Role, version: number = PROOF_VERSION): Buffer {

@@ -23,8 +23,6 @@ function walk(value: unknown, path: string): string {
     case 'symbol':
     case 'bigint':
       throw new Error(`canonicalize: ${path} is a ${typeof value}, which cannot be signed`);
-    default:
-      break;
   }
   if (Array.isArray(value)) {
     return `[${value.map((item, i) => walk(item, `${path}[${i}]`)).join(',')}]`;

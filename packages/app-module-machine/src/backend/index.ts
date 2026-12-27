@@ -38,6 +38,8 @@ import type { MachineRow } from '../commons/machinesState.js';
 
 /** The minimal part of the app-core ModuleContext this module uses (the SDK package is not a dependency of this slice). */
 export interface ModuleContextLike {
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
   registerRoute(method: string, subPath: string, handler: (req: unknown, reply: ReplyLike) => unknown, options?: { effect: 'read' | 'write' | 'sensitive' }): void;
 }
 
