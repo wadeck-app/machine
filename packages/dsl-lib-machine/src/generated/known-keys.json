@@ -315,7 +315,6 @@
       "machines"
     ],
     "uses": [
-      "ActorDeclarationSample",
       "CompactMultiSelect",
       "NetworkStrip",
       "PeerFailureLines",

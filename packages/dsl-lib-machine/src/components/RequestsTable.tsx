@@ -8,6 +8,8 @@ import { refusedKey, type Capability, type RefusedGroup, NOT_SELECTABLE_REASON, 
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
+import { useActorSample } from './actorDeclarationVariant.js';
+import { ActorAllow, ActorDetails } from './ActorSampleViews.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
@@ -60,6 +62,11 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
+  // MACH-329: sample rows of the A/B (null outside the dev server). Their clicks stop here: they never reach the daemon.
+  const { sample, switcher } = useActorSample(allow?.machine.name, { state: c.s.stateFilter, query: c.s.query });
+
+  const onAction = (action: string, row: TableRow) => (row.sample === undefined ? c.a.onAction(action, row) : sample?.ask([row]));
+
   return (
     <VerticalStack gap="gap-3">
       {c.s.result !== null && (c.s.result.details !== undefined ? <DetailedNotice variant={c.s.result.tone} label={c.s.result.text} details={c.s.result.details.join('\n')} /> : <Notice variant={c.s.result.tone} label={c.s.result.text} />)}
@@ -68,8 +75,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
       {c.s.stateFilterProblem !== undefined && <Notice variant="warning" label={`Status filter: ${c.s.stateFilterProblem}`} />}
       <DataTable<TableRow>
-        rows={c.shown}
-        columns={requestsTableColumns(c, reachability)}
+        rows={sample === null ? c.shown : [...c.shown, ...sample.rows]}
+        columns={requestsTableColumns(c, reachability, sample !== null && sample.rows.length > 0, onAction)}
         rowKey="rowId"
         emptyMessage={emptyText}
         selectable
@@ -80,17 +87,29 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           { label: 'Allow', action: 'allow', variant: 'primary', options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS], mode: 'some', keepSelection: true, appliesTo: 'allowable', disabledReason: BAR_ALLOW_OFF },
           { label: 'Deny', action: 'deny', variant: 'danger-outline', mode: 'some', keepSelection: true, appliesTo: 'denyable', disabledReason: BAR_DENY_OFF },
         ]}
-        onBatchAction={c.a.onBatchAction}
-        onAction={c.a.onAction}
+        onBatchAction={(action, list, info) => {
+          const real = list.filter((r) => r.sample === undefined);
+          if (real.length > 0) {
+            c.a.onBatchAction(action, real, info);
+          } else if (action === 'allow') {
+            sample?.ask(list);
+          }
+        }}
+        onAction={onAction}
         sortCol="asked"
         sortDir="desc"
         // The standard chevron of every row (single, refused, reported, set): its open row is the facts of the row, the entries of a set below them.
         expansion={EXPANSION}
         // Several rows can be open at once (compare two requests, keep a set open while reading another).
         expansionMode="multiple"
-        renderNode={(_node, ctx) => <RequestRowDetails row={ctx['row'] as TableRow} c={c} reachability={reachability} />}
+        renderNode={(_node, ctx) => {
+          const row = ctx['row'] as TableRow;
+          return row.sample !== undefined && sample !== null ? <ActorDetails row={row} sample={sample} /> : <RequestRowDetails row={row} c={c} reachability={reachability} />;
+        }}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
+      {sample !== null && <ActorAllow sample={sample} lifetimeId={c.lifetime.id} />}
+      {switcher}
       <RequestsDenyCard c={c} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />
     </VerticalStack>

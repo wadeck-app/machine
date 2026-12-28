@@ -6,7 +6,6 @@ import type { NoticeData } from '../lib/noticeRows.js';
 import { SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
 import type { PendingRequestRow } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
-import { ActorDeclarationSample } from './ActorDeclarationSample.js';
 import { RemoteUnlockModal } from './RemoteUnlockModal.js';
 import { RequestsControls } from './RequestsControls.js';
 import { agoText } from '../lib/agoText.js';
@@ -160,8 +159,6 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   return (
     <VerticalStack gap="gap-4">
       {alerts}
-      {/* MACH-329: A/B sample, dev server only. */}
-      <ActorDeclarationSample />
       <RequestsControls
         remoteAvailable={remote?.available === true}
         peerCount={peers.length}

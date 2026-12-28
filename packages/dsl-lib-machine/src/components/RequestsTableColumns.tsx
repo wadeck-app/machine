@@ -8,6 +8,7 @@ import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
+import { ActorCommandCell } from './ActorSampleViews.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -76,7 +77,7 @@ const typeColumn: TableColumn<TableRow> = {
   label: 'Type',
   nowrap: true,
   // A badge with one word (an icon was not understood); the full sentence is its tooltip.
-  render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
+  render: (r) => <Badge label={r.sample?.typeLabel ?? typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet || r.sample?.typeLabel === 'Batch' ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
 };
 
 const DENY_OFF = 'The request ended: nobody waits for an answer';
@@ -85,35 +86,35 @@ const kindOf = (r: TableRow): RowActionKind => (r.src.kind === 'refused' ? (r.sh
 
 // The Actions column. The standard actions column of the DataTable gives an icon only its name as tooltip; here every icon says what it DOES (rowActionTips), with the same IconButton, the same size and
 // the same variants as that column: Deny and Dismiss never show on the same row, so they take the same slot with the same look (a cross, outlined) and differ by their tooltip.
-function actionsColumn(c: RequestsTableController): TableColumn<TableRow> {
+function actionsColumn(c: RequestsTableController, onAction: (action: string, row: TableRow) => void): TableColumn<TableRow> {
   return {
     key: '_actions',
     label: 'Actions',
     isActions: true,
     nowrap: true,
     render: (r) => {
-      const tips = rowActionTips(kindOf(r));
+      const tips = r.sample === undefined ? rowActionTips(kindOf(r)) : { ...rowActionTips(kindOf(r)), allow: 'Sample: opens the Allow, signs nothing' };
       const button = (label: string, icon: 'check' | 'x' | 'archive', variant: 'primary' | 'danger-outline', action: string, tip: string, off?: string) => (
-        <IconButton key={action} icon={<Icon name={icon} size="sm" />} aria-label={label} variant={variant} size="icon-xs" disabled={off !== undefined} tooltip={off ?? tip} onClick={() => c.a.onAction(action, r)} />
+        <IconButton key={action} icon={<Icon name={icon} size="sm" />} aria-label={label} variant={variant} size="icon-xs" disabled={off !== undefined} tooltip={off ?? tip} onClick={() => onAction(action, r)} />
       );
       return (
         <HorizontalStack align="items-center" justify="justify-end" gap="gap-1">
           {r.showAllow && button('Allow', 'check', 'primary', 'allow', tips.allow, r.allowable ? undefined : allowOffReason({ expired: r.expired, isSet: r.isSet, canAllow: r.canAllow, to: r.to, allowOff: r.allowOff, src: r.src }))}
           {r.showDismiss && tips.dismiss !== undefined && button('Dismiss', 'x', 'danger-outline', 'dismiss', tips.dismiss)}
           {/* A refused row has nobody to refuse: its button HIDES the row (T5, Q7), named and drawn as such so it is never read as a refusal. The action id stays 'deny'. */}
-          {r.showDeny && tips.deny !== undefined && (r.src.kind === 'refused' ? button('Hide', 'archive', 'danger-outline', 'deny', tips.deny) : button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : DENY_OFF))}
+          {r.showDeny && tips.deny !== undefined && (r.src.kind === 'refused' ? button('Hide', 'archive', 'danger-outline', 'deny', tips.deny) : button('Deny', 'x', 'danger-outline', 'deny', tips.deny, r.denyable ? undefined : r.sample !== undefined ? 'Sample: nothing to deny' : DENY_OFF))}
         </HorizontalStack>
       );
     },
   };
 }
 
-export function requestsTableColumns(c: RequestsTableController, reachability: Reachability): Array<TableColumn<TableRow>> {
+export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, hasSample = false, onAction = c.a.onAction): Array<TableColumn<TableRow>> {
   return [
-    ...(c.rows.some((r) => r.isSet) ? [typeColumn] : []),
+    ...(hasSample || c.rows.some((r) => r.isSet) ? [typeColumn] : []),
     { key: 'stateRank', label: 'State', nowrap: true, sortable: true, render: (r) => <StateCell r={r} c={c} /> },
     { key: 'from', label: 'From -> To', nowrap: true, render: (r) => <FromToCell r={r} reachability={reachability} /> },
-    { key: 'command', label: 'Command', wrap: 'words', render: (r) => <RequestCommandCell row={r} c={c} /> },
+    { key: 'command', label: 'Command', wrap: 'words', render: (r) => (r.sample !== undefined ? <ActorCommandCell row={r} /> : <RequestCommandCell row={r} c={c} />) },
     {
       key: 'asked',
       label: 'Asked',
@@ -124,6 +125,6 @@ export function requestsTableColumns(c: RequestsTableController, reachability: R
         return <Tooltip content={cell.title}><Text tone="inherit" text={cell.text} /></Tooltip>;
       },
     },
-    actionsColumn(c),
+    actionsColumn(c, onAction),
   ];
 }
