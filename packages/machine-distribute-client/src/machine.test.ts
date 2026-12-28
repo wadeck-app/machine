@@ -1,11 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import * as http from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, distribute, result, type Progress } from './index.js';
 import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
 import { getErrorMessage } from './errors.js';
 
 // The SDK against a fake daemon that speaks the protocol of docs/distribute-protocol.md over the real daemon-kit HTTP shape.
 
-const daemonInfo = { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0', watchHoldMs: 1000 };
+const daemonInfo = { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0' };
 const m = (name: string, state: string, extra: Record<string, unknown> = {}) => ({ machine: name, uuid: `u-${name}`, state, code: state === 'applied' ? 'ok' : state, divergent: false, ...extra });
 const watchAnswer = (revision: number, over: Record<string, unknown> = {}) => ({ ok: true, protocol: '1.0.0', id: 'p1', revision, phase: 'applying', final: false, complete: false, index: 4, machines: [m('alpha', 'applied'), m('beta', 'awaiting')], ...over });
 const finalAnswer = (revision: number, over: Record<string, unknown> = {}) => watchAnswer(revision, { phase: 'final', final: true, complete: true, machines: [m('alpha', 'applied'), m('beta', 'refused', { exit: 10, reason: 'not here' })], ...over });
@@ -59,10 +61,12 @@ describe('distribute', () => {
     expect(d.requests.map((q) => q.command)).toEqual(['distributeSubmit', 'distributeWatch', 'distributeWatch', 'distributeWatch']);
     expect(d.requests[0]?.payload).toEqual({ protocol: '1.0.0', text: '<@queue> push build.done', stdin: 'body' });
     expect(d.requests.slice(1).map((q) => q.payload)).toEqual([
-      { protocol: '1.0.0', id: 'p1', revision: 0 },
-      { protocol: '1.0.0', id: 'p1', revision: 1 },
-      { protocol: '1.0.0', id: 'p1', revision: 2 },
+      { protocol: '1.0.0', id: 'p1', revision: 0, watcher: expect.any(String) },
+      { protocol: '1.0.0', id: 'p1', revision: 1, watcher: expect.any(String) },
+      { protocol: '1.0.0', id: 'p1', revision: 2, watcher: expect.any(String) },
     ]);
+    // one identity per call, not per request
+    expect(new Set(d.requests.slice(1).map((q) => (q.payload as { watcher: string }).watcher)).size).toBe(1);
     expect(r).toMatchObject({ id: 'p1', index: 4, complete: true });
     expect(r.machines.map((x) => [x.machine, x.state])).toEqual([['alpha', 'applied'], ['beta', 'refused']]);
     expect(r.machines[1]).toMatchObject({ exit: 10, reason: 'not here', code: 'refused', divergent: false });
@@ -87,7 +91,7 @@ describe('distribute', () => {
     expect(order).toEqual(['submitted after 1 request(s)']);
   });
 
-  it('does not repeat onProgress for an answer whose revision did not move (the daemon hold elapsed)', async () => {
+  it('does not repeat onProgress for an answer whose revision did not move (the daemon is stopping)', async () => {
     const d = await start(scripted([watchAnswer(1), watchAnswer(1), finalAnswer(2)]));
     const progress: Progress[] = [];
     await machine(d).distribute('<@queue> push x', { onProgress: (p) => progress.push(p) });
@@ -104,6 +108,24 @@ describe('distribute', () => {
     const d = await start(scripted([finalAnswer(1, { machines: [m('alpha', 'teleported', { code: 'brand-new' })] })]));
     const r = await machine(d).distribute('<@queue> push x');
     expect(r.machines[0]).toMatchObject({ state: 'failed', code: 'brand-new' });
+  });
+
+  it('holds the watch request with no timeout', async () => {
+    const armed = vi.spyOn(http.ClientRequest.prototype, 'setTimeout');
+    let watching: number[] = [];
+    const d = await start({
+      distributeSubmit: () => {
+        armed.mockClear();
+        return submitOk;
+      },
+      distributeWatch: () => {
+        watching = armed.mock.calls.map((c) => c[0]);
+        return finalAnswer(1);
+      },
+    });
+    await machine(d).distribute('<@queue> push x');
+    armed.mockRestore();
+    expect(watching).toEqual([]);
   });
 
   it('accepts a held answer longer than the default 5 s request timeout of the daemon-kit client', async () => {
@@ -235,6 +257,54 @@ describe('abort', () => {
     expect(e.fix).toMatch(/result\(.p1.\)/);
   });
 
+  it('an abort releases the held request: its connection closes, nothing keeps the caller process alive', async () => {
+    let closed: Promise<unknown> | undefined;
+    const end = http.ClientRequest.prototype.end;
+    const spy = vi.spyOn(http.ClientRequest.prototype, 'end').mockImplementation(function (this: http.ClientRequest, ...args: unknown[]) {
+      if (this.path === '/distributeWatch') {
+        closed = once(this, 'close');
+      }
+      return end.apply(this, args as Parameters<typeof end>);
+    });
+    let release: () => void = () => undefined;
+    const d = await start({
+      distributeSubmit: () => submitOk,
+      distributeWatch: () => new Promise((resolve) => (release = () => resolve(watchAnswer(1)))),
+      distributeRelease: () => {
+        release();
+        return { ok: true };
+      },
+    });
+    const ac = new AbortController();
+    const p = machine(d).distribute('<@queue> push x', { signal: ac.signal });
+    await untilWatching(d);
+    ac.abort();
+    expect(await failure(p)).toBeInstanceOf(AbortedError);
+    await closed;
+    spy.mockRestore();
+    const watcher = (d.requests[1]?.payload as { watcher: string }).watcher;
+    expect(d.requests.at(-1)).toEqual({ command: 'distributeRelease', payload: { protocol: '1.0.0', watcher } });
+  });
+
+  it('a release the daemon cannot do is a warning with the fix, the call still rejects AbortedError', async () => {
+    const warned = once(process, 'warning');
+    const d = await start({ distributeSubmit: () => submitOk, distributeWatch: () => new Promise(() => undefined) });
+    const ac = new AbortController();
+    const p = machine(d).distribute('<@queue> push x', { signal: ac.signal });
+    await untilWatching(d);
+    ac.abort();
+    expect(await failure(p)).toBeInstanceOf(AbortedError);
+    expect(String((await warned)[0])).toMatch(/distributeRelease.*machine cli update/s);
+  });
+
+  it('an abort between two watches sends no further watch', async () => {
+    const ac = new AbortController();
+    const d = await start(scripted([finalAnswer(1)]));
+    const e = await failure(machine(d).distribute('<@queue> push x', { signal: ac.signal, onSubmitted: () => ac.abort() }));
+    expect(e).toBeInstanceOf(AbortedError);
+    expect(d.requests.map((q) => q.command)).toEqual(['distributeSubmit']);
+  });
+
   it('aborting while the daemon takes the command says it may have been submitted', async () => {
     const d = await start({ distributeSubmit: () => new Promise(() => undefined) });
     const ac = new AbortController();
@@ -277,7 +347,7 @@ describe('reconnect', () => {
     await held;
     await d.restart({ distributeWatch: (payload) => finalAnswer((payload as { revision: number }).revision + 1) });
     await expect(p).resolves.toMatchObject({ id: 'p1', complete: true });
-    expect(d.requests.at(-1)?.payload).toEqual({ protocol: '1.0.0', id: 'p1', revision: 1 });
+    expect(d.requests.at(-1)?.payload).toEqual({ protocol: '1.0.0', id: 'p1', revision: 1, watcher: expect.any(String) });
   });
 
   it('a daemon that stays away longer than the grace: DaemonLostError with the id and the way to read the result', async () => {
@@ -314,7 +384,7 @@ describe('reconnect', () => {
 
 describe('surface', () => {
   it('exports plain functions, no instance factory', async () => {
-    const sdk = (await import('./index.js')) as Record<string, unknown>;
+    const sdk: Record<string, unknown> = { ...(await import('./index.js')) };
     expect(typeof sdk['distribute']).toBe('function');
     expect(typeof sdk['result']).toBe('function');
     expect(sdk['createMachine']).toBeUndefined();

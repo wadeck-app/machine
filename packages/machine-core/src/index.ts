@@ -1200,3 +1200,4 @@ export {
   type OutcomeReportInput,
 } from './awaitOutcomeWire.js';
 export { getErrorMessage } from './errors.js';
+export { isRecord, parseJsonObject } from './isRecord.js';

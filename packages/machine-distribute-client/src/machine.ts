@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createDaemonClient, DaemonAuthError, DaemonCommandNotFoundError, DaemonNotRunningError as KitNotRunning } from '@wadeck-app/singleton-daemon-kit';
@@ -183,11 +184,37 @@ async function submit(ctx: Ctx, command: string, stdin: string | undefined, sign
   return answer;
 }
 
-/** The request timeout must be longer than the daemon hold (the kit client reports a timeout as "not running"). */
-const timeoutFor = (holdMs: number): number => holdMs * 2 + 5000;
+/** Ends the held request of `watcher` so that its connection does not keep this process alive. The call has already rejected: a failure is a warning, not an error. */
+async function release(ctx: Ctx, watcher: string): Promise<void> {
+  let cause: string;
+  try {
+    const answer = await send(ctx, 'distributeRelease', { protocol: PROTOCOL, watcher });
+    if (!isRefusal(answer)) {
+      return;
+    }
+    cause = `${answer.message}. ${answer.fix}`;
+  } catch (e) {
+    // a daemon that is gone has closed the held request already
+    if (e instanceof DaemonNotRunningError) {
+      return;
+    }
+    cause = e instanceof MachineDistributeError ? `${getErrorMessage(e)}. ${e.fix}` : getErrorMessage(e);
+  }
+  process.emitWarning(`distributeRelease failed: the aborted request stays open, and keeps this process alive, until the call changes or ends: ${cause}`);
+}
 
-async function watchOnce(ctx: Ctx, id: string, revision: number, timeoutMs: number | undefined, signal: AbortSignal | undefined): Promise<WireWatch | 'retry'> {
-  const sent = send(ctx, 'distributeWatch', { protocol: PROTOCOL, id, revision }, timeoutMs);
+async function watchOnce(ctx: Ctx, id: string, revision: number, signal: AbortSignal | undefined, watcher?: string): Promise<WireWatch | 'retry'> {
+  if (signal?.aborted === true) {
+    throw new AbortedError(id, 'waiting');
+  }
+  // timeoutMs 0: the daemon holds the request until the state changes, a daemon that dies closes the socket
+  const sent = send(ctx, 'distributeWatch', { protocol: PROTOCOL, id, revision, ...(watcher !== undefined ? { watcher } : {}) }, 0);
+  if (signal !== undefined && watcher !== undefined) {
+    const onAbort = (): void => void release(ctx, watcher);
+    signal.addEventListener('abort', onAbort, { once: true });
+    const done = (): void => signal.removeEventListener('abort', onAbort);
+    sent.then(done, done);
+  }
   const answer = await raceAbort(sent, signal, () => new AbortedError(id, 'waiting'));
   if (isRefusal(answer)) {
     if (answer.code === 'starting') {
@@ -201,16 +228,16 @@ async function watchOnce(ctx: Ctx, id: string, revision: number, timeoutMs: numb
   return answer;
 }
 
-async function follow(ctx: Ctx, id: string, holdMs: number, options: DistributeOptions): Promise<DistributeResult> {
+async function follow(ctx: Ctx, id: string, options: DistributeOptions): Promise<DistributeResult> {
   const { signal, onProgress } = options;
-  const timeoutMs = timeoutFor(holdMs);
   let revision = 0;
   let awaySince: number | undefined;
   let lastCause = '';
+  const watcher = randomUUID();
   for (;;) {
     let w: WireWatch | 'retry';
     try {
-      w = await watchOnce(ctx, id, revision, timeoutMs, signal);
+      w = await watchOnce(ctx, id, revision, signal, watcher);
     } catch (e) {
       if (!(e instanceof DaemonNotRunningError)) {
         throw e;
@@ -249,13 +276,13 @@ export async function distribute(command: string, options: DistributeOptions = {
   const ctx = context(options);
   const sub = await submit(ctx, command, options.stdin, options.signal);
   options.onSubmitted?.(sub.id);
-  return follow(ctx, sub.id, sub.daemon.watchHoldMs, options);
+  return follow(ctx, sub.id, options);
 }
 
 /** The same result for an id, final or in progress. Does not wait. */
 export async function result(id: string, options: MachineOptions = {}): Promise<DistributeResult> {
-  // revision 0 is always behind the state: the daemon answers at once, so the default request timeout is enough
-  const w = await watchOnce(context(options), id, 0, undefined, undefined);
+  // revision 0 is always behind the state: the daemon answers at once
+  const w = await watchOnce(context(options), id, 0, undefined);
   if (w === 'retry') {
     throw new MachineDistributeError('starting', 'the daemon log is still starting', 'ask again in a moment', id);
   }

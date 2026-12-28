@@ -9,7 +9,7 @@ import { logDir } from './logStores.js';
 // the persistent store (`<configDir>/log/awaits.json`), the clock, the liveness probes of the silent machines, the audit lines. Clock and probe are injected.
 // Wired: `receiveOutcome` is called by the log service for every received `log-outcome` (implied by enrolment, D-LOG-OUTCOME-IMPLIED) and for the origin's own
 // outcome; `start`, `decided` and `fail` by the log service for a call submitted with `{ awaited: true }` (W5); `step` by the timer of the daemon (distributeCommands.ts);
-// `watch` by the daemon command `distributeWatch`.
+// `watch` by the daemon command `distributeWatch`, `release` by `distributeRelease`.
 
 export interface AwaitRecord {
   state: AwaitState;
@@ -96,6 +96,10 @@ export class AwaitTracker {
   private readonly rejects = new Map<string, number>();
   /** Held `watch` requests per id: woken at every change of the record. */
   private readonly waiters = new Map<string, Set<() => void>>();
+  /** The same held requests by the identity of their caller, for `release`. */
+  private readonly held = new Map<string, () => void>();
+  /** Callers released before their watch arrived (the two requests travel on two connections); bounded by awaitMaxWatchers. */
+  private readonly released = new Set<string>();
 
   constructor(private readonly deps: AwaitTrackerDeps) {
     for (const r of deps.store.read()) {
@@ -122,31 +126,56 @@ export class AwaitTracker {
       return;
     }
     this.records.set(id, { ...rec, failure, revision: rec.revision + 1 });
-    this.save();
-    this.deps.audit({ ts: this.ts(), event: 'log.await.not-decided', id, cause: 'proposal-failed' });
-    this.wake(id);
+    // a held request has no timer: it is answered even when the save fails (the change is in memory)
+    try {
+      this.save();
+      this.deps.audit({ ts: this.ts(), event: 'log.await.not-decided', id, cause: 'proposal-failed' });
+    } finally {
+      this.wake(id);
+    }
   }
 
   /**
-   * The held request of `distributeWatch`: resolves with the record as soon as its revision is past `afterRevision` (or at once when the call is final), else after `holdMs`
-   * with the unchanged record. Undefined for an unknown id. State, not events: any revision can be asked again.
+   * The held request of `distributeWatch`: resolves with the record as soon as its revision is past `afterRevision`, or at once when the call is final. No timer: the ceiling
+   * (`step`) ends a call that nothing else changes. Undefined for an unknown or forgotten id. State, not events: any revision can be asked again.
    */
-  watch(id: string, afterRevision: number, holdMs: number): Promise<AwaitRead | undefined> {
+  watch(id: string, afterRevision: number, watcher?: string): Promise<AwaitRead | undefined> {
     const now = this.read(id);
-    if (now === undefined || now.revision > afterRevision || now.settled) {
+    const givenUp = watcher !== undefined && this.released.delete(watcher);
+    if (now === undefined || now.revision > afterRevision || now.settled || givenUp) {
       return Promise.resolve(now);
     }
     return new Promise((resolve) => {
       const waiters = this.waiters.get(id) ?? new Set<() => void>();
       this.waiters.set(id, waiters);
       const release = (): void => {
-        clearTimeout(timer);
         waiters.delete(release);
+        if (watcher !== undefined) {
+          this.held.delete(watcher);
+        }
         resolve(this.read(id));
       };
-      const timer = setTimeout(release, holdMs);
       waiters.add(release);
+      if (watcher !== undefined) {
+        this.held.set(watcher, release);
+      }
     });
+  }
+
+  /** The caller of `watcher` gave up (abort, end of its wait): its held request, and only its, answers now with the record as it is. */
+  release(watcher: string): void {
+    const release = this.held.get(watcher);
+    if (release !== undefined) {
+      release();
+      return;
+    }
+    this.released.add(watcher);
+    for (const oldest of this.released) {
+      if (this.released.size <= this.deps.settings.awaitMaxWatchers) {
+        break;
+      }
+      this.released.delete(oldest);
+    }
   }
 
   /** Daemon stop: ends every held request now (each answers with the record as it is). */
@@ -240,9 +269,13 @@ export class AwaitTracker {
       return;
     }
     this.records.set(id, { ...rec, state: after, revision: rec.revision + 1 });
-    this.save();
-    this.auditChange(before, after);
-    this.wake(id);
+    // as in fail(): a failed save must not leave the request held
+    try {
+      this.save();
+      this.auditChange(before, after);
+    } finally {
+      this.wake(id);
+    }
   }
 
   // Lines carry ids, node, code and cause only: never a reason text or args (hard rule 8).
@@ -268,6 +301,7 @@ export class AwaitTracker {
       const all = [...this.records.values()].sort((a, b) => a.state.submittedAt - b.state.submittedAt);
       const victim = all.find((r) => r.state.settled !== undefined || r.failure !== undefined) ?? all[0]!;
       this.records.delete(victim.state.id);
+      this.wake(victim.state.id);
     }
   }
 

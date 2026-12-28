@@ -43,10 +43,10 @@ async function untilFinal(cmds: ReturnType<typeof commandsOf>, id: string, max =
 }
 
 describe('protocol handshake', () => {
-  it('names what the daemon implements and accepts, and the hold in ms', async () => {
-    const c = cluster({ settings: { watchHoldSeconds: 7 } });
+  it('names what the daemon implements and accepts', async () => {
+    const c = cluster();
     const a = await commandsOf(c).distributeSubmit({ protocol, text: '<@demo> go' });
-    expect(a).toMatchObject({ ok: true, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS, watchHoldMs: 7000 } });
+    expect(a.ok && a.daemon).toEqual({ protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS });
   });
 
   it.each([
@@ -141,29 +141,27 @@ describe('distributeWatch over the real log service', () => {
     expect(states(okWatch(await cmds.distributeWatch({ protocol, id: sub.id, revision: last.revision })))).toMatchObject({ m3: 'applied/ok' });
   });
 
-  it('a held request returns at once when the state changes, and after log.watchHoldSeconds when nothing does', async () => {
+  it('a held request is answered by the change of the state, not before', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
-    const c = cluster({ settings: { watchHoldSeconds: 1 }, extraAppliers: (id) => ({ slow: { idempotent: true, apply: async () => (id === 'm2' ? gate : undefined) } }) });
+    const c = cluster({ extraAppliers: (id) => ({ slow: { idempotent: true, apply: async () => (id === 'm2' ? gate : undefined) } }) });
     const cmds = commandsOf(c);
     // the topic `cmd` has no applier in the cluster: submit through the service with the demo topic, then watch
     const { id } = await c.m('m1').node.submit({ topic: 'slow', args: {} }, { awaited: true });
     await waitFor(() => (c.m('m1').awaits.read(id)?.view as { result: { machines: { state: string }[] } } | undefined)?.result.machines.filter((m) => m.state === 'applied').length === 2, 'm1 and m3 applied');
     const open = okWatch(await cmds.distributeWatch({ protocol, id, revision: 0 }));
     expect(open).toMatchObject({ final: false, complete: false, phase: 'applying' });
-    const t0 = Date.now();
-    const held = okWatch(await cmds.distributeWatch({ protocol, id, revision: open.revision }));
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(900);
-    expect(held).toMatchObject({ revision: open.revision, final: false });
-    // woken by the change itself, not by the hold elapsing
-    c.settings.watchHoldSeconds = 20;
-    const t1 = Date.now();
-    const pending = cmds.distributeWatch({ protocol, id, revision: held.revision });
-    setTimeout(release, 50);
+    let answered = false;
+    const pending = cmds.distributeWatch({ protocol, id, revision: open.revision }).then((a) => {
+      answered = true;
+      return a;
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answered).toBe(false);
+    release();
     const done = okWatch(await pending);
-    expect(Date.now() - t1).toBeLessThan(5000);
     expect(done).toMatchObject({ final: true, complete: true });
-    expect(done.revision).toBeGreaterThan(held.revision);
+    expect(done.revision).toBeGreaterThan(open.revision);
   });
 
   it('a command that is never decided (maxAttempts exhausted) is reported as failed DATA with the fix, final', async () => {
@@ -181,7 +179,7 @@ describe('distributeWatch over the real log service', () => {
   });
 
   it('an unknown id is refused with the cause and the fix; the number of held requests is bounded', async () => {
-    const c = cluster({ settings: { watchHoldSeconds: 1, awaitMaxWatchers: 1 } });
+    const c = cluster({ settings: { awaitMaxWatchers: 1 } });
     const cmds = commandsOf(c);
     expect(await cmds.distributeWatch({ protocol, id: 'nope', revision: 0 })).toMatchObject({ ok: false, code: 'unknown-await', fix: expect.stringContaining('machine distribute result') });
     expect(await cmds.distributeWatch({ protocol, id: 'x', revision: -1 })).toMatchObject({ ok: false, code: 'invalid-request' });
@@ -194,7 +192,37 @@ describe('distributeWatch over the real log service', () => {
     }
     const first = cmds.distributeWatch({ protocol, id: sub.id, revision: 99 });
     expect(await cmds.distributeWatch({ protocol, id: sub.id, revision: 99 })).toMatchObject({ ok: false, code: 'too-many-watchers', fix: expect.stringContaining('awaitMaxWatchers') });
+    c.m('m1').awaits.close();
     expect(await first).toMatchObject({ ok: true });
+  });
+});
+
+describe('distributeRelease', () => {
+  it('answers the held watch of that watcher only and frees its slot', async () => {
+    const c = cluster({ settings: { awaitMaxWatchers: 2 } });
+    const cmds = commandsOf(c);
+    c.m('m1').awaits.start({ id: 'p', awake: [{ uuid: 'm1', name: 'm1' }, { uuid: 'm2', name: 'm2' }], asleep: [] });
+    let otherAnswered = false;
+    const mine = cmds.distributeWatch({ protocol, id: 'p', revision: 1, watcher: 'w1' });
+    const other = cmds.distributeWatch({ protocol, id: 'p', revision: 1, watcher: 'w2' }).then((a) => {
+      otherAnswered = true;
+      return a;
+    });
+    expect(await cmds.distributeRelease({ protocol, watcher: 'w1' })).toEqual({ ok: true });
+    expect(okWatch(await mine)).toMatchObject({ revision: 1, final: false });
+    expect(otherAnswered).toBe(false);
+    // the slot of w1 is free: a third watcher is accepted
+    const third = cmds.distributeWatch({ protocol, id: 'p', revision: 1, watcher: 'w3' });
+    c.m('m1').awaits.close();
+    expect(await third).toMatchObject({ ok: true });
+    await other;
+  });
+
+  it('refuses a missing watcher and a wrong protocol with the fix', async () => {
+    const cmds = commandsOf(cluster());
+    expect(await cmds.distributeRelease({ protocol })).toMatchObject({ ok: false, code: 'invalid-request', fix: expect.any(String) });
+    expect(await cmds.distributeRelease({ watcher: 'w' })).toMatchObject({ ok: false, code: 'protocol-missing' });
+    expect(await cmds.distributeWatch({ protocol, id: 'p', revision: 0, watcher: 7 })).toMatchObject({ ok: false, code: 'invalid-request' });
   });
 });
 

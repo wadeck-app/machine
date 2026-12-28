@@ -10,7 +10,7 @@ Plain functions: nothing is kept between calls, so each call takes these options
 | `reconnectGraceMs` | `30000` | How long the daemon may be away during a call before `DaemonLostError` |
 | `reconnectPauseMs` | `1000` | Pause between two attempts to reach a daemon that is away |
 
-There is no option for the wait itself: the daemon holds each request and answers when the state changes, so the caller is woken by a push, not by a timer.
+There is no option for the wait itself: the daemon holds each request, with no timeout on either side, and answers when the state changes.
 
 ## `distribute(command, options?)`
 
@@ -53,7 +53,7 @@ One request, no wait. Rejects `NotDecidedError` for a call that was never decide
 
 ## Abort
 
-Aborting rejects `AbortedError` at once. The command is not cancelled: nothing can be revoked from the log, so it may still be decided and applied; read `result(id, options?)`. Aborted before the command is sent: nothing was submitted. Aborted while the daemon takes the command: it may have been submitted and the SDK has no id. The request in flight is left to end on its own (at most the daemon hold, 25 s by default).
+Aborting rejects `AbortedError` at once. The command is not cancelled: nothing can be revoked from the log, so it may still be decided and applied; read `result(id, options?)`. Aborted before the command is sent: nothing was submitted. Aborted while the daemon takes the command: it may have been submitted and the SDK has no id. The held request is released (`distributeRelease`), so an aborted call does not keep the process alive. When the daemon cannot release it (a daemon older than the SDK), a Node warning says so.
 
 ## Reconnect
 

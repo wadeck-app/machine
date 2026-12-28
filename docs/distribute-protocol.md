@@ -4,18 +4,20 @@ Contract: `packages/machine-distribute-client/contract/distribute-protocol-1.jso
 
 ## Transport
 
-Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/health_token`. No new listener. Both commands need `"protocol": "<SemVer>"`; absent or not SemVer is refused.
+Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/health_token`. No new listener. All commands need `"protocol": "<SemVer>"`; absent or not SemVer is refused.
 
 ## Commands
 
 | Command | Request | Answer |
 |---|---|---|
-| `distributeSubmit` | `{ protocol, text, stdin? }` | `{ ok: true, id, daemon: { protocol, accepts, watchHoldMs }, notChecked? }` |
-| `distributeWatch` | `{ protocol, id, revision }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, machines[], error? }` |
+| `distributeSubmit` | `{ protocol, text, stdin? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked? }` |
+| `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, machines[], error? }` |
+| `distributeRelease` | `{ protocol, watcher }` | `{ ok: true }` |
 | any, refused | | `{ ok: false, code, message, fix }` |
 
 - `submit` runs the same pre-check as `machine distribute` and returns once the awake set is frozen (first probe, up to `log.probeTimeoutMs`).
-- `watch` is a held request: it answers when the state moves past `revision`, when the call is final, or after `log.watchHoldSeconds` (default 25) with the state unchanged. State, not events: ask again with the `revision` of the last answer; ask with 0 first. Stop at `final: true`.
+- `watch` is a held request: it answers when the state moves past `revision` or when the call is final, with no timer of its own. A call that nothing else changes ends at `log.awaitCeilingSeconds` (default 600, checked every `log.awaitProbeIntervalMs`). A stopping daemon answers with the state unchanged. State, not events: ask again with the `revision` of the last answer; ask with 0 first. Stop at `final: true`.
+- `release` answers at once, state unchanged, the held `watch` of that `watcher` only (an id chosen by the caller, 1 to 64 characters). Sent when a caller gives up (SDK abort, end of the CLI wait). One that arrives before its `watch` answers that `watch` when it comes.
 - `notChecked`: machines that sent no allow list yet, the command may be refused there.
 
 ## Phases
@@ -47,8 +49,9 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 
 ## Timeouts
 
-- The daemon HTTP server sets no response timeout: a held request is not cut (tested over the real server).
-- The kit client default is 5 s and a client timeout is reported as "daemon not running". The client MUST pass `{ timeoutMs }` above `daemon.watchHoldMs` to `send()`; `assertClientTimeoutFits` (`distributeProtocol.ts`) throws with the fix.
+- The client sets NO timeout on `distributeWatch` (daemon-kit: `{ timeoutMs: 0 }`). Its default is 5 s and reports "daemon not running". A daemon that dies closes the socket.
+- The daemon HTTP server cuts no held response: Node's `requestTimeout` and `headersTimeout` bound receiving the request, `keepAliveTimeout` the idle time after a response, `server.timeout` is 0.
+- A caller that dies leaves its request held, and counted in `log.awaitMaxWatchers`, until the next change of the call or the ceiling. Accepted.
 
 ## Compatibility
 

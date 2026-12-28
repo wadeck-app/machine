@@ -19,12 +19,11 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function fake(answer: LogResult = { state: 'done', index: 3 }): { port: DistributePort; submitted: Array<{ topic: string; args: unknown }> } {
-  const submitted: Array<{ topic: string; args: unknown }> = [];
-  let ms = 0;
+function fake(answer: LogResult = { state: 'done', index: 3 }): { port: DistributePort; submitted: Array<{ text: string; stdin?: string }> } {
+  const submitted: Array<{ text: string; stdin?: string }> = [];
   return {
     submitted,
-    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { id: 'cmd-5' }), result: async () => answer, sleep: async (n) => void (ms += n), nowMs: () => ms, precheck: () => ({ refused: [], unknown: [] }), status: async () => ({ applied: 0, decided: 0 }), acknowledge: async () => undefined },
+    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { ok: true, id: 'cmd-5', daemon: { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0' } }), result: async () => answer, watch: async () => { throw new Error('the result is final: no watch expected'); }, release: async () => undefined, after: () => () => undefined, precheck: () => ({ refused: [], unknown: [] }), status: async () => ({ applied: 0, decided: 0 }), acknowledge: async () => undefined },
   };
 }
 async function run(rest: string[], f: ReturnType<typeof fake>, args: Record<string, unknown> = {}, io: Record<string, unknown> = {}): Promise<{ code: number; out: string; err: string }> {
@@ -41,14 +40,14 @@ describe('distribute [--stdin] -- <command>', () => {
     const r = await run([], f, { passthrough: ['<@queue>', 'push', 'build.done', '--stdin'] });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('done (entry 3)');
-    expect(f.submitted).toEqual([{ topic: 'cmd', args: { text: '<@queue> push build.done --stdin' } }]);
+    expect(f.submitted).toEqual([{ text: '<@queue> push build.done --stdin' }]);
   });
 
   it('--stdin reads the standard input as the replicated body', async () => {
     const f = fake();
     const r = await run([], f, { passthrough: ['<@queue>', 'push', 'x'], sendStdin: true }, { readStdin: async () => Buffer.from('{"a":1}'), stdinIsTty: false });
     expect(r.code, r.err).toBe(0);
-    expect(f.submitted).toEqual([{ topic: 'cmd', args: { text: '<@queue> push x', stdin: '{"a":1}' } }]);
+    expect(f.submitted).toEqual([{ text: '<@queue> push x', stdin: '{"a":1}' }]);
   });
 
   it('a body that is not valid UTF-8 text is refused (the replicated command is JSON text)', async () => {
@@ -63,7 +62,7 @@ describe('distribute [--stdin] -- <command>', () => {
     const f = fake();
     const r = await run([], f, { passthrough: ['echo', 'hello'] });
     expect(r.code, r.err).toBe(0);
-    expect(f.submitted).toEqual([{ topic: 'cmd', args: { text: 'echo hello' } }]);
+    expect(f.submitted).toEqual([{ text: 'echo hello' }]);
   });
 
   it('words without -- are a usage error with the fix, nothing submitted', async () => {

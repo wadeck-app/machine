@@ -6,8 +6,8 @@ import { CMD_TOPIC, type LogNode } from './logService.js';
 import type { LogSettings } from './logSettings.js';
 import { getErrorMessage } from '@wadeck-app/machine-core';
 
-// The two daemon commands of the awaited call (awaited-call.md section 3, docs/distribute-protocol.md): `distributeSubmit` starts it, `distributeWatch` is a HELD request
-// (long-poll) that the daemon ends when the state of the call changes, so the SDK never polls. Both are token-gated like every daemon command (hard rule 2).
+// The daemon commands of the awaited call (awaited-call.md section 3, docs/distribute-protocol.md): `distributeSubmit` starts it, `distributeWatch` is a HELD request
+// that the daemon ends when the state of the call changes, so the caller never polls, `distributeRelease` ends the held request of one caller that gave up. All are token-gated like every daemon command (hard rule 2).
 
 export interface DistributeRefusal {
   ok: false;
@@ -16,14 +16,14 @@ export interface DistributeRefusal {
   fix: string;
 }
 
-export type DistributeSubmitAnswer = { ok: true; id: string; daemon: { protocol: string; accepts: string; watchHoldMs: number }; /** Machines that sent no allow list yet: the command may be refused there. */ notChecked?: string[] } | DistributeRefusal;
+export type DistributeSubmitAnswer = { ok: true; id: string; daemon: { protocol: string; accepts: string }; /** Machines that sent no allow list yet: the command may be refused there. */ notChecked?: string[] } | DistributeRefusal;
 
 export type DistributeWatchAnswer =
   | {
       ok: true;
       protocol: string;
       id: string;
-      /** Ask again with this value: the next answer is held until the state moves past it. */
+      /** Ask again with this value: the next answer is held, with no timeout, until the state moves past it. */
       revision: number;
       phase: DistributePhase;
       /** No awaited machine is left (or the call ended without a decision): stop asking. A late outcome of a sleeper can still change `machines` for a later read. */
@@ -38,9 +38,11 @@ export type DistributeWatchAnswer =
     }
   | DistributeRefusal;
 
+export type DistributeReleaseAnswer = { ok: true } | DistributeRefusal;
+
 export interface DistributeCommandsDeps {
   service: () => Pick<LogNode, 'submit' | 'result'> | undefined;
-  awaits: () => Pick<AwaitTracker, 'watch'> | undefined;
+  awaits: () => Pick<AwaitTracker, 'watch' | 'release'> | undefined;
   settings: () => LogSettings;
   /** The pre-check of `machine distribute` (D-LOG-14), `precheckOnDisk` in the daemon. May throw, naming the file. */
   precheck: (text: string) => DistributePrediction;
@@ -49,8 +51,9 @@ export interface DistributeCommandsDeps {
 const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
 const starting = (): DistributeRefusal => refuse('starting', 'the log of the daemon is still starting', 'ask again in a moment');
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isWatcher = (x: unknown): x is string => typeof x === 'string' && x !== '' && x.length <= 64;
 
-export function distributeCommands(deps: DistributeCommandsDeps): { distributeSubmit: (payload?: unknown) => Promise<DistributeSubmitAnswer>; distributeWatch: (payload?: unknown) => Promise<DistributeWatchAnswer> } {
+export function distributeCommands(deps: DistributeCommandsDeps): { distributeSubmit: (payload?: unknown) => Promise<DistributeSubmitAnswer>; distributeWatch: (payload?: unknown) => Promise<DistributeWatchAnswer>; distributeRelease: (payload?: unknown) => Promise<DistributeReleaseAnswer> } {
   let watchers = 0;
   return {
     async distributeSubmit(payload) {
@@ -92,7 +95,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       } catch (e) {
         return refuse('submit-failed', `the daemon did not accept the command: ${getErrorMessage(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
       }
-      return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS, watchHoldMs: deps.settings().watchHoldSeconds * 1000 }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}) };
+      return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}) };
     },
 
     async distributeWatch(payload) {
@@ -107,8 +110,9 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       }
       const id = p['id'];
       const revision = p['revision'];
-      if (typeof id !== 'string' || id === '' || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
-        return refuse('invalid-request', 'expected { protocol, id: "<proposalId>", revision: <whole number >= 0> }', 'ask with revision 0 first, then with the revision of the last answer');
+      const watcher = p['watcher'];
+      if (typeof id !== 'string' || id === '' || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0 || (watcher !== undefined && !isWatcher(watcher))) {
+        return refuse('invalid-request', 'expected { protocol, id: "<proposalId>", revision: <whole number >= 0>, watcher?: "<1 to 64 characters>" }', 'ask with revision 0 first, then with the revision of the last answer');
       }
       const s = deps.settings();
       if (watchers >= s.awaitMaxWatchers) {
@@ -117,7 +121,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       watchers++;
       let read;
       try {
-        read = await awaits.watch(id, revision, s.watchHoldSeconds * 1000);
+        read = await awaits.watch(id, revision, watcher);
       } finally {
         watchers--;
       }
@@ -136,6 +140,24 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       const phase: DistributePhase = read.settled ? 'final' : result.index !== undefined ? 'applying' : 'deciding';
       const reason = phase === 'deciding' ? deps.service()?.result(id).reason : undefined;
       return { ...base, phase, complete: result.complete, ...(result.index !== undefined ? { index: result.index } : {}), ...(reason !== undefined ? { reason } : {}), machines: result.machines };
+    },
+
+    async distributeRelease(payload) {
+      const p = isObject(payload) ? payload : {};
+      const proto = checkProtocol(p['protocol']);
+      if (!proto.ok) {
+        return { ok: false, code: proto.code, message: proto.message, fix: proto.fix };
+      }
+      const awaits = deps.awaits();
+      if (awaits === undefined) {
+        return starting();
+      }
+      const watcher = p['watcher'];
+      if (!isWatcher(watcher)) {
+        return refuse('invalid-request', 'expected { protocol, watcher: "<1 to 64 characters>" }', 'send the watcher given to distributeWatch');
+      }
+      awaits.release(watcher);
+      return { ok: true };
     },
   };
 }

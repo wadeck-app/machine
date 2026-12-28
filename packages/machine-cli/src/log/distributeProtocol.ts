@@ -37,13 +37,3 @@ export function checkProtocol(given: unknown): ProtocolCheck {
   }
   return { ok: true };
 }
-
-/**
- * A held request is silent for up to `holdMs`: the client request timeout must be longer, or the client gives up before the daemon answers (the daemon-kit client maps a
- * timeout to "daemon not running" and its default is 5 s). Throws with the fix.
- */
-export function assertClientTimeoutFits(timeoutMs: number, holdMs: number): void {
-  if (!(timeoutMs > holdMs)) {
-    throw new Error(`the client request timeout (${timeoutMs} ms) is not longer than the daemon hold (${holdMs} ms, log.watchHoldSeconds): the client would give up before the daemon answers. Pass { timeoutMs } above ${holdMs} to send(), or lower log.watchHoldSeconds in log-settings.json`);
-  }
-}

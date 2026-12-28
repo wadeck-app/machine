@@ -3,8 +3,8 @@
   "protocol": "1.0.0",
   "accepts": ">=1.0.0 <2.0.0",
   "transport": "daemon-kit HTTP on 127.0.0.1, POST /<command>, bearer token of <configDir>/health_token, body { payload }, answer { ok: true, result }",
-  "commands": ["distributeSubmit", "distributeWatch"],
-  "setting": { "name": "log.watchHoldSeconds", "default": 25, "min": 1, "max": 600, "note": "the client request timeout must be longer than the hold; the daemon states it as daemon.watchHoldMs" },
+  "commands": ["distributeSubmit", "distributeWatch", "distributeRelease"],
+  "hold": "distributeWatch is answered when the state changes, with no timer: the client sets no request timeout",
   "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers"],
   "phases": ["deciding", "applying", "final", "not-decided", "failed"],
   "finalErrorCodes": ["not-decided", "not-decided-after-attempts"],
@@ -25,11 +25,21 @@
       "properties": {
         "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
         "id": { "type": "string", "minLength": 1 },
-        "revision": { "type": "integer", "minimum": 0 }
+        "revision": { "type": "integer", "minimum": 0 },
+        "watcher": { "type": "string", "minLength": 1, "maxLength": 64 }
+      }
+    },
+    "distributeRelease": {
+      "type": "object",
+      "required": ["protocol", "watcher"],
+      "properties": {
+        "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+        "watcher": { "type": "string", "minLength": 1, "maxLength": 64 }
       }
     }
   },
   "answers": {
+    "distributeRelease": { "type": "object", "required": ["ok"], "properties": { "ok": { "const": true } } },
     "refusal": {
       "type": "object",
       "required": ["ok", "code", "message", "fix"],
@@ -41,7 +51,7 @@
       "properties": {
         "ok": { "const": true },
         "id": { "type": "string" },
-        "daemon": { "type": "object", "required": ["protocol", "accepts", "watchHoldMs"], "properties": { "protocol": { "type": "string" }, "accepts": { "type": "string" }, "watchHoldMs": { "type": "integer" } } },
+        "daemon": { "type": "object", "required": ["protocol", "accepts"], "properties": { "protocol": { "type": "string" }, "accepts": { "type": "string" } } },
         "notChecked": { "type": "array", "items": { "type": "string" } }
       }
     },

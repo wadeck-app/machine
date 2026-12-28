@@ -267,7 +267,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       }
       auditLog.write(record);
     }, self.uuid),
-    // The awaited call (distribute-protocol.md): `distributeSubmit` and the held request `distributeWatch`.
+    // The awaited call (distribute-protocol.md): `distributeSubmit`, the held request `distributeWatch` and `distributeRelease`.
     ...distributeCommands({
       service: () => logNode,
       awaits: () => awaitTracker,

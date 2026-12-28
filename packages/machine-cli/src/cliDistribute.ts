@@ -1,6 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { LogSettingsError, readLogSettings } from './log/logSettings.js';
-import { CMD_TOPIC } from './log/logService.js';
 import { COMMAND_MAX, refusalOf } from './distributePrecheck.js';
 import { readStdinPayload } from './stdinSource.js';
 import { DistributeSettingsError, readDistributeSettings } from './distributeSettings.js';
@@ -127,22 +127,50 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
   }
   let id: string;
   try {
-    id = (await port.submit(ctx.configDir, { topic: CMD_TOPIC, args })).id;
+    const answer = await port.submit(ctx.configDir, args);
+    if (!answer.ok) {
+      return ctx.out.fail(`the daemon did not accept the command: ${answer.message}`, answer.fix, EXIT.failure);
+    }
+    id = answer.id;
   } catch (e) {
-    return ctx.out.fail(`the daemon did not accept the command: ${(e as Error).message}`, `${DAEMON_FIX} (check it runs), then retry`, EXIT.failure);
+    return ctx.out.fail(`the daemon did not accept the command: ${getErrorMessage(e)}`, `${DAEMON_FIX} (check it runs), then retry`, EXIT.failure);
   }
-  const deadline = port.nowMs() + settings.waitSeconds * 1000;
-  for (;;) {
-    let r: LogResult;
-    try {
-      r = await port.result(ctx.configDir, id);
-    } catch (e) {
-      return ctx.out.fail(`the command was submitted as ${id} but its result cannot be read: ${(e as Error).message}`, `machine distribute result ${id}`, EXIT.failure);
+  return waitAndPrint(ctx, port, id, settings.waitSeconds);
+}
+
+/**
+ * Waits for this machine to apply `id`, at most `waitSeconds`: each held watch is answered by a change of the call (the own outcome of this machine is one), the local state is
+ * read after it. At the end of the wait the held watch is released. No polling.
+ */
+async function waitAndPrint(ctx: CommandContext, port: DistributePort, id: string, waitSeconds: number): Promise<number> {
+  const watcher = randomUUID();
+  const unreadable = (cause: string, fix = `machine distribute result ${id}`): number => ctx.out.fail(`the command was submitted as ${id} but its result cannot be read: ${cause}`, fix, EXIT.failure);
+  let over = waitSeconds === 0;
+  const cancel = over
+    ? undefined
+    : port.after(waitSeconds * 1000, () => {
+        over = true;
+        port.release(ctx.configDir, watcher).catch((e: unknown) => ctx.out.warn(`the wait cannot be ended now, it ends at the next change of ${id}: ${getErrorMessage(e)}`, `stop with Ctrl+C, then: machine distribute result ${id}`));
+      });
+  try {
+    let revision = 0;
+    for (;;) {
+      const r = await port.result(ctx.configDir, id);
+      if (r.state !== 'pending' || over) {
+        return printResult(ctx, id, r, true);
+      }
+      const w = await port.watch(ctx.configDir, id, revision, watcher);
+      if (!w.ok) {
+        return unreadable(w.message, w.fix);
+      }
+      revision = w.revision;
+      // a final call changes no more: read once and stop
+      over ||= w.final;
     }
-    if (r.state !== 'pending' || port.nowMs() >= deadline) {
-      return printResult(ctx, id, r, true);
-    }
-    await port.sleep(settings.pollMillis);
+  } catch (e) {
+    return unreadable(getErrorMessage(e));
+  } finally {
+    cancel?.();
   }
 }
 

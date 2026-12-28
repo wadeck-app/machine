@@ -3,7 +3,7 @@
 /** The protocol this SDK speaks, sent in every request. */
 export const PROTOCOL = '1.0.0';
 
-export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch'] as const;
+export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease'] as const;
 export const PROTOCOL_PHASES = ['deciding', 'applying', 'final', 'not-decided', 'failed'] as const;
 export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
 /** Every `code` of a refused request that errors.ts maps to a class or to the generic DistributeRefusedError. */
@@ -36,7 +36,7 @@ export interface WireRefusal {
 export interface WireSubmit {
   ok: true;
   id: string;
-  daemon: { protocol: string; accepts: string; watchHoldMs: number };
+  daemon: { protocol: string; accepts: string };
   notChecked?: string[];
 }
 
@@ -63,7 +63,7 @@ export function isSubmit(x: unknown): x is WireSubmit {
     return false;
   }
   const d = x['daemon'];
-  return isStr(d['protocol']) && isStr(d['accepts']) && typeof d['watchHoldMs'] === 'number' && Number.isFinite(d['watchHoldMs']) && d['watchHoldMs'] > 0;
+  return isStr(d['protocol']) && isStr(d['accepts']);
 }
 
 export function isWatch(x: unknown): x is WireWatch {

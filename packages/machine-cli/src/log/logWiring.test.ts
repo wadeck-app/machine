@@ -96,10 +96,11 @@ describe('divergent commands through the REGISTERED daemon commands over a real 
   // the CLI side of logClient.ts: the answers of the daemon commands become the DistributePort
   const portOver = (cmds: ReturnType<typeof logCommands>): DistributePort => ({
     daemonRunning: () => true,
-    submit: async () => ({ id: 'x' }),
+    submit: async () => ({ ok: false, code: 'starting', message: 'unused', fix: 'unused' }),
     result: async () => ({ state: 'done' }),
-    sleep: async () => undefined,
-    nowMs: () => 0,
+    watch: async () => ({ ok: false, code: 'starting', message: 'unused', fix: 'unused' }),
+    release: async () => undefined,
+    after: () => () => undefined,
     precheck: () => ({ refused: [], unknown: [] }),
     status: async () => {
       const a = await cmds.logStatus();

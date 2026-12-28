@@ -1,4 +1,6 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
+import type { DistributeReleaseAnswer, DistributeSubmitAnswer, DistributeWatchAnswer } from './distributeCommands.js';
+import { DISTRIBUTE_PROTOCOL } from './distributeProtocol.js';
 import type { LogResult, LogStatus } from './logService.js';
 import type { DivergentSince } from './logStores.js';
 import type { LogAcknowledgeAnswer, LogResultAnswer, LogStatusAnswer, LogSubmitAnswer } from './logWiring.js';
@@ -7,13 +9,13 @@ import type { LogAcknowledgeAnswer, LogResultAnswer, LogStatusAnswer, LogSubmitA
 // the daemon registers the commands `logSubmit` and `logResult`). The log lives in the daemon (it votes and applies), so there is no in-process fallback:
 // without a daemon the call fails loudly with the fix.
 
-type Client = { send(command: string, payload?: unknown): Promise<unknown> };
+type Client = { send(command: string, payload?: unknown, opts?: { timeoutMs: number }): Promise<unknown> };
 
-async function call<T extends { ok: boolean }>(configDir: string, command: string, payload: unknown): Promise<T> {
+async function call<T extends { ok: boolean }>(configDir: string, command: string, payload: unknown, opts?: { timeoutMs: number }): Promise<T> {
   // no local fallback commands: the log exists only inside the daemon
   const client = createDaemonClient({ configDir, commands: {} }) as unknown as Client;
   try {
-    return (await client.send(command, payload)) as T;
+    return (await client.send(command, payload, opts)) as T;
   } catch (e) {
     const message = (e as Error).message;
     if (/not running/i.test(message)) {
@@ -33,6 +35,23 @@ export async function submitViaDaemon(configDir: string, cmd: { topic: string; a
     throw new Error(answer.message);
   }
   return { id: answer.id };
+}
+
+/** The submit of the awaited call: a refusal is the answer, with its cause and fix. */
+export async function distributeSubmitViaDaemon(configDir: string, cmd: { text: string; stdin?: string }): Promise<DistributeSubmitAnswer> {
+  return call<DistributeSubmitAnswer>(configDir, 'distributeSubmit', { protocol: DISTRIBUTE_PROTOCOL, ...cmd });
+}
+
+/** Held by the daemon until the call changes: no request timeout (timeoutMs 0), a daemon that dies closes the socket. */
+export async function distributeWatchViaDaemon(configDir: string, id: string, revision: number, watcher: string): Promise<DistributeWatchAnswer> {
+  return call<DistributeWatchAnswer>(configDir, 'distributeWatch', { protocol: DISTRIBUTE_PROTOCOL, id, revision, watcher }, { timeoutMs: 0 });
+}
+
+export async function distributeReleaseViaDaemon(configDir: string, watcher: string): Promise<void> {
+  const answer = await call<DistributeReleaseAnswer>(configDir, 'distributeRelease', { protocol: DISTRIBUTE_PROTOCOL, watcher });
+  if (!answer.ok) {
+    throw new Error(`${answer.message}. ${answer.fix}`);
+  }
 }
 
 /** done when decided AND applied on this machine; pending with the reason; failed with the cause and the fix. */

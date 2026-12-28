@@ -8,11 +8,15 @@ const client = () => import('./log/logClient.js');
 
 export const daemonDistributePort: DistributePort = {
   daemonRunning: (configDir) => readDaemonState(configDir).running,
-  submit: async (configDir, cmd) => (await client()).submitViaDaemon(configDir, cmd),
+  submit: async (configDir, cmd) => (await client()).distributeSubmitViaDaemon(configDir, cmd),
+  watch: async (configDir, id, revision, watcher) => (await client()).distributeWatchViaDaemon(configDir, id, revision, watcher),
+  release: async (configDir, watcher) => (await client()).distributeReleaseViaDaemon(configDir, watcher),
   result: async (configDir, id) => (await client()).resultViaDaemon(configDir, id),
   status: async (configDir) => (await client()).statusViaDaemon(configDir),
   acknowledge: async (configDir) => (await client()).acknowledgeViaDaemon(configDir),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  nowMs: () => Date.now(),
+  after: (ms, run) => {
+    const timer = setTimeout(run, ms);
+    return () => clearTimeout(timer);
+  },
   precheck: precheckOnDisk,
 };

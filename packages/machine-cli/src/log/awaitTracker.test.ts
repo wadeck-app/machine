@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AwaitOutcomeBody, Json } from '@wadeck-app/machine-core';
 import { AwaitTracker, FileAwaitStore, MemoryAwaitStore, type AwaitStore } from './awaitTracker.js';
 import { DEFAULT_LOG_SETTINGS, logSettingsFile, readLogSettings } from './logSettings.js';
@@ -190,6 +190,87 @@ describe('AwaitTracker: probes and ceiling', () => {
     tracker.receiveOutcome('b', body());
     expect(tracker.read('p1')!.revision).toBeGreaterThan(r1);
     clock.now += 0;
+  });
+});
+
+describe('AwaitTracker: held watch', () => {
+  afterEach(() => vi.useRealTimers());
+
+  /** Follows a promise without waiting on it. */
+  const follow = <T>(p: Promise<T>) => {
+    const seen: { done: boolean; value?: T } = { done: false };
+    void p.then((value) => Object.assign(seen, { done: true, value }));
+    return seen;
+  };
+
+  it('has no timer: it is still held after an hour, and answers at the change', async () => {
+    vi.useFakeTimers();
+    const { tracker } = make();
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    const held = follow(tracker.watch('p1', 1));
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(held.done).toBe(false);
+    tracker.decided('p1', 4);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(held.value).toMatchObject({ revision: 2, settled: false });
+  });
+
+  it('release answers the named watcher only, with the record unchanged', async () => {
+    const { tracker } = make();
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    const mine = follow(tracker.watch('p1', 1, 'w1'));
+    const other = follow(tracker.watch('p1', 1, 'w2'));
+    tracker.release('w1');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mine.value).toMatchObject({ revision: 1, settled: false });
+    expect(other.done).toBe(false);
+    tracker.close();
+  });
+
+  it('a release that arrives before its watch answers that watch at once, once', async () => {
+    const { tracker } = make();
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    tracker.release('w1');
+    await expect(tracker.watch('p1', 1, 'w1')).resolves.toMatchObject({ revision: 1 });
+    const again = follow(tracker.watch('p1', 1, 'w1'));
+    await Promise.resolve();
+    expect(again.done).toBe(false);
+    tracker.close();
+  });
+
+  it('the ceiling ends it', async () => {
+    const { tracker, clock } = make();
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    const held = tracker.watch('p1', 1);
+    clock.now += 60_000;
+    await tracker.step();
+    await expect(held).resolves.toMatchObject({ settled: true });
+  });
+
+  it('a call forgotten past resultHistory answers unknown instead of staying held', async () => {
+    const { tracker } = make();
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    const held = tracker.watch('p1', 1);
+    tracker.start({ id: 'p2', awake: [SELF], asleep: [] });
+    tracker.start({ id: 'p3', awake: [SELF], asleep: [] });
+    await expect(held).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['a change', (t: AwaitTracker) => t.decided('p1', 4)],
+    ['a failed proposal', (t: AwaitTracker) => t.fail('p1', { cause: 'c', fix: 'f' })],
+  ])('%s that cannot be saved still answers the held request and throws', async (_name, change) => {
+    const store = new MemoryAwaitStore();
+    const { tracker } = make(store);
+    tracker.start({ id: 'p1', awake: [SELF, B], asleep: [] });
+    const held = tracker.watch('p1', 1);
+    store.write = () => {
+      throw new Error('disk full');
+    };
+    expect(() => change(tracker)).toThrow(/disk full/);
+    await expect(held).resolves.toMatchObject({ revision: 2 });
   });
 });
 

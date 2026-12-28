@@ -217,7 +217,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      text + body at most log.maxCommandBytes (log-settings.json, default 6000).
                                      The command goes to the local daemon (it must run: machine daemon); the wait is
                                      waitSeconds of <configDir>/distribute-settings.json
-                                     ({"v":1,"waitSeconds":20,"pollMillis":500}, default 20 s, 0 to 600).
+                                     ({"v":1,"waitSeconds":20}, default 20 s, 0 to 600).
                                      Exit 0: done ("done (entry <n>)"), or still pending (the reason and
                                      "queued as <id>; check with: machine distribute result <id>").
                                      Exit 1: failed (cause and Fix on stderr) or the daemon is not running.
@@ -243,8 +243,8 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      still silent is unreachable (outcome unknown, not "not applied");
                                      awaitMaxReasonChars (200): bound of the refusal reason (first stderr line of an
                                      exit 10: never put a secret in it); awaitMaxRejectsPerSender (100): rejected
-                                     outcomes audited per sender; watchHoldSeconds (25) and awaitMaxWatchers (64):
-                                     held watch requests of the local daemon. On each machine: outcomeLifetimeSeconds
+                                     outcomes audited per sender; awaitMaxWatchers (64): held watch requests of the local
+                                     daemon (each held until the call changes). On each machine: outcomeLifetimeSeconds
                                      (86400): an outcome is reported to the origin only while the command is younger.
                                      result <id>: the state of one command (exit 1 when failed).
                                      status: caught up or behind by n, and the divergent marker: the FIRST command that failed here (failed or

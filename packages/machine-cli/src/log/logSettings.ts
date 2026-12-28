@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRecord } from '@wadeck-app/machine-core';
 
 // <configDir>/log-settings.json: the LOCAL settings of the ordered log (ordered-log.md section 14). Owner-written, unsigned, strict fields, every field optional
 // (absent = the default below), a damaged file is an error and never a silent default. Nothing a peer sends can change it. Same pattern as wake-settings.json.
@@ -60,8 +61,6 @@ export interface LogSettings {
   outcomeLifetimeSeconds: number;
   /** Origin side: outcomes refused as `unknown-await` that are listed in the audit per sender and run; past it one `log.outcome.flood` line (`log.awaitMaxRejectsPerSender`, 1 to 1000000). */
   awaitMaxRejectsPerSender: number;
-  /** Daemon command `distributeWatch` (awaited-call.md section 3): a held request ends after this long when nothing changed (`log.watchHoldSeconds`, 1 to 600). A client must wait LONGER than this (distributeProtocol.ts `assertClientTimeoutFits`). */
-  watchHoldSeconds: number;
   /** Concurrent held `distributeWatch` requests; the next one is refused `too-many-watchers` (`log.awaitMaxWatchers`, 1 to 10000). */
   awaitMaxWatchers: number;
 }
@@ -92,7 +91,6 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   awaitMaxReasonChars: 200,
   outcomeLifetimeSeconds: 86_400,
   awaitMaxRejectsPerSender: 100,
-  watchHoldSeconds: 25,
   awaitMaxWatchers: 64,
 };
 
@@ -117,10 +115,10 @@ export function readLogSettings(configDir: string): LogSettings {
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw unusable(file, 'not an object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   const known = new Set<string>(['v', ...Object.keys(DEFAULT_LOG_SETTINGS)]);
   for (const key of Object.keys(o)) if (!known.has(key)) {
     throw unusable(file, `unknown field "${key}"`);
@@ -185,7 +183,6 @@ export function readLogSettings(configDir: string): LogSettings {
     ['awaitMaxReasonChars', 1, 4096],
     ['outcomeLifetimeSeconds', 1, MAX / 1000],
     ['awaitMaxRejectsPerSender', 1, 1_000_000],
-    ['watchHoldSeconds', 1, 600],
     ['awaitMaxWatchers', 1, 10_000],
   ];
   for (const [key, min, max] of awaitRanges) {
