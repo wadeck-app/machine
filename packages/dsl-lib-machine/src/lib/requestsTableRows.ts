@@ -2,7 +2,7 @@ import type { AllowSetItem } from '../components/requestRows.js';
 import type { PendingRequestRow } from '../components/requestRows.js';
 import type { HeldRequestRow } from '../components/requestRows.js';
 import type { ProgressRecord } from './allowProgress.js';
-import type { ActorSampleRow } from './actorSample.js';
+import type { ActorMessage } from './actorSample.js';
 import { entriesLeft } from './allowSetFlow.js';
 import { hiddenKey, isHiddenRequest, type HiddenMap } from './hiddenRequests.js';
 import { typeText, type RequestEntry } from './requestsTable.js';
@@ -45,8 +45,8 @@ export type TableRow = RequestEntry & {
   /** The plain reason of a row without a live selection box (the table shows it as the tooltip of the disabled box); empty when the row is selectable. */
   whyNot: string;
   src: Src;
-  /** MACH-329: set on a row whose request carries a SAMPLE actor (data scenario): how the A/B draws it. Such a row is never signed nor sent. */
-  sample?: ActorSampleRow;
+  /** MACH-329: set on a row whose request carries a SAMPLE actor (data scenario): what it shows of it. Such a row is never signed nor sent. */
+  sample?: ActorMessage;
 };
 
 /** The tooltip of the disabled box of a row nothing can be done with (one text for every such row). */

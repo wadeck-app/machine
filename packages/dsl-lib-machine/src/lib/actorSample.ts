@@ -1,10 +1,8 @@
 import type { InputDeclaration } from '@wadeck-app/machine-core';
 import type { TableRow } from './requestsTableRows.js';
 
-// MACH-329: how the Requests table draws the requests that carry a SAMPLE actor (data scenario only), for an A/B of their display. Nothing here is read, signed or sent.
+// MACH-329: how the Requests table draws the requests that carry a SAMPLE actor (data scenario only). Nothing here is read, signed or sent.
 // The field lists are DISPLAY data of this sample: machine does not know them and enforces none of them yet.
-
-export type ActorVariant = 'chips' | 'line' | 'column' | 'dialog' | 'grouped';
 
 export type FieldType =
   | { kind: 'enum'; values: readonly string[] }
@@ -168,10 +166,10 @@ export function fieldLines(fields: readonly SampleField[], values: ReadonlyArray
   });
 }
 
-/** "delay?: duration": one field in the compact displays ("?" marks an optional one). */
+/** "delay?: duration": one field in the fields column ("?" marks an optional one). */
 export const compactRule = ({ key, optional, rule }: FieldLine): string => `${key}${optional ? '?' : ''}: ${rule}`;
 
-/** The fields a row has room for; the open row and the dialog show them all. */
+/** The fields a row has room for; the open row and the Allow show them all. */
 export const ROW_FIELDS = 4;
 
 export interface ActorMessage {
@@ -184,15 +182,6 @@ export interface ActorMessage {
   decl?: InputDeclaration;
 }
 
-/** What a sample row stands for: one message, or ("grouped") every message of one actor. */
-export interface ActorSampleRow {
-  variant: ActorVariant;
-  messages: readonly ActorMessage[];
-}
-
-/** The messages left ticked in the grouped rows (a command is its own key). */
-export const tickedMessages = (messages: readonly ActorMessage[], off: ReadonlySet<string>): ActorMessage[] => messages.filter((m) => !off.has(m.command));
-
 const messageOf = (row: TableRow): ActorMessage | undefined => {
   const held = row.src.kind === 'held' ? row.src.row : undefined;
   if (held?.actorSample === undefined) {
@@ -202,37 +191,16 @@ const messageOf = (row: TableRow): ActorMessage | undefined => {
   return { actor, command: held.command, stdin: sampleFields(held.command), ...(payload !== undefined ? { payload } : {}), ...(held.inputDecl !== undefined ? { decl: held.inputDecl } : {}) };
 };
 
-/** Whether this row carries actor data. */
-export const hasActor = (row: TableRow): boolean => row.src.kind === 'held' && row.src.row.actorSample !== undefined;
-
 // Allow opens a look-alike and Deny is off: nothing of a sample row reaches the daemon.
-function sampleRow(row: TableRow, variant: ActorVariant, messages: ActorMessage[], off: ReadonlySet<string>): TableRow {
-  const allowable = !row.expired && tickedMessages(messages, off).length > 0;
-  return { ...row, sample: { variant, messages }, showAllow: true, showDeny: true, showDismiss: false, canAllow: true, allowable, denyable: false, selectable: allowable, allowOff: '', whyNot: '' };
+function sampleRow(row: TableRow, sample: ActorMessage): TableRow {
+  const allowable = !row.expired;
+  return { ...row, sample, showAllow: true, showDeny: true, showDismiss: false, canAllow: true, allowable, denyable: false, selectable: allowable, allowOff: '', whyNot: '' };
 }
 
-/** The rows of the table with those carrying an actor drawn in `variant`; "grouped" makes one row per actor, sender and target. The other rows are returned as they are. */
-export function withActorSamples(rows: readonly TableRow[], variant: ActorVariant, off: ReadonlySet<string>): TableRow[] {
-  const groups = new Map<string, { first: TableRow; messages: ActorMessage[] }>();
-  const out: TableRow[] = [];
-  for (const row of rows) {
+/** The rows of the table with those carrying an actor marked as samples; the other rows are returned as they are. */
+export function withActorSamples(rows: readonly TableRow[]): TableRow[] {
+  return rows.map((row) => {
     const message = messageOf(row);
-    if (message === undefined) {
-      out.push(row);
-    } else if (variant !== 'grouped') {
-      out.push(sampleRow(row, variant, [message], off));
-    } else {
-      const key = `actor\u0000${row.from}\u0000${row.to}\u0000${message.actor}`;
-      const group = groups.get(key);
-      if (group === undefined) {
-        groups.set(key, { first: row, messages: [message] });
-      } else {
-        group.messages.push(message);
-      }
-    }
-  }
-  for (const [key, { first, messages }] of groups) {
-    out.push(sampleRow({ ...first, key, rowId: key, command: messages.map((m) => m.command).join(', ') }, variant, messages, off));
-  }
-  return out;
+    return message === undefined ? row : sampleRow(row, message);
+  });
 }

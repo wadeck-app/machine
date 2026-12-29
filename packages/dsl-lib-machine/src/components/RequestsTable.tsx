@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { DataTable, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { withActorSamples } from '../lib/actorSample.js';
 import { BAR_ALLOW_OFF, BAR_DENY_OFF } from '../lib/allowOffReason.js';
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS } from '../lib/lifetimeChoice.js';
 import type { StateFilter } from '../lib/requestsTable.js';
@@ -8,7 +9,6 @@ import { refusedKey, type Capability, type RefusedGroup, NOT_SELECTABLE_REASON, 
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
-import { useActorSample } from './actorSampleVariant.js';
 import { ActorAllow, ActorDetails } from './ActorSampleCells.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
@@ -62,10 +62,11 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
-  // MACH-329: requests carrying a sample actor (data scenario) are drawn in the variant of the A/B. Their clicks stop here: they never reach the daemon.
-  const { rows, sample, switcher } = useActorSample(c.rows, c.shown);
+  // MACH-329: requests carrying a sample actor (data scenario) are marked as samples. Their clicks stop here (they open the Allow look-alike): they never reach the daemon.
+  const rows = withActorSamples(c.shown);
+  const [asking, setAsking] = useState<TableRow[] | null>(null);
 
-  const onAction = (action: string, row: TableRow) => (row.sample === undefined ? c.a.onAction(action, row) : sample.ask([row]));
+  const onAction = (action: string, row: TableRow) => (row.sample === undefined ? c.a.onAction(action, row) : setAsking([row]));
 
   return (
     <VerticalStack gap="gap-3">
@@ -92,7 +93,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           if (real.length > 0) {
             c.a.onBatchAction(action, real, info);
           } else if (action === 'allow') {
-            sample.ask(list);
+            setAsking(list);
           }
         }}
         onAction={onAction}
@@ -104,12 +105,11 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         expansionMode="multiple"
         renderNode={(_node, ctx) => {
           const row = ctx['row'] as TableRow;
-          return row.sample !== undefined ? <ActorDetails row={row} sample={sample} /> : <RequestRowDetails row={row} c={c} reachability={reachability} />;
+          return row.sample !== undefined ? <ActorDetails row={row} /> : <RequestRowDetails row={row} c={c} reachability={reachability} />;
         }}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
-      <ActorAllow sample={sample} lifetimeId={c.lifetime.id} />
-      {switcher}
+      {asking !== null && <ActorAllow rows={asking} onClose={() => setAsking(null)} lifetimeId={c.lifetime.id} />}
       <RequestsDenyCard c={c} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />
     </VerticalStack>
