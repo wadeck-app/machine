@@ -8,7 +8,7 @@ import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
-import { ActorCommandCell } from './ActorSampleViews.js';
+import { ACTOR_COLUMNS, ActorCommandCell, ActorSender } from './ActorSampleCells.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -67,6 +67,7 @@ function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachabili
       </Text>
       {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
       {reach !== undefined && reach.state !== 'direct' && <Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" title={`Reachability: ${reach.text}`} />}
+      <ActorSender row={r} />
     </VerticalStack>
   );
 }
@@ -77,7 +78,7 @@ const typeColumn: TableColumn<TableRow> = {
   label: 'Type',
   nowrap: true,
   // A badge with one word (an icon was not understood); the full sentence is its tooltip.
-  render: (r) => <Badge label={r.sample?.typeLabel ?? typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet || r.sample?.typeLabel === 'Batch' ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
+  render: (r) => <Badge label={typeBadge(r.isSet ? 'set' : 'single')} variant={r.isSet ? 'primary' : 'default'} tone="subtle" title={r.typeLabel} />,
 };
 
 const DENY_OFF = 'The request ended: nobody waits for an answer';
@@ -109,11 +110,12 @@ function actionsColumn(c: RequestsTableController, onAction: (action: string, ro
   };
 }
 
-export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, hasSample = false, onAction = c.a.onAction): Array<TableColumn<TableRow>> {
+export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, sampleRows: readonly TableRow[] = [], onAction = c.a.onAction): Array<TableColumn<TableRow>> {
   return [
-    ...(hasSample || c.rows.some((r) => r.isSet) ? [typeColumn] : []),
+    ...([...c.rows, ...sampleRows].some((r) => r.isSet) ? [typeColumn] : []),
     { key: 'stateRank', label: 'State', nowrap: true, sortable: true, render: (r) => <StateCell r={r} c={c} /> },
     { key: 'from', label: 'From -> To', nowrap: true, render: (r) => <FromToCell r={r} reachability={reachability} /> },
+    ...(sampleRows.some((r) => r.sample?.variant === 'columns') ? ACTOR_COLUMNS : []),
     { key: 'command', label: 'Command', wrap: 'words', render: (r) => (r.sample !== undefined ? <ActorCommandCell row={r} /> : <RequestCommandCell row={r} c={c} />) },
     {
       key: 'asked',

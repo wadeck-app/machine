@@ -8,8 +8,8 @@ import { refusedKey, type Capability, type RefusedGroup, NOT_SELECTABLE_REASON, 
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
-import { useActorSample } from './actorDeclarationVariant.js';
-import { ActorAllow, ActorDetails } from './ActorSampleViews.js';
+import { useActorSample } from './actorSampleVariant.js';
+import { ActorAllow, ActorDetails } from './ActorSampleCells.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
@@ -76,7 +76,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.s.stateFilterProblem !== undefined && <Notice variant="warning" label={`Status filter: ${c.s.stateFilterProblem}`} />}
       <DataTable<TableRow>
         rows={sample === null ? c.shown : [...c.shown, ...sample.rows]}
-        columns={requestsTableColumns(c, reachability, sample !== null && sample.rows.length > 0, onAction)}
+        columns={requestsTableColumns(c, reachability, sample?.rows ?? [], onAction)}
         rowKey="rowId"
         emptyMessage={emptyText}
         selectable
