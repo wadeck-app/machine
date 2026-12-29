@@ -1201,3 +1201,16 @@ export {
 } from './awaitOutcomeWire.js';
 export { getErrorMessage } from './errors.js';
 export { isRecord, parseJsonObject } from './isRecord.js';
+export { ACTOR_RESULTS, type ActorDeliveryLine, type ActorLine, type ActorResult, parseActorLine } from './actorProtocol.js';
+export {
+  type ActorBlockCode,
+  type ActorDeliverGate,
+  type ActorHead,
+  type ActorMessage,
+  type ActorQueueEvent,
+  type ActorQueueSettings,
+  type ActorQueueState,
+  type ActorQueueStep,
+  emptyActorQueue,
+  reduceActorQueue,
+} from './actorQueue.js';
