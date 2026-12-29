@@ -77,7 +77,7 @@ export function manifestToWire(manifest: Manifest): Json {
       ...(e.why === undefined ? {} : { why: e.why }),
       ...(e.times === undefined ? {} : { times: e.times }),
       ...(e.for === undefined ? {} : { for: e.for }),
-      ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, chars: [...e.stdin.chars], max: String(e.stdin.maxBytes) } }),
+      ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, chars: [...e.stdin.chars], max: String(e.stdin.maxBytes), ...(e.stdin.fields === undefined ? {} : { fields: e.stdin.fields as unknown as Json }) } }),
     })),
   };
 }
@@ -93,7 +93,8 @@ export function allowSetDigest(manifest: Manifest): string {
       text: e.text,
       ...(e.times === undefined ? {} : { times: e.times }),
       ...(e.for === undefined ? {} : { for: e.for }),
-      ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, maxBytes: e.stdin.maxBytes, chars: [...e.stdin.chars] } }),
+      // Fields are part of what is asked; a declaration without them keeps its digest of before.
+      ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, maxBytes: e.stdin.maxBytes, chars: [...e.stdin.chars], ...(e.stdin.fields === undefined ? {} : { fields: e.stdin.fields as unknown as Json }) } }),
     }))
     .sort((a, b) => (`${a.shell}\u0000${a.text}` < `${b.shell}\u0000${b.text}` ? -1 : 1));
   // The definitions a manifest proposes are part of what is asked (another text is another set); a manifest without any keeps its digest of before.

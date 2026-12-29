@@ -55,7 +55,7 @@ export function expansionLines(entry: { template?: string; command?: string }, a
 export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput, now: number, input?: InputDeclaration, aliases: readonly CommandAlias[] = []): PolicyEntry {
   try {
     const entry = entryFromText(text, shell, parseLifetime(flags, now), aliases);
-    return input === undefined ? entry : { ...entry, input: { format: input.format, maxBytes: input.maxBytes, chars: [...input.chars] } };
+    return input === undefined ? entry : { ...entry, input: { ...input, chars: [...input.chars] } };
   } catch (e) {
     if (e instanceof TemplateError) {
       throw new Error(`${e.detail}. Nothing was signed`);
@@ -119,7 +119,7 @@ export function inputSummary(input: InputDeclaration, added: readonly string[]):
   const lines = [
     `Input on stdin: ${describeInput(input)}`,
     '  The payload is DATA: it is written to the stdin of the command and nowhere else (never its command line, its environment, a shell or a log); the audit log keeps its size and SHA-256 only.',
-    `  Every character must be in the union above (a whitelist); NUL, the other control characters except the line feed, and bidirectional controls are always refused.${input.format === 'json' ? ' It must parse as strict JSON (nesting at most 32, no duplicate key, no __proto__, constructor or prototype key); the fields themselves are the command\'s to validate.' : ''}`,
+    `  Every character must be in the union above (a whitelist); NUL, the other control characters except the line feed, and bidirectional controls are always refused.${input.format === 'json' ? ` It must parse as strict JSON (nesting at most 32, no duplicate key, no __proto__, constructor or prototype key); ${input.fields === undefined ? "the fields themselves are the command's to validate." : 'machine refuses any field outside the list above and any value outside its type; a text field can still hold any sentence, so the command treats it as data.'}` : ''}`,
     '  The daemon judges the RAW bytes: JSON unicode escapes inside strings (backslash-u sequences, for NUL or a bidi control) are NOT interpreted here, the command that receives the payload decodes them and must validate its fields; zero-width and private-use characters are not refused by utf8-text.',
   ];
   if (added.length > 0) {

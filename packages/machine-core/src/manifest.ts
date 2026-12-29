@@ -3,6 +3,7 @@ import { effectiveTable, proposalConflictMessage, proposalConflicts } from './al
 import { parseCallerAsk, askRisk } from './callerAsk.js';
 import { INPUT_FORMATS, InputDeclarationError, describeInput, parseInputDeclaration, type InputDeclaration } from './inputDeclaration.js';
 import { MAX_TIMES } from './lifetime.js';
+import { assertInputFields } from './inputFields.js';
 import { SHELLS, commandTextProblem, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { suggestPattern } from './suggestPattern.js';
@@ -82,7 +83,7 @@ const ID = /^[a-z0-9-]{1,40}$/;
 const TOP_KEYS = ['v', 'name', 'tool', 'aliases', 'entries'];
 const ALIAS_KEYS = ['name', 'text'];
 const ENTRY_KEYS = ['id', 'shell', 'text', 'why', 'times', 'for', 'stdin'];
-const STDIN_KEYS = ['format', 'chars', 'max'];
+const STDIN_KEYS = ['format', 'chars', 'max', 'fields'];
 const UNKNOWN_KEYS_SHOWN = 5;
 const SHOWN_MAX = 40;
 const MESSAGE_MAX = 400;
@@ -273,7 +274,7 @@ function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; ind
     return undefined;
   };
   if (!isObject(value)) {
-    return fail('stdin', `stdin must be an object {format, chars, max}, got ${shown(value)}`, 'write {"format":"text","chars":["letters","digits","space"],"max":"64k"} or leave stdin out');
+    return fail('stdin', `stdin must be an object {format, chars, max, fields}, got${shown(value)}`, 'write {"format":"text","chars":["letters","digits","space"],"max":"64k"} or leave stdin out');
   }
   const before = out.length;
   unknownKeys(value, STDIN_KEYS, 'stdin.', out, at);
@@ -297,6 +298,22 @@ function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; ind
   try {
     // The very parser of `machine admin allow --stdin text|json --stdin-max --stdin-chars` (decision 114): the rules are the Allow's, not a copy.
     const { declaration } = parseInputDeclaration({ format, chars: (names as string[]).join('+'), ...(max === undefined ? {} : { max }) }, 'stdin.format');
+    const fields = own(value, 'fields');
+    if (fields !== undefined) {
+      if (declaration.format !== 'json') {
+        return fail('fields', 'stdin.fields needs format json', 'write "format":"json", or leave fields out');
+      }
+      try {
+        // The check of the signed form (inputFields.ts): what is accepted here is what the policy accepts.
+        assertInputFields(fields, 'stdin.fields');
+      } catch (e) {
+        if (!(e instanceof InputDeclarationError)) {
+          throw e;
+        }
+        return fail('fields', getErrorMessage(e), 'write a list of {"key":"id","type":{"kind":"uuid"},"optional":true} (kinds: enum, int, name, uuid, hexid, duration, port, text, list; stdin-input.md), or leave fields out');
+      }
+      declaration.fields = fields;
+    }
     return out.length === before ? declaration : undefined;
   } catch (e) {
     if (!(e instanceof InputDeclarationError)) {

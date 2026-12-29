@@ -6,6 +6,7 @@ import { INPUT_MAX_BYTES_CEILING, assertInputDeclaration, type InputDeclaration 
 import { SHELLS, commandTextProblem, type Shell } from './policy.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 // A command request: signed by the SOURCE machine's identity key, bound to one target, short-lived, single-use (T-04, T-29).
 // The channel already authenticates the peer; the signature makes the request itself attributable and non-replayable
@@ -62,7 +63,7 @@ export function newRequest(input: { source: string; target: string; shell: Shell
     expiresAt: input.now + (input.lifetimeSeconds ?? DEFAULT_REQUEST_LIFETIME_SECONDS),
     ...(input.ask !== undefined ? { ask: input.ask } : {}),
     ...(input.input !== undefined ? { input: { bytes: input.input.bytes, sha256: input.input.sha256 } } : {}),
-    ...(input.inputDecl !== undefined ? { inputDecl: { format: input.inputDecl.format, maxBytes: input.inputDecl.maxBytes, chars: [...input.inputDecl.chars] } } : {}),
+    ...(input.inputDecl !== undefined ? { inputDecl: { format: input.inputDecl.format, maxBytes: input.inputDecl.maxBytes, chars: [...input.inputDecl.chars], ...(input.inputDecl.fields === undefined ? {} : { fields: input.inputDecl.fields }) } } : {}),
   };
 }
 
@@ -91,10 +92,10 @@ function wellFormed(signed: unknown): signed is SignedRequest {
     return false;
   }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+  if (typeof signature !== 'string' || !isRecord(body)) {
     return false;
   }
-  const b = body as Record<string, unknown>;
+  const b = body;
   if (b.v !== 1) {
     return false;
   }
@@ -127,8 +128,8 @@ function wellFormed(signed: unknown): signed is SignedRequest {
     keys += 1;
   }
   if ('input' in b) {
-    const i = b.input as Record<string, unknown> | null;
-    if (typeof i !== 'object' || i === null || Array.isArray(i) || Object.keys(i).length !== 2) {
+    const i: unknown = b.input;
+    if (!isRecord(i) || Object.keys(i).length !== 2) {
       return false;
     }
     if (!Number.isSafeInteger(i.bytes) || (i.bytes as number) < 0 || (i.bytes as number) > INPUT_MAX_BYTES_CEILING) {

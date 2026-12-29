@@ -43,7 +43,9 @@ JSON, UTF-8, at most 64 KiB, strict: unknown key, duplicate key, wrong type or a
       "why": "list the flows",      // display only, printable ASCII, 1-200
       "times": 50,                  // lifetime hint, one of times | for, never both; absent = no hint
       "for": "30d",                 // "permanent" or a duration of at most 365 days (callerAsk rules)
-      "stdin": { "format": "json", "chars": ["letters","digits","space","punct"], "max": "64k" } },
+      "stdin": { "format": "json", "chars": ["letters","digits","space","punct"], "max": "64k",
+                 "fields": [ { "key": "id", "type": { "kind": "uuid" } },
+                             { "key": "note", "type": { "kind": "text", "max": 200 }, "optional": true } ] } },
     { "id": "flow-show", "text": "flow show <flowId:name> --json" }
   ] }
 ```
@@ -56,6 +58,16 @@ JSON, UTF-8, at most 64 KiB, strict: unknown key, duplicate key, wrong type or a
 | Identity of an entry | `(shell, text)` | what the policy stores; the manifest `id` is used only to say "entry flow-show" in messages |
 | Lifetime and stdin | the existing grammar | `times` 1 to `MAX_TIMES`, `for` as `callerAsk.ts`, `stdin` as `parseInputDeclaration`; a hint, the admin edits it |
 | Digest | SHA-256 of the canonical manifest AFTER shell resolution | shown short (12 hex) on the card and in the CLI, equals across callers that send the same set |
+
+`stdin.fields` (optional, `format: json` only): closed field list, same shape as the signed `input.fields` (`inputFields.ts`), signed with the entry and part of the digest.
+
+| Case | Behaviour |
+|---|---|
+| `type.kind` | `enum` (`values`), `int` (`min`, `max`), `text` (`max`), `list` (`max`, `fields`, one level), `name`, `uuid`, `hexid`, `duration`, `port` |
+| Target or admin on a build without it | refuses the manifest (unknown key `stdin.fields`): update it |
+| Held or refused request whose declaration has fields | no `machine admin allow` command is printed (no flag says a list): sign from the Requests page or a manifest |
+| Allow of an input without fields over an entry with fields (renewal included) | refused, whole-policy path (CLI and page); remove the entry first to widen it |
+| NOT covered | a convergent op signed without reading the target (`machine admin allow --stdin`) replaces the entry unchecked |
 
 Build refusals (the same function runs in the tool's helper, the caller CLI, the target and the admin; every refusal names the entry id, the token and the fix):
 

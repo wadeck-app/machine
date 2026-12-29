@@ -6,6 +6,7 @@ import { assertInputDeclaration, type InputDeclaration } from './inputDeclaratio
 import type { Renewal } from './policy.js';
 import { explainHistory } from './explainHistory.js';
 import { declarationFlags } from './stdinInput.js';
+import { isRecord } from './isRecord.js';
 
 // Reader of the audit log of a machine (T-07, T-21): what the peers asked and what became of it. Pure: it takes the lines of the
 // log and the answers of the current policy, and reads no file. The chain is verified first; what follows a break is shown flagged
@@ -247,7 +248,7 @@ function parseLine(line: string): Record<string, unknown> | undefined {
   try {
     const parsed = JSON.parse(line) as { entry?: unknown };
     const entry = parsed?.entry;
-    return typeof entry === 'object' && entry !== null && !Array.isArray(entry) ? (entry as Record<string, unknown>) : undefined;
+    return isRecord(entry) ? entry : undefined;
   } catch {
     return undefined;
   }
@@ -522,6 +523,10 @@ export function shellQuote(command: string): string {
  */
 export function allowCommand(group: Pick<PendingGroup, 'shell' | 'command'> & { renewal?: WaitingRenewal; ask?: CallerAsk; inputDecl?: InputDeclaration }, machine: { name: string; policyMode: 'admin' | 'local' }): string {
   const { renewal } = group;
+  // No flag says a field list, and a command without it would allow any JSON: no command at all. Short enough for one line of `machine requests`.
+  if (group.inputDecl?.fields !== undefined) {
+    return 'none: a stdin field list has no flag, sign from the Requests page or a manifest';
+  }
   // A renewal replaces the entry that exists: its text (the template of a typed entry), `--renew` (the counter starts again even with the same limits)
   // and the limits it had (an expired entry cannot give its duration back: the owner writes it).
   // The ask of the caller is a SUGGESTION in the command the owner edits and runs (`--times n` / `--for d`; permanent adds nothing); it wins over the previous limits of a renewal.

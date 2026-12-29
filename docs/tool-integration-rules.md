@@ -12,6 +12,7 @@ Single source of truth for what a tool's commands must follow to go through `mac
 | CMD-4 | Remote, ssh and distribute are not equivalent transports. | D-TRANSPORTS |
 | CMD-5 | A tool applies each decided command once per node, in log order, as a pure function of (state, command). Ids and times come from the command; numbers (KEY-n) from the applier. | |
 | CMD-6 | A tool guarantees a command runs once: idempotent on the event or proposal id (`MACHINE_LOG_PROPOSAL_ID`). | |
+| CMD-7 | A tool whose command reads JSON on stdin ships `stdin.fields` in its `batch-allow` manifest (`allow-set-request.md`, "Manifest format"). Without it any JSON is accepted. A `text` field is data, never executed. | |
 
 ## Network
 

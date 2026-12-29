@@ -1,6 +1,7 @@
 import React from 'react';
-import { Badge, InfoTip } from '@wadeck-app/dsl-ui';
+import { Badge, InfoTip, Text } from '@wadeck-app/dsl-ui';
 import type { InputDeclaration } from '@wadeck-app/machine-core';
+import { describeFields } from '@wadeck-app/machine-core/src/inputFields.js';
 import { stdinNotice } from '../lib/stdinNotice.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -23,6 +24,8 @@ export function StdinBadge({ decl, compact = false, tipOnBadge = false }: StdinB
     <LabelledStack as="span" direction="row" inline noShrink align="center" gap="0.5" testId="stdin-badge" data={{ 'data-broad': String(notice.broad) }}>
       <Badge label={compact ? notice.compactLabel : notice.label} variant={notice.broad ? 'danger' : 'warning'} tone="subtle" {...(tipOnBadge ? { title: compact ? notice.compactTip : notice.tip, focusable: true } : {})} />
       {!tipOnBadge && <InfoTip label="About: stdin" text={compact ? notice.compactTip : notice.tip} />}
+      {/* What is signed is what is shown: an approval screen writes the field list, not only a tooltip. A table cell has it in the Details of the row. */}
+      {!compact && decl.fields !== undefined && <Text mono size="xs" tone="muted" text={`Only the fields: ${describeFields(decl.fields)}`} />}
     </LabelledStack>
   );
 }

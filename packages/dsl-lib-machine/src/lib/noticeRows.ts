@@ -72,6 +72,10 @@ const nextFor = (n: NoticeData): string => {
   if (n.commandTruncated) {
     return TRUNCATED_NEXT;
   }
+  // No flag says a field list: a command without it would allow any JSON.
+  if (n.inputDecl?.fields !== undefined) {
+    return 'none: a stdin field list has no flag, sign from the Requests page or a manifest';
+  }
   return n.renewal === undefined
     ? `machine admin allow ${n.machineName} --shell ${n.shell}${askAllowFlags(n.ask)}${n.inputDecl !== undefined ? ` ${declarationFlags(n.inputDecl)}` : ''} -- ${quote(n.command)}`
     : `machine admin allow ${n.machineName} --renew --shell ${n.shell}${askAllowFlags(n.ask) !== '' ? askAllowFlags(n.ask) : limitsFlag(n.renewal)} -- ${quote(n.renewal.entry)}`;

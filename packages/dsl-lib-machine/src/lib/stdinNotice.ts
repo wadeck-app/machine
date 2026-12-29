@@ -1,4 +1,5 @@
 import type { InputDeclaration } from '@wadeck-app/machine-core';
+import { describeFields } from '@wadeck-app/machine-core/src/inputFields.js';
 import { describeInput } from '@wadeck-app/machine-webcrypto';
 
 // What the owner reads, on every surface that can sign an Allow, about the stdin the CALLER declared (stdin-input.md, "Visible before the click"): a payload is data
@@ -36,10 +37,12 @@ export function stdinNotice(decl: InputDeclaration): StdinNotice {
     reasons.push('the maximum is larger than 16 KiB');
   }
   const broad = reasons.length > 0;
+  const listed = decl.fields === undefined ? '' : ', listed fields only';
+  const fieldList = decl.fields === undefined ? '' : `, only the fields: ${describeFields(decl.fields)}`;
   const tip = [
     'The command may receive this kind of data on its input; it is part of what you allow. This was asked by the caller, not decided by you.',
     `Declared: ${describeInput(decl)}.`,
     ...(broad ? [`Broad: ${reasons.join(' and ')}.`] : []),
   ].join(' ');
-  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, detail: `${decl.format}, ${decl.chars.join('+')}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}; asked by the caller.`, compactTip: `Caller asked for ${decl.format} on stdin, up to ${sizeText(decl.maxBytes)}${broad ? ', broad' : ''}.`, tip, broad };
+  return { label: `Accepts stdin: ${decl.format}, up to ${sizeText(decl.maxBytes)}${listed}${broad ? ' (broad)' : ''}`, compactLabel: `stdin: ${decl.format} ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}`, detail: `${decl.format}, ${decl.chars.join('+')}, up to ${sizeText(decl.maxBytes)}${broad ? ' (broad)' : ''}${fieldList}; asked by the caller.`, compactTip: `Caller asked for ${decl.format} on stdin, up to ${sizeText(decl.maxBytes)}${broad ? ', broad' : ''}.`, tip, broad };
 }

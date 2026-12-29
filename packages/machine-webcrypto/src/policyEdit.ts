@@ -299,6 +299,10 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     const at = base.findIndex((e) => canonicalOf(e, aliasTable) === wanted);
     if (at >= 0) {
       const existing = base[at] as PolicyEntry;
+      // Stdin flags and the declaration of a caller cannot say a field list: replacing the entry with them would widen it to any JSON, unseen.
+      if (existing.input?.fields !== undefined && change.entry.input !== undefined && change.entry.input.fields === undefined) {
+        throw new Error(`the entry ${JSON.stringify(entryText(existing))} accepts only a field list on stdin and the new one has none, which would accept more: nothing was signed. Send the manifest with "fields" again (machine batch-allow), or, to widen it on purpose, remove it first (machine admin allow <machine> --remove) then allow it`);
+      }
       if (change.renew === true) {
         const after = withGeneration(change.entry, (existing.limits?.renewals ?? 0) + 1);
         renewed = [{ before: existing, after }];

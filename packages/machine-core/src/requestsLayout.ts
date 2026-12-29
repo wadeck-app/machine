@@ -227,7 +227,7 @@ function inputLines(rows: WaitingRequest[]): string[] {
     if (row.inputDecl !== undefined) {
       lines.push(...stdinFactLines([{ id, decl: row.inputDecl }]));
       // not cut: the families are what the owner copies
-      lines.push(`  add to the allow command: ${declarationFlags(row.inputDecl)}`);
+      lines.push(row.inputDecl.fields === undefined ? `  add to the allow command: ${declarationFlags(row.inputDecl)}` : fit('  the field list has no allow flag: sign from the Requests page or a manifest (machine batch-allow)'));
     } else {
       lines.push(fit('  no input rule declared by the caller (an older caller or log line): write --stdin text|json --stdin-chars <families> yourself (machine admin allow --help)'));
     }

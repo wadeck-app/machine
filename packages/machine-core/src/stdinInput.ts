@@ -291,8 +291,12 @@ const sizeText = (bytes: number): string => (bytes % 1024 === 0 ? `${bytes / 102
 /**
  * The flags of `machine admin allow` that say a declaration, built from the declaration VERBATIM (D-stdin-caller-declared: the rule the caller declared, never derived
  * from a payload). `--stdin-max` only when it is not the default; in k when it is a whole number of KiB.
+ * Throws for a field list: no flag says one, and flags without it would allow more than declared.
  */
 export function declarationFlags(d: InputDeclaration): string {
+  if (d.fields !== undefined) {
+    throw new Error('a stdin declaration with a field list has no command line flags: sign it from the Requests page, or from a manifest (machine batch-allow) that declares the fields');
+  }
   const max = d.maxBytes === INPUT_DEFAULT_MAX_BYTES ? '' : ` --stdin-max ${d.maxBytes % 1024 === 0 ? `${d.maxBytes / 1024}k` : String(d.maxBytes)}`;
   return `--stdin ${d.format}${max} --stdin-chars ${d.chars.join('+')}`;
 }
@@ -300,6 +304,7 @@ export function declarationFlags(d: InputDeclaration): string {
 /**
  * Why the declaration of a caller is not inside the declaration of the entry that allows the command (undefined when it is): same format, at most the entry's maximum,
  * every family allowed by the entry (`utf8-text` of the entry allows them all). The text names families and sizes, never a payload.
+ * Field lists are not compared: the payload itself is checked against the list of the entry (checkInputPayload), whatever the caller declared.
  */
 export function declarationCoverProblem(entry: InputDeclaration, declared: InputDeclaration): string | undefined {
   if (entry.format !== declared.format) {
