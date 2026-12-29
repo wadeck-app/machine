@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { verifyPolicyOp, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { verifyPolicyOp, type InputDeclaration, type SignedPolicyOp } from '@wadeck-app/machine-core';
 import { policyRecordFile, runAllow } from './adminAllow.js';
 import { readAdminPin } from './admin.js';
 import type { DistributionReport } from './distribute.js';
@@ -146,6 +146,22 @@ describe('capability unknown or absent: the whole policy goes, with a line that 
     await expect(allow(h)).rejects.toThrow(/not confirmed/);
     expect(peer.sessions).toBe(1);
     expect(h.said.join('')).toMatch(/laptop cannot be reached \(connect timed out\)/);
+  });
+});
+
+describe('an allow with --stdin is never signed without reading the machine: the entry it replaces may hold a field list', () => {
+  const open: InputDeclaration = { format: 'json', maxBytes: 100, chars: ['json'] };
+
+  it('refuses to open a strict entry: nothing signed, nothing sent', async () => {
+    pass = await provision(join(root, 'strict'), join(root, 'strict', 'a'), join(root, 'strict', 'b'), [{ shell: 'sh', command: 'tool put', input: { ...open, fields: [{ key: 'id', type: { kind: 'uuid' } }] } }]);
+    a = join(root, 'strict', 'a');
+    uuid = readMachine(join(root, 'strict', 'b')).uuid;
+    writesCapable();
+    const h = harness(fakePeer(opStatusReply(), false));
+    await expect(allow(h, { command: 'tool put', input: open })).rejects.toThrow(/field list.*nothing was signed.*--remove/s);
+    expect(h.sent).toEqual([]);
+    expect(listOps(a, uuid)).toEqual([]);
+    expect(h.said.join('')).toMatch(/\[info\].*--stdin.*field list.*whole policy/s);
   });
 });
 

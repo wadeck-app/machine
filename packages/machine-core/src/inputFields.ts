@@ -188,7 +188,30 @@ function expected(type: InputFieldType): string {
 /** Every field, "?" marking an optional one: what is signed is what is shown. */
 export const describeFields = (fields: readonly InputField[]): string => fields.map((f) => `${f.key}${f.optional ? '?' : ''}: ${ruleText(f.type)}`).join(', ');
 
-export type FieldCause = 'unknown' | 'duplicate' | 'missing' | 'type';
+/** The fields a row (a table row, a listing of `machine requests`) has room for; the opened view shows them all. */
+export const ROW_FIELDS = 4;
+
+/** One field as the owner reads it in a list. */
+export interface FieldRule {
+  /** `tasks[].title` for a field of a list item. */
+  key: string;
+  rule: string;
+  optional: boolean;
+  /** `delay?: duration` ("?" marks an optional one). */
+  text: string;
+}
+
+/** Every field, one line each; the fields of a list item follow their list. */
+export function fieldRules(fields: readonly InputField[], prefix = ''): FieldRule[] {
+  return fields.flatMap(({ key, type, optional }) => {
+    const rule = type.kind === 'enum' ? type.values.join(' | ') : type.kind === 'list' ? `list <=${type.max}` : ruleText(type);
+    const name = `${prefix}${key}`;
+    const line: FieldRule = { key: name, rule, optional: optional === true, text: `${name}${optional ? '?' : ''}: ${rule}` };
+    return type.kind === 'list' ? [line, ...fieldRules(type.fields, `${name}[].`)] : [line];
+  });
+}
+
+export type FieldCause = 'unknown' |'duplicate' | 'missing' | 'type';
 export interface FieldProblem {
   cause: FieldCause;
   /** Path of the key (`items[0].id`); absent when the key of the payload is not a field name: payload content is never printed (R4). */

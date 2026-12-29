@@ -1,6 +1,6 @@
 import { machinesSeed } from './machinesSeeds.js';
 import type { PeerEntry } from './machinesState.js';
-import type { HeldSeed, PendingSeed, RequestsMachineSeed, RequestsState } from './machinesRequestsState.js';
+import type { HeldSeed, PendingSeed, RequestsMachineSeed, RequestsState, SeedField } from './machinesRequestsState.js';
 
 // The initial states of the Requests scenarios: this machine (midgard2, the admin machine) and its two peers, each holding requests that machines asked it to run. Made-up
 // data only (the uuids and names of the Machines seeds). BROWSER-SAFE.
@@ -70,28 +70,52 @@ const base = (): Record<string, RequestsMachineSeed> => ({
   [MAC_M2]: { mode: 'answers', held: [held('req-mac-01', 'midgard2', 'queue --version', 1560, 40)], pending: [] },
 });
 
-// MACH-329: a command line, an actor name and an optional stdin payload: structured JSON, free text, open JSON or none. The field lists of the structured ones are in the page (display only).
-const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: number, stdin?: object | string): HeldSeed => {
+// MACH-329: a command line, an actor name and an optional stdin payload: structured JSON (with its closed field list), free text, open JSON or none.
+const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: number, stdin?: object | string, fields?: SeedField[]): HeldSeed => {
   const base = held(id, 'thinkcentre', command, 1800, askedSecondsAgo);
   if (stdin === undefined) {
     return { ...base, actorSample: { actor } };
   }
   const text = typeof stdin === 'string';
-  const inputDecl = { format: text ? ('text' as const) : ('json' as const), maxBytes: 4 * 1024, chars: ['letters', 'digits', 'space', 'punct', ...(text ? [] : ['json'])] };
+  const inputDecl = { format: text ? ('text' as const) : ('json' as const), maxBytes: 4 * 1024, chars: ['letters', 'digits', 'space', 'punct', ...(text ? [] : ['json'])], ...(fields === undefined ? {} : { fields }) };
   return { ...base, inputDecl, actorSample: { actor, payload: text ? stdin : JSON.stringify(stdin) } };
 };
 // @formatter:off
+const name = { kind: 'name' };
+const uuid = { kind: 'uuid' };
+const duration = { kind: 'duration' };
+const title = { kind: 'text', max: 120 };
+const priority = { kind: 'enum', values: ['low', 'normal', 'high'] };
+const status = { kind: 'enum', values: ['todo', 'doing', 'done'] };
+const taskFields: SeedField[] = [{ key: 'title', type: title }, { key: 'priority', type: priority }, { key: 'project', type: name }];
+const updateFields: SeedField[] = [
+  { key: 'key', type: name },
+  { key: 'title', type: title, optional: true },
+  { key: 'status', type: status, optional: true },
+  { key: 'priority', type: priority, optional: true },
+  { key: 'project', type: name, optional: true },
+  { key: 'assignee', type: uuid, optional: true },
+  { key: 'reviewer', type: uuid, optional: true },
+  { key: 'estimate', type: duration, optional: true },
+  { key: 'spent', type: duration, optional: true },
+  { key: 'branch', type: name, optional: true },
+  { key: 'commit', type: { kind: 'hexid' }, optional: true },
+  { key: 'milestone', type: name, optional: true },
+  { key: 'severity', type: { kind: 'enum', values: ['minor', 'major', 'critical'] }, optional: true },
+  { key: 'order', type: { kind: 'int', min: 0, max: 999 }, optional: true },
+  { key: 'note', type: title, optional: true },
+];
 const actorCommands = (): HeldSeed[] => [
-  actorHeld('req-actor-01', 'task', 'task create', 20, { title: 'Fix the login page', priority: 'high', project: 'website' }),
-  actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '11111111-1111-4111-8111-111111111111' }),
-  actorHeld('req-actor-03', 'task', 'task import', 25, { tasks: [{ title: 'Migrate the settings page', priority: 'normal', project: 'website' }, { title: 'Remove the old router', priority: 'low', project: 'website' }, { title: 'Update the install guide', priority: 'normal', project: 'docs' }] }),
+  actorHeld('req-actor-01', 'task', 'task create', 20, { title: 'Fix the login page', priority: 'high', project: 'website' }, taskFields),
+  actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '11111111-1111-4111-8111-111111111111' }, [{ key: 'key', type: name }, { key: 'status', type: status }, { key: 'assignee', type: uuid, optional: true }]),
+  actorHeld('req-actor-03', 'task', 'task import', 25, { tasks: [{ title: 'Migrate the settings page', priority: 'normal', project: 'website' }, { title: 'Remove the old router', priority: 'low', project: 'website' }, { title: 'Update the install guide', priority: 'normal', project: 'docs' }] }, [{ key: 'tasks', type: { kind: 'list', max: 50, fields: taskFields } }]),
   actorHeld('req-actor-04', 'task', 'task comment 42', 30, 'Reproduced on the second machine.\nThe fix is ready for review.'),
-  actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '252s' }),
+  actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '252s' }, [{ key: 'run', type: { kind: 'hexid' } }, { key: 'step', type: name }, { key: 'result', type: { kind: 'enum', values: ['passed', 'failed', 'skipped'] } }, { key: 'duration', type: duration }]),
   actorHeld('req-actor-06', 'flow', 'flow status', 40),
   actorHeld('req-actor-07', 'flow', 'flow event r81', 45, { event: 'artifact-published', commit: 'a1b2c3d', artifacts: ['cli.tgz', 'daemon.tgz'] }),
-  actorHeld('req-actor-08', 'queue', 'queue push', 50, { queue: 'builds', priority: 2, delay: '30s' }),
-  actorHeld('req-actor-09', 'queue', 'queue listen', 55, { queue: 'deploy-events', port: 8787 }),
-  actorHeld('req-actor-10', 'task', 'task update', 60, { key: 'MACH-329', title: 'Cap the field list', status: 'doing', priority: 'high', estimate: '2h', branch: 'main', severity: 'minor', order: 3 }),
+  actorHeld('req-actor-08', 'queue', 'queue push', 50, { queue: 'builds', priority: 2, delay: '30s' }, [{ key: 'queue', type: name }, { key: 'priority', type: { kind: 'int', min: 0, max: 9 } }, { key: 'delay', type: duration, optional: true }]),
+  actorHeld('req-actor-09', 'queue', 'queue listen', 55, { queue: 'deploy-events', port: 8787 }, [{ key: 'queue', type: name }, { key: 'port', type: { kind: 'port' } }]),
+  actorHeld('req-actor-10', 'task', 'task update', 60, { key: 'MACH-329', title: 'Cap the field list', status: 'doing', priority: 'high', estimate: '2h', branch: 'main', severity: 'minor', order: 3 }, updateFields),
   actorHeld('req-actor-11', 'queue', 'queue import', 65, 'queue,priority,delay\nbuilds,2,30s\ndeploys,5,0s'),
 ];
 // @formatter:on

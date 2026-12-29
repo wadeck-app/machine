@@ -16,6 +16,7 @@ import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';
 import { RequestsDenyCard } from './RequestsDenyCard.js';
 import { requestsTableColumns } from './RequestsTableColumns.js';
 import { RequestsTableFilters } from './RequestsTableFilters.js';
+import { useNarrowWindow } from './useNarrowWindow.js';
 import { useRequestsTable } from './useRequestsTable.js';
 import type { BadgeSources } from './useRequestsRows.js';
 
@@ -59,6 +60,7 @@ const EXPANSION = { $type: 'SetEntries' } as const;
 
 export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh, badge }: RequestsTableProps) {
   const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode, onRefresh, badge });
+  const narrow = useNarrowWindow();
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
@@ -77,7 +79,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.s.stateFilterProblem !== undefined && <Notice variant="warning" label={`Status filter: ${c.s.stateFilterProblem}`} />}
       <DataTable<TableRow>
         rows={rows}
-        columns={requestsTableColumns(c, reachability, rows, onAction)}
+        columns={requestsTableColumns(c, reachability, rows, onAction, narrow)}
         rowKey="rowId"
         emptyMessage={emptyText}
         selectable

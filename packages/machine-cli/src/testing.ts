@@ -11,7 +11,7 @@ import { approvalSealContext, pairSecretContext, sealApproval, sealBundle, type 
 import { PLACEHOLDER, registerDraft } from './approvalDraft.js';
 import { NotInitializedError } from './errors.js';
 import { exportMachineInfo, registerMachine, type MachineInfo } from './network.js';
-import { documentSealContext, openSealed, sealTo } from '@wadeck-app/machine-core';
+import { documentSealContext, openSealed, sealTo, type InputDeclaration } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import type { SessionRunner } from './editBase.js';
 
@@ -70,7 +70,7 @@ export async function ok(configDir: string, args: string[], prompt?: () => Promi
 }
 
 export interface PolicyDraftEntry {
-  input?: { format: string; maxBytes: number; chars: string[] };
+  input?: InputDeclaration;
   shell: string;
   command?: string;
   template?: string;

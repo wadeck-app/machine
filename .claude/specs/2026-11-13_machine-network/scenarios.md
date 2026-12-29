@@ -82,7 +82,7 @@ Rename replaces the registration of the peer (name, serial + 1) in the next `GET
 
 `requests-bad-placeholder` (decision 125): mac-m2 holds `git <name>`; Unlock, Allow: the derivation refuses it, the dialog shows the error and the muted audit line. The mock route `POST /admin-action-failed` validates the body like the module and writes nothing.
 
-`requests-actor-commands` (MACH-329): held requests with a sample actor and stdin payload (`actorSample`, no real request has it), shown with an Actor and an "Allowed fields" column (A/B `actor-command` closed: variant "column" picked). Their rows are marked "sample": Allow signs nothing, Deny is off.
+`requests-actor-commands` (MACH-329): held requests with a sample actor and stdin payload (`actorSample`, no real request has it; the field lists are real `inputDecl.fields`), shown with an Actor and an "Allowed fields" column (A/B `actor-command` closed: variant "column" picked). Their rows are marked "sample": Allow signs nothing, Deny is off.
 
 ## Browser check
 

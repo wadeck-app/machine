@@ -10,6 +10,13 @@ import readBases from './scenarioSeeds/policy-read-bases.json';
 
 export type PeerMode = 'answers' | 'unreachable' | 'too-old';
 
+/** One field of a closed list, same shape as `InputField` of machine-core (the actor mock test checks every seed with the real rules). */
+export interface SeedField {
+  key: string;
+  type: { kind: string; values?: string[]; min?: number; max?: number; fields?: SeedField[] };
+  optional?: true;
+}
+
 export interface HeldSeed {
   id: string;
   /** The machine that asked. */
@@ -21,7 +28,7 @@ export interface HeldSeed {
   ttlSeconds: number;
   askedSecondsAgo: number;
   /** The stdin the caller declared for the request (same shape as the wire `inputDecl`): the cards, the dialog and the bars say the Allow accepts it. */
-  inputDecl?: { format: 'text' | 'json'; maxBytes: number; chars: string[] };
+  inputDecl?: { format: 'text' | 'json'; maxBytes: number; chars: string[]; fields?: SeedField[] };
   /** MACH-329: a sample actor and stdin payload (no real request has them): the page marks the row as sample and signs nothing of it. */
   actorSample?: { actor: string; payload?: string };
 }

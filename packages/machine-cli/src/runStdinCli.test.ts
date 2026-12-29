@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { cli, provision } from './testing.js';
-import { parseJsonObject } from '@wadeck-app/machine-core';
+import { parseJsonObject, type InputDeclaration } from '@wadeck-app/machine-core';
 
 // `machine run <machine> --stdin <file|-> ... --json` end to end (stdin-input.md, decisions 114 and D5): a real daemon on loopback, a stand-in for the executor
 // that records what reached the command, and the documents `--json` prints for EVERY outcome.
 
 const SHELL = process.platform === 'win32' ? 'cmd' : 'sh';
 const idleTimer: InboxTimer = { set: () => 0, clear: () => undefined };
-const JSON_INPUT = { format: 'json', maxBytes: 4096, chars: ['letters', 'digits', 'space', 'punct', 'json'] };
+const JSON_INPUT: InputDeclaration = { format: 'json',maxBytes: 4096, chars: ['letters', 'digits', 'space', 'punct', 'json'] };
 const okResult: RunResult = { exitCode: 0, stdout: 'done', stderr: '', timedOut: false, truncated: false, outputNotUtf8: false, durationMs: 4 };
 
 let root: string;

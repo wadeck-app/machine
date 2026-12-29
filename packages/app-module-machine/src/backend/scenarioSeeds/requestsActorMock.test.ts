@@ -1,8 +1,6 @@
 import { assertInputDeclaration } from '@wadeck-app/machine-core/src/inputDeclaration.js';
 import { checkInputPayload } from '@wadeck-app/machine-core/src/stdinInput.js';
 import { describe, expect, it } from 'vitest';
-// The field lists of the samples are display data of the page (machine does not know them): read where they are.
-import { fieldProblems, sampleFields } from '../../../../dsl-lib-machine/src/lib/actorSample.js';
 import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
 import { REQUESTS_SEED_NAMES, requestsSeed, type RequestsSeedName } from '../../commons/machinesRequestsSeeds.js';
 import { MODULE_PREFIX } from '../../commons/mockRoutes.js';
@@ -31,27 +29,18 @@ describe('scenario requests-actor-commands (MACH-329)', () => {
     expect([...new Set(rows.map((r) => r.actorSample?.actor))].sort()).toEqual(['flow', 'queue', 'task']);
     expect(rows.filter((r) => r.actorSample?.payload === undefined)).toHaveLength(1);
     for (const r of rows) {
-      const fields = sampleFields(r.command);
       const payload = r.actorSample?.payload;
       if (payload === undefined) {
         expect(r.inputDecl).toBeUndefined();
-        expect(fields).toEqual([]);
         continue;
       }
       const rule = r.inputDecl!;
+      // The real rules: the list is one a policy accepts, and the payload fits it.
       assertInputDeclaration(rule, r.command);
-      expect(checkInputPayload(new TextEncoder().encode(payload), rule)).toEqual({ ok: true });
-      if (typeof fields === 'string') {
-        expect(rule.format).toBe(fields);
-        open.push(fields);
-        continue;
+      expect(checkInputPayload(new TextEncoder().encode(payload), rule), r.command).toEqual({ ok: true });
+      if (rule.fields === undefined) {
+        open.push(rule.format);
       }
-      expect(rule.format).toBe('json');
-      expect(fieldProblems(fields, JSON.parse(payload)), r.command).toEqual([]);
-      // The same list as a signed field list: machine itself accepts the sample.
-      const closed = { ...rule, fields } as typeof rule;
-      assertInputDeclaration(closed, r.command);
-      expect(checkInputPayload(new TextEncoder().encode(payload), closed), r.command).toEqual({ ok: true });
     }
     // The two text ones: a note and a CSV.
     expect(open.sort()).toEqual(['json', 'text', 'text']);

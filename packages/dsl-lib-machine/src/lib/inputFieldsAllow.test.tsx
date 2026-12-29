@@ -17,7 +17,9 @@ describe('the field list of a declaration on the page', () => {
   it('is named by the notice', () => {
     const n = stdinNotice(strict);
     expect(n.label).toContain('listed fields only');
-    expect(n.detail).toContain('only the fields: id: uuid');
+    // The open row draws the list as a table: the line only says there is one.
+    expect(n.detail).toContain('listed fields only');
+    expect(n.detail).not.toContain('id: uuid');
   });
 
   it('is written in full next to the badge of an approval screen', () => {

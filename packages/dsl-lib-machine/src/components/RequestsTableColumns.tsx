@@ -8,7 +8,8 @@ import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
-import { ACTOR_COLUMN, ActorCommandCell, FIELDS_COLUMN } from './ActorSampleCells.js';
+import { ACTOR_COLUMN, ActorCommandCell } from './ActorSampleCells.js';
+import { fieldsColumn, hasFieldList } from './FieldList.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -109,25 +110,39 @@ function actionsColumn(c: RequestsTableController, onAction: (action: string, ro
   };
 }
 
-export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, shown: readonly TableRow[] = [], onAction = c.a.onAction): Array<TableColumn<TableRow>> {
+function AskedText({ r, now, muted }: { r: TableRow; now: number; muted?: boolean }) {
+  const cell = askedCell(r, now);
+  return <Tooltip content={cell.title}><Text tone={muted === true ? 'muted' : 'inherit'} size={muted === true ? 'xs' : 'inherit'} text={cell.text} /></Tooltip>;
+}
+
+/** `narrow`: no Asked column (the Actions would be cut off), the age is a line of the State cell; the rows stay sorted by it. */
+export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, shown: readonly TableRow[] = [], onAction = c.a.onAction, narrow = false): Array<TableColumn<TableRow>> {
   const hasSample = shown.some((r) => r.sample !== undefined);
+  // With the Actor column only: without it the Asked column has its room.
+  const ageInState = narrow && hasSample;
+  const asked: TableColumn<TableRow> = { key: 'asked', label: 'Asked', nowrap: true, sortable: true, render: (r) => <AskedText r={r} now={c.now} /> };
   return [
     ...([...c.rows, ...shown].some((r) => r.isSet) ? [typeColumn] : []),
-    { key: 'stateRank', label: 'State', nowrap: true, sortable: true, render: (r) => <StateCell r={r} c={c} /> },
+    {
+      key: 'stateRank',
+      label: 'State',
+      nowrap: true,
+      sortable: true,
+      render: (r) =>
+        ageInState ? (
+          <VerticalStack gap="gap-0.5" align="items-start">
+            <StateCell r={r} c={c} />
+            <AskedText r={r} now={c.now} muted />
+          </VerticalStack>
+        ) : (
+          <StateCell r={r} c={c} />
+        ),
+    },
     { key: 'from', label: 'From -> To', nowrap: true, render: (r) => <FromToCell r={r} reachability={reachability} /> },
     ...(hasSample ? [ACTOR_COLUMN] : []),
     { key: 'command', label: 'Command', wrap: 'words', render: (r) => (r.sample !== undefined ? <ActorCommandCell row={r} /> : <RequestCommandCell row={r} c={c} />) },
-    ...(hasSample ? [FIELDS_COLUMN] : []),
-    {
-      key: 'asked',
-      label: 'Asked',
-      nowrap: true,
-      sortable: true,
-      render: (r) => {
-        const cell = askedCell(r, c.now);
-        return <Tooltip content={cell.title}><Text tone="inherit" text={cell.text} /></Tooltip>;
-      },
-    },
+    ...(hasSample || shown.some(hasFieldList) ? [fieldsColumn(narrow)] : []),
+    ...(ageInState ? [] : [asked]),
     actionsColumn(c, onAction),
   ];
 }

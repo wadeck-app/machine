@@ -33,6 +33,10 @@ describe('manifest: stdin.fields', () => {
     expect(strict().fields).toEqual(FIELDS);
   });
 
+  it('says what it got for a stdin that is not an object', () => {
+    expect(refusal('json')).toContain('max, fields}, got "json"');
+  });
+
   it('is refused with the field named when the list is wrong or the format is text', () => {
     expect(refusal(stdin({ fields: [{ key: 'id', type: { kind: 'nope' } }] }))).toMatch(/field stdin\.fields: .*field id.*kind/);
     expect(refusal(stdin({ fields: [] }))).toMatch(/stdin\.fields: .*at least one field/);

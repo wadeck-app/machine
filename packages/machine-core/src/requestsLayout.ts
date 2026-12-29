@@ -2,6 +2,7 @@ import { lifeWord } from './lifeStatus.js';
 import { askRisk, askSummary, type CallerAsk } from './callerAsk.js';
 import { describeInput, type InputDeclaration } from './inputDeclaration.js';
 import { declarationFlags } from './stdinInput.js';
+import { fieldRules, ROW_FIELDS } from './inputFields.js';
 import type { ReadNotice } from './aliasReading.js';
 import { allowCommand, describeHistory, type HistoryEntry, type PendingGroup, type WaitingRequest } from './requests.js';
 import type { PolicyMode } from './policy.js';
@@ -123,6 +124,7 @@ function noticeBlock(kind: 'held' | 'refused', rows: ReadNotice[], input: Reques
   lines.push(...expansionLines(rows));
   lines.push(...askLines(rows.map((n) => ({ id: n.id, ask: n.ask, where: n.machineName }))));
   lines.push(...stdinFactLines(rows.flatMap((n) => (n.inputDecl === undefined ? [] : [{ id: n.id.slice(0, 8), decl: n.inputDecl, where: n.machineName }]))));
+  lines.push(...fieldListLines(rows.map((n) => ({ label: `${n.id.slice(0, 8)} on ${n.machineName}`, decl: n.inputDecl })), full));
   for (const n of rows) {
     if (n.renewal !== undefined) {
       lines.push(fit(`  renew: ${n.renewal.note} (${n.id.slice(0, 8)} on ${n.machineName}); the Allow replaces ${n.shell} "${n.renewal.entry}" and its counter starts again`));
@@ -181,9 +183,25 @@ function askLines(rows: Array<{ id: string; ask: CallerAsk | undefined; where?: 
 function stdinFactLines(rows: Array<{ id: string; decl: InputDeclaration; where?: string }>): string[] {
   const lines: string[] = [];
   for (const row of rows) {
-    lines.push(fit(`  [warn] ${row.id}${row.where !== undefined ? ` on ${row.where}` : ''}: the Allow accepts stdin, asked by the caller, not decided by you`), `    ${describeInput(row.decl)}`);
+    const { fields, ...open } = row.decl;
+    // A field list is one line per field (fieldListLines), not one long tail of this line.
+    lines.push(fit(`  [warn] ${row.id}${row.where !== undefined ? ` on ${row.where}` : ''}: the Allow accepts stdin, asked by the caller, not decided by you`), `    ${describeInput(open)}${fields === undefined ? '' : ', listed fields only'}`);
   }
   return lines;
+}
+
+/** The closed field list of each row that declares one: the first fields and a count, all of them in full mode. */
+function fieldListLines(rows: Array<{ label: string; decl: InputDeclaration | undefined }>, full: boolean): string[] {
+  return rows.flatMap(({ label, decl }) => {
+    if (decl?.fields === undefined) {
+      return [];
+    }
+    const all = fieldRules(decl.fields);
+    const shown = full ? all : all.slice(0, ROW_FIELDS);
+    const rest = all.length - shown.length;
+    const lines = shown.flatMap((f) => (full ? wrap(ascii(f.text), REQUESTS_WIDTH - 4).map((l) => `    ${l}`.trimEnd()) : [fit(`    ${ascii(f.text)}`)]));
+    return [fit(`  allowed fields of ${label}:`), ...lines, ...(rest === 0 ? [] : [`    +${rest} more fields (--full)`])];
+  });
 }
 
 /**
@@ -216,7 +234,7 @@ function renewalExpansionLines(entry: string, expanded: string | undefined, wher
   return expanded === undefined ? [] : [fit(`  renew entry "${ascii(entry)}" (${where}) expands to:  ${ascii(expanded)}`)];
 }
 
-function inputLines(rows: WaitingRequest[]): string[] {
+function inputLines(rows: WaitingRequest[], full: boolean): string[] {
   const lines: string[] = [];
   for (const row of rows) {
     if (row.input === undefined) {
@@ -226,6 +244,7 @@ function inputLines(rows: WaitingRequest[]): string[] {
     lines.push(fit(`  stdin of ${id}: ${row.input.bytes} bytes, sha256 ${row.input.sha256.slice(0, 16)}...`));
     if (row.inputDecl !== undefined) {
       lines.push(...stdinFactLines([{ id, decl: row.inputDecl }]));
+      lines.push(...fieldListLines([{ label: id, decl: row.inputDecl }], full));
       // not cut: the families are what the owner copies
       lines.push(row.inputDecl.fields === undefined ? `  add to the allow command: ${declarationFlags(row.inputDecl)}` : fit('  the field list has no allow flag: sign from the Requests page or a manifest (machine batch-allow)'));
     } else {
@@ -344,7 +363,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
       }
       lines.push(...expansionLines(waiting));
       lines.push(...askLines(waiting.map((w) => ({ id: w.id, ask: w.ask }))));
-      lines.push(...inputLines(waiting));
+      lines.push(...inputLines(waiting, input.full));
       lines.push(...allowLines(waiting, input));
     }
     if (heldNotices.length > 0) {
@@ -368,6 +387,7 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
         ),
       );
       lines.push(...expansionLines(pending));
+      lines.push(...fieldListLines(pending.map((g) => ({ label: `"${ascii(g.command)}"`, decl: g.inputDecl })), input.full));
       lines.push(...allowLines(pending, input));
       if (pendingTotal > pending.length) {
         lines.push(`  [info] showing ${pending.length} of ${pendingTotal} (the newest): --limit <n> shows more`);

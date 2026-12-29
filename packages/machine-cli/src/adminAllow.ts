@@ -298,7 +298,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       target,
       adminKeyId: pin.adminKeyId,
       entry: hasAlias || o.actor !== undefined ? undefined : buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, []),
-      unsupported: o.actor !== undefined ? 'an entry for an actor is signed with the whole policy' : o.renew === true ?'--renew replaces an entry that only a read of the machine shows' : o.out !== undefined ? '--out writes a whole signed policy to a file' : hasAlias ? 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it' : undefined,
+      unsupported: o.actor !== undefined ? 'an entry for an actor is signed with the whole policy' : o.renew === true ?'--renew replaces an entry that only a read of the machine shows' : o.out !== undefined ? '--out writes a whole signed policy to a file' : hasAlias ? 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it' : o.input !== undefined ? '--stdin replaces the input rule of an entry, and only a read of the machine shows whether that entry accepts only a field list' : undefined,
       prompt: o.prompt,
       ask: o.ask,
       say: o.say,

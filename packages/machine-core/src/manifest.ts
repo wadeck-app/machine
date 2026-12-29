@@ -277,7 +277,7 @@ function checkStdin(value: unknown, out: ManifestError[], at: { id?: string; ind
     return undefined;
   };
   if (!isObject(value)) {
-    return fail('stdin', `stdin must be an object {format, chars, max, fields}, got${shown(value)}`, 'write {"format":"text","chars":["letters","digits","space"],"max":"64k"} or leave stdin out');
+    return fail('stdin', `stdin must be an object {format, chars, max, fields}, got ${shown(value)}`, 'write {"format":"text","chars":["letters","digits","space"],"max":"64k"} or leave stdin out');
   }
   const before = out.length;
   unknownKeys(value, STDIN_KEYS, 'stdin.', out, at);

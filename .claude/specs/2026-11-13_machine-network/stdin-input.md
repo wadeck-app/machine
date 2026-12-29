@@ -105,3 +105,14 @@ Caller declaration (`inputCallerDeclared.test.ts` of machine-core, `peerServiceI
 ## Visible before the click (2026-12-06, user feedback)
 
 The caller's declaration is part of what an Allow signs, so the owner sees it before clicking: badge `Accepts stdin: json, up to 64 KiB` (danger and `(broad)` for `utf8-text`, `punct` or a maximum above 16 KiB) on the held card, the Allow dialog, the pending table and the batch bar (per distinct declaration), and `[warn] ... the Allow accepts stdin, asked by the caller, not decided by you` in `machine requests`. Details and checks: `admin-ui.md`, "Stdin is visible before the Allow". The `NOT built` list above still holds for the Permissions badges.
+
+## Field lists on screen (MACH-333)
+
+A declaration with `fields` (`allow-set-request.md`, "Manifest format"). `machine run` has no flag for a list, so on a held or refused request it comes only from a caller that signs it itself; in practice lists arrive with sets.
+
+| Surface | Shown |
+|---|---|
+| Requests table, column "Allowed fields" (present when a shown row has a list) | monospace, 4 fields then `+N more fields`, in a window under 1180 px each on one line cut at 128 px (tooltip, full list in the open row), and with the Actor column the age is under State instead of an Asked column; a row without a list: `Any JSON (broad)` or `Any text (broad)` |
+| Set row with several stdin commands | a count (`1 of 2 commands with stdin have a field list`), never mixed fields |
+| Open row, open set entry | table of every field and its rule; fields of a list as `key[].sub` |
+| `machine requests` (held, refused, notices) | one line per field, 4 then `+N more fields (--full)` |

@@ -67,7 +67,9 @@ JSON, UTF-8, at most 64 KiB, strict: unknown key, duplicate key, wrong type or a
 | Target or admin on a build without it | refuses the manifest (unknown key `stdin.fields`): update it |
 | Held or refused request whose declaration has fields | no `machine admin allow` command is printed (no flag says a list): sign from the Requests page or a manifest |
 | Allow of an input without fields over an entry with fields (renewal included) | refused, whole-policy path (CLI and page); remove the entry first to widen it |
-| NOT covered | a convergent op signed without reading the target (`machine admin allow --stdin`) replaces the entry unchecked |
+| `machine admin allow --stdin` on another machine | never a convergent op (it would replace the entry unread): goes as a whole policy on a read, so the refusal above applies |
+| NOT covered | a target accepts an allow op without this check: an older admin CLI still opens a strict entry with `--stdin` |
+| Display | `stdin-input.md`, "Field lists on screen" |
 
 Build refusals (the same function runs in the tool's helper, the caller CLI, the target and the admin; every refusal names the entry id, the token and the fix):
 
