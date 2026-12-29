@@ -9,7 +9,7 @@ import type { TableRow } from '../lib/requestsTableRows.js';
 const OPTIONS = {
   badges: { label: '1 Badges', hint: 'Actor and stdin rule as badges under the command; payload in the open row.' },
   from: { label: '2 Sender', hint: 'Actor under From -> To, payload excerpt under the command; whole payload in the open row.' },
-  columns: { label: '3 Columns', hint: 'Actor and Payload have their own columns; payload in the open row.' },
+  columns: { label: '3 Columns', hint: 'Actor and payload size in their own column; payload in the open row.' },
   viewer: { label: '4 Viewer', hint: 'One button under the command names the actor and opens the payload in a dialog.' },
   grouped: { label: '5 Grouped', hint: 'One row per actor, like a set: tick its commands and read their payloads in the open row.' },
 } as const;

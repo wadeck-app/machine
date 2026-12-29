@@ -57,7 +57,7 @@ describe('actor command samples', () => {
     show('columns', { rows: [held(1, 'uname -a')] });
     expect(allows()).toHaveLength(1);
     expect(screen.queryByText('sample')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Actor' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Actor and payload' })).toBeNull();
   });
 
   it('marks actor rows as sample and signs nothing, even without the A/B dock', () => {
@@ -65,7 +65,7 @@ describe('actor command samples', () => {
     vi.stubGlobal('fetch', fetchSpy);
     show('columns', { dock: false });
     // The default variant: the stored choice belongs to the dock.
-    expect(screen.queryByRole('columnheader', { name: 'Actor' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Actor and payload' })).toBeNull();
     expect(screen.getAllByText('sample')).toHaveLength(5);
     fireEvent.click(allows()[0]!);
     expect(within(screen.getByRole('dialog')).getByText('Sample: nothing is signed.')).toBeTruthy();
@@ -108,10 +108,9 @@ describe('actor command samples', () => {
     expect(screen.getByText(/^stdin: \{"title":"Fix the login page"/)).toBeTruthy();
   });
 
-  it('has Actor and Payload columns in the "columns" variant', () => {
+  it('has one "Actor and payload" column in the "columns" variant', () => {
     show('columns');
-    expect(screen.getByRole('columnheader', { name: 'Actor' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: 'Payload' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Actor and payload' })).toBeTruthy();
     expect(screen.getByText('No payload')).toBeTruthy();
   });
 

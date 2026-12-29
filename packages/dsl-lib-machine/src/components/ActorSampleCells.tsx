@@ -97,10 +97,19 @@ export function ActorSender({ row }: { row: TableRow }) {
   return row.sample?.variant === 'from' ? actorBadge(firstOf(row).actor) : null;
 }
 
-/** Variant "columns": the two columns before Command; empty on the real requests. */
+/** Variant "columns": one narrow column before Command (two wrapped the badges at 1024 px); empty on the real requests. */
 export const ACTOR_COLUMNS: Array<TableColumn<TableRow>> = [
-  { key: 'actor', label: 'Actor', nowrap: true, render: (r) => (r.sample === undefined ? null : <Text text={firstOf(r).actor} />) },
-  { key: 'payload', label: 'Payload', nowrap: true, render: (r) => (r.sample === undefined ? null : <Text size="sm" text={payloadSummary(firstOf(r))} />) },
+  {
+    key: 'actor',
+    label: 'Actor and payload',
+    render: (r) =>
+      r.sample === undefined ? null : (
+        <VerticalStack gap="gap-1">
+          <Text text={firstOf(r).actor} />
+          <Text size="xs" tone="muted" text={payloadSummary(firstOf(r))} />
+        </VerticalStack>
+      ),
+  },
 ];
 
 function Messages({ row, sample }: { row: TableRow; sample: ActorSample }) {
