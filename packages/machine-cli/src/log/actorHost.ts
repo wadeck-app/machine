@@ -36,8 +36,10 @@ export interface ActorHostDeps {
   configDir: string;
   /** The start command of the actor (program then arguments, run without a shell); undefined when it has no definition. */
   definition: (actor: string) => readonly string[] | undefined;
-  /** Whether this message may be delivered now (actor defined, command allowed). */
-  gate: (actor: string, message: ActorMessage) => ActorDeliverGate;
+  /** Whether this message may be delivered now (actor defined, command allowed). `attempts`: deliveries already made. */
+  gate: (actor: string, message: ActorMessage, attempts: number) => ActorDeliverGate;
+  /** Records the acceptance (audit, call counter) before the FIRST delivery; a throw keeps the message undelivered. */
+  accept?: (actor: string, message: ActorMessage) => void;
   settings: (actor: string) => ActorSettings;
   /** The daemon log. */
   log: (line: string) => void;
@@ -131,7 +133,8 @@ export class ActorHost {
     this.assertRunning();
     const before = this.state(actor);
     // a replayed message changes nothing and wakes nothing
-    if (this.apply(actor, { kind: 'enqueue', message }).state !== before) this.pump(actor, true);
+    // once persisted, a failure of the delivery is not a failure of the enqueue
+    if (this.apply(actor, { kind: 'enqueue', message }).state !== before) this.guard(actor, () => this.pump(actor, true));
   }
 
   /** An outside event (definition or allow change): tries the queue of this actor, or of all, again. */
@@ -241,7 +244,7 @@ export class ActorHost {
     if (state.head.phase === 'delivering') return;
     const message = state.items[0];
     if (message === undefined) return this.idle(actor);
-    let gate = this.deps.gate(actor, message);
+    let gate = this.deps.gate(actor, message, state.head.attempts);
     const argv = this.deps.definition(actor);
     if (gate.ok && !argv?.[0]) {
       gate = { ok: false, code: 'actor-undefined', reason: `actor "${actor}" has no start command on this machine. Fix: sign its definition` };
@@ -251,6 +254,7 @@ export class ActorHost {
       runner.wake ||= wake;
       return this.close(actor, runner);
     }
+    if (gate.ok && state.head.attempts === 0) this.deps.accept?.(actor, message);
     const { deliver } = this.apply(actor, { kind: 'deliver', gate, wake });
     if (deliver === undefined) return this.idle(actor);
     this.send(actor, argv as readonly string[], deliver);

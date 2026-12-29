@@ -7,17 +7,20 @@ import { DistributeSettingsError, readDistributeSettings } from './distributeSet
 import type { DistributePort, LogResult } from './distributeTypes.js';
 import type { DivergentSince } from './log/logStores.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { actorNameProblem, getErrorMessage } from '@wadeck-app/machine-core';
+import type { ActorStatus } from './log/actorHost.js';
 
 // `machine distribute ...`: the commands of the ordered log (wrapper-contract.md): a command is submitted to the daemon, accepted by the network, then applied in
 // the same order on every machine. Verbs:
 //   distribute [--stdin] -- <command words...>   replicate an alias command (topic `cmd`, D-LOG-12): every machine expands it with its own aliases and runs it if its allow list lets the proposer.
 //                                                Submit, wait up to `waitSeconds` (distribute-settings.json) for the result. Exit 0 done or still pending (queued), 1 failed, 2 usage
 //   distribute result <id>                       the state of one command. Exit 0 done or pending, 1 failed
-//   distribute status [--acknowledge]            caught up or behind by n, the divergent marker (this machine failed a command for good); --acknowledge clears the marker after the admin repaired the tool state
+//   distribute status [--acknowledge]            caught up or behind by n, the divergent marker (this machine failed a command for good), the queues of the actors and the last ignored messages; --acknowledge clears the marker after the admin repaired the tool state
+//   distribute --actor <name> [--stdin] -- <command words...>   the command is a message to the actor <name> of every machine (queued there, never run in a shell)
+//   distribute retry|skip <actor> <id>           deliver again, or drop, the blocked head of the queue of an actor of THIS machine
 // `--json`: one document {id, state, reason?, fix?, index?}.
 
-const FORM = '[--stdin] -- <command words...> | result <id> | status [--acknowledge]';
+const FORM = '[--stdin] [--actor <name>] -- <command words...> | result <id> | status [--acknowledge] | retry <actor> <id> | skip <actor> <id>';
 const DAEMON_FIX = 'machine daemon';
 
 const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (entry ${r.index})`);
@@ -44,6 +47,37 @@ function shortCause(cause: string): string {
 
 const warnDivergent = (ctx: CommandContext, d: DivergentSince): void => ctx.out.warn(`this machine is DIVERGENT since entry ${d.index}: ${shortCause(d.cause)}`, d.fix);
 
+/** One queue as the operator reads it: what waits, why, and the commands that unblock it. */
+function queueText(a: ActorStatus): string {
+  if (a.error !== undefined) {
+    return `actor ${a.actor}: unreadable queue: ${a.error}\n`;
+  }
+  if (a.head === undefined) {
+    return `actor ${a.actor}: empty\n`;
+  }
+  const why = a.block !== undefined ? ` (${a.block.code}): ${a.block.reason}` : a.unavailableReason !== undefined ? `: ${a.unavailableReason}` : '';
+  // a queue blocked by a missing definition or allow entry is delivered by itself once signed: only skip applies
+  const retry = a.block?.code === 'failed' || a.block?.code === 'attempts-exhausted' ? `  retry: machine distribute retry ${a.actor} ${a.head.id}\n` : '';
+  const skip = a.phase === 'blocked' || a.phase === 'unavailable' ? `  drop it: machine distribute skip ${a.actor} ${a.head.id}\n` : '';
+  return `actor ${a.actor}: ${a.queued} queued, head ${a.head.id} ${a.phase}${why}\n${retry}${skip}`;
+}
+
+async function runOperate(ctx: CommandContext, port: DistributePort, kind: 'retry' | 'skip', actor: string | undefined, id: string | undefined, extra: string | undefined): Promise<number> {
+  if (actor === undefined || id === undefined) {
+    return usageFail(ctx, problem(`\`machine distribute ${kind}\` needs the actor and the id of its head message.`, `machine distribute ${kind} <actor> <id>`, 'both are listed by `machine distribute status`'));
+  }
+  if (extra !== undefined) {
+    return usageFail(ctx, arityProblem(`distribute ${kind}`, '<actor> <id>', undefined, extra));
+  }
+  try {
+    const actors = await port.actors(ctx.configDir, { kind, actor, id });
+    ctx.out.result({ actors }, `${kind === 'retry' ? 'retried' : 'skipped'} ${id} of actor ${actor}\n${actors.map(queueText).join('')}`);
+    return EXIT.ok;
+  } catch (e) {
+    return ctx.out.fail(getErrorMessage(e), port.daemonRunning(ctx.configDir) ? 'machine distribute status' : DAEMON_FIX, EXIT.failure);
+  }
+}
+
 /** `distribute status [--acknowledge]`: how far the apply is, the divergent marker; --acknowledge clears the marker (the daemon audits it). */
 async function runStatus(ctx: CommandContext, port: DistributePort): Promise<number> {
   const fix = port.daemonRunning(ctx.configDir) ? 'machine status' : DAEMON_FIX;
@@ -58,7 +92,9 @@ async function runStatus(ctx: CommandContext, port: DistributePort): Promise<num
     if (s.divergentSince !== undefined) {
       warnDivergent(ctx, s.divergentSince);
     }
-    ctx.out.result(s, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}`);
+    const actors = await port.actors(ctx.configDir);
+    const ignored = (s.ignored ?? []).map((i) => `ignored (entry ${i.index}) ${i.id}: ${i.reason}\n`).join('');
+    ctx.out.result(actors.length === 0 ? s : { ...s, actors }, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}${actors.map(queueText).join('')}${ignored}`);
     return EXIT.ok;
   } catch (e) {
     return ctx.out.fail(`the status of the ordered log cannot be read: ${(e as Error).message}`, fix, EXIT.failure);
@@ -74,7 +110,7 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
   const detail = detailText(r);
   if (r.state === 'done') {
     // refused: the tool's own rule said no on this machine, the same on every machine: not a failure
-    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n${detail}` : `done${entryText(r)}\n${r.note === undefined ? '' : `note: ${r.note}\n`}${detail}`);
+    ctx.out.result(doc, r.kind === 'refused' ? `done${entryText(r)}: refused by the tool: ${r.reason ?? 'no reason given'}\n${detail}` : r.kind === 'ignored' ? `done${entryText(r)}: ignored: ${r.reason ?? 'no reason given'}\n` : `done${entryText(r)}\n${r.note === undefined ? '' : `note: ${r.note}\n`}${detail}`);
     return EXIT.ok;
   }
   if (r.state === 'pending') {
@@ -88,12 +124,12 @@ function printResult(ctx: CommandContext, id: string, r: LogResult, queuedHint: 
   return ctx.out.fail(`${r.reason ?? 'the command failed'}${detail === '' ? '' : ` (${detail.trimEnd()})`}`, r.fix ?? `machine distribute result ${id}`, EXIT.failure);
 }
 
-function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string): number | undefined {
+function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string, actor: string | undefined): number | undefined {
   // D-LOG-14: what the other machines said they allow this one, no network. A machine that would refuse stops the submit; one that sent nothing is only a warning
   // (the apply side of each machine checks anyway).
   let predicted;
   try {
-    predicted = port.precheck(ctx.configDir, text);
+    predicted = port.precheck(ctx.configDir, text, actor);
   } catch (e) {
     return ctx.out.fail((e as Error).message, 'fix the file named above, then run the command again', EXIT.failure);
   }
@@ -108,7 +144,7 @@ function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string
 }
 
 /** Submits one command, waits up to `waitSeconds` for the result and prints it. */
-async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { text: string; stdin?: string }): Promise<number> {
+async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { text: string; stdin?: string; actor?: string }): Promise<number> {
   let settings;
   try {
     settings = readDistributeSettings(ctx.configDir);
@@ -121,7 +157,15 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
   if (!port.daemonRunning(ctx.configDir)) {
     return ctx.out.fail('the daemon is not running: it accepts the commands and applies them in order, so nothing was submitted.', DAEMON_FIX, EXIT.failure);
   }
-  const refused = precheckRefusal(ctx, port, args.text);
+  if (args.actor !== undefined) {
+    // a daemon from before actors would ignore the field and submit the text as a shell command: ask it for its queues first
+    try {
+      await port.actors(ctx.configDir);
+    } catch (e) {
+      return ctx.out.fail(`nothing was submitted: ${getErrorMessage(e)}`, 'restart the daemon (orch restart-job machine), then run the command again', EXIT.failure);
+    }
+  }
+  const refused = precheckRefusal(ctx, port, args.text, args.actor);
   if (refused !== undefined) {
     return refused;
   }
@@ -183,7 +227,11 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   if (text.length > COMMAND_MAX || !/^[\x20-\x7e]+$/.test(text)) {
     return usageFail(ctx, problem(`the command must be 1 to ${COMMAND_MAX} printable ASCII characters: every machine would refuse it. Nothing was submitted.`, RUN_FIX, 'put the data in the body (--stdin), or a reference (an id) in the text'));
   }
-  const args: { text: string; stdin?: string } = { text };
+  const actor = ctx.args.actor;
+  if (actor !== undefined && actorNameProblem(actor) !== undefined) {
+    return usageFail(ctx, problem(`--actor: ${actorNameProblem(actor)}. Nothing was submitted.`, 'machine distribute --actor <name> -- <command>'));
+  }
+  const args: { text: string; stdin?: string; actor?: string } = { text, ...(actor === undefined ? {} : { actor }) };
   if (ctx.args.sendStdin === true) {
     const read = await readStdinPayload('-', ctx.io);
     if (!read.ok) {
@@ -233,6 +281,9 @@ export async function runDistribute(ctx: CommandContext, port: DistributePort): 
       return usageFail(ctx, arityProblem('distribute status', '', undefined, sub));
     }
     return runStatus(ctx, port);
+  }
+  if (verb === 'retry' || verb === 'skip') {
+    return runOperate(ctx, port, verb, sub, words[0], words[1]);
   }
   if (verb === 'result') {
     if (sub === undefined) {

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { actorNameProblem, actorTableProblem, type ActorDefinition } from './actorDefinition.js';
 import type { Json } from './canonical.js';
 import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
 import { NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, formatDuration } from './clockSkew.js';
@@ -9,6 +10,7 @@ import { signDocument, verifyDocument } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, matchTemplate, parseTemplate, type Template } from './template.js';
 import { TemplateError, type Platform } from './typedParams.js';
 import { getErrorMessage } from './errors.js';
+import { isRecord } from './isRecord.js';
 
 export const POLICY_DOMAIN = 'machine/policy/v1';
 /**
@@ -49,6 +51,8 @@ export interface ExactEntry {
   limits?: Limits;
   /** The payload this command accepts on stdin (policy version 3, stdin-input.md). Absent: no input is accepted, stdin is closed as before. */
   input?: InputDeclaration;
+  /** The entry allows a MESSAGE to this actor (MACH-331), never a command run in a shell. Absent: a command, never a message. */
+  actor?: string;
 }
 
 /** A typed entry (policy version 2): fixed words and `<label:type>` placeholders, see typed-parameters.md. */
@@ -58,6 +62,7 @@ export interface TypedEntry {
   command?: never;
   limits?: Limits;
   input?: InputDeclaration;
+  actor?: string;
 }
 
 export type PolicyEntry = ExactEntry | TypedEntry;
@@ -176,6 +181,8 @@ export interface PolicyBody {
    * every machine judges a list by the same number; an older build refuses the whole document by name and keeps its previous list.
    */
   maxEntriesPerList?: number;
+  /** The actors defined on this TARGET, sorted by name, omitted when none (actorDefinition.ts). No new body version: an older build refuses the unknown field by name. */
+  actors?: ActorDefinition[];
 }
 
 /** The most entries one list of a policy holds when the body does not say otherwise. */
@@ -349,9 +356,8 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   }
   const where = 'deny';
   const seen = new Set<string>();
-  for (const raw of list as unknown[]) {
-    const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+  for (const entry of list as unknown[]) {
+    if (!isRecord(entry)) {
       throw new Error(`policy: every entry of ${where} must be an object`);
     }
     if ('limits' in entry) {
@@ -391,18 +397,23 @@ export function assertEntries(list: unknown, where: string, version: number, ali
     throw new Error(`policy: ${where} has ${list.length} entries, the cap of this policy is ${cap}${raise}: remove entries (machine admin allow <machine> --remove --index <n>,<n>)`);
   }
   const seen = new Set<string>();
-  for (const raw of list as unknown[]) {
-    const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null) {
+  for (const entry of list as unknown[]) {
+    if (!isRecord(entry)) {
       throw new Error(`policy: every entry of ${where} must be an object`);
     }
     for (const key of Object.keys(entry)) {
-      if (!['shell', 'command', 'template', 'limits', 'input'].includes(key)) {
+      if (!['shell', 'command', 'template', 'limits', 'input', 'actor'].includes(key)) {
         throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
       }
     }
     if (!SHELLS.includes(entry.shell as Shell)) {
       throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
+    if ('actor' in entry) {
+      const problem = actorNameProblem(entry.actor);
+      if (problem !== undefined) {
+        throw new Error(`policy: an entry of ${where}: ${problem}`);
+      }
     }
     const { canonical, shown } = readEntryText(entry, where, version, aliases);
     if ('input' in entry) {
@@ -425,8 +436,8 @@ export function assertEntries(list: unknown, where: string, version: number, ali
       throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
     }
     if (entry.limits !== undefined) {
-      const limits = entry.limits as Record<string, unknown>;
-      if (typeof limits !== 'object' || limits === null) {
+      const limits: unknown = entry.limits;
+      if (!isRecord(limits)) {
         throw new Error(`policy: limits of an entry of ${where} must be an object`);
       }
       for (const key of Object.keys(limits)) {
@@ -537,17 +548,17 @@ export interface PolicyReadOptions {
 
 export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}): asserts value is PolicyBody {
   const readsUpTo = options.readsUpTo ?? POLICY_MAX_VERSION;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error('policy: the body must be an object');
   }
   const size = JSON.stringify(value).length;
   if (size > MAX_BODY_CHARS) {
     throw new Error(`policy: the body is ${size} characters, above the limit of ${MAX_BODY_CHARS} characters (512 KiB): remove entries or peer lists`);
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList', 'actors'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) {
       throw new Error(`policy: unknown field "${key}"`);
@@ -565,6 +576,12 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
+  if ('actors' in r) {
+    const problem = actorTableProblem(r.actors);
+    if (problem !== undefined) {
+      throw new Error(`policy: ${problem}`);
+    }
+  }
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);
@@ -736,6 +753,8 @@ export function applyPolicy(state: PolicyState, signed: SignedPolicy, ctx: Apply
 export interface CommandRequest {
   shell: Shell;
   command: string;
+  /** Set for a message to an actor: only the entries of that actor allow it (without it, only the entries without actor). */
+  actor?: string;
 }
 
 /**
@@ -1003,12 +1022,17 @@ export function authorize(
   }
   const { entries: list, own } = effectiveList(body, peerUuid);
   const scope = own ? peerUuid : 'default';
-  const matching = list.filter((e) => matchesLine(e, request.shell, line, platform, aliasTable));
+  const sameText = list.filter((e) => matchesLine(e, request.shell, line, platform, aliasTable));
+  const matching = sameText.filter((e) => e.actor === request.actor);
+  if (matching.length === 0 && sameText.length > 0) {
+    const allowedAs = sameText.map((e) => (e.actor === undefined ? 'a command (no actor)' : `a message to actor "${e.actor}"`)).join(' or ');
+    return { allowed: false, reason: 'not-listed', message: `"${request.command}" (shell ${request.shell}) is allowed as ${allowedAs}, not as ${request.actor === undefined ? 'a command' : `a message to actor "${request.actor}"`}; ${who} decides which` };
+  }
   if (matching.length === 0) {
     // What this refusal reveals (T-03): only exact entries whose command string equals the one the caller just sent, in the list that applies
     // to this very caller, and only their shell names. Never another command of the list, never a template, a bound or a label: the caller
     // learns nothing it did not already write. A typed entry that did not match says nothing here (the detail stays local).
-    const otherShells = [...new Set(list.filter((e) => !isTyped(e) && e.shell !== request.shell && entryExpansion(e, aliasTable)?.text === line).map((e) => e.shell))];
+    const otherShells = [...new Set(list.filter((e) => !isTyped(e) && e.actor === request.actor && e.shell !== request.shell && entryExpansion(e, aliasTable)?.text === line).map((e) => e.shell))];
     if (otherShells.length > 0) {
       const name = selfName ?? '<machine>';
       const first = otherShells[0] as Shell;

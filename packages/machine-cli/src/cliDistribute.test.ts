@@ -19,26 +19,54 @@ afterEach(() => {
 
 interface Fake {
   port: DistributePort;
-  submitted: Array<{ topic: string; args: unknown }>;
-  polls: number;
-  clock: { ms: number };
+  submitted: Array<{ text: string; stdin?: string }>;
+  /** The revision of every held watch asked. */
+  watched: number[];
+  released: string[];
+  /** The one-shot deadline of the wait: its length, and whether it is still armed. */
+  deadline: { ms?: number; armed: boolean };
 }
 
-/** `answers`: what each poll of result() returns, the last one repeats. */
+/**
+ * `answers`: the state read after each change, the last one repeats. A watch answers at once while another answer is left; after the last one it is held until released,
+ * and the deadline fires then (nothing else would end the wait).
+ */
 function fakePort(answers: LogResult[], over: Partial<DistributePort> = {}): Fake {
-  const f: Fake = { submitted: [], polls: 0, clock: { ms: 0 }, port: undefined as unknown as DistributePort };
+  let reads = 0;
+  let expire: () => void = () => undefined;
+  let answerHeld: () => void = () => undefined;
+  const f: Fake = { submitted: [], watched: [], released: [], deadline: { armed: false }, port: undefined as unknown as DistributePort };
+  const watched = (revision: number) => ({ ok: true as const, protocol: '1.0.0', id: 'cmd-1', revision, phase: 'applying' as const, final: false, complete: false, machines: [] });
   f.port = {
     daemonRunning: () => true,
     submit: async (_d, cmd) => {
       f.submitted.push(cmd);
-      return { id: 'cmd-1' };
+      return { ok: true, id: 'cmd-1', daemon: { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0' } };
     },
-    result: async () => answers[Math.min(f.polls++, answers.length - 1)] as LogResult,
-    sleep: async (ms) => void (f.clock.ms += ms),
-    nowMs: () => f.clock.ms,
+    result: async () => answers[Math.min(reads++, answers.length - 1)] as LogResult,
+    watch: (_d, _id, revision) => {
+      f.watched.push(revision);
+      if (reads < answers.length) {
+        return Promise.resolve(watched(revision + 1));
+      }
+      return new Promise((resolve) => {
+        answerHeld = () => resolve(watched(revision));
+        expire();
+      });
+    },
+    release: async (_d, watcher) => {
+      f.released.push(watcher);
+      answerHeld();
+    },
+    after: (ms, run) => {
+      f.deadline = { ms, armed: true };
+      expire = run;
+      return () => void (f.deadline.armed = false);
+    },
     precheck: () => ({ refused: [], unknown: [] }),
     status: async () => ({ applied: 0, decided: 0 }),
     acknowledge: async () => undefined,
+    actors: async () => [],
     ...over,
   };
   return f;
@@ -57,29 +85,67 @@ async function run(rest: string[], fake: Fake, json = false, passthrough: string
 const runCmd = (fake: Fake, json = false): ReturnType<typeof run> => run([], fake, json, ['<@queue>', 'push', 'x']);
 
 describe('machine distribute -- <command> (submit and wait)', () => {
-  it('submits, waits and prints done with the entry index (exit 0)', async () => {
+  it('submits, holds a watch until the change, prints done with the entry index (exit 0)', async () => {
     const f = fakePort([{ state: 'pending' }, { state: 'done', index: 7 }]);
     const r = await run([], f, false, ['<@queue>', 'push', 'x']);
     expect(r.code).toBe(0);
     expect(r.out).toContain('done (entry 7)');
-    expect(f.submitted).toEqual([{ topic: 'cmd', args: { text: '<@queue> push x' } }]);
-    expect(f.clock.ms).toBe(500);
+    expect(f.submitted).toEqual([{ text: '<@queue> push x' }]);
+    expect(f.watched).toEqual([0]);
+    expect(f.released).toEqual([]);
+    expect(f.deadline).toEqual({ ms: 20000, armed: false });
   });
 
-  it('after waitSeconds from the settings file, prints the reason and the check command (exit 0)', async () => {
+  it('after waitSeconds from the settings file, releases the held watch, prints the reason and the check command (exit 0)', async () => {
     writeFileSync(distributeSettingsFile(dir), JSON.stringify({ v: 1, waitSeconds: 2 }));
     const f = fakePort([{ state: 'pending', reason: 'not enough machines reachable' }]);
     const r = await runCmd(f);
     expect(r.code).toBe(0);
     expect(r.out).toContain('not enough machines reachable');
     expect(r.out).toContain('queued as cmd-1; check with: machine distribute result cmd-1');
-    expect(f.clock.ms).toBe(2000);
+    expect(f.deadline.ms).toBe(2000);
+    expect(f.released).toHaveLength(1);
   });
 
-  it('default wait is 20 s', async () => {
+  it('waitSeconds 0 does not watch', async () => {
+    writeFileSync(distributeSettingsFile(dir), JSON.stringify({ v: 1, waitSeconds: 0 }));
     const f = fakePort([{ state: 'pending' }]);
-    await runCmd(f);
-    expect(f.clock.ms).toBe(20000);
+    expect((await runCmd(f)).out).toContain('queued as cmd-1');
+    expect(f.watched).toEqual([]);
+    expect(f.deadline.ms).toBeUndefined();
+  });
+
+  it('a watch that ends final while still pending here prints pending, no further watch', async () => {
+    const f = fakePort([{ state: 'pending' }], { watch: async () => ({ ok: true, protocol: '1.0.0', id: 'cmd-1', revision: 2, phase: 'not-decided', final: true, complete: false, machines: [] }) });
+    const r = await runCmd(f);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('queued as cmd-1');
+    expect(f.deadline.armed).toBe(false);
+  });
+
+  it('a refused watch is a failure with the id', async () => {
+    const f = fakePort([{ state: 'pending' }], { watch: async () => ({ ok: false, code: 'too-many-watchers', message: '64 held requests are already open', fix: 'raise log.awaitMaxWatchers' }) });
+    const r = await runCmd(f);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('submitted as cmd-1');
+    expect(r.err).toContain('64 held requests');
+    expect(r.err).toContain('raise log.awaitMaxWatchers');
+    expect(f.deadline.armed).toBe(false);
+  });
+
+  it('a refused submit prints the cause and the fix of the daemon', async () => {
+    const f = fakePort([], { submit: async () => ({ ok: false, code: 'starting', message: 'the log of the daemon is still starting', fix: 'ask again in a moment' }) });
+    const r = await runCmd(f);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('still starting');
+    expect(r.err).toContain('Fix: ask again in a moment');
+  });
+
+  it('the removed pollMillis setting is an unknown field', async () => {
+    writeFileSync(distributeSettingsFile(dir), JSON.stringify({ v: 1, pollMillis: 500 }));
+    const r = await runCmd(fakePort([{ state: 'done' }]));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('unknown field "pollMillis"');
   });
 
   it('failed prints cause and fix, exit 1', async () => {
@@ -262,6 +328,21 @@ describe('divergent marker (MACH-283)', () => {
     const none = await run(['status'], fakePort([], { acknowledge: async () => undefined }), false, [], { acknowledge: true });
     expect(none.code).toBe(0);
     expect(none.out).toContain('not divergent: nothing to clear');
+  });
+
+  it('status lists the actor queues with the commands that unblock them; retry and skip reach the daemon', async () => {
+    const asked: unknown[] = [];
+    const queue = { actor: 'task', running: false, queued: 2, head: { id: 'p1', attempts: 1 }, phase: 'blocked' as const, block: { code: 'failed' as const, reason: 'boom' } };
+    const f = fakePort([], { actors: async (_d, operate) => (asked.push(operate), [queue]) });
+    const status = await run(['status'], f);
+    expect(status.out).toContain('actor task: 2 queued, head p1 blocked (failed): boom');
+    expect(status.out).toContain('machine distribute retry task p1');
+    expect(status.out).toContain('machine distribute skip task p1');
+    expect((await run(['skip', 'task', 'p1'], f)).code).toBe(0);
+    expect(asked.at(-1)).toEqual({ kind: 'skip', actor: 'task', id: 'p1' });
+    const bare = await run(['retry', 'task'], f);
+    expect(bare.code).toBe(2);
+    expect(bare.err).toContain('machine distribute retry <actor> <id>');
   });
 
   it('--acknowledge belongs to status only; an unreachable daemon is an actionable failure', async () => {

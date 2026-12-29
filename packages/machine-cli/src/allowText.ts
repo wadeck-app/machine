@@ -1,4 +1,5 @@
 import {
+  actorNameProblem,
   parseInputDeclaration,
   describeInput,
   describeLimits,
@@ -31,7 +32,8 @@ export function entryDescription(entry: PolicyEntry, now: number, used?: number)
   const limited = entry.limits !== undefined && (entry.limits.maxCalls !== undefined || entry.limits.expiresAt !== undefined);
   // The input an entry accepts is part of what it authorizes (decision 114): shown next to the command, wherever the entry is listed.
   const input = entry.input !== undefined ? `  [${describeInput(entry.input)}]` : '';
-  return `${JSON.stringify(entryText(entry))}${isTyped(entry) ? '  [typed]' : ''}${input}${limited ? `  (${describeLimits(entry.limits, now, used)})` : ''}`;
+  const actor = entry.actor !== undefined ? `  [message to actor "${entry.actor}", not run in a shell]` : '';
+  return `${JSON.stringify(entryText(entry))}${isTyped(entry) ? '  [typed]' : ''}${actor}${input}${limited ? `  (${describeLimits(entry.limits, now, used)})` : ''}`;
 }
 
 export const entryLine = (entry: PolicyEntry, now: number, used?: number): string => `${entry.shell}  ${entryDescription(entry, now, used)}`;
@@ -52,9 +54,14 @@ export function expansionLines(entry: { template?: string; command?: string }, a
  * The entry of a signing request: an exact entry, or a typed one when the text holds a placeholder, with the lifetime of --times, --for or
  * --until. Every refusal names the cause, the fix, and that nothing was signed.
  */
-export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput, now: number, input?: InputDeclaration, aliases: readonly CommandAlias[] = []): PolicyEntry {
+export function buildAllowEntry(text: string, shell: Shell, flags: LifetimeInput, now: number, input?: InputDeclaration, aliases: readonly CommandAlias[] = [], actor?: string): PolicyEntry {
+  const badActor = actor === undefined ? undefined : actorNameProblem(actor);
+  if (badActor !== undefined) {
+    throw new Error(`${badActor}. Nothing was signed`);
+  }
   try {
-    const entry = entryFromText(text, shell, parseLifetime(flags, now), aliases);
+    const built = entryFromText(text, shell, parseLifetime(flags, now), aliases);
+    const entry = actor === undefined ? built : { ...built, actor };
     return input === undefined ? entry : { ...entry, input: { ...input, chars: [...input.chars] } };
   } catch (e) {
     if (e instanceof TemplateError) {

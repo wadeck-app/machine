@@ -1,28 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  LOG_TOPICS,
-  OrderedLog,
-  Proposer,
-  Voter,
-
-  randomizedBackoffMs,
-  TOPIC_PATTERN,
-  buildOutcomeBody,
-  decodeOutcomeBody,
-  checkCommandOrigin,
-  signCommand,
-  type AcceptReply,
-  type Ballot,
-  type CounterStore,
-  type DecidedEntry,
-  type DecidedStore,
-  type DecisionCertificate,
-  type Json,
-  type PrepareReply,
-  type SlotValue,
-  type Transport,
-  type VoterStore, getErrorMessage,
-} from '@wadeck-app/machine-core';
+import { type AcceptReply, type Ballot, buildOutcomeBody, checkCommandOrigin, type CounterStore, type DecidedEntry, type DecidedStore, type DecisionCertificate, decodeOutcomeBody, getErrorMessage, isRecord, type Json, LOG_TOPICS, OrderedLog, type PrepareReply, Proposer, randomizedBackoffMs, signCommand, type SlotValue, TOPIC_PATTERN, type Transport, Voter, type VoterStore } from '@wadeck-app/machine-core';
 import type { AwaitTracker } from './awaitTracker.js';
 import type { LogSettings } from './logSettings.js';
 import type { AppliedOutcome, AppliedState, AppliedStore, DivergentSince, PendingRecord, PendingStore } from './logStores.js';
@@ -52,6 +29,8 @@ export interface AppliedCommand {
   args: unknown;
 }
 
+const IGNORED_SHOWN = 5;
+
 /** The internal topic of a replicated alias command `{ text, stdin? }` (D-LOG-12): applied by the daemon itself (cmdApplier.ts), never by an external applier. */
 export const CMD_TOPIC = 'cmd';
 /** Called once per decided command, in index order, only after the decision. A crash between the call and the persisted cursor calls it AGAIN for the same index, but only when `idempotent` is true. */
@@ -61,10 +40,13 @@ export interface LogApplier {
    * the proposalId). Declared by the tool, never guessed: without it a crash between the effect and the cursor records the command as failed (in doubt) instead of calling again.
    */
   idempotent?: boolean;
+  /** Same as `idempotent`, for the commands whose args it says so (a message to an actor: the queue drops a slot it already holds). */
+  idempotentFor?(args: unknown): boolean;
   apply(cmd: AppliedCommand): void | ApplyHint | Promise<void | ApplyHint>;
 }
 /** What an applier can return to end a command otherwise than done/failed: `refused` (the tool's own deterministic rule, recorded as done with the reason: not a failure) or `unsupported` (recorded failed, kind unsupported). */
-export type ApplyHint = ({ kind: 'done'; note?: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string }) & ApplyDetail;
+/** `deferred`: the command is stored for later (queue of an actor): nothing is reported until `settleDeferred`. */
+export type ApplyHint = ({ kind: 'done'; note?: string } | { kind: 'refused'; reason: string } | { kind: 'unsupported'; reason: string; fix: string } | { kind: 'deferred'; reason: string }) & ApplyDetail;
 /** What an applier knows about the run, kept in the outcome (awaited-call.md section 2.3): all optional, nothing is invented when the applier reports none. */
 export interface ApplyDetail {
   code?: string;
@@ -84,11 +66,11 @@ export class ApplyFailure extends Error {
   }
 }
 const detailOf = (d: ApplyDetail): ApplyDetail => ({ ...(d.code !== undefined ? { code: d.code } : {}), ...(d.exit !== undefined ? { exit: d.exit } : {}), ...(d.durationMs !== undefined ? { durationMs: d.durationMs } : {}), ...(d.startedAt !== undefined ? { startedAt: d.startedAt } : {}) });
-export type OutcomeKind = 'refused' | 'unsupported';
+export type OutcomeKind = 'refused' | 'unsupported' | 'ignored';
 export type LogResult = ApplyDetail & { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
 /** How far the apply is behind the decided log here, and the divergent marker. */
 /** `lastNote`: the newest note a done command left on this machine (a slow tool, a stderr warning), among the kept outcomes. */
-export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string } };
+export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string }; /** The newest messages an actor (or a skip) dropped here, newest first. */ ignored?: Array<{ index: number; id: string; reason: string }> };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. `awaited`: the origin tracker is started with the awake set of the first probe BEFORE this returns (awaited-call.md section 2.4). */
   submit(cmd: { topic: string; args: unknown }, options?: { awaited?: boolean }): Promise<{ id: string }>;
@@ -416,7 +398,12 @@ export class LogNode implements LogService {
     for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) {
       lastNote = { index: o.index, note: o.note };
     }
-    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}) };
+    const ignored = Object.entries(this.applied.results)
+      .filter(([, o]) => o.kind === 'ignored')
+      .sort(([, a], [, b]) => b.index - a.index)
+      .slice(0, IGNORED_SHOWN)
+      .map(([id, o]) => ({ index: o.index, id, reason: o.reason ?? 'no reason given' }));
+    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}), ...(ignored.length > 0 ? { ignored } : {}) };
   }
 
   /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */
@@ -437,6 +424,9 @@ export class LogNode implements LogService {
     if (done !== undefined) {
       const kind = done.kind === undefined ? {} : { kind: done.kind };
       const detail = detailOf(done);
+      if (done.state === 'queued' || done.state === 'blocked') {
+        return { state: 'pending', index: done.index, reason: done.reason ?? done.state };
+      }
       if (done.state === 'failed') {
         return { state: 'failed', ...kind, index: done.index, ...(done.reason !== undefined ? { reason: done.reason } : {}), ...(done.fix !== undefined ? { fix: done.fix } : {}), ...detail };
       }
@@ -557,7 +547,7 @@ export class LogNode implements LogService {
       case 'log-entries': {
         need(typeof m['rid'] === 'string' && Number.isSafeInteger(m['last']) && Array.isArray(m['entries']), topic, 'expected { rid, last, entries[] }');
         for (const raw of m['entries'] as unknown[]) {
-          const e = raw as Record<string, unknown>;
+          const e = isRecord(raw) ? raw : {};
           need(isObject(e) && wholeSlot(e['index']) && isCertificate(e['certificate']) && isValue(e['value']), topic, 'an entry is not { index, value, certificate }');
           await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue, true);
         }
@@ -810,7 +800,7 @@ export class LogNode implements LogService {
         const applier = this.appliers.get(topic);
         if (applier === undefined) {
           outcome = { index, state: 'failed', code: 'no-applier', reason: noApplierReason(topic), fix: 'install or update the tool that handles this topic on this machine (`machine cli update`); v1 does not apply this command later' };
-        } else if (this.applied.started?.index === index && applier.idempotent !== true) {
+        } else if (this.applied.started?.index === index && applier.idempotent !== true && applier.idempotentFor?.(c['args']) !== true) {
           // a previous run wrote `started` and never wrote the cursor: the effect may or may not have happened, and calling a non-idempotent applier again could do it twice
           this.deps.log(`[warn] log.apply.retry index=${index} topic=${topic}: not retried, the applier is not declared idempotent (a crash left its start record)`);
           outcome = { index, state: 'failed', code: 'outcome-unknown-after-crash', reason: `the applier of "${topic}" was started at index ${index} and the daemon stopped before it finished; it is not declared idempotent, so it was not called again: its effect may or may not have happened`, fix: 'check the state of the tool on this machine and repair it by hand if needed (the log goes on); a tool whose apply can safely run twice declares `idempotent: true` when it registers its applier' };
@@ -830,6 +820,9 @@ export class LogNode implements LogService {
               outcome = { index, state: 'done', ...(hint.note !== undefined ? { note: hint.note } : {}), ...detailOf(hint) };
             } else if (hint.kind === 'refused') {
               outcome = { index, state: 'done', kind: 'refused', reason: hint.reason, ...detailOf(hint) };
+            } else if (hint.kind === 'deferred') {
+              // the actor may already have settled it (a blocked queue is found while enqueuing): that record stands
+              outcome = this.applied.results[proposalId] ?? { index, state: 'queued', reason: hint.reason };
             } else {
               outcome = { index, state: 'failed', kind: 'unsupported', reason: hint.reason, fix: hint.fix, ...detailOf(hint) };
             }
@@ -852,23 +845,48 @@ export class LogNode implements LogService {
       }
       // reported AFTER the write (a crash in between is found by `reportPending` at start); never blocks the apply loop
       // the submitter's OWN outcome goes straight to its tracker (it never sends to itself); a call nobody awaits has no record there
-      if (outcome !== undefined && String(c['origin']) === this.deps.self.uuid && this.deps.awaits?.read?.(proposalId) !== undefined) {
-        try {
-          this.deps.awaits.receiveOutcome(this.deps.self.uuid, this.outcomeBody(proposalId, results[proposalId]!));
-        } catch (e) {
-          this.deps.log(`[warn] log: the own outcome of ${proposalId} was not handed to the awaited call: ${getErrorMessage(e)}`);
-        }
-      }
-      if (outcome !== undefined && this.deps.report !== undefined) {
-        void this.reportOne(proposalId, String(c['origin']), entry.value.at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(String(c['origin']))}: ${getErrorMessage(e)}. It is sent again at the next start or contact`));
+      if (outcome !== undefined && outcome.state !== 'queued') {
+        this.tellOutcome(proposalId, String(c['origin']), entry.value.at);
       }
     }
+  }
+
+  /** Hands the stored outcome to whoever waits for it: the own awaited call, or the submitter. */
+  private tellOutcome(proposalId: string, origin: string, at: number): void {
+    const o = this.applied.results[proposalId];
+    if (o !== undefined && origin === this.deps.self.uuid && this.deps.awaits?.read?.(proposalId) !== undefined) {
+      try {
+        this.deps.awaits.receiveOutcome(this.deps.self.uuid, this.outcomeBody(proposalId, o));
+      } catch (e) {
+        this.deps.log(`[warn] log: the own outcome of ${proposalId} was not handed to the awaited call: ${getErrorMessage(e)}`);
+      }
+    }
+    if (this.deps.report !== undefined) {
+      void this.reportOne(proposalId, origin, at).catch((e) => this.deps.log(`[warn] log: the outcome of ${proposalId} was not reported to ${this.name(origin)}: ${getErrorMessage(e)}. It is sent again at the next start or contact`));
+    }
+  }
+
+  /** The end (or the block) of a deferred command, told by the actor queue. */
+  async settleDeferred(proposalId: string, outcome: Omit<AppliedOutcome, 'index' | 'reported'>): Promise<void> {
+    const index = await this.deps.stores.decided.findProposal(proposalId);
+    const entry = index === undefined ? undefined : await this.deps.stores.decided.get(index);
+    if (index === undefined || entry === undefined) {
+      throw new Error(`command ${proposalId} is not in the decided log of this machine`);
+    }
+    const known = this.applied.results[proposalId];
+    // the same block found again (each wake re-checks it) is not reported twice
+    if (known?.state === outcome.state && known.reason === outcome.reason) {
+      return;
+    }
+    this.applied = { ...this.applied, results: this.bounded({ ...this.applied.results, [proposalId]: { ...outcome, index } }) };
+    this.deps.stores.applied.write(this.applied);
+    this.tellOutcome(proposalId, String(entry.value.command['origin']), entry.value.at);
   }
 
   /** The `log-outcome` body of a stored outcome (what travels to the submitter, and what its own tracker is given). */
   private outcomeBody(proposalId: string, o: AppliedOutcome): ReturnType<typeof buildOutcomeBody> {
     const marker = this.divergence();
-    return buildOutcomeBody({ proposalId, index: o.index, node: this.deps.self.uuid, state: o.state === 'failed' ? 'failed' : 'done', ...(o.kind !== undefined ? { kind: o.kind } : {}), ...(o.code !== undefined ? { code: o.code } : {}), ...(o.exit !== undefined ? { exit: o.exit } : {}), ...(o.durationMs !== undefined ? { durationMs: o.durationMs } : {}), ...(o.startedAt !== undefined ? { startedAt: o.startedAt } : {}), ...(o.reason !== undefined ? { reason: o.reason } : {}), divergent: marker !== undefined, ...(marker !== undefined ? { divergentSince: marker.index } : {}) }, { maxReasonChars: this.deps.settings().awaitMaxReasonChars });
+    return buildOutcomeBody({ proposalId, index: o.index, node: this.deps.self.uuid, state: o.state === 'failed' || o.state === 'blocked' ? o.state : 'done', ...(o.kind !== undefined ? { kind: o.kind } : {}), ...(o.code !== undefined ? { code: o.code } : {}), ...(o.exit !== undefined ? { exit: o.exit } : {}), ...(o.durationMs !== undefined ? { durationMs: o.durationMs } : {}), ...(o.startedAt !== undefined ? { startedAt: o.startedAt } : {}), ...(o.reason !== undefined ? { reason: o.reason } : {}), divergent: marker !== undefined, ...(marker !== undefined ? { divergentSince: marker.index } : {}) }, { maxReasonChars: this.deps.settings().awaitMaxReasonChars });
   }
 
   /** Sends the stored outcome of `proposalId` to its submitter and marks it `reported`. Returns false when nothing was sent (self, already reported, in flight, too old). */
@@ -876,7 +894,7 @@ export class LogNode implements LogService {
     const { report } = this.deps;
     const o = this.applied.results[proposalId];
     // the submitter's own outcome comes from its local apply (the origin side of the await reads it there), nothing travels
-    if (report === undefined || o === undefined || o.reported === true || origin === this.deps.self.uuid || this.reporting.has(proposalId)) {
+    if (report === undefined || o === undefined || o.state === 'queued' || o.reported === true || origin === this.deps.self.uuid || this.reporting.has(proposalId)) {
       return false;
     }
     const s = this.deps.settings();
@@ -890,7 +908,11 @@ export class LogNode implements LogService {
       await report.send(origin, Buffer.from(JSON.stringify(body), 'utf8'), Math.ceil(remaining));
       // read again: the apply loop may have written since
       const now = this.applied.results[proposalId];
-      if (now !== undefined) {
+      if (now !== undefined && now !== o) {
+        // settled again while this report travelled: the newer outcome is sent too
+        this.reporting.delete(proposalId);
+        await this.reportOne(proposalId, origin, at);
+      } else if (now !== undefined) {
         const next: AppliedState = { ...this.applied, results: { ...this.applied.results, [proposalId]: { ...now, reported: true } } };
         this.deps.stores.applied.write(next);
         this.applied = next;
@@ -905,7 +927,7 @@ export class LogNode implements LogService {
   private async reportPending(only?: string): Promise<void> {
     let tooOld = 0;
     for (const [proposalId, o] of Object.entries(this.applied.results)) {
-      if (o.reported === true) {
+      if (o.reported === true || o.state === 'queued') {
         continue;
       }
       const entry = await this.deps.stores.decided.get(o.index);

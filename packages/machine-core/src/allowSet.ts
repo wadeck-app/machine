@@ -78,6 +78,7 @@ export function manifestToWire(manifest: Manifest): Json {
       ...(e.times === undefined ? {} : { times: e.times }),
       ...(e.for === undefined ? {} : { for: e.for }),
       ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, chars: [...e.stdin.chars], max: String(e.stdin.maxBytes), ...(e.stdin.fields === undefined ? {} : { fields: e.stdin.fields as unknown as Json }) } }),
+      ...(e.actor === undefined ? {} : { actor: e.actor }),
     })),
   };
 }
@@ -95,6 +96,7 @@ export function allowSetDigest(manifest: Manifest): string {
       ...(e.for === undefined ? {} : { for: e.for }),
       // Fields are part of what is asked; a declaration without them keeps its digest of before.
       ...(e.stdin === undefined ? {} : { stdin: { format: e.stdin.format, maxBytes: e.stdin.maxBytes, chars: [...e.stdin.chars], ...(e.stdin.fields === undefined ? {} : { fields: e.stdin.fields as unknown as Json }) } }),
+      ...(e.actor === undefined ? {} : { actor: e.actor }),
     }))
     .sort((a, b) => (`${a.shell}\u0000${a.text}` < `${b.shell}\u0000${b.text}` ? -1 : 1));
   // The definitions a manifest proposes are part of what is asked (another text is another set); a manifest without any keeps its digest of before.
@@ -725,9 +727,11 @@ interface Item {
   defs?: CommandAlias[];
   /** The stdin the caller declares for it (display data of the manifest, compared with the input rule of the entry in force). */
   input?: InputDeclaration;
+  /** The actor the messages go to (absent: a command). */
+  actor?: string;
 }
 
-const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, kind: e.kind, ...(e.aliases === undefined ? {} : { uses: e.aliases }), ...(e.aliases === undefined || manifest.aliases === undefined ? {} : { defs: manifest.aliases }), ...(e.stdin === undefined ? {} : { input: e.stdin }) }));
+const itemsOf = (manifest: Manifest): Item[] => manifest.entries.map((e) => ({ index: e.index, shell: e.shell, text: e.text, kind: e.kind, ...(e.aliases === undefined ? {} : { uses: e.aliases }), ...(e.aliases === undefined || manifest.aliases === undefined ? {} : { defs: manifest.aliases }), ...(e.stdin === undefined ? {} : { input: e.stdin }), ...(e.actor === undefined ? {} : { actor: e.actor }) }));
 
 /** The entries of a stored set, as the file validated them (every shell explicit): re-read by the strict parser, so an `input` is the one the caller declared. */
 function itemsOfStored(set: StoredAllowSet): Item[] {
@@ -811,7 +815,7 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
     return { state: 'unknown' };
   }
   if (exact) {
-    const d = authorize(policy, ctx.peer, { shell: item.shell, command: item.text }, ctx.now, ctx.usage, 'admin', undefined, ctx.platform ?? 'windows');
+    const d = authorize(policy, ctx.peer, { shell: item.shell, command: item.text, ...(item.actor === undefined ? {} : { actor: item.actor }) }, ctx.now, ctx.usage, 'admin', undefined, ctx.platform ?? 'windows');
     if (d.allowed) {
       return readInput(d.entry, item);
     }
@@ -835,7 +839,7 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   let renew: { what: 'expired' | 'exhausted'; maxCalls?: number } | undefined;
   for (const entry of entries) {
     // Matching on the expansion both ways: the same template written with or without the alias is the same entry.
-    if (entry.shell !== item.shell || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) {
+    if (entry.shell !== item.shell || entry.actor !== item.actor || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) {
       continue;
     }
     if (entry.limits?.expiresAt !== undefined && ctx.now > entry.limits.expiresAt) {

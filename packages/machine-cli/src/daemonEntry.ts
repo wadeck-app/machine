@@ -58,6 +58,8 @@ import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createQueueEventSink } from './queueEventSink.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
+import { actorCommands, createActorHost } from './log/actorDaemon.js';
+import type { ActorHost } from './log/actorHost.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
 import type { LogNode } from './log/logService.js';
@@ -164,6 +166,18 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let outboxFlusher: OutboxFlusher | undefined;
   // The ordered log (log/logService.ts): created with the app-message handlers, started last.
   let logNode: LogNode | undefined;
+  // The queues and children of the actors (log/actorDaemon.ts): messages of the log with an actor.
+  let actorHost: ActorHost | undefined;
+  // A policy change may define or allow what a blocked queue waits for. Deferred: it is told from inside a read of the policy.
+  const wakeActors = (): void =>
+    void setImmediate(() => {
+      try {
+        actorHost?.wake();
+      } catch (e) {
+        // the daemon stopping is the one expected cause; every other one is named here
+        log(`[warn] actor: the queues were not tried again after a change (${(e as Error).message}). Fix the cause named there, then run \`machine distribute status\``);
+      }
+    });
   // The awaited call (awaited-call.md): the origin-side tracker, the settings the log reads, and the stop of the timer that runs its ceiling and probes.
   let awaitTracker: AwaitTracker | undefined;
   let logSettings: (() => LogSettings) | undefined;
@@ -210,6 +224,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         // the held distributeWatch requests answer now: the listener would otherwise wait for them
         awaitTracker?.close();
         logNode?.stop();
+        // the children are killed now; a message in delivery is sent again at the next start, flagged
+        void actorHost?.stop();
         // Started, not awaited (a synchronous hook): the pushes in flight get their chance, the others are lost with the process.
         void queueEvents.flush();
         listener?.close();
@@ -267,6 +283,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       }
       auditLog.write(record);
     }, self.uuid),
+    // `machine distribute status`, `retry`, `skip`: the queues of the actors.
+    ...actorCommands(() => actorHost),
     // The awaited call (distribute-protocol.md): `distributeSubmit`, the held request `distributeWatch` and `distributeRelease`.
     ...distributeCommands({
       service: () => logNode,
@@ -277,7 +295,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         }
         return logSettings();
       },
-      precheck: (text) => precheckOnDisk(configDir, text),
+      precheck: (text, actor) => precheckOnDisk(configDir, text, actor),
     }),
     },
     port: options.port ?? DEFAULT_DAEMON_PORT,
@@ -356,7 +374,10 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       fingerprint: () => policyFingerprint(configDir),
       now,
       maxAgeSeconds: NETWORK_CACHE_SECONDS,
-      onPolicyFilesChanged: () => syncAllow?.(),
+      onPolicyFilesChanged: () => {
+        syncAllow?.();
+        wakeActors();
+      },
     });
     const network = (): Network => networkCache.get();
     // A store target takes in what an older build installed under the old names (logged, never silent), then loads.
@@ -393,6 +414,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       onInstalled: () => {
         networkCache.invalidate();
         syncAllow?.();
+        wakeActors();
       },
       onRevocationInstalled: () => {
         networkCache.invalidate();
@@ -496,7 +518,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     awaitTracker = daemonLog.awaits;
     stopAwaitTimer = startAwaitTimer(daemonLog.awaits, daemonLog.logSettings, log);
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
+    actorHost = createActorHost({ configDir, self, policy: () => network().policy, policyMode: () => network().policyMode, usage, audit: peerAudit, now, settle: (id, outcome) => daemonLog.settleDeferred(id, outcome), log });
     registerCmdApplier(logNode, {
+      actors: actorHost,
       configDir,
       self: { uuid: self.uuid, name: self.name },
       policy: () => network().policy,
@@ -645,6 +669,12 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     outboxFlusher?.start();
     // The ordered log applies and catches up only now: the appliers are registered and the listener is up.
     logNode?.start();
+    // Resumes the persisted queues. One that cannot be read is named and the others go on; the daemon keeps running (commands do not depend on it).
+    try {
+      actorHost?.start();
+    } catch (e) {
+      log(`[error] actor: ${(e as Error).message}`);
+    }
     // A new or late machine catches up on what each peer allows it.
     syncAllow?.();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.
@@ -704,6 +734,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         onInstalled: () => {
           networkCache.invalidate();
           syncAllow?.();
+          wakeActors();
         },
         log: (line) => log(line),
         // Decision 70: no policy yet (mode admin: it comes through this very inbox) -> the inbox is read every 10 s for the first 5 minutes.

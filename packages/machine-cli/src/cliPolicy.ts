@@ -12,6 +12,7 @@ import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { runLocalAllowSet, runLocalDenySet } from './policyLocalSet.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
+import { actorWords, runLocalActor } from './adminActor.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { arityProblem, problem, quotingProblem, unknownShellProblem, usageFail } from './usageFail.js';
 
@@ -79,6 +80,16 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         ].join('\n'),
       );
       return EXIT.ok;
+    }
+
+    if (sub === 'actor') {
+      const parsed = actorWords(rest.slice(1), args.passthrough, 'machine policy');
+      if (!parsed.ok) {
+        return bad(parsed.problem);
+      }
+      const r = await runLocalActor(configDir, { ...local, mode: parsed.mode, ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.command !== undefined ? { command: parsed.command } : {}) });
+      emit(r, '');
+      return editExit(r);
     }
 
     if (sub === 'cmd-alias') {
@@ -227,6 +238,9 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       }
     }
     const mode = args.list ? 'list' : args.remove ? 'remove' : 'allow';
+    if (args.actor !== undefined && mode !== 'allow') {
+      return bad(problem('--actor names the actor of an entry you add: it cannot be combined with --remove or --list.', 'machine policy allow --actor <name> -- <command>', usage));
+    }
     let declared: ReturnType<typeof inputOf>;
     try {
       declared = inputOf(args);
@@ -243,6 +257,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       ...(index !== undefined ? { index } : {}),
       ...(mode === 'allow' ? { lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) } } : {}),
       ...(mode === 'allow' && args.renew ? { renew: true } : {}),
+      ...(mode === 'allow' && args.actor !== undefined ? { actor: args.actor } : {}),
       ...(declared !== undefined ? { input: declared.declaration, inputAdded: declared.added } : {}),
       ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
       ...(args.peer !== undefined ? { peer: args.peer } : {}),

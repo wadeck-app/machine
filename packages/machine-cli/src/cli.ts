@@ -99,6 +99,8 @@ Commands:
   inbox [ack <id>]                   the messages received from other machines; ack removes one once handled
   distribute [--stdin] -- <command words...>  run a command on every machine, in the same order
   distribute result <id>             the state of one replicated command
+  distribute --actor <name> -- ...   deliver a message to an actor on every machine
+  distribute retry|skip <actor> <id>  unblock or drop a message waiting in an actor queue
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
   carry                              keep documents for offline machines (on by default), exclusions
@@ -121,6 +123,7 @@ Commands:
   admin allow-set-all [--manifest <file>] [...]   a manifest (and message rights) on several machines, one passphrase
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
+  admin actor set|rm|list <machine>  the programs that receive messages (--actor)
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
   admin policy ops <machine>         what became of the restrictions signed here for a machine
   admin policy reset <machine>       repair a restriction store that cannot be read (drops what it held)
@@ -148,6 +151,7 @@ Commands:
   policy deny-set <set-id>           mode local: refuse a set (no passphrase)
   policy block -- <command>          mode local: block one command
   policy cmd-alias                   mode local: command aliases
+  policy actor set|rm|list           mode local: the programs that receive messages
   policy delegate                    give the list back to the admin
 
   Maintenance:
@@ -461,6 +465,8 @@ function parse(argv: string[]): Parsed {
       out.wakeHedge = valueOf('--wake-hedge');
     } else if (a === '--count') {
       out.count = valueOf('--count');
+    } else if (a === '--actor') {
+      out.actor = valueOf('--actor');
     } else if (a === '--shell') {
       out.shell = valueOf('--shell');
     } else if (a === '--days') {

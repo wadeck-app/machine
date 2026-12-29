@@ -29,7 +29,7 @@ export function buildSetEntries(i: BuildSetEntriesInput): { defined: CommandAlia
     const p = i.plan[index - 1] as SetEntryPlan;
     const built = buildAllowEntry(p.text, p.shell, i.lifetimes[n] as LifetimeInput, i.now, i.stdinOf(p), aliases);
     refuseUnsafePathTokens(built, aliases);
-    return built;
+    return p.actor === undefined ? built : { ...built, actor: p.actor };
   });
   return { defined, aliases, entries };
 }

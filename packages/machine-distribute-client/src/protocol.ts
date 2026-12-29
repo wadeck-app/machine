@@ -5,7 +5,7 @@ export const PROTOCOL = '1.0.0';
 
 export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease'] as const;
 export const PROTOCOL_PHASES = ['deciding', 'applying', 'final', 'not-decided', 'failed'] as const;
-export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
+export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'ignored', 'blocked', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
 /** Every `code` of a refused request that errors.ts maps to a class or to the generic DistributeRefusedError. */
 export const ACCEPTED_DAEMON_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers'] as const;
 

@@ -33,6 +33,8 @@ export interface SetEntryPlan {
   /** What the owner must see flagged in the hint (permanent, many calls, a long duration): asked by the caller, not decided by the owner. */
   flag?: string;
   stdin?: InputDeclaration;
+  /** The entry allows MESSAGES to this actor, not a command. */
+  actor?: string;
   /** The FULL line the text stands for, for a text that names command aliases, read with the table of the policy this machine signs (absent: no alias). */
   expanded?: string;
   /** The aliases of the text that the manifest only PROPOSES (the policy does not define them): `expanded` was read with the policy table plus them; signing this entry also signs them (#388). */
@@ -64,6 +66,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       hintText: e.times !== undefined ? `${e.times} ${e.times === 1 ? 'call' : 'calls'}` : (e.for ?? 'no hint'),
       ...(flag === undefined ? {} : { flag }),
       ...(e.stdin === undefined ? {} : { stdin: e.stdin }),
+      ...(e.actor === undefined ? {} : { actor: e.actor }),
     };
     const policyTable = current?.aliases ?? [];
     // The table the entry is read with: the policy's, plus the definitions of the manifest for names it lacks. A name the policy defines with another text is a conflict.
@@ -111,6 +114,12 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     const list = current?.defaults ?? [];
     // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
     const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: asked }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && (entryExpansion(x, table)?.text ?? entryText(x)) === line));
+    // An entry says either "run this" or "message actor X": the same text cannot be both, so the signature would be refused.
+    const other = same.find((x) => x.actor !== e.actor);
+    if (other !== undefined && !same.some((x) => x.actor === e.actor)) {
+      const use = other.actor === undefined ? 'a command' : `a message to actor "${other.actor}"`;
+      return done('refused', false, `this text is already allowed as ${use}: remove it first (machine admin allow <machine> --remove), then send the manifest again`);
+    }
     if (same.length > 0) {
       const live = same.find((x) => x.limits?.expiresAt === undefined || x.limits.expiresAt >= now);
       if (live !== undefined && !inputEqual(live.input, e.stdin)) {
@@ -123,7 +132,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
       return done('renew', true, 'an entry for this text exists but it expired: signing it again renews it');
     }
     if (exact) {
-      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === line && x.shell !== e.shell).map((x) => x.shell))];
+      const shells = [...new Set(list.filter((x) => !isTyped(x) && entryExpansion(x, current?.aliases)?.text === line && x.shell !== e.shell && x.actor === e.actor).map((x) => x.shell))];
       if (shells.length > 0) {
         return done('different', true, `the same command is allowed for the shell ${shells.join(', ')}, not for "${e.shell}": picking it adds an entry for "${e.shell}"`);
       }

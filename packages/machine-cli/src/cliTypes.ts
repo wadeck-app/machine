@@ -115,6 +115,8 @@ export interface Parsed {
   sendStdin?: true;
   /** `machine distribute status --acknowledge`: clears the divergent marker of the ordered log. */
   acknowledge?: true;
+  /** `--actor <name>`: the command is a message to this actor (`distribute`, `admin allow`, `policy allow`). */
+  actor?: string;
   /** `machine send`: `--file <path>` (the payload), `--key <idempotency-key>`, `--lifetime <duration>`. `machine inbox --topic <t>`. */
   file?: string;
   key?: string;

@@ -10,7 +10,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 
 | Command | Request | Answer |
 |---|---|---|
-| `distributeSubmit` | `{ protocol, text, stdin? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked? }` |
+| `distributeSubmit` | `{ protocol, text, stdin?, actor? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked? }` |
 | `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, machines[], error? }` |
 | `distributeRelease` | `{ protocol, watcher }` | `{ ok: true }` |
 | any, refused | | `{ ok: false, code, message, fix }` |
@@ -19,6 +19,15 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 - `watch` is a held request: it answers when the state moves past `revision` or when the call is final, with no timer of its own. A call that nothing else changes ends at `log.awaitCeilingSeconds` (default 600, checked every `log.awaitProbeIntervalMs`). A stopping daemon answers with the state unchanged. State, not events: ask again with the `revision` of the last answer; ask with 0 first. Stop at `final: true`.
 - `release` answers at once, state unchanged, the held `watch` of that `watcher` only (an id chosen by the caller, 1 to 64 characters). Sent when a caller gives up (SDK abort, end of the CLI wait). One that arrives before its `watch` answers that `watch` when it comes.
 - `notChecked`: machines that sent no allow list yet, the command may be refused there.
+
+## Actor messages
+
+`actor` makes the command a message queued for that actor on each machine (`tool-integration-rules.md`, "Actors"). The SDK has no option for it yet. A daemon without actors may ignore the field and run the text as a command: `machine distribute --actor` asks `actorStatus` first, and any other client must do the same.
+
+| Machine `state` | Meaning | Final |
+|---|---|---|
+| `blocked` | the actor queue is stopped on this message (`reason`); it resumes after the fix, `retry` or `skip` | no |
+| `ignored` | the actor answered `ignored`, or the message was skipped | yes |
 
 ## Phases
 

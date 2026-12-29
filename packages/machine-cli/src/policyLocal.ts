@@ -40,6 +40,7 @@ import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
 import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
+import { actorLines } from './actorText.js';
 import { buildAllowEntry, entryLine, expandedText, expansionLines, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
@@ -112,7 +113,7 @@ function readKeyEnvelope(configDir: string): AdminKeyEnvelope {
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
   try {
-    const parsed = JSON.parse(text) as unknown;
+    const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       throw new Error('not an object');
     }
@@ -318,6 +319,8 @@ export interface LocalAllowOptions extends LocalIo {
   /** `--stdin text|json --stdin-chars ...`: the input the entry accepts (decision 114). */
   input?: InputDeclaration;
   inputAdded?: readonly string[];
+  /** `allow --actor <name>`: the entry allows a MESSAGE to this actor (MACH-331). */
+  actor?: string;
   /** `allow --renew`: replace the entry even with the same limits; its counter starts again. */
   renew?: boolean;
   /** `remove`: the 1-based place in the list shown by `machine allowed` (or `--list`), instead of the command. */
@@ -359,6 +362,9 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
       entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now(), e.limits?.maxCalls === undefined || counters === undefined ? undefined : counters.count(entryKey(scope, e)))}`, ...expansionLines(e, current.aliases, `${indent}    `)]).join('\n');
     o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, 'default', '  ')}\n`);
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, peer, '    ')}\n`);
+    if ((current.actors ?? []).length > 0) {
+      o.say(`  Actors:\n${actorLines(current.actors, '    ').join('\n')}\n`);
+    }
     // The blocks win over every allow above: shown after them (deny-list.md, section 5).
     const blocked = blockedSection(current, '  ');
     if (blocked.length > 0) {
@@ -398,9 +404,12 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   }
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   const aliases = current?.aliases ?? [];
-  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
+  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases, o.actor) : undefined;
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
+  }
+  if (entry?.actor !== undefined && current?.actors?.some((a) => a.name === entry.actor) !== true) {
+    o.warn(`[warn] the actor "${entry.actor}" is not defined on this machine: its messages stay blocked until you run \`machine policy actor set ${entry.actor} -- <program> [args]\`\n`);
   }
   const edit = nextPolicyBody(
     current,
@@ -459,7 +468,8 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   if (o.mode === 'allow') {
     // For a typed entry the hint shows a command the validator accepts.
     const hintCommand = entry !== undefined && isTyped(entry) ? (templateExamples(parseTemplate(expandedText(entry, aliases) ?? entry.template, shell), platformOfShell(shell)).accepted[0] ?? command) : command;
-    o.say(`Then, from another machine: machine run ${self.name} --shell ${shell} -- ${commandForHint(hintCommand)}\n`);
+    const call = o.actor !== undefined ? `machine distribute --actor ${o.actor}` : `machine run ${self.name} --shell ${shell}`;
+    o.say(`Then, from another machine: ${call} -- ${commandForHint(hintCommand)}\n`);
   }
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId };
 }

@@ -12,6 +12,7 @@ import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
 import { aliasListLines } from './cmdAliasText.js';
+import { actorLines } from './actorText.js';
 import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminRelayAccess, type distributePolicy, type distributePolicyOp } from './distribute.js';
@@ -38,6 +39,8 @@ export interface AllowOptions {
   command?: string;
   /** `allow`: --times, --for or --until (permanent when none). */
   lifetime?: LifetimeInput;
+  /** `allow --actor <name>`: the entry allows a MESSAGE to this actor, not a command run in a shell (MACH-331). */
+  actor?: string;
   /** `allow --renew`: replace the entry even with the same limits; its counter starts again (hold-for-approval.md, "Renewal"). */
   renew?: boolean;
   /** `allow --stdin text|json --stdin-chars ...`: the input the entry accepts (decision 114), and the families the format added to what was typed. */
@@ -240,6 +243,9 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     if (blocked.length > 0) {
       o.say(`${blocked.join('\n')}\n`);
     }
+    if ((shown.actors ?? []).length > 0) {
+      o.say(`  Actors:\n${actorLines(shown.actors, '    ').join('\n')}\n`);
+    }
     if ((shown.aliases ?? []).length > 0) {
       o.say(`  Command aliases:\n${aliasListLines(commandAliasView(shown), '    ').join('\n')}\n`);
     }
@@ -281,7 +287,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
   // A text or a lifetime that is wrong whatever the policy says is refused BEFORE the read and the passphrase (a text with <@name> needs the aliases of the policy: checked after).
   if (o.mode === 'allow' && !(o.command as string).includes('<@')) {
-    buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, []);
+    buildAllowEntry(o.command as string, shell, o.lifetime ?? {}, o.now(), o.input, [], o.actor);
   }
   // An allow to a target KNOWN to take allows (MACH-239) is ONE signed op with no read (the date of signing orders it against every other write of that command); anything an op
   // cannot carry, or a target not known to take allows, goes on as a whole policy, with the cause and the fix said on the screen.
@@ -291,8 +297,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       reference: o.reference,
       target,
       adminKeyId: pin.adminKeyId,
-      entry: hasAlias ? undefined : buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, []),
-      unsupported: o.renew === true ? '--renew replaces an entry that only a read of the machine shows' : o.out !== undefined ? '--out writes a whole signed policy to a file' : hasAlias ? 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it' : undefined,
+      entry: hasAlias || o.actor !== undefined ? undefined : buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, []),
+      unsupported: o.actor !== undefined ? 'an entry for an actor is signed with the whole policy' : o.renew === true ?'--renew replaces an entry that only a read of the machine shows' : o.out !== undefined ? '--out writes a whole signed policy to a file' : hasAlias ? 'the text names a command alias (<@name>): its expansion is in the policy of the machine, so it cannot be signed without reading it' : undefined,
       prompt: o.prompt,
       ask: o.ask,
       say: o.say,
@@ -318,9 +324,12 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   // The entry is built (and every refusal of its text or lifetime said) before anything else happens.
   // Command aliases are those of the policy the entry is added to: the text is read, checked and shown AFTER expansion (command-aliases.md sections 3 and 5).
   const aliases = current?.aliases ?? [];
-  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases) : undefined;
+  const entry = o.mode === 'allow' ? buildAllowEntry(command, shell, o.lifetime ?? {}, o.now(), o.input, aliases, o.actor) : undefined;
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
+  }
+  if (entry?.actor !== undefined && current?.actors?.some((a) => a.name === entry.actor) !== true) {
+    (o.warn ?? o.say)(`[warn] the actor "${entry.actor}" is not defined on "${target.name}": its messages stay blocked until you run \`machine admin actor set ${o.reference} ${entry.actor} -- <program> [args]\`\n`);
   }
   if (o.mode === 'allow' && command.includes('<@')) {
     o.say('[info] the text holds <@name>: in a terminal quote it as ONE argument (\'<@name> ...\'), because < and > are redirections for the shell\n');
@@ -441,7 +450,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   o.say('Signing...\n');
   const signed = signPolicy(body, pair.privateKeyPkcs8);
 
-  const then = o.mode === 'allow' ? `Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}` : undefined;
+  const then = o.mode !== 'allow' ? undefined : o.actor !== undefined ? `Then, from any machine: machine distribute --actor ${o.actor} -- ${commandForHint(hintCommand)}` : `Then: ${runHint(configDir, target.name, target.uuid, shell, hintCommand, o.say)}`;
   const sent = await sendSignedPolicy({
     configDir,
     signed,

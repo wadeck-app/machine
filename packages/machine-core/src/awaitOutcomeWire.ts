@@ -4,7 +4,7 @@ import type { AwaitOutcomeBody } from './awaitAggregate.js';
 // printable-ASCII `reason` for a REFUSED outcome only (the tool's own first stderr line); never args, stdout, stderr beyond that line, or the machine's own cause text.
 
 /** The closed set of `code`: a short stable code, never free text. */
-export const OUTCOME_CODES = ['ok', 'refused', 'unsupported', 'not-allowed-here', 'alias-unknown', 'timeout', 'start-failed', 'output-too-large', 'exit-nonzero', 'outcome-unknown-after-crash', 'applier-threw', 'no-applier'] as const;
+export const OUTCOME_CODES = ['ok', 'refused', 'unsupported', 'not-allowed-here', 'alias-unknown', 'timeout', 'start-failed', 'output-too-large', 'exit-nonzero', 'outcome-unknown-after-crash', 'applier-threw', 'no-applier', 'actor-blocked', 'ignored', 'skipped'] as const;
 
 /** The body plus the node it speaks for: the receiver refuses a body whose `node` is not the signer of the envelope. */
 export type AwaitOutcomeWire = AwaitOutcomeBody & { node: string };
@@ -14,13 +14,13 @@ export interface OutcomeReportInput {
   index: number;
   /** This machine's uuid. */
   node: string;
-  state: 'done' | 'failed';
-  kind?: 'refused' | 'unsupported';
+  state: 'done' | 'failed' | 'blocked';
+  kind?: 'refused' | 'unsupported' | 'ignored';
   code?: string;
   exit?: number;
   durationMs?: number;
   startedAt?: string;
-  /** Used for `kind: refused` only. */
+  /** Used for a refused or ignored outcome and for a blocked queue (all come from an actor or a tool). */
   reason?: string;
   divergent: boolean;
   divergentSince?: number;
@@ -47,7 +47,7 @@ export function buildOutcomeBody(i: OutcomeReportInput, o: { maxReasonChars: num
     ...(i.kind !== undefined ? { kind: i.kind } : {}),
     code,
     ...(i.exit !== undefined ? { exit: i.exit } : {}),
-    ...(i.kind === 'refused' && i.reason !== undefined ? { reason: printable(i.reason, o.maxReasonChars) } : {}),
+    ...((i.kind === 'refused' || i.kind === 'ignored' || i.state === 'blocked') && i.reason !== undefined ? { reason: printable(i.reason, o.maxReasonChars) } : {}),
     ...(i.startedAt !== undefined ? { startedAt: i.startedAt } : {}),
     ...(i.durationMs !== undefined ? { durationMs: i.durationMs } : {}),
     divergent: i.divergent,
@@ -81,11 +81,11 @@ export function decodeOutcomeBody(raw: unknown, o: { maxReasonChars: number }): 
   if (!whole(raw['index'], 1)) {
     return fail('index must be a whole number >= 1');
   }
-  if (raw['state'] !== 'done' && raw['state'] !== 'failed') {
-    return fail('state must be "done" or "failed"');
+  if (raw['state'] !== 'done' && raw['state'] !== 'failed' && raw['state'] !== 'blocked') {
+    return fail('state must be "done", "failed" or "blocked"');
   }
-  if (raw['kind'] !== undefined && raw['kind'] !== 'refused' && raw['kind'] !== 'unsupported') {
-    return fail('kind must be "refused" or "unsupported"');
+  if (raw['kind'] !== undefined && raw['kind'] !== 'refused' && raw['kind'] !== 'unsupported' && raw['kind'] !== 'ignored') {
+    return fail('kind must be "refused", "unsupported" or "ignored"');
   }
   if (typeof raw['code'] !== 'string' || !(OUTCOME_CODES as readonly string[]).includes(raw['code'])) {
     return fail(`code must be one of ${OUTCOME_CODES.join(', ')}`);
@@ -117,7 +117,7 @@ export function decodeOutcomeBody(raw: unknown, o: { maxReasonChars: number }): 
       index: raw['index'],
       node: raw['node'],
       state: raw['state'],
-      ...(raw['kind'] !== undefined ? { kind: raw['kind'] as 'refused' | 'unsupported' } : {}),
+      ...(raw['kind'] !== undefined ? { kind: raw['kind'] as 'refused' | 'unsupported' | 'ignored' } : {}),
       code: raw['code'],
       ...(raw['exit'] !== undefined ? { exit: raw['exit'] as number } : {}),
       ...(reason !== undefined ? { reason: reason as string } : {}),

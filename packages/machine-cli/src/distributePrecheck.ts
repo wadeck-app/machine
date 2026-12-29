@@ -13,10 +13,10 @@ export const COMMAND_MAX = 2048;
 const SHELLS: Shell[] = ['sh', 'bash', 'cmd', 'ps'];
 
 /** What the other machines said they allow this one (files of `configDir`, no network). Throws, naming the file, when the views cannot be read. */
-export function precheckOnDisk(configDir: string, text: string): DistributePrediction {
+export function precheckOnDisk(configDir: string, text: string, actor?: string): DistributePrediction {
   const now = Math.floor(Date.now() / 1000);
   const aside = readLogSettings(configDir).leftAside;
-  return predictDistribute(loadNetwork(configDir, now).directory.machines().filter((m) => !aside.includes(m.name)), readAllowViews(configDir), text, readMachine(configDir).uuid, SHELLS, now);
+  return predictDistribute(loadNetwork(configDir, now).directory.machines().filter((m) => !aside.includes(m.name)), readAllowViews(configDir), text, readMachine(configDir).uuid, SHELLS, now, actor);
 }
 
 /** The refusal text and fix when at least one machine would not allow `text`; undefined when none refuses. */

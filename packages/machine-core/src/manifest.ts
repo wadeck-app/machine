@@ -1,3 +1,4 @@
+import { actorNameProblem } from './actorDefinition.js';
 import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
 import { effectiveTable, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
 import { parseCallerAsk, askRisk } from './callerAsk.js';
@@ -53,6 +54,8 @@ export interface ManifestEntry {
   for?: string;
   /** The input the entry accepts, as `machine admin allow --stdin` would declare it. */
   stdin?: InputDeclaration;
+  /** The entry asks for MESSAGES to this actor of the target (MACH-331), not for a command run in a shell. */
+  actor?: string;
 }
 
 export interface Manifest {
@@ -82,7 +85,7 @@ const PRINTABLE = /^[\x20-\x7e]+$/;
 const ID = /^[a-z0-9-]{1,40}$/;
 const TOP_KEYS = ['v', 'name', 'tool', 'aliases', 'entries'];
 const ALIAS_KEYS = ['name', 'text'];
-const ENTRY_KEYS = ['id', 'shell', 'text', 'why', 'times', 'for', 'stdin'];
+const ENTRY_KEYS = ['id', 'shell', 'text', 'why', 'times', 'for', 'stdin', 'actor'];
 const STDIN_KEYS = ['format', 'chars', 'max', 'fields'];
 const UNKNOWN_KEYS_SHOWN = 5;
 const SHOWN_MAX = 40;
@@ -398,6 +401,15 @@ function checkEntry(raw: unknown, index: number, defaultShell: Shell, out: Manif
       entry.stdin = declaration;
     }
   }
+  const actorValue = own(raw, 'actor');
+  if (actorValue !== undefined) {
+    const problem = actorNameProblem(actorValue);
+    if (problem !== undefined) {
+      problems.push(error('actor', problem, 'write the name of an actor of the target, or leave actor out for a command', at));
+    } else if (entry !== undefined) {
+      entry.actor = actorValue as string;
+    }
+  }
   out.push(...problems);
   return problems.length === 0 && entry !== undefined && checked !== undefined ? { entry, identity: checked.identity } : {};
 }
@@ -558,6 +570,7 @@ export interface ManifestSummaryItem {
   /** The part of the hint the owner must see flagged (permanent, many calls, a long duration), as for the ask of a held request. */
   flag?: string;
   stdin?: string;
+  actor?: string;
   /** For an EXACT entry that carries a changing value or a read-only command: the typed template that would cover it. Never applied: the entry stays as written. */
   suggestion?: { template: string; source: 'read-only' | 'volatile' };
 }
@@ -596,6 +609,7 @@ export function summarizeManifest(manifest: Manifest): ManifestSummary {
       lifetime: e.times !== undefined ? plural(e.times, 'call', 'calls') : (e.for ?? 'no hint'),
       ...(flag === undefined ? {} : { flag }),
       ...(e.stdin === undefined ? {} : { stdin: describeInput(e.stdin) }),
+      ...(e.actor === undefined ? {} : { actor: e.actor }),
       ...(found === undefined ? {} : { suggestion: { template: found.template, source: found.source } }),
     };
   });
@@ -624,6 +638,9 @@ export function formatManifestSummary(s: ManifestSummary): string {
   }
   for (const i of s.items) {
     lines.push(`  ${i.index}. ${i.id} [${i.shell}] ${i.text}  ${i.lifetime}${i.flag === undefined ? '' : `  FLAG: ${i.flag}`}`);
+    if (i.actor !== undefined) {
+      lines.push(`       message to actor "${i.actor}" (not run in a shell)`);
+    }
     if (i.expanded !== undefined) {
       const by = i.byManifest === undefined ? '' : ` (${i.byManifest.map((n) => `<@${n}>`).join(', ')} defined by this manifest: proposed, not yet defined on the target)`;
       lines.push(`       expands to: ${i.expanded}${by}`);

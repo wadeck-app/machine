@@ -1,4 +1,6 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
+import type { ActorAnswer } from './actorDaemon.js';
+import type { ActorStatus } from './actorHost.js';
 import type { DistributeReleaseAnswer, DistributeSubmitAnswer, DistributeWatchAnswer } from './distributeCommands.js';
 import { DISTRIBUTE_PROTOCOL } from './distributeProtocol.js';
 import type { LogResult, LogStatus } from './logService.js';
@@ -37,8 +39,17 @@ export async function submitViaDaemon(configDir: string, cmd: { topic: string; a
   return { id: answer.id };
 }
 
+/** The queues of the actors of this machine, after `retry` or `skip` when one is given. */
+export async function actorViaDaemon(configDir: string, command: 'actorStatus' | 'actorRetry' | 'actorSkip', payload?: { actor: string; id: string }): Promise<ActorStatus[]> {
+  const answer = await call<ActorAnswer>(configDir, command, payload);
+  if (!answer.ok) {
+    throw new Error(answer.message);
+  }
+  return answer.actors;
+}
+
 /** The submit of the awaited call: a refusal is the answer, with its cause and fix. */
-export async function distributeSubmitViaDaemon(configDir: string, cmd: { text: string; stdin?: string }): Promise<DistributeSubmitAnswer> {
+export async function distributeSubmitViaDaemon(configDir: string, cmd: { text: string; stdin?: string; actor?: string }): Promise<DistributeSubmitAnswer> {
   return call<DistributeSubmitAnswer>(configDir, 'distributeSubmit', { protocol: DISTRIBUTE_PROTOCOL, ...cmd });
 }
 

@@ -39,6 +39,13 @@ describe('setRows', () => {
     expect(row?.entries[1]?.why).toBe('show a flow');
   });
 
+  it('a message to an actor cannot be ticked on the page (the page would sign it as a command): the row names the command that signs it', () => {
+    const [row] = setRows([setView([{ id: 'a', shell: 'sh', text: 'task deliver', actor: 'task' }])], undefined, MACHINE, NOW);
+    expect(row?.entries[0]).toMatchObject({ pickable: false, selected: false });
+    expect(row?.entries[0]?.note).toContain('message to actor "task"');
+    expect(row?.entries[0]?.note).toContain(`machine admin allow-set thinkcentre ${row?.id}`);
+  });
+
   it('flags a hint the owner did not decide (permanent, 50 calls or more, more than 7 days) as asked by the caller', () => {
     const [row] = setRows([setView([{ id: 'a', shell: 'sh', text: 'flow status', for: 'permanent' }, { id: 'b', shell: 'sh', text: 'flow list', times: 3 }])], undefined, MACHINE, NOW);
     expect(row?.entries[0]?.flag).toMatch(/permanent/);

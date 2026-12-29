@@ -1,7 +1,7 @@
 import { nextBlock } from './nextBlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { msysGuard } from './msysGuard.js';
-import { maxEntriesCapProblem, POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, askFromFlags, runStoppedByLimitText, InputDeclarationError, parseInputDeclaration, type InputDeclaration, DEFAULT_WAIT_NOTICE_DELAY_MS, INTRODUCTION_FIRST_PROOF_WAIT_MS, MAX_DENY_REASON_LENGTH, NO_DENY_REASON_MESSAGE, printable, PROGRESS_INTERVAL_SECONDS, SHELLS, defaultWaitNotice, holdLimitAdvice, malformedInputAdvice, notHeldWarning, parseAddress, progressPrinter, adminPolicySignedEntry, describePolicySigned, resolveRunWait, type AdminPolicyDelivery, type PolicyBody, type RunWait, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
+import { type AdminPolicyDelivery, adminPolicySignedEntry, askFromFlags, DEFAULT_WAIT_NOTICE_DELAY_MS, defaultWaitNotice, describePolicySigned, getErrorMessage, holdLimitAdvice, type InputDeclaration, InputDeclarationError, INTRODUCTION_FIRST_PROOF_WAIT_MS, isRecord, malformedInputAdvice, MAX_DENY_REASON_LENGTH, maxEntriesCapProblem, NO_DENY_REASON_MESSAGE, notHeldWarning, parseAddress, parseInputDeclaration, POLICY_DEFAULT_MAX_ENTRIES_PER_LIST, POLICY_HARD_MAX_ENTRIES_PER_LIST, type PolicyBody, printable, PROGRESS_INTERVAL_SECONDS, progressPrinter, resolveRunWait, runStoppedByLimitText, type RunWait, type Shell, SHELLS } from '@wadeck-app/machine-core';
 import { refusalListLine } from './allowedView.js';
 import { runAllowed } from './cliAllowed.js';
 import { clockText, NO_EXPIRY_TEXT, whenText } from './humanTime.js';
@@ -27,6 +27,7 @@ import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
+import { actorWords, runAdminActor } from './adminActor.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
@@ -105,10 +106,10 @@ function readJson(file: string, what: string): unknown {
 /** An input file must hold a JSON object: anything else is reported by file name, never as a raw TypeError. */
 function readObject(file: string, what: string): Record<string, unknown> {
   const value = readJson(file, what);
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error(`${what} ${file} must contain a JSON object: check that you passed the right file`);
   }
-  return value as Record<string, unknown>;
+  return value;
 }
 
 // The same rules as the host of a published address record (machine-core): one definition of what an address is.
@@ -344,6 +345,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
       }
       const mode = args.list ? 'list' : args.pruneExpired === true ? 'prune' : maxEntries !== undefined ? 'max-entries' : args.remove ? 'remove' : 'allow';
+      if (args.actor !== undefined && mode !== 'allow') {
+        return bad(problem('--actor names the actor of an entry you add: it cannot be combined with --remove, --list, --prune-expired or --max-entries.', `machine admin allow ${first} --actor <name> -- <command>`, usage));
+      }
       let declared: ReturnType<typeof inputOf>;
       try {
         declared = inputOf(args);
@@ -363,6 +367,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           ...(maxEntries !== undefined ? { maxEntries } : {}),
           ...(mode === 'allow' ? { lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) } } : {}),
           ...(mode === 'allow' && args.renew ? { renew: true } : {}),
+          ...(mode === 'allow' && args.actor !== undefined ? { actor: args.actor } : {}),
           ...(declared !== undefined ? { input: declared.declaration, inputAdded: declared.added } : {}),
           ...(args.shell !== undefined ? { shell: args.shell as Shell } : {}),
           ...(args.out !== undefined ? { out: args.out } : {}),
@@ -461,6 +466,41 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(getErrorMessage(e));
+        }
+        throw e;
+      }
+    }
+    if (sub === 'actor') {
+      const parsed = actorWords(rest.slice(1), args.passthrough, 'machine admin');
+      if (!parsed.ok) {
+        return bad(parsed.problem);
+      }
+      if (args.out && existsSync(args.out) && !args.force) {
+        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
+      }
+      try {
+        const r = await runAdminActor(configDir, {
+          reference: parsed.reference as string,
+          mode: parsed.mode,
+          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
+          ...(parsed.command !== undefined ? { command: parsed.command } : {}),
+          ...(args.out !== undefined ? { out: args.out } : {}),
+          prompt,
+          ask: askLine,
+          withSession: sessionRunnerFor(ctx, parsed.reference as string),
+          say: args.json ? io.stderr : io.stdout,
+          warn: io.stderr,
+          detail: ctx.out.detail,
+          now: epochSeconds,
+        });
+        emit(r, '');
+        return editExit(r);
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
           return fail(getErrorMessage(e));
@@ -1052,7 +1092,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'allow-set' || sub === 'deny-set') {
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'actor' || sub === 'allow-set' || sub === 'deny-set') {
       return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
     }
     if (sub !== 'install') {

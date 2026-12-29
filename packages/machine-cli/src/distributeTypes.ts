@@ -3,6 +3,7 @@
 
 export type { AppliedCommand, LogApplier, LogResult, LogService, LogStatus } from './log/logService.js';
 import type { DistributePrediction } from '@wadeck-app/machine-core';
+import type { ActorStatus } from './log/actorHost.js';
 import type { DistributeSubmitAnswer, DistributeWatchAnswer } from './log/distributeCommands.js';
 import type { LogResult, LogStatus } from './log/logService.js';
 import type { DivergentSince } from './log/logStores.js';
@@ -11,7 +12,9 @@ import type { DivergentSince } from './log/logStores.js';
 export interface DistributePort {
   daemonRunning(configDir: string): boolean;
   /** `distributeSubmit`: the alias command text and its body, replicated on the topic `cmd`. */
-  submit(configDir: string, cmd: { text: string; stdin?: string }): Promise<DistributeSubmitAnswer>;
+  submit(configDir: string, cmd: { text: string; stdin?: string; actor?: string }): Promise<DistributeSubmitAnswer>;
+  /** The queues of the actors of this machine; `operate` first retries or skips the head of one. */
+  actors(configDir: string, operate?: { kind: 'retry' | 'skip'; actor: string; id: string }): Promise<ActorStatus[]>;
   /** `distributeWatch`: held by the daemon until the call is past `revision`, or `watcher` is released. */
   watch(configDir: string, id: string, revision: number, watcher: string): Promise<DistributeWatchAnswer>;
   release(configDir: string, watcher: string): Promise<void>;
@@ -22,5 +25,5 @@ export interface DistributePort {
   /** Runs `run` once after `ms` (the bound of the wait); returns the cancel function. */
   after(ms: number, run: () => void): () => void;
   /** D-LOG-14: would every other machine allow this command, from the views they sent (no network)? Throws, naming the file, when the views cannot be read. */
-  precheck(configDir: string, text: string): DistributePrediction;
+  precheck(configDir: string, text: string, actor?: string): DistributePrediction;
 }

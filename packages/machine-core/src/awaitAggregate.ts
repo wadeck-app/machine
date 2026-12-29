@@ -1,3 +1,4 @@
+import { isRecord } from './isRecord.js';
 // The origin-side aggregate of an awaited call (awaited-call.md sections 2.3 to 2.5). Pure: no I/O, no clock, no timer. Time (`tick`), the liveness
 // probes (`probe`) and the outcomes received from the peers (`outcome`) are events; thresholds are inputs (AwaitSettings). The state is plain JSON
 // (it is persisted in `awaits.json` by the daemon) and every reduction returns a new state.
@@ -5,7 +6,7 @@
 // Guarantees: outcomes are commutative and idempotent (any order, any replay: same result; the first outcome of a sender wins). Probes are
 // order-dependent by nature (a miss followed by an answer resets the count). An outcome always beats an `unreachable` mark in the live view.
 
-export type AwaitMachineState = 'applied' | 'refused' | 'failed' | 'pending-delivered-on-wake' | 'unreachable' | 'awaiting';
+export type AwaitMachineState = 'applied' | 'refused' | 'failed' | 'ignored' | 'blocked' | 'pending-delivered-on-wake' | 'unreachable' | 'awaiting';
 
 /** Thresholds, all inputs: nothing is hidden in the code. `probeMisses` >= 1, `ceilingMs` >= 1, `maxReasonChars` >= 1. */
 export interface AwaitSettings {
@@ -32,8 +33,9 @@ export interface AwaitOutcomeBody {
   v: 1;
   proposalId: string;
   index: number;
-  state: 'done' | 'failed';
-  kind?: 'refused' | 'unsupported';
+  /** `blocked`: the actor queue of the node waits for the operator; not final. */
+  state: 'done' | 'failed' | 'blocked';
+  kind?: 'refused' | 'unsupported' | 'ignored';
   code: string;
   exit?: number;
   reason?: string;
@@ -105,6 +107,8 @@ export interface AwaitState {
   outcomes: Record<string, AwaitOutcomeBody>;
   /** First outcome of each node of S (stored, never awaited, never counted). */
   bonus: Record<string, AwaitOutcomeBody>;
+  /** Last "queue blocked" report of a node that has no final outcome yet. */
+  blocked?: Record<string, AwaitOutcomeBody>;
   /** Consecutive missed probes per node of A. */
   misses: Record<string, number>;
   unreachable: Record<string, { code: 'no-answer' | 'no-outcome-in-time'; at: number }>;
@@ -176,6 +180,9 @@ function onOutcome(state: AwaitState, node: string, body: AwaitOutcomeBody): Awa
   const inAsleep = state.asleep.some((m) => m.uuid === node);
   if (!inAwake && !inAsleep) {
     return audited(state, { kind: 'outcome-rejected', node, proposalId: body.proposalId, cause: 'not-in-frozen-set' });
+  }
+  if (body.state === 'blocked') {
+    return { ...state, index: state.index ?? body.index, blocked: { ...state.blocked, [node]: body } };
   }
   const slot = inAwake ? 'outcomes' : 'bonus';
   const known = state[slot][node];
@@ -264,6 +271,9 @@ function project(state: AwaitState, withBonus: boolean): AwaitView {
     const u = state.unreachable[m.uuid];
     if (o !== undefined) {
       machines.push(fromBody(m, o, state.settings));
+    } else if (state.blocked?.[m.uuid] !== undefined) {
+      complete = false;
+      machines.push(fromBody(m, state.blocked[m.uuid] as AwaitOutcomeBody, state.settings));
     } else if (u !== undefined) {
       machines.push({ machine: m.name, uuid: m.uuid, state: 'unreachable', code: u.code, fix: unreachableFix(state.id), divergent: false });
     } else {
@@ -272,7 +282,7 @@ function project(state: AwaitState, withBonus: boolean): AwaitView {
     }
   }
   for (const m of state.asleep) {
-    const o = withBonus ? state.bonus[m.uuid] : undefined;
+    const o = withBonus ? (state.bonus[m.uuid] ?? state.blocked?.[m.uuid]) : undefined;
     machines.push(o !== undefined ? fromBody(m, o, state.settings) : { machine: m.name, uuid: m.uuid, state: 'pending-delivered-on-wake', code: m.leftAside === true ? 'left-aside' : 'asleep', divergent: false });
   }
   machines.sort((a, b) => (a.machine < b.machine ? -1 : a.machine > b.machine ? 1 : a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0));
@@ -281,7 +291,7 @@ function project(state: AwaitState, withBonus: boolean): AwaitView {
 
 function fromBody(m: AwaitMachineRef, b: AwaitOutcomeBody, settings: AwaitSettings): AwaitMachineOutcome {
   // An unknown state is failed-like, never applied (awaited-call.md section 5).
-  const state: AwaitMachineState = b.state === 'done' ? 'applied' : b.state === 'failed' && b.kind === 'refused' ? 'refused' : 'failed';
+  const state: AwaitMachineState = b.state === 'done' ? (b.kind === 'ignored' ? 'ignored' : 'applied') : b.state === 'blocked' ? 'blocked' : b.state === 'failed' && b.kind === 'refused' ? 'refused' : 'failed';
   const out: AwaitMachineOutcome = { machine: m.name, uuid: m.uuid, state, code: b.code, divergent: b.divergent === true };
   if (b.reason !== undefined) {
     out.reason = printable(b.reason, settings.maxReasonChars);
@@ -314,8 +324,8 @@ function canonical(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`;
   }
-  if (value !== null && typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
+  if (isRecord(value)) {
+    const entries = Object.entries(value)
       .filter(([, v]) => v !== undefined)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;

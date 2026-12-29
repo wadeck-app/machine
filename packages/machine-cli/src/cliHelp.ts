@@ -108,7 +108,7 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow',
-        usage: 'allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>[,<n>...]]] -- <command...> | allow <machine> --prune-expired [--out <file>] | allow <machine> --max-entries <n> [--out <file>]',
+        usage: 'allow <machine> [--actor <name>] [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>[,<n>...]]] -- <command...> | allow <machine> --prune-expired [--out <file>] | allow <machine> --max-entries <n> [--out <file>]',
         text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed',
         options: [
           '--allow-msys-paths   sign a text that REALLY names the Git for Windows folder (C:/Program Files/Git/...); without it such a text is refused: Git Bash on Windows rewrites an argument "/Users/me/x" into that folder before machine starts (fix: MSYS_NO_PATHCONV=1 before the command, or a doubled leading slash)',
@@ -258,6 +258,19 @@ const GROUPS: GroupHelp[] = [
           'effect   the policy becomes version 5: a machine on a build older than command aliases refuses the whole document and keeps its previous list: run `machine cli update` on it first. An allow-set manifest (machine batch-allow) MAY carry <@name> in an entry text: the target expands it with ITS signed table and refuses an unknown alias at once (nothing stored), machine admin allow-set shows each entry in alias form AND in full, and signs it in alias form in the SAME policy that holds the table; a manifest can PROPOSE a definition for a NEW name (never change an existing one: that is refused, use cmd-alias set), signed with the entries that use it in the same policy. `machine batch-allow <machine> --manifest <file> --status` asks the target and prints `expands to:` under each alias entry (it creates nothing); --check is offline and cannot',
         ],
         examples: ['machine admin cmd-alias set thinkcentre flow "/home/me/.nvm/versions/node/v24.22.2/bin/node /home/me/.nvm/versions/node/v24.22.2/bin/flow"', 'machine admin cmd-alias set thinkcentre sbx "/home/me/.local/bin/sbx"', 'machine admin allow thinkcentre --shell sh -- \'<@flow> show <id:name>\'', 'machine admin cmd-alias list thinkcentre'],
+      },
+      {
+        name: 'actor',
+        usage: 'actor set <machine> <name> -- <program> [args] | rm <machine> <name> | list <machine> [--out <file>]',
+        text: 'actors of a machine (signed policy): a name and the program that receives the messages sent to it. The program runs on that machine, without a shell',
+        options: [
+          'set <machine> <name> -- <program> [args]   defines or CHANGES one; the start command is everything after "--" (printable ASCII)',
+          'rm <machine> <name>   removes one: the messages waiting for it stay blocked until it is defined again',
+          'list <machine>   the definitions (no passphrase, nothing sent)',
+          'then   machine admin allow <machine> --actor <name> -- <message> allows a message; machine distribute --actor <name> -- <message> sends it',
+          'settings   attempts, deadline and keep-alive are unsigned, per machine, in actor-settings.json of its config folder',
+        ],
+        examples: ['machine admin actor set thinkcentre task -- /usr/bin/node /opt/task/actor.js', 'machine admin allow thinkcentre --shell sh --actor task -- "task close T-1"', 'machine admin actor list thinkcentre'],
       },
       {
         name: 'resend',
@@ -434,7 +447,7 @@ const GROUPS: GroupHelp[] = [
       { name: 'install', usage: 'install <signed.json>', text: 'install a policy for this machine (file mode): signed by the admin in mode admin, by the local policy key in mode local', options: ['<signed.json>   written by `machine admin sign-policy --out` or `machine admin allow --out`'], examples: ['machine policy install signed.json'] },
       {
         name: 'allow',
-        usage: 'allow [--shell <s>] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] -- <command> | allow --remove (-- <command> | --index <n>) | allow --list',
+        usage: 'allow [--actor <name>] [--shell <s>] [--peer <machine>] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] -- <command> | allow --remove (-- <command> | --index <n>) | allow --list',
         text: 'mode local: allow ONE command (exact, or a typed template with <label:type> placeholders, see `machine admin allow --help`) on THIS machine (signed with the local policy key, asks the local passphrase), withdraw it, or list what is allowed (read-only, any mode). What is waiting for your approval: `machine requests --full` (it prints the allow command of each); `machine policy allow` alone shows that list',
         options: [
           '--allow-msys-paths   sign a text that REALLY names the Git for Windows folder (C:/Program Files/Git/...); without it such a text is refused: Git Bash on Windows rewrites an argument "/Users/me/x" into that folder before machine starts (fix: MSYS_NO_PATHCONV=1 before the command, or a doubled leading slash)',
@@ -497,6 +510,13 @@ const GROUPS: GroupHelp[] = [
           'mode delegate: use `machine admin cmd-alias set <this machine> ...` on the admin machine',
         ],
         examples: ['machine policy cmd-alias set flow "/usr/bin/node /opt/flow/bin/flow"', 'machine policy allow --shell sh -- \'<@flow> status\'', 'machine policy cmd-alias list'],
+      },
+      {
+        name: 'actor',
+        usage: 'actor set <name> -- <program> [args] | rm <name> | list',
+        text: 'mode local: the actors of THIS machine (a name and the program that receives its messages), signed with the local policy key; the same rules as machine admin actor --help',
+        options: ['set <name> -- <program> [args]   defines or CHANGES one: asks the local passphrase', 'rm <name>   removes one', 'list   the definitions (read-only, any mode)', 'mode delegate: use `machine admin actor set <this machine> ...` on the admin machine'],
+        examples: ['machine policy actor set task -- /usr/bin/node /opt/task/actor.js', 'machine policy actor list'],
       },
       {
         name: 'local',

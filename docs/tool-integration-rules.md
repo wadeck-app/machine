@@ -44,6 +44,22 @@ Single source of truth for what a tool's commands must follow to go through `mac
 | Each node resolves `<@name>` with its own signed alias table and checks the expanded line against its own allow list (same code as `machine run`). Install the same entries on every node, or state diverges. | |
 | Group alias, entry and message-right changes into one `machine admin allow-set-all` (one passphrase). Keeping old aliases is rejected. | D-ONE-SIGNATURE |
 
+## Actors
+
+A message is an allowed command line plus an actor name and an optional stdin payload: a long-lived program receives it instead of a shell. Plan: `.claude/plans/2026-12-28_actor-delivery.md`.
+
+| Item | Rule |
+|---|---|
+| Define | `machine admin actor set <machine> <name> -- <program> [args]` (local mode: `machine policy actor set`). Signed: the program runs on the target |
+| Allow | `machine admin allow <machine> --actor <name> -- <command>`, or `actor` on a `batch-allow` manifest entry. An actor entry never allows a shell run, nor the reverse |
+| Send | `machine distribute --actor <name> -- <command>` |
+| Queue | one per actor per machine, serial; a slow actor never delays the log |
+| Child protocol | one JSON per line. In: `{v,id,actor,command,stdin?,at,author,attempt,redelivery,catchup}`. Out: `{v:1,claim:id}`, then `{v:1,done:id,result,reason?}` with `result` = `applied`, `refused`, `failed`, `unavailable` or `ignored`. stdout is the protocol only, logs go to stderr |
+| Idempotence | CMD-6 on `id`: exit or deadline before `done` redelivers |
+| Failure | `failed` or too many attempts blocks the queue: `machine distribute status`, then `retry` or `skip <actor> <id>` |
+| Settings | unsigned, `<configDir>/actor-settings.json`: `maxAttempts` 3, `deadlineMs` 600000, `maxLineBytes` 65536, `exitGraceMs` 5000, `keepAliveMs` 0, per actor under `actors.<name>` |
+| Rollout | update every machine first: an older one records an actor entry as failed, and refuses a policy that holds `actors` |
+
 ## Applier contract (summary)
 
 | Item | Value |

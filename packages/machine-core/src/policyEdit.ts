@@ -1,3 +1,4 @@
+import { actorCommandProblem, actorNameProblem, type ActorDefinition } from './actorDefinition.js';
 import { aliasProgramProblem } from './aliasProgram.js';
 import { aliasNameProblem, aliasTableProblem, aliasTextProblem, expandAliases, type CommandAlias } from './commandAlias.js';
 import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts } from './aliasProposal.js';
@@ -233,7 +234,11 @@ const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAli
   current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
 const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
 /** Every constructor of a body keeps the per-list cap of the policy it edits (D-257-1): one that dropped it would silently put the cap back to the default (500) and refuse the lists. */
-const capField = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number } => (current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList });
+// The actor definitions travel the same way: a constructor that dropped them would stop every actor of the target.
+const capField = (current: Pick<PolicyBody, 'maxEntriesPerList' | 'actors'> | undefined): { maxEntriesPerList?: number; actors?: ActorDefinition[] } => ({
+  ...(current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList }),
+  ...(current?.actors === undefined ? {} : { actors: JSON.parse(JSON.stringify(current.actors)) as ActorDefinition[] }),
+});
 const capExtras = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number | undefined } => ({ maxEntriesPerList: current?.maxEntriesPerList });
 
 /**
@@ -329,6 +334,10 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     const at = base.findIndex((e) => canonicalOf(e, aliasTable) === wanted);
     if (at >= 0) {
       const existing = base[at] as PolicyEntry;
+      // Replacing it would turn a message into a command run in a shell (or the reverse), or hand it to another program: never by an allow.
+      if (existing.actor !== change.entry.actor) {
+        throw new Error(`the entry ${JSON.stringify(entryText(existing))} is allowed ${existing.actor === undefined ? 'as a command' : `for actor "${existing.actor}"`} and the new one ${change.entry.actor === undefined ? 'as a command' : `for actor "${change.entry.actor}"`}: nothing was signed. To change it, remove it first (machine admin allow <machine> --remove) then allow it`);
+      }
       // Stdin flags and the declaration of a caller cannot say a field list: replacing the entry with them would widen it to any JSON, unseen.
       if (existing.input?.fields !== undefined && change.entry.input !== undefined && change.entry.input.fields === undefined) {
         throw new Error(`the entry ${JSON.stringify(entryText(existing))} accepts only a field list on stdin and the new one has none, which would accept more: nothing was signed. Send the manifest with "fields" again (machine batch-allow), or, to widen it on purpose, remove it first (machine admin allow <machine> --remove) then allow it`);
@@ -1019,4 +1028,58 @@ export function nextCommandAliasBody(current: PolicyBody | undefined, ctx: EditC
     uses,
     widens: change.kind === 'set' && existing !== undefined && uses.length > 0,
   };
+}
+
+export type ActorChange = { kind: 'set'; name: string; command: string[] } | { kind: 'remove'; name: string };
+
+export type ActorEdit = { changed: false; reason: 'unchanged' | 'not-defined' } | { changed: true; body: PolicyBody; name: string; before?: string[]; after?: string[] };
+
+/**
+ * The next version of the policy of `ctx.target` with one actor defined, changed or removed (MACH-331). The command runs on the target: the signature of its mode is
+ * needed (hard rule 4). The entries are not touched: a removal leaves their messages in a blocked queue until the actor is defined again.
+ */
+export function nextActorBody(current: PolicyBody | undefined, ctx: EditContext, change: ActorChange): ActorEdit {
+  if (current !== undefined && current.target !== ctx.target) {
+    throw new Error(`the current policy is written for another machine (${current.target}), not for ${ctx.target}: it cannot be edited here`);
+  }
+  const table = current?.actors ?? [];
+  const existing = table.find((a) => a.name === change.name);
+  if (change.kind === 'remove' && existing === undefined) {
+    return { changed: false, reason: 'not-defined' };
+  }
+  if (change.kind === 'set') {
+    const problem = actorNameProblem(change.name) ?? actorCommandProblem(change.command);
+    if (problem !== undefined) {
+      throw new Error(`the actor "${change.name}" is refused: ${problem}. Nothing was signed`);
+    }
+    if (JSON.stringify(existing?.command) === JSON.stringify(change.command)) {
+      return { changed: false, reason: 'unchanged' };
+    }
+  }
+  const others = table.filter((a) => a.name !== change.name);
+  const actors = (change.kind === 'set' ? [...others, { name: change.name, command: [...change.command] }] : others).sort((a, b) => (a.name < b.name ? -1 : 1));
+  const defaults = current === undefined ? [] : (JSON.parse(JSON.stringify(current.defaults)) as PolicyEntry[]);
+  const peers = current === undefined ? {} : (JSON.parse(JSON.stringify(current.peers)) as PolicyBody['peers']);
+  const deny = denyCopy(current);
+  const aliases = aliasCopy(current);
+  const base = current?.version ?? 0;
+  const { actors: _replaced, ...kept } = capField(current);
+  const body: PolicyBody = {
+    v: policyBodyVersion([defaults, ...Object.values(peers)], deny, aliases, capExtras(current)),
+    target: ctx.target,
+    version: base + 1,
+    baseVersion: base,
+    adminKeyId: ctx.adminKeyId,
+    issuedAt: ctx.now,
+    notBefore: ctx.now,
+    notAfter: ctx.now + applyWindow(ctx),
+    defaults,
+    peers,
+    ...denyField(deny),
+    ...aliasField(aliases),
+    ...kept,
+    ...(actors.length === 0 ? {} : { actors }),
+  };
+  assertPolicyBody(body);
+  return { changed: true, body, name: change.name, ...(existing === undefined ? {} : { before: existing.command }), ...(change.kind === 'set' ? { after: change.command } : {}) };
 }

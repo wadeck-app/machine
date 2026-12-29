@@ -27,10 +27,11 @@ export function authorizeInShells(
   mode: PolicyMode,
   selfName: string,
   platform: Platform,
+  actor?: string,
 ): ShellDecision {
   let first: Exclude<Decision, { allowed: true }> | undefined;
   for (const shell of shells) {
-    const d = authorize(body, peerUuid, { shell, command }, now, usage, mode, selfName, platform);
+    const d = authorize(body, peerUuid, { shell, command, ...(actor === undefined ? {} : { actor }) }, now, usage, mode, selfName, platform);
     if (d.allowed) {
       return { allowed: true, decision: d, shell };
     }
@@ -56,7 +57,7 @@ export interface DistributePrediction {
  * The optimistic pre-check of `machine distribute`: would each OTHER machine allow `command` for `self`, judged on the view it sent (`views`, by uuid), with the same
  * decision as the apply side. No network, and nothing is counted: limits (`times`) are not predicted. Display data, it grants nothing.
  */
-export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: string }>, views: Readonly<Record<string, PolicyBody | undefined>>, command: string, self: string, shells: readonly Shell[], now: number): DistributePrediction {
+export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: string }>, views: Readonly<Record<string, PolicyBody | undefined>>, command: string, self: string, shells: readonly Shell[], now: number, actor?: string): DistributePrediction {
   const out: DistributePrediction = { refused: [], unknown: [] };
   for (const m of machines) {
     const view = views[m.uuid];
@@ -67,7 +68,7 @@ export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: 
     // The platform of the peer is not known here: the shells its own list uses come first (so the fix names a shell that exists there), then the others.
     const own = [...new Set(view.defaults.map((e) => e.shell))];
     const tried = [...own, ...shells.filter((s) => !own.includes(s))];
-    const judged = authorizeInShells(view, self, command, tried, now, () => 0, 'admin', m.name, 'posix');
+    const judged = authorizeInShells(view, self, command, tried, now, () => 0, 'admin', m.name, 'posix', actor);
     if (judged.allowed) {
       continue;
     }

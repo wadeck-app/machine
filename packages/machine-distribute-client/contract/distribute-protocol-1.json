@@ -8,7 +8,7 @@
   "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers"],
   "phases": ["deciding", "applying", "final", "not-decided", "failed"],
   "finalErrorCodes": ["not-decided", "not-decided-after-attempts"],
-  "machineStates": ["applied", "refused", "failed", "pending-delivered-on-wake", "unreachable", "awaiting"],
+  "machineStates": ["applied", "refused", "failed", "ignored", "blocked", "pending-delivered-on-wake", "unreachable", "awaiting"],
   "requests": {
     "distributeSubmit": {
       "type": "object",
@@ -16,7 +16,8 @@
       "properties": {
         "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[\\x20-\\x7e]+$" },
-        "stdin": { "type": "string" }
+        "stdin": { "type": "string" },
+        "actor": { "type": "string" }
       }
     },
     "distributeWatch": {

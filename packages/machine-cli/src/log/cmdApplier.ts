@@ -1,4 +1,4 @@
-import { authorizeInShells, isRecord, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { actorNameProblem, authorizeInShells, isRecord, type ActorMessage, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
@@ -41,6 +41,8 @@ export interface CmdApplierDeps {
   isKnownMachine: (uuid: string) => boolean;
   /** `cmdIdempotent` of log-settings.json, read when the daemon asks. */
   idempotent: () => boolean;
+  /** The queues of the actors (actorHost.ts): a message is stored there, never run here. */
+  actors: { enqueue: (actor: string, message: ActorMessage) => void };
   platform?: 'windows' | 'posix';
   /** The shells tried, in order, for the allow check (an alias command carries no shell: the first shell with an allowing entry is used). Default: this platform's. */
   shells?: Shell[];
@@ -52,12 +54,12 @@ export interface CmdApplierDeps {
 const refuse = (why: string, fix: string, detail: ApplyDetail): ApplyFailure => new ApplyFailure(`${why}. Fix: ${fix}`, detail);
 
 /** The body of a `cmd` command, or the problem. */
-function readBody(args: unknown): { text: string; stdin?: string } | string {
+function readBody(args: unknown): { text: string; stdin?: string; actor?: string } | string {
   if (!isRecord(args)) {
     return 'it is not an object';
   }
   const o = args;
-  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin') {
+  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin' && k !== 'actor') {
     return `unknown field "${k}"`;
   }
   if (typeof o['text'] !== 'string' || o['text'].length === 0) {
@@ -66,7 +68,10 @@ function readBody(args: unknown): { text: string; stdin?: string } | string {
   if (o['stdin'] !== undefined && typeof o['stdin'] !== 'string') {
     return '"stdin" must be a string when present';
   }
-  return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }) };
+  if (o['actor'] !== undefined && actorNameProblem(o['actor']) !== undefined) {
+    return `"actor": ${actorNameProblem(o['actor'])}`;
+  }
+  return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }), ...(o['actor'] === undefined ? {} : { actor: o['actor'] as string }) };
 }
 
 export function cmdApplier(deps: CmdApplierDeps): LogApplier {
@@ -78,6 +83,8 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
     get idempotent(): boolean {
       return deps.idempotent();
     },
+    // the queue drops a slot it already holds
+    idempotentFor: (args: unknown): boolean => isRecord(args) && args['actor'] !== undefined,
     async apply(cmd: AppliedCommand): Promise<void | ApplyHint> {
       if (cmd.topic !== CMD_TOPIC) {
         return;
@@ -89,6 +96,15 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       const proposerName = deps.nameOf(cmd.proposer);
       if (!deps.isKnownMachine(cmd.proposer)) {
         throw refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it', { code: 'not-allowed-here' });
+      }
+      if (body.actor !== undefined) {
+        const max = readLogSettings(deps.configDir).cmdMaxInputBytes;
+        if (body.stdin !== undefined && Buffer.byteLength(body.stdin) > max) {
+          throw refuse(`the body is above cmdMaxInputBytes ${max} of log-settings.json: the message was not queued`, 'raise cmdMaxInputBytes in log-settings.json on this machine, or send a smaller body', { code: 'not-allowed-here' });
+        }
+        // Persisted before the cursor moves; the allow check is made at delivery (a message waits for the signature it lacks). A throw records the failure.
+        deps.actors.enqueue(body.actor, { id: cmd.proposalId, index: cmd.index, command: body.text, ...(body.stdin === undefined ? {} : { stdin: body.stdin }), at: cmd.at, author: cmd.proposer, catchup: cmd.catchup });
+        return { kind: 'deferred', reason: `queued for actor "${body.actor}". Read it with: machine distribute status` };
       }
       const policy = deps.policy();
       const mode = deps.policyMode();

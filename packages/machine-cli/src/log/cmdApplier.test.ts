@@ -52,6 +52,11 @@ const deps = (over: Partial<CmdApplierDeps> = {}): CmdApplierDeps => ({
   nameOf: (u) => (u === PROPOSER ? 'desktop' : u),
   isKnownMachine: (u) => u === PROPOSER || u === ORIGIN || u === SELF,
   idempotent: () => idempotent,
+  actors: {
+    enqueue: () => {
+      throw new Error('no command of this suite is a message to an actor');
+    },
+  },
   run: async (o) => {
     runs.push(o);
     return answer;

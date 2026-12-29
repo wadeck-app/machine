@@ -1,0 +1,120 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { actorNameProblem, authorizeInShells, getErrorMessage, parseActorSettings, type ActorMessage, type ActorQueueStep, type ActorSettings, type Json, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { noPolicyMessage } from '../noPolicy.js';
+import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
+import { ActorHost, type ActorStatus } from './actorHost.js';
+import type { LogNode } from './logService.js';
+
+// The actor host as the daemon wires it: definitions and allow checks from the signed policy of THIS machine, settings from actor-settings.json, ends told to the log.
+
+export const actorSettingsFile = (configDir: string): string => join(configDir, 'actor-settings.json');
+
+export function readActorSettings(configDir: string): (actor: string) => ActorSettings {
+  const file = actorSettingsFile(configDir);
+  try {
+    return parseActorSettings(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined);
+  } catch (e) {
+    throw new Error(`${file} is invalid (${getErrorMessage(e)}). Fix: correct that file, or delete it to use the defaults; no message is delivered until then`);
+  }
+}
+
+export interface ActorDaemonDeps {
+  configDir: string;
+  self: { name: string };
+  policy: () => PolicyBody | undefined;
+  policyMode: () => PolicyMode;
+  usage: UsageStore;
+  audit: AuditSink;
+  /** Epoch seconds. */
+  now: () => number;
+  settle: LogNode['settleDeferred'];
+  log: (line: string) => void;
+  platform?: 'windows' | 'posix';
+}
+
+export type ActorAnswer = { ok: true; actors: ActorStatus[] } | { ok: false; message: string };
+
+/** The local commands of the daemon behind `machine distribute status`, `retry` and `skip`. */
+export function actorCommands(host: () => ActorHost | undefined): Record<'actorStatus' | 'actorRetry' | 'actorSkip', (payload?: unknown) => Promise<ActorAnswer>> {
+  const run = async (act: (h: ActorHost) => void): Promise<ActorAnswer> => {
+    const h = host();
+    if (h === undefined) return { ok: false, message: 'the daemon is still starting: ask again in a moment' };
+    try {
+      act(h);
+      return { ok: true, actors: h.status() };
+    } catch (e) {
+      return { ok: false, message: getErrorMessage(e) };
+    }
+  };
+  const operate = (kind: 'retry' | 'skip') => (payload?: unknown) => {
+    const p = (payload ?? {}) as { actor?: unknown; id?: unknown };
+    const { actor, id } = p;
+    if (typeof actor !== 'string' || typeof id !== 'string' || actorNameProblem(actor) !== undefined) {
+      return Promise.resolve<ActorAnswer>({ ok: false, message: `expected an actor name and a message id: machine distribute ${kind} <actor> <id>` });
+    }
+    return run((h) => h[kind](actor, id));
+  };
+  return { actorStatus: () => run(() => undefined), actorRetry: operate('retry'), actorSkip: operate('skip') };
+}
+
+export function createActorHost(deps: ActorDaemonDeps): ActorHost {
+  const platform = deps.platform ?? (process.platform === 'win32' ? 'windows' : 'posix');
+  const shells: Shell[] = platform === 'windows' ? ['cmd', 'ps'] : ['sh', 'bash', 'ps'];
+  const judge = (policy: PolicyBody, actor: string, message: ActorMessage, count: (key: string) => number) =>
+    authorizeInShells(policy, message.author, message.command, shells, deps.now(), count, deps.policyMode(), deps.self.name, platform, actor);
+  const audit = (record: Record<string, Json>): void => deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), ...record });
+
+  const settle = (id: string, outcome: Parameters<LogNode['settleDeferred']>[1]): void =>
+    void deps.settle(id, outcome).catch((e) => deps.log(`[warn] actor: the outcome of ${id} was not recorded (${getErrorMessage(e)}). Fix the cause named there; \`machine distribute status\` still shows the queue`));
+
+  const onStep = (actor: string, step: ActorQueueStep): void => {
+    const { removed, state } = step;
+    if (removed !== undefined) {
+      const skipped = removed.result === 'skipped';
+      const reason = skipped ? 'skipped by the operator on this machine' : removed.reason;
+      const kind = removed.result === 'refused' ? 'refused' : removed.result === 'applied' ? undefined : 'ignored';
+      const code = removed.result === 'applied' ? 'ok' : removed.result;
+      audit({ event: 'actor-done', id: removed.id, actor, result: removed.result });
+      settle(removed.id, { state: 'done', code, ...(kind === undefined ? {} : { kind }), ...(reason === undefined ? {} : { reason }) });
+    }
+    const head = state.items[0];
+    const block = state.head.block;
+    if (head !== undefined && block !== undefined) {
+      settle(head.id, { state: 'blocked', code: 'actor-blocked', reason: `actor "${actor}" is blocked on ${head.id} (${block.code}): ${block.reason}` });
+    }
+  };
+
+  return new ActorHost({
+    configDir: deps.configDir,
+    definition: (actor) => deps.policy()?.actors?.find((a) => a.name === actor)?.command,
+    settings: (actor) => readActorSettings(deps.configDir)(actor),
+    log: deps.log,
+    onStep,
+    gate: (actor, message, attempts) => {
+      const policy = deps.policy();
+      if (policy === undefined) {
+        return { ok: false, code: 'not-allowed', reason: noPolicyMessage(deps.policyMode() === 'local' ? 'local' : 'admin', deps.self.name) };
+      }
+      if (!policy.actors?.some((a) => a.name === actor)) {
+        const fix = deps.policyMode() === 'local' ? `on this machine, machine policy actor set ${actor}` : `on the admin machine, machine admin actor set ${deps.self.name} ${actor}`;
+        return { ok: false, code: 'actor-undefined', reason: `actor "${actor}" is not defined on ${deps.self.name}. Fix: ${fix} -- <program> [args]` };
+      }
+      // a redelivery was counted at the first delivery: the call limit does not apply to it again
+      const judged = judge(policy, actor, message, attempts === 0 ? (key) => deps.usage.count(key) : () => 0);
+      if (!judged.allowed) {
+        const fix = deps.policyMode() === 'local' ? `on this machine, machine policy allow --actor ${actor}` : `on the admin machine, machine admin allow ${deps.self.name} --actor ${actor}`;
+        return { ok: false, code: 'not-allowed', reason: `${judged.refusal.message}. Fix: ${fix} -- ${message.command}` };
+      }
+      const input = inputRefusal(judged.decision.entry, message.stdin === undefined ? undefined : Buffer.from(message.stdin, 'utf8'), undefined);
+      return input === undefined ? { ok: true } : { ok: false, code: 'not-allowed', reason: `${input.message}. Fix: sign the entry with the stdin rule this message needs, or skip it` };
+    },
+    accept: (actor, message) => {
+      const policy = deps.policy() as PolicyBody;
+      const judged = judge(policy, actor, message, (key) => deps.usage.count(key));
+      if (!judged.allowed) throw new Error(judged.refusal.message);
+      audit({ event: 'accepted', source: message.author, id: message.id, shell: judged.shell, command: message.command, actor, via: 'ordered-log', index: message.index });
+      deps.usage.record(judged.decision.entryKey);
+    },
+  });
+}

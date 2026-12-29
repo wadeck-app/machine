@@ -4,7 +4,7 @@ import type { AwaitTracker } from './awaitTracker.js';
 import { checkProtocol, DISTRIBUTE_ACCEPTS, DISTRIBUTE_PROTOCOL, type DistributeErrorCode, type DistributePhase } from './distributeProtocol.js';
 import { CMD_TOPIC, type LogNode } from './logService.js';
 import type { LogSettings } from './logSettings.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { actorNameProblem, getErrorMessage } from '@wadeck-app/machine-core';
 
 // The daemon commands of the awaited call (awaited-call.md section 3, docs/distribute-protocol.md): `distributeSubmit` starts it, `distributeWatch` is a HELD request
 // that the daemon ends when the state of the call changes, so the caller never polls, `distributeRelease` ends the held request of one caller that gave up. All are token-gated like every daemon command (hard rule 2).
@@ -45,7 +45,7 @@ export interface DistributeCommandsDeps {
   awaits: () => Pick<AwaitTracker, 'watch' | 'release'> | undefined;
   settings: () => LogSettings;
   /** The pre-check of `machine distribute` (D-LOG-14), `precheckOnDisk` in the daemon. May throw, naming the file. */
-  precheck: (text: string) => DistributePrediction;
+  precheck: (text: string, actor?: string) => DistributePrediction;
 }
 
 const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
@@ -73,7 +73,11 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       if (p['stdin'] !== undefined && typeof p['stdin'] !== 'string') {
         return refuse('invalid-request', 'the "stdin" field must be a UTF-8 text', 'send the body as a string (JSON text), or omit it');
       }
-      const args: { text: string; stdin?: string } = { text, ...(typeof p['stdin'] === 'string' ? { stdin: p['stdin'] } : {}) };
+      const actor = p['actor'];
+      if (actor !== undefined && actorNameProblem(actor) !== undefined) {
+        return refuse('invalid-request', `the "actor" field: ${actorNameProblem(actor)}`, 'send the name of an actor of the targets, or omit it for a command');
+      }
+      const args: { text: string; stdin?: string; actor?: string } = { text, ...(typeof p['stdin'] === 'string' ? { stdin: p['stdin'] } : {}), ...(actor === undefined ? {} : { actor: actor as string }) };
       const max = deps.settings().maxCommandBytes;
       const size = Buffer.byteLength(JSON.stringify(args));
       if (size > max) {
@@ -81,7 +85,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       }
       let predicted: DistributePrediction;
       try {
-        predicted = deps.precheck(text);
+        predicted = deps.precheck(text, args.actor);
       } catch (e) {
         return refuse('precheck-failed', getErrorMessage(e), 'fix the file named above, then run the call again');
       }

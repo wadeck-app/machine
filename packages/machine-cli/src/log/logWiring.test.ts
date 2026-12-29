@@ -116,6 +116,7 @@ describe('divergent commands through the REGISTERED daemon commands over a real 
       }
       return a.cleared;
     },
+    actors: async () => [],
   });
   const run = async (cmds: ReturnType<typeof logCommands>, acknowledge: boolean) => {
     let out = '';

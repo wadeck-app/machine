@@ -85,6 +85,8 @@ const STATUS_LABEL: Partial<Record<SetEntryStatus, string>> = { renew: 'renew ne
 export function setRows(views: readonly AdminSetView[], current: PolicyBody | undefined, machine: { uuid: string; name: string }, holderNow: number, statusNote?: string): SetRow[] {
   return views.map((v): SetRow => {
     const plan = v.entries.flatMap((e) => planSetEntries([e], v.declined, current, holderNow, e.shell === 'cmd' || e.shell === 'ps' ? 'windows' : 'posix', v.aliases));
+    // The web signer does not carry `actor` yet: signing such a row would sign a shell command instead, so it is not offered.
+    const actorNote = (actor: string): string => `message to actor "${actor}": sign it on the admin machine with \`machine admin allow-set ${machine.name} ${v.id} --all-entries\``;
     const entries: SetEntryRow[] = plan.map((p): SetEntryRow => ({
       index: p.index,
       id: clean(p.id, 40),
@@ -103,6 +105,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       ...(p.note === undefined ? {} : { note: clean(p.note, 300) }),
       pickable: p.pickable,
       selected: p.pickable && p.status === 'new',
+      ...(p.actor === undefined ? {} : { note: clean(actorNote(p.actor), 300), pickable: false, selected: false }),
     }));
     const look = entries.filter((e) => e.pickable && e.status !== 'new');
     const lookNote =

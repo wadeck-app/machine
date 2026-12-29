@@ -9,6 +9,7 @@ const client = () => import('./log/logClient.js');
 export const daemonDistributePort: DistributePort = {
   daemonRunning: (configDir) => readDaemonState(configDir).running,
   submit: async (configDir, cmd) => (await client()).distributeSubmitViaDaemon(configDir, cmd),
+  actors: async (configDir, operate) => (await client()).actorViaDaemon(configDir, operate === undefined ? 'actorStatus' : operate.kind === 'retry' ? 'actorRetry' : 'actorSkip', operate === undefined ? undefined : { actor: operate.actor, id: operate.id }),
   watch: async (configDir, id, revision, watcher) => (await client()).distributeWatchViaDaemon(configDir, id, revision, watcher),
   release: async (configDir, watcher) => (await client()).distributeReleaseViaDaemon(configDir, watcher),
   result: async (configDir, id) => (await client()).resultViaDaemon(configDir, id),
