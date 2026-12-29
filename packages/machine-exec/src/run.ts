@@ -61,7 +61,11 @@ export interface RunResult {
   suspendedMs?: number;
 }
 
-function killTree(pid: number, env: Record<string, string | undefined>, fallback: () => void, taskkill: NonNullable<RunOptions['taskkill']>): void {
+/** Starts taskkill with no window: the default of `RunOptions.taskkill`. */
+export const spawnTaskkill = (file: string, args: string[]): ChildProcess => spawn(file, args, { stdio: 'ignore', windowsHide: true });
+
+/** Ends a child and its descendants. On Unix the child must have been spawned `detached` (its own process group). */
+export function killTree(pid: number, env: Record<string, string | undefined>, fallback: () => void, taskkill: NonNullable<RunOptions['taskkill']> = spawnTaskkill): void {
   if (process.platform === 'win32') {
     const root = windowsSystemRoot(env);
     if (!root) {
@@ -190,7 +194,7 @@ export async function runCommand(options: RunOptions): Promise<RunResult> {
         return false;
       }
       killed = true;
-      killTree(child.pid, sourceEnv, () => child.kill('SIGKILL'), options.taskkill ?? ((file, args) => spawn(file, args, { stdio: 'ignore', windowsHide: true })));
+      killTree(child.pid, sourceEnv, () => child.kill('SIGKILL'), options.taskkill);
       // Hard bound: a grandchild that survived and holds the pipes must not keep this run (and the slot of the caller) in flight.
       grace ??= setTimeout(() => {
         child.stdout.destroy();
