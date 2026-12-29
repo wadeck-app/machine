@@ -11,8 +11,9 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 | Command | Request | Answer |
 |---|---|---|
 | `distributeSubmit` | `{ protocol, text, stdin?, actor? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked? }` |
-| `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, machines[], error? }` |
+| `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, self?, machines[], error? }` |
 | `distributeRelease` | `{ protocol, watcher }` | `{ ok: true }` |
+| `actorStatus` | none (`protocol` not read) | `{ ok: true, actors[] }`, or `{ ok: false, message }` while starting: the actor queues of this machine |
 | any, refused | | `{ ok: false, code, message, fix }` |
 
 - `submit` runs the same pre-check as `machine distribute` and returns once the awake set is frozen (first probe, up to `log.probeTimeoutMs`).
@@ -22,12 +23,18 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 
 ## Actor messages
 
-`actor` makes the command a message queued for that actor on each machine (`tool-integration-rules.md`, "Actors"). The SDK has no option for it yet. A daemon without actors may ignore the field and run the text as a command: `machine distribute --actor` asks `actorStatus` first, and any other client must do the same.
+`actor` makes the command a message queued for that actor on each machine (`tool-integration-rules.md`, "Actors"). A daemon without actors may ignore the field and run the text as a command: a client MUST send `actorStatus` first and submit nothing when it is unknown (the CLI and the SDK do). The `id` of `distributeSubmit` is the `id` of the delivery line.
 
 | Machine `state` | Meaning | Final |
 |---|---|---|
-| `blocked` | the actor queue is stopped on this message (`reason`); it resumes after the fix, `retry` or `skip` | no |
+| `blocked` | the actor queue is stopped on message `blockedOn` (this one, or one ahead of it); it resumes after the fix, `retry` or `skip` | no |
+| `unavailable` | the actor answered `unavailable` for `blockedOn`; redelivered on the next event | no |
 | `ignored` | the actor answered `ignored`, or the message was skipped | yes |
+
+- A queued message keeps `blocked`/`unavailable` after the head is released, until its own outcome.
+- `self` is the uuid of the answering machine, one of `machines[]`.
+- `reason` of an actor is altered on the way: above 500 characters cut at 497 plus `...` (queue); non-ASCII and control characters become `?`; above `log.awaitMaxReasonChars` (default 200) cut the same way. `blocked`/`unavailable` reasons start with `actor "<name>" is ...`, inside that bound. An `applied` reason is not carried.
+- On the wire between machines `unavailable` is a `blocked` outcome with a flag: an older origin shows `blocked`.
 
 ## Phases
 

@@ -3,9 +3,9 @@
 /** The protocol this SDK speaks, sent in every request. */
 export const PROTOCOL = '1.0.0';
 
-export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease'] as const;
+export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease', 'actorStatus'] as const;
 export const PROTOCOL_PHASES = ['deciding', 'applying', 'final', 'not-decided', 'failed'] as const;
-export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'ignored', 'blocked', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
+export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'ignored', 'blocked', 'unavailable', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
 /** Every `code` of a refused request that errors.ts maps to a class or to the generic DistributeRefusedError. */
 export const ACCEPTED_DAEMON_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers'] as const;
 
@@ -19,6 +19,7 @@ export interface WireMachine {
   code: string;
   reason?: string;
   fix?: string;
+  blockedOn?: string;
   exit?: number;
   divergent: boolean;
   divergentSince?: number;
@@ -51,12 +52,41 @@ export interface WireWatch {
   reason?: string;
   machines: WireMachine[];
   error?: { code: string; message: string; fix: string };
+  self?: string;
 }
+
+/** The queue of one actor on this machine (`actorStatus`). */
+export interface ActorQueueStatus {
+  actor: string;
+  /** The child process of the actor runs. */
+  running: boolean;
+  /** Messages in the queue, the head included. */
+  queued: number;
+  head?: { id: string; attempts: number };
+  /** `queued`, `delivering`, `unavailable` or `blocked`; a newer daemon may send others. */
+  phase?: string;
+  block?: { code: string; reason: string };
+  unavailableReason?: string;
+  /** The queue file cannot be used: nothing else is known. */
+  error?: string;
+}
+
+export type WireActorStatus = { ok: true; actors: ActorQueueStatus[] } | { ok: false; message: string };
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === 'string';
 
 export const isRefusal = (x: unknown): x is WireRefusal => isObject(x) && x['ok'] === false && isStr(x['code']) && isStr(x['message']) && isStr(x['fix']);
+
+export function isActorStatus(x: unknown): x is WireActorStatus {
+  if (!isObject(x)) {
+    return false;
+  }
+  if (x['ok'] === false) {
+    return isStr(x['message']);
+  }
+  return x['ok'] === true && Array.isArray(x['actors']) && x['actors'].every((a) => isObject(a) && isStr(a['actor']) && typeof a['running'] === 'boolean' && typeof a['queued'] === 'number');
+}
 
 export function isSubmit(x: unknown): x is WireSubmit {
   if (!isObject(x) || x['ok'] !== true || !isStr(x['id']) || !isObject(x['daemon'])) {

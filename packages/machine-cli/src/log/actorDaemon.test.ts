@@ -78,6 +78,20 @@ describe('a message to an actor', () => {
     expect(audit.map((a) => a['event'])).toEqual(['accepted', 'actor-done']);
   });
 
+  it('tells the block to the messages waiting behind the head too, with the id that blocks', async () => {
+    await applier().apply(cmd);
+    await applier().apply({ ...cmd, index: 8, proposalId: 'pid-2' });
+    expect(settled.filter(([id]) => id === 'pid-2').at(-1)).toMatchObject(['pid-2', { state: 'blocked', code: 'actor-blocked', blockedOn: 'pid-1' }]);
+  });
+
+  it('tells an unavailable actor, with its reason unchanged in the text', async () => {
+    writeFileSync(join(dir, 'away.cjs'), CHILD.replace("result: 'applied'", "result: 'unavailable', reason: 'no session open'"));
+    policy = body({ actors: [{ name: 'task', command: [process.execPath, join(dir, 'away.cjs')] }] });
+    await applier().apply(cmd);
+    await until(() => settled.some(([, o]) => o.unavailable === true));
+    expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', code: 'actor-blocked', blockedOn: 'pid-1', unavailable: true, reason: expect.stringContaining('no session open') }]);
+  });
+
   it('is applied again after a crash: the queue drops a slot it already holds', () => {
     expect(applier().idempotentFor?.(cmd.args)).toBe(true);
     expect(applier().idempotentFor?.({ text: 'task create' })).toBe(false);

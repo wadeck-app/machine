@@ -5,7 +5,7 @@ Every rejection carries `message` (cause) and `fix`. When `id` is set the comman
 | `code` | Cause | What to do |
 |---|---|---|
 | `daemon-not-running` | No daemon for this `configDir`, or the connection broke on submit | `machine startup enable` or `orch restart-job machine`; check the `configDir` option if you use another config dir |
-| `daemon-too-old` | The daemon does not know `distributeSubmit`, or speaks an older protocol | `machine cli update`, then restart the daemon. Nothing was submitted |
+| `daemon-too-old` | The daemon does not know `distributeSubmit` (or `actorStatus`, with `actor`), or speaks an older protocol | `machine cli update`, then restart the daemon. Nothing was submitted |
 | `sdk-too-old` | The daemon does not accept this SDK's protocol | Update `@wadeck-app/machine-distribute-client` |
 | `not-allowed` | The pre-check refused: a machine's allow list does not permit the command | Run the `machine admin allow ...` command named in `fix`. Nothing was submitted |
 | `precheck-failed` | A file of the pre-check is unreadable | Fix the file named in `message` |

@@ -58,6 +58,10 @@ Built (CLI, daemon, web signer). The page and the extension window show the acto
 - Actor definitions are created and changed with the CLI only (`machine admin actor set`); the page keeps and shows them.
 - A signer extension older than this refuses a policy that holds them: update it.
 
+## P3 state (MACH-334)
+
+Built: `distribute(..., { actor })`, `actorQueues()`, per-machine `blocked` / `unavailable` / `ignored`, `blockedOn`, `self`. The name is the `actor` option of `distribute`, not `send`. Details: `docs/distribute-protocol.md`, "Actor messages".
+
 ## Limits
 
 - A log command is bounded by `maxCommandBytes` (default 6000 bytes); task needs 64 KiB. To check: log frames and batched catch-up at that size.

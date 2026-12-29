@@ -22,11 +22,19 @@ export interface OutcomeReportInput {
   startedAt?: string;
   /** Used for a refused or ignored outcome and for a blocked queue (all come from an actor or a tool). */
   reason?: string;
+  /** Blocked queue only: the id of the message at its head. */
+  blockedOn?: string;
+  /** Blocked queue only: the actor answered `unavailable`. The state stays `blocked` on the wire, so an older origin reads it as blocked. */
+  unavailable?: boolean;
   divergent: boolean;
   divergentSince?: number;
 }
 
-const printable = (s: string, max: number): string => s.replace(/[^\x20-\x7e]/g, '?').slice(0, max);
+const printable = (s: string, max: number): string => {
+  const ascii = s.replace(/[^\x20-\x7e]/g, '?');
+  // a cut is visible to the reader
+  return ascii.length > max ? `${ascii.slice(0, Math.max(0, max - 3))}...`.slice(0, max) : ascii;
+};
 
 /** Throws, naming the cause and the fix, when the outcome carries a code outside the closed set or none where none can be implied. */
 export function buildOutcomeBody(i: OutcomeReportInput, o: { maxReasonChars: number }): AwaitOutcomeWire {
@@ -48,6 +56,8 @@ export function buildOutcomeBody(i: OutcomeReportInput, o: { maxReasonChars: num
     code,
     ...(i.exit !== undefined ? { exit: i.exit } : {}),
     ...((i.kind === 'refused' || i.kind === 'ignored' || i.state === 'blocked') && i.reason !== undefined ? { reason: printable(i.reason, o.maxReasonChars) } : {}),
+    ...(i.state === 'blocked' && i.blockedOn !== undefined ? { blockedOn: i.blockedOn } : {}),
+    ...(i.state === 'blocked' && i.unavailable === true ? { unavailable: true } : {}),
     ...(i.startedAt !== undefined ? { startedAt: i.startedAt } : {}),
     ...(i.durationMs !== undefined ? { durationMs: i.durationMs } : {}),
     divergent: i.divergent,
@@ -109,6 +119,12 @@ export function decodeOutcomeBody(raw: unknown, o: { maxReasonChars: number }): 
   if (reason !== undefined && (typeof reason !== 'string' || reason.length > o.maxReasonChars || !/^[\x20-\x7e]*$/.test(reason))) {
     return fail(`reason must be printable ASCII of at most ${o.maxReasonChars} characters`);
   }
+  if (raw['blockedOn'] !== undefined && (typeof raw['blockedOn'] !== 'string' || !/^[\x20-\x7e]{1,128}$/.test(raw['blockedOn']))) {
+    return fail('blockedOn must be the id of a message');
+  }
+  if (raw['unavailable'] !== undefined && typeof raw['unavailable'] !== 'boolean') {
+    return fail('unavailable must be true or false');
+  }
   return {
     ok: true,
     body: {
@@ -121,6 +137,8 @@ export function decodeOutcomeBody(raw: unknown, o: { maxReasonChars: number }): 
       code: raw['code'],
       ...(raw['exit'] !== undefined ? { exit: raw['exit'] as number } : {}),
       ...(reason !== undefined ? { reason: reason as string } : {}),
+      ...(raw['blockedOn'] !== undefined ? { blockedOn: raw['blockedOn'] as string } : {}),
+      ...(raw['unavailable'] !== undefined ? { unavailable: raw['unavailable'] as boolean } : {}),
       ...(raw['startedAt'] !== undefined ? { startedAt: raw['startedAt'] as string } : {}),
       ...(raw['durationMs'] !== undefined ? { durationMs: raw['durationMs'] as number } : {}),
       divergent: raw['divergent'],

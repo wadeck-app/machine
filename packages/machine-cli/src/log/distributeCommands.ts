@@ -33,6 +33,8 @@ export type DistributeWatchAnswer =
       /** Why the command is not decided yet (phase `deciding`). */
       reason?: string;
       machines: AwaitMachineOutcome[];
+      /** Uuid of the machine that answers, one of `machines`. */
+      self?: string;
       /** Phases `not-decided` and `failed`: the command was not decided, with the cause and the fix. Data, not a refusal. */
       error?: { code: 'not-decided' | 'not-decided-after-attempts'; message: string; fix: string };
     }
@@ -133,7 +135,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
         return refuse('unknown-await', `no awaited call ${id} on this machine: it was not submitted here, or it is older than log.resultHistory, or the daemon restarted before it started`, `read the command with \`machine distribute result ${id}\`; submit again only when that says it was never decided`);
       }
       const { view } = read;
-      const base = { ok: true as const, protocol: DISTRIBUTE_PROTOCOL, id, revision: read.revision, final: read.settled };
+      const base = { ok: true as const, protocol: DISTRIBUTE_PROTOCOL, id, revision: read.revision, final: read.settled, self: read.self };
       if (read.failure !== undefined) {
         return { ...base, phase: 'failed', complete: false, machines: view.kind === 'result' ? view.result.machines : [], error: { code: 'not-decided-after-attempts', message: read.failure.cause, fix: read.failure.fix } };
       }

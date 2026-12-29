@@ -1,6 +1,6 @@
 # Reference
 
-## Options shared by `distribute` and `result`
+## Options shared by `distribute`, `result` and `actorQueues`
 
 Plain functions: nothing is kept between calls, so each call takes these options (all optional).
 
@@ -21,6 +21,7 @@ There is no option for the wait itself: the daemon holds each request, with no t
 | Option | Meaning |
 |---|---|
 | `stdin` | Body of the command |
+| `actor` | Sends the command as a message to this actor; see Actor messages |
 | `signal` | `AbortSignal`; see Abort |
 | `onProgress` | `({ phase, awaiting, reason? })`, called at each change reported by the daemon; no effect on the result. An exception thrown by it rejects the call |
 | `onSubmitted` | `(id)`, called once right after the daemon accepted the command and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)` |
@@ -45,7 +46,34 @@ Per machine:
 | `unreachable` | Awake at submission, decided, no outcome (`no-answer`, `no-outcome-in-time`). Unknown whether it applied; a late outcome appears in `result(id, options?)` |
 | `awaiting` | Only in `result(id, options?)` of a call in progress |
 
+`self` is `true` on the entry of the calling machine, `false` on the others, absent when the daemon is too old to say.
+
 `code` is an opaque string (new values may appear); an unknown `state` of a newer daemon is reported as `failed`, never as `applied`. `divergent` marks a machine that failed this or an earlier command (`divergentSince` is the log index). The result is what each machine reports, not a proof.
+
+## Actor messages
+
+`actor` queues the command for that actor on each machine. The returned `id` is the `id` of the delivery line. The SDK first asks the daemon for its queues: without actor support it rejects `DaemonTooOldError` and submits nothing.
+
+| `state` | Meaning |
+|---|---|
+| `applied` / `refused` / `ignored` | The actor's answer (`ignored` also: skipped by the operator); `refused` and `ignored` carry `reason` |
+| `blocked` | The queue is stopped on message `blockedOn` (this call's `id`, or one ahead of it) |
+| `unavailable` | The actor is not available for `blockedOn`; redelivered on the next event |
+
+`blocked` and `unavailable` are not final: `distribute` keeps waiting, up to the daemon ceiling (600 s), then resolves with `complete: false`. Pass `signal` to stop earlier. A queued message keeps that state after the head is released, until its own outcome.
+
+`reason` reaches you with these changes only: non-ASCII and control characters become `?`; cut with `...` at 500 characters, then at the daemon's `log.awaitMaxReasonChars` (default 200); `blocked`/`unavailable` reasons start with `actor "<name>" is ...`, inside that bound.
+
+`actorQueues(options?)` returns `ActorQueueStatus[]` for THIS machine only:
+
+| Field | Meaning |
+|---|---|
+| `actor`, `running` | Name; whether its process runs |
+| `queued` | Messages in the queue, head included |
+| `head?` | `{ id, attempts }` |
+| `phase?` | `queued`, `delivering`, `unavailable`, `blocked` |
+| `block?`, `unavailableReason?` | `{ code, reason }` / text, up to 500 characters, not reduced to ASCII |
+| `error?` | The queue file is unusable |
 
 ## `result(id, options?)`
 

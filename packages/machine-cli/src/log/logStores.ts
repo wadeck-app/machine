@@ -139,6 +139,7 @@ export class FileDecidedStore implements DecidedStore {
 
 export type AppliedOutcome = { index: number; /** queued and blocked: a message to an actor, not finished yet (actorHost.ts settles it later). */ state: 'done' | 'failed' | 'duplicate' | 'queued' | 'blocked'; /** refused: done by the tool's own rule (not a failure); unsupported: failed, the tool is too old for the command; ignored: done, the actor (or the operator, by skip) dropped the message. */ kind?: 'refused' | 'unsupported' | 'ignored'; reason?: string; fix?: string; /** done: a warning the tool printed on stderr while succeeding. */ note?: string;
   /** Short stable code of the outcome (awaited-call.md section 2.3), absent when the applier reported none. */ code?: string; /** Exit code of the child when it ran. */ exit?: number; /** Active time of the child (a suspend is not counted). */ durationMs?: number; /** ISO spawn time of the child. */ startedAt?: string;
+  /** blocked: the id at the head of the actor queue, and whether the actor answered `unavailable`. */ blockedOn?: string; unavailable?: boolean;
   /** Set once the outcome was sent to the origin (W3): a non-reported one is sent again at start. */ reported?: true };
 export type DivergentSince = { index: number; cause: string; fix: string };
 export interface AppliedState {

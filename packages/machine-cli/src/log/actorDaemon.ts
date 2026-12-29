@@ -80,8 +80,13 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
     }
     const head = state.items[0];
     const block = state.head.block;
-    if (head !== undefined && block !== undefined) {
-      settle(head.id, { state: 'blocked', code: 'actor-blocked', reason: `actor "${actor}" is blocked on ${head.id} (${block.code}): ${block.reason}` });
+    const unavailable = state.head.phase === 'unavailable';
+    if (head !== undefined && (block !== undefined || unavailable)) {
+      const reason = block !== undefined ? `actor "${actor}" is blocked on ${head.id} (${block.code}): ${block.reason}` : `actor "${actor}" is unavailable for ${head.id}: ${state.head.unavailableReason ?? 'the actor gave no reason'}`;
+      // the messages behind the head wait for the same cause: their callers are told too
+      for (const item of state.items) {
+        settle(item.id, { state: 'blocked', code: 'actor-blocked', reason, blockedOn: head.id, ...(unavailable ? { unavailable: true } : {}) });
+      }
     }
   };
 

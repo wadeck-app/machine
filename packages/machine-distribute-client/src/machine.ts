@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createDaemonClient, DaemonAuthError, DaemonCommandNotFoundError, DaemonNotRunningError as KitNotRunning } from '@wadeck-app/singleton-daemon-kit';
-import { AbortedError, BadAnswerError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, fromRefusal, getErrorMessage, MachineDistributeError, NotDecidedError, SdkTooOldError } from './errors.js';
-import { isRefusal, isSubmit, isWatch, KNOWN_MACHINE_STATES, PROTOCOL, type MachineState, type WireMachine, type WireSubmit, type WireWatch } from './protocol.js';
+import { AbortedError, BadAnswerError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, fromRefusal, getErrorMessage, MachineDistributeError, NotDecidedError, SdkTooOldError, StartingError } from './errors.js';
+import { isActorStatus, isRefusal, isSubmit, isWatch, KNOWN_MACHINE_STATES, PROTOCOL, type ActorQueueStatus, type MachineState,type WireMachine, type WireSubmit, type WireWatch } from './protocol.js';
 import { majorOf, satisfies } from './semver.js';
 
 export interface MachineOptions {
@@ -18,6 +18,8 @@ export interface MachineOptions {
 export interface DistributeOptions extends MachineOptions {
   /** Body of the command, UTF-8 text. */
   stdin?: string;
+  /** Makes `command` a message queued for this actor on every machine, never run in a shell. A daemon without actors rejects `DaemonTooOldError`: nothing is submitted. */
+  actor?: string;
   /** Aborting rejects `AbortedError`. The command is NOT cancelled: nothing can be revoked from the log. */
   signal?: AbortSignal;
   /** Called each time the daemon reports a change. For logs and UI; it has no effect on the result. */
@@ -43,6 +45,10 @@ export interface MachineOutcome {
   code: string;
   reason?: string;
   fix?: string;
+  /** States `blocked` and `unavailable`: the id of the message at the head of the actor queue (the id of this call, or of an earlier one). */
+  blockedOn?: string;
+  /** Whether this entry is the calling machine. Absent when the daemon is too old to say. */
+  self?: boolean;
   exit?: number;
   divergent: boolean;
   divergentSince?: number;
@@ -102,7 +108,7 @@ function pause(ms: number, signal: AbortSignal | undefined, make: () => Error): 
   return raceAbort(wait, signal, make).finally(() => clearTimeout(timer));
 }
 
-const toOutcome = (m: WireMachine): MachineOutcome => {
+const toOutcome = (m: WireMachine, self: string | undefined): MachineOutcome => {
   const known = (KNOWN_MACHINE_STATES as readonly string[]).includes(m.state);
   return {
     machine: m.machine,
@@ -111,6 +117,8 @@ const toOutcome = (m: WireMachine): MachineOutcome => {
     code: m.code,
     ...(m.reason !== undefined ? { reason: m.reason } : {}),
     ...(m.fix !== undefined ? { fix: m.fix } : {}),
+    ...(m.blockedOn !== undefined ? { blockedOn: m.blockedOn } : {}),
+    ...(self !== undefined ? { self: m.uuid === self } : {}),
     ...(m.exit !== undefined ? { exit: m.exit } : {}),
     divergent: m.divergent,
     ...(m.divergentSince !== undefined ? { divergentSince: m.divergentSince } : {}),
@@ -123,7 +131,7 @@ const toResult = (w: WireWatch): DistributeResult => ({
   id: w.id,
   ...(w.index !== undefined ? { index: w.index } : {}),
   complete: w.complete,
-  machines: w.machines.map(toOutcome).sort((a, b) => a.machine.localeCompare(b.machine)),
+  machines: w.machines.map((m) => toOutcome(m, w.self)).sort((a, b) => a.machine.localeCompare(b.machine)),
 });
 
 const isUndecided = (w: WireWatch): boolean => w.error !== undefined || w.phase === 'not-decided' || w.phase === 'failed';
@@ -165,8 +173,37 @@ async function send(ctx: Ctx, command: string, payload: unknown, timeoutMs?: num
   }
 }
 
-async function submit(ctx: Ctx, command: string, stdin: string | undefined, signal: AbortSignal | undefined): Promise<WireSubmit> {
-  const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}) });
+/** The actor queues of this daemon. A daemon without actor support does not know the command. */
+async function readActors(ctx: Ctx): Promise<ActorQueueStatus[]> {
+  const answer = await send(ctx, 'actorStatus', undefined);
+  if (!isActorStatus(answer)) {
+    throw new BadAnswerError('actorStatus', JSON.stringify(answer));
+  }
+  if (!answer.ok) {
+    // its only refusal: the log of the daemon is not up yet
+    throw new StartingError(answer.message, 'ask again in a moment');
+  }
+  return answer.actors;
+}
+
+/** A daemon from before actors ignores the `actor` field and would run the text as a shell command: it is asked for its queues before anything is sent. */
+async function requireActors(ctx: Ctx, signal: AbortSignal | undefined): Promise<void> {
+  try {
+    await raceAbort(readActors(ctx), signal, () => new AbortedError(undefined, 'before'));
+  } catch (e) {
+    if (e instanceof DaemonTooOldError) {
+      throw new DaemonTooOldError(`the daemon has no actor support, so nothing was submitted: ${getErrorMessage(e)}`);
+    }
+    throw e;
+  }
+}
+
+async function submit(ctx: Ctx, command: string, options: DistributeOptions): Promise<WireSubmit> {
+  const { stdin, actor, signal } = options;
+  if (actor !== undefined) {
+    await requireActors(ctx, signal);
+  }
+  const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}), ...(actor !== undefined ? { actor } : {}) });
   const answer = await raceAbort(sent, signal, () => new AbortedError(undefined, 'submitting'));
   if (isRefusal(answer)) {
     throw fromRefusal(answer);
@@ -274,9 +311,14 @@ export async function distribute(command: string, options: DistributeOptions = {
     throw new AbortedError(undefined, 'before');
   }
   const ctx = context(options);
-  const sub = await submit(ctx, command, options.stdin, options.signal);
+  const sub = await submit(ctx, command, options);
   options.onSubmitted?.(sub.id);
   return follow(ctx, sub.id, options);
+}
+
+/** The actor queues of THIS machine (blocked head, waiting messages). Does not wait. */
+export async function actorQueues(options: MachineOptions = {}): Promise<ActorQueueStatus[]> {
+  return readActors(context(options));
 }
 
 /** The same result for an id, final or in progress. Does not wait. */

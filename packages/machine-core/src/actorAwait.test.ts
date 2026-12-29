@@ -29,6 +29,27 @@ describe('actor states of an awaited call', () => {
     expect(view?.kind === 'result' && view.result.machines[0]?.state).toBe('blocked');
   });
 
+  it('blocked names the message that blocks the queue', () => {
+    const blocked = body({ state: 'blocked', code: 'actor-blocked', reason: 'boom', blockedOn: 'p0' });
+    expect(decodeOutcomeBody(blocked, { maxReasonChars: 200 })).toEqual({ ok: true, body: blocked });
+    expect(machineOf(send(start(), blocked))).toMatchObject({ state: 'blocked', blockedOn: 'p0' });
+  });
+
+  it('an unavailable actor is its own state, not final, and travels as a blocked body (older builds read it as blocked)', () => {
+    const away = body({ state: 'blocked', code: 'actor-blocked', reason: 'no session', blockedOn: 'p1', unavailable: true });
+    expect(away).toMatchObject({ state: 'blocked', code: 'actor-blocked', unavailable: true });
+    expect(decodeOutcomeBody(away, { maxReasonChars: 200 })).toEqual({ ok: true, body: away });
+    const s = send(start(), away);
+    expect(machineOf(s)).toMatchObject({ state: 'unavailable', code: 'actor-unavailable', reason: 'no session', blockedOn: 'p1' });
+    expect(awaitSettled(s)).toBeUndefined();
+  });
+
+  it('a reason cut at the bound says it was cut', () => {
+    const cut = body({ kind: 'refused', reason: 'x'.repeat(300) });
+    expect(cut.reason).toBe(`${'x'.repeat(197)}...`);
+    expect(body({ kind: 'refused', reason: 'x'.repeat(200) }).reason).toBe('x'.repeat(200));
+  });
+
   it('ignored is its own state, with its reason', () => {
     const ignored = body({ kind: 'ignored', code: 'ignored', reason: 'not for me' });
     expect(decodeOutcomeBody(ignored, { maxReasonChars: 200 })).toEqual({ ok: true, body: ignored });

@@ -6,7 +6,7 @@ import { isRecord } from './isRecord.js';
 // Guarantees: outcomes are commutative and idempotent (any order, any replay: same result; the first outcome of a sender wins). Probes are
 // order-dependent by nature (a miss followed by an answer resets the count). An outcome always beats an `unreachable` mark in the live view.
 
-export type AwaitMachineState = 'applied' | 'refused' | 'failed' | 'ignored' | 'blocked' | 'pending-delivered-on-wake' | 'unreachable' | 'awaiting';
+export type AwaitMachineState = 'applied' | 'refused' | 'failed' | 'ignored' | 'blocked' | 'unavailable' | 'pending-delivered-on-wake' | 'unreachable' | 'awaiting';
 
 /** Thresholds, all inputs: nothing is hidden in the code. `probeMisses` >= 1, `ceilingMs` >= 1, `maxReasonChars` >= 1. */
 export interface AwaitSettings {
@@ -40,6 +40,8 @@ export interface AwaitOutcomeBody {
   exit?: number;
   reason?: string;
   fix?: string;
+  blockedOn?: string;
+  unavailable?: boolean;
   startedAt?: string;
   durationMs?: number;
   divergent: boolean;
@@ -70,6 +72,8 @@ export interface AwaitMachineOutcome {
   code: string;
   reason?: string;
   fix?: string;
+  /** States `blocked` and `unavailable`: the id of the message at the head of the actor queue. */
+  blockedOn?: string;
   exit?: number;
   divergent: boolean;
   divergentSince?: number;
@@ -291,8 +295,12 @@ function project(state: AwaitState, withBonus: boolean): AwaitView {
 
 function fromBody(m: AwaitMachineRef, b: AwaitOutcomeBody, settings: AwaitSettings): AwaitMachineOutcome {
   // An unknown state is failed-like, never applied (awaited-call.md section 5).
-  const state: AwaitMachineState = b.state === 'done' ? (b.kind === 'ignored' ? 'ignored' : 'applied') : b.state === 'blocked' ? 'blocked' : b.state === 'failed' && b.kind === 'refused' ? 'refused' : 'failed';
-  const out: AwaitMachineOutcome = { machine: m.name, uuid: m.uuid, state, code: b.code, divergent: b.divergent === true };
+  const unavailable = b.state === 'blocked' && b.unavailable === true;
+  const state: AwaitMachineState = b.state === 'done' ? (b.kind === 'ignored' ? 'ignored' : 'applied') : b.state === 'blocked' ? (unavailable ? 'unavailable' : 'blocked') : b.state === 'failed' && b.kind === 'refused' ? 'refused' : 'failed';
+  const out: AwaitMachineOutcome = { machine: m.name, uuid: m.uuid, state, code: unavailable ? 'actor-unavailable' : b.code, divergent: b.divergent === true };
+  if (b.blockedOn !== undefined) {
+    out.blockedOn = b.blockedOn;
+  }
   if (b.reason !== undefined) {
     out.reason = printable(b.reason, settings.maxReasonChars);
   }

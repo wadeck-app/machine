@@ -23,12 +23,22 @@ const result = await distribute('<@queue> push build.done', { stdin: '{"ok":true
 
 It talks to the daemon of this machine (loopback HTTP, token of `<configDir>/health_token`), so the `machine` daemon must be running here. It adds no network listener and sends nothing to the relay.
 
+## Messages to actors
+
+```ts
+const sent = await distribute('task create', { actor: 'task', stdin: '{"title":"x"}' });
+// sent.id is the `id` of the delivery line the actor receives
+```
+
+A daemon without actors gets nothing: `DaemonTooOldError`. States and `actorQueues()`: [reference](docs/reference.md#actor-messages).
+
 ## What you get
 
 | Call | Result |
 |---|---|
-| `distribute(command, { stdin, signal, onProgress, onSubmitted, configDir })` | `DistributeResult`, once every awake machine is `applied`, `refused`, `failed` or `unreachable`; sleeping machines are `pending-delivered-on-wake` and never block |
+| `distribute(command, { stdin, actor, signal, onProgress, onSubmitted, configDir })` | `DistributeResult`, once every awake machine has finished or the daemon ceiling is reached; sleeping machines are `pending-delivered-on-wake` and never block |
 | `result(id, { configDir })` | the same result for an id, final or in progress; does not wait |
+| `actorQueues({ configDir })` | the actor queues of this machine; does not wait |
 
 A machine that refused, failed or did not answer is data in `machines[]`, not a rejection. The call rejects only when the command was not submitted or the wait itself broke; every rejection is a `MachineDistributeError` with `code`, `message`, `fix` and, once submitted, `id`.
 

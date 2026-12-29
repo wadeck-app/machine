@@ -86,6 +86,8 @@ export interface AwaitRead {
   settled: boolean;
   view: AwaitView;
   failure?: { cause: string; fix: string };
+  /** This machine's uuid: which entry of the view is the caller's machine. */
+  self: string;
 }
 
 export class AwaitTracker {
@@ -246,7 +248,7 @@ export class AwaitTracker {
   /** The reduced state for the daemon commands (W5), undefined for an unknown id (never tracked, or forgotten past `resultHistory`). */
   read(id: string): AwaitRead | undefined {
     const rec = this.records.get(id);
-    return rec === undefined ? undefined : { revision: rec.revision, settled: rec.state.settled !== undefined || rec.failure !== undefined, view: awaitProgress(rec.state), ...(rec.failure !== undefined ? { failure: rec.failure } : {}) };
+    return rec === undefined ? undefined : { revision: rec.revision, settled: rec.state.settled !== undefined || rec.failure !== undefined, view: awaitProgress(rec.state), self: this.deps.self, ...(rec.failure !== undefined ? { failure: rec.failure } : {}) };
   }
 
   /** Ids with a call still awaited (the daemon timer runs `step` while this is not empty). */

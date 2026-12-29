@@ -3,12 +3,12 @@
   "protocol": "1.0.0",
   "accepts": ">=1.0.0 <2.0.0",
   "transport": "daemon-kit HTTP on 127.0.0.1, POST /<command>, bearer token of <configDir>/health_token, body { payload }, answer { ok: true, result }",
-  "commands": ["distributeSubmit", "distributeWatch", "distributeRelease"],
+  "commands": ["distributeSubmit", "distributeWatch", "distributeRelease", "actorStatus"],
   "hold": "distributeWatch is answered when the state changes, with no timer: the client sets no request timeout",
   "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers"],
   "phases": ["deciding", "applying", "final", "not-decided", "failed"],
   "finalErrorCodes": ["not-decided", "not-decided-after-attempts"],
-  "machineStates": ["applied", "refused", "failed", "ignored", "blocked", "pending-delivered-on-wake", "unreachable", "awaiting"],
+  "machineStates": ["applied", "refused", "failed", "ignored", "blocked", "unavailable", "pending-delivered-on-wake", "unreachable", "awaiting"],
   "requests": {
     "distributeSubmit": {
       "type": "object",
@@ -41,6 +41,32 @@
   },
   "answers": {
     "distributeRelease": { "type": "object", "required": ["ok"], "properties": { "ok": { "const": true } } },
+    "actorStatus": {
+      "$comment": "No request body. Either { ok: false, message } (daemon starting) or { ok: true, actors }.",
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "message": { "type": "string" },
+        "actors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["actor", "running", "queued"],
+            "properties": {
+              "actor": { "type": "string" },
+              "running": { "type": "boolean" },
+              "queued": { "type": "integer" },
+              "head": { "type": "object", "required": ["id", "attempts"], "properties": { "id": { "type": "string" }, "attempts": { "type": "integer" } } },
+              "phase": { "type": "string" },
+              "block": { "type": "object", "required": ["code", "reason"], "properties": { "code": { "type": "string" }, "reason": { "type": "string" } } },
+              "unavailableReason": { "type": "string" },
+              "error": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "refusal": {
       "type": "object",
       "required": ["ok", "code", "message", "fix"],
@@ -69,6 +95,7 @@
         "complete": { "type": "boolean" },
         "index": { "type": "integer" },
         "reason": { "type": "string" },
+        "self": { "type": "string" },
         "machines": {
           "type": "array",
           "items": {
@@ -81,6 +108,7 @@
               "code": { "type": "string" },
               "reason": { "type": "string" },
               "fix": { "type": "string" },
+              "blockedOn": { "type": "string" },
               "exit": { "type": "integer" },
               "divergent": { "type": "boolean" },
               "divergentSince": { "type": "integer" },

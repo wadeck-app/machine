@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import * as http from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, distribute, result, type Progress } from './index.js';
+import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, actorQueues, distribute, result,type Progress } from './index.js';
 import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
 import { getErrorMessage } from './errors.js';
 
@@ -379,6 +379,71 @@ describe('reconnect', () => {
       },
     });
     await expect(machine(d, { reconnectGraceMs: 1000 }).distribute('<@queue> push x')).resolves.toMatchObject({ complete: true });
+  });
+});
+
+describe('a message to an actor', () => {
+  const queues = { ok: true, actors: [{ actor: 'task', running: false, queued: 2, head: { id: 'p0', attempts: 1 }, phase: 'blocked', block: { code: 'failed', reason: 'boom' } }] };
+
+  it('asks the daemon for its actor queues BEFORE submitting, then sends actor and stdin', async () => {
+    const d = await start({ ...scripted([finalAnswer(1)]), actorStatus: () => queues });
+    await expect(machine(d).distribute('task create', { actor: 'task', stdin: '{}' })).resolves.toMatchObject({ id: 'p1' });
+    expect(d.requests.map((q) => q.command)).toEqual(['actorStatus', 'distributeSubmit', 'distributeWatch']);
+    expect(d.requests[1]?.payload).toEqual({ protocol: '1.0.0', text: 'task create', stdin: '{}', actor: 'task' });
+  });
+
+  it('a daemon without actors never gets the message: DaemonTooOldError, nothing submitted', async () => {
+    const d = await start(scripted([finalAnswer(1)]));
+    const e = await failure(machine(d).distribute('task create', { actor: 'task' }));
+    expect(e).toBeInstanceOf(DaemonTooOldError);
+    expect(getErrorMessage(e)).toMatch(/nothing was submitted/);
+    expect(e.fix).toMatch(/machine cli update/);
+    expect(d.requests.map((q) => q.command)).toEqual(['actorStatus']);
+  });
+
+  it('a daemon still starting: StartingError, nothing submitted', async () => {
+    const d = await start({ ...scripted([finalAnswer(1)]), actorStatus: () => ({ ok: false, message: 'the daemon is still starting: ask again in a moment' }) });
+    expect(await failure(machine(d).distribute('task create', { actor: 'task' }))).toBeInstanceOf(StartingError);
+    expect(d.requests.map((q) => q.command)).toEqual(['actorStatus']);
+  });
+
+  it('aborting during the actor check says nothing was submitted', async () => {
+    const d = await start({ actorStatus: () => new Promise(() => undefined) });
+    const ac = new AbortController();
+    const p = machine(d).distribute('task create', { actor: 'task', signal: ac.signal });
+    setTimeout(() => ac.abort(), 100);
+    expect(getErrorMessage(await failure(p))).toMatch(/nothing was submitted/);
+  });
+
+  it('keeps the states blocked, unavailable and ignored, the blocking id, the reason as received, and marks the calling machine', async () => {
+    const machines = [
+      m('alpha', 'blocked', { blockedOn: 'p0', reason: 'actor "task" is blocked' }),
+      m('beta', 'unavailable', { blockedOn: 'p1', reason: 'no session' }),
+      m('gamma', 'ignored', { reason: '  not for me  ' }),
+    ];
+    const d = await start(scripted([finalAnswer(1, { machines, self: 'u-beta' })]));
+    const r = await machine(d).distribute('<@queue> push x');
+    expect(r.machines.map((x) => [x.state, x.blockedOn, x.reason, x.self])).toEqual([
+      ['blocked', 'p0', 'actor "task" is blocked', false],
+      ['unavailable', 'p1', 'no session', true],
+      ['ignored', undefined, '  not for me  ', false],
+    ]);
+  });
+
+  it('leaves `self` absent when the daemon does not say which machine it is', async () => {
+    const d = await start(scripted([finalAnswer(1)]));
+    const r = await machine(d).distribute('<@queue> push x');
+    expect(r.machines[0]).not.toHaveProperty('self');
+  });
+
+  it('actorQueues returns the queues of this machine', async () => {
+    const d = await start({ actorStatus: () => queues });
+    await expect(actorQueues({ configDir: d.configDir })).resolves.toEqual(queues.actors);
+  });
+
+  it('actorQueues on a daemon without actors: DaemonTooOldError', async () => {
+    const d = await start({});
+    expect(await failure(actorQueues({ configDir: d.configDir }))).toBeInstanceOf(DaemonTooOldError);
   });
 });
 
