@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, DataTable, Dialog, HorizontalStack, KeyValueList, Text, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
-import { actorHue, compactRule, fieldLines, tickedMessages, type ActorMessage, type ActorSampleRow, type FieldLine } from '../lib/actorSample.js';
+import { actorHue, ROW_FIELDS, compactRule, fieldLines, tickedMessages, type ActorMessage, type ActorSampleRow, type FieldLine } from '../lib/actorSample.js';
 import { untilPhrase } from '../lib/allowDialogText.js';
 import { choiceOfBatchOption, lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
@@ -20,6 +20,7 @@ const firstOf = (row: TableRow): ActorMessage => sampleOf(row).messages[0] as Ac
 const hasFields = (m: ActorMessage): boolean => typeof m.stdin !== 'string' && m.stdin.length > 0;
 const linesOf = (m: ActorMessage): FieldLine[] => (typeof m.stdin === 'string' ? [] : fieldLines(m.stdin, m.payload === undefined ? [] : [JSON.parse(m.payload) as Record<string, unknown>]));
 const openCount = (messages: readonly ActorMessage[]): number => messages.filter((m) => typeof m.stdin === 'string').length;
+const moreFields = (lines: FieldLine[]) => (lines.length > ROW_FIELDS ? <Text size="xs" tone="muted" text={`+${lines.length - ROW_FIELDS} more fields`} /> : null);
 const sampleMark = <Text size="xs" tone="muted" text="sample" />;
 const noPayload = <Text size="xs" tone="muted" text="No payload" />;
 
@@ -74,12 +75,20 @@ export function ActorCommandCell({ row }: { row: TableRow }) {
     <CommandCell text={row.command}>
       {variant === 'chips' && hasFields(first) && (
         <HorizontalStack wrap align="items-center" gap="gap-1">
-          {linesOf(first).map((l) => (
-            <Badge key={l.key} label={compactRule(l)} variant="default" tone="subtle" size="xs" />
-          ))}
+          {linesOf(first)
+            .slice(0, ROW_FIELDS)
+            .map((l) => (
+              <Badge key={l.key} label={compactRule(l)} variant="default" tone="subtle" size="xs" />
+            ))}
+          {moreFields(linesOf(first))}
         </HorizontalStack>
       )}
-      {variant === 'line' && hasFields(first) && <Text size="xs" tone="muted" wrap="words" text={linesOf(first).map(compactRule).join(', ')} />}
+      {variant === 'line' && hasFields(first) && (
+        <>
+          <Text size="xs" tone="muted" wrap="words" text={linesOf(first).slice(0, ROW_FIELDS).map(compactRule).join(', ')} />
+          {moreFields(linesOf(first))}
+        </>
+      )}
       {variant === 'dialog' && <FieldsViewer message={first} />}
       {(variant === 'chips' || variant === 'line') && first.stdin.length === 0 && noPayload}
       {(variant === 'chips' || variant === 'line' || variant === 'dialog') && <OpenBadge message={first} />}
@@ -115,9 +124,12 @@ export const FIELDS_COLUMN: TableColumn<TableRow> = {
       noPayload
     ) : (
       <VerticalStack gap="gap-0">
-        {linesOf(first).map((l) => (
-          <Text key={l.key} size="xs" text={compactRule(l)} />
-        ))}
+        {linesOf(first)
+          .slice(0, ROW_FIELDS)
+          .map((l) => (
+            <Text key={l.key} size="xs" text={compactRule(l)} />
+          ))}
+        {moreFields(linesOf(first))}
       </VerticalStack>
     );
   },

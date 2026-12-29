@@ -49,7 +49,8 @@ describe('scenario requests-actor-commands (MACH-329)', () => {
       expect(rule.format).toBe('json');
       expect(fieldProblems(fields, JSON.parse(payload)), r.command).toEqual([]);
     }
-    expect(open.sort()).toEqual(['json', 'text']);
+    // The two text ones: a note and a CSV.
+    expect(open.sort()).toEqual(['json', 'text', 'text']);
   });
 
   it('is the only scenario of the seeds with actor data', () => {

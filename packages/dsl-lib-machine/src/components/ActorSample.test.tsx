@@ -52,6 +52,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('a long field list', () => {
+  const update = held(7, 'task update', sent('task', { key: 'MACH-329' }));
+
+  it.each<ActorVariant>(['chips', 'line', 'column'])('variant %s: the row shows 4 fields and counts the rest, the open row has all 15', (variant) => {
+    show(variant, { rows: [update] });
+    expect(screen.getByText('+11 more fields')).toBeTruthy();
+    expect(screen.queryByText(/note\?: text/)).toBeNull();
+    expand(0);
+    expect(within(screen.getByRole('table', { name: 'Fields of task update' })).getAllByRole('row')).toHaveLength(16);
+  });
+});
+
 describe('sample field lists', () => {
   const fields = sampleFields('queue push');
   it.each<[string, unknown, string]>([

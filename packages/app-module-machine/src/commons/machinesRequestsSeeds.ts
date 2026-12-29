@@ -91,6 +91,8 @@ const actorCommands = (): HeldSeed[] => [
   actorHeld('req-actor-07', 'flow', 'flow event r81', 45, { event: 'artifact-published', commit: 'a1b2c3d', artifacts: ['cli.tgz', 'daemon.tgz'] }),
   actorHeld('req-actor-08', 'queue', 'queue push', 50, { queue: 'builds', priority: 2, delay: '30s' }),
   actorHeld('req-actor-09', 'queue', 'queue listen', 55, { queue: 'deploy-events', port: 8787 }),
+  actorHeld('req-actor-10', 'task', 'task update', 60, { key: 'MACH-329', title: 'Cap the field list', status: 'doing', priority: 'high', estimate: '2h', branch: 'main', severity: 'minor', order: 3 }),
+  actorHeld('req-actor-11', 'queue', 'queue import', 65, 'queue,priority,delay\nbuilds,2,30s\ndeploys,5,0s'),
 ];
 // @formatter:on
 

@@ -33,6 +33,25 @@ const SAMPLES: Record<string, SampleStdin> = {
   'task status': [{ key: 'key', type: name }, { key: 'status', type: { kind: 'enum', values: ['todo', 'doing', 'done'] } }, { key: 'assignee', type: { kind: 'uuid' }, optional: true }],
   'task import': [{ key: 'tasks', type: { kind: 'list', max: 50, fields: taskFields } }],
   'task comment 42': 'text',
+  'task update': [
+    { key: 'key', type: name },
+    { key: 'title', type: title, optional: true },
+    { key: 'status', type: { kind: 'enum', values: ['todo', 'doing', 'done'] }, optional: true },
+    { key: 'priority', type: priority, optional: true },
+    { key: 'project', type: name, optional: true },
+    { key: 'assignee', type: { kind: 'uuid' }, optional: true },
+    { key: 'reviewer', type: { kind: 'uuid' }, optional: true },
+    { key: 'estimate', type: { kind: 'duration' }, optional: true },
+    { key: 'spent', type: { kind: 'duration' }, optional: true },
+    { key: 'branch', type: name, optional: true },
+    { key: 'commit', type: { kind: 'hexid' }, optional: true },
+    { key: 'milestone', type: name, optional: true },
+    { key: 'severity', type: { kind: 'enum', values: ['minor', 'major', 'critical'] }, optional: true },
+    { key: 'order', type: { kind: 'int', min: 0, max: 999 }, optional: true },
+    { key: 'note', type: title, optional: true },
+  ],
+  // Not JSON: machine only knows text and json, so a CSV is free text.
+  'queue import': 'text',
   'flow report': [{ key: 'run', type: { kind: 'hexid' } }, { key: 'step', type: name }, { key: 'result', type: { kind: 'enum', values: ['passed', 'failed', 'skipped'] } }, { key: 'duration', type: { kind: 'duration' } }],
   'flow status': [],
   'flow event r81': 'json',
@@ -151,6 +170,9 @@ export function fieldLines(fields: readonly SampleField[], values: ReadonlyArray
 
 /** "delay?: duration": one field in the compact displays ("?" marks an optional one). */
 export const compactRule = ({ key, optional, rule }: FieldLine): string => `${key}${optional ? '?' : ''}: ${rule}`;
+
+/** The fields a row has room for; the open row and the dialog show them all. */
+export const ROW_FIELDS = 4;
 
 export interface ActorMessage {
   actor: string;
