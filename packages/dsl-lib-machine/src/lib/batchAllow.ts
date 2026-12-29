@@ -15,6 +15,9 @@ export interface BatchRow {
   renewal?: AllowRenewal;
   /** The rule the caller declared for the stdin of the request: the entry carries it. */
   input?: InputDeclaration;
+  /** The entry allows MESSAGES to this actor (an entry of a set, MACH-331); `actorLine` says it in words for the confirmation. */
+  actor?: string;
+  actorLine?: string;
   /** The definitions of the aliases this request only PROPOSES (a ticked entry of a set, #388): signed with it in the same policy. */
   aliasDefs?: CommandAlias[];
 }
@@ -24,7 +27,7 @@ export interface BatchGroup {
   /** Every selected request of this machine. */
   rows: BatchRow[];
   /** What the policy gets: one entry per distinct shell and text (two requests for the same command are one entry). */
-  entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>;
+  entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration; actor?: string }>;
   /** The alias definitions the selected rows carry, each once (same name and text), sorted by name. A name with two texts is kept twice: signing refuses it loudly. */
   aliases: CommandAlias[];
 }
@@ -52,8 +55,8 @@ export function groupSelection(rows: BatchRow[], aliasPicks: readonly AliasPick[
     }
     // A renewal is named by the entry it renews: two requests answered by one entry are ONE entry (it is renewed once).
     const text = r.renewal?.entry ?? r.command;
-    if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text && JSON.stringify(e.input) === JSON.stringify(r.input))) {
-      group.entries.push({ shell: r.shell, command: text, ...(r.typed === true ? { typed: true } : {}), ...(r.renewal !== undefined ? { renewal: r.renewal } : {}), ...(r.input !== undefined ? { input: r.input } : {}) });
+    if (!group.entries.some((e) => e.shell === r.shell && (e.renewal?.entry ?? e.command) === text && JSON.stringify(e.input) === JSON.stringify(r.input) && e.actor === r.actor)) {
+      group.entries.push({ shell: r.shell, command: text, ...(r.typed === true ? { typed: true } : {}), ...(r.renewal !== undefined ? { renewal: r.renewal } : {}), ...(r.input !== undefined ? { input: r.input } : {}), ...(r.actor !== undefined ? { actor: r.actor } : {}) });
     }
   }
   for (const p of aliasPicks) {

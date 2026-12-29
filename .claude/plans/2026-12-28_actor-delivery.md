@@ -53,7 +53,10 @@ Per-machine states added: `blocked` (failed id and reason, not final) and `ignor
 
 ## P1 state
 
-Built (CLI and daemon). Missing: the web signer (`machine-webcrypto`) reads and signs neither `actors` nor entry `actor`, so the admin page cannot edit a policy that holds them; sign with the CLI.
+Built (CLI, daemon, web signer). The page and the extension window show the actor and its start command before signing; actor set entries are tickable.
+
+- Actor definitions are created and changed with the CLI only (`machine admin actor set`); the page keeps and shows them.
+- A signer extension older than this refuses a policy that holds them: update it.
 
 ## Limits
 

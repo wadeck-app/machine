@@ -282,8 +282,9 @@ export function renewalSummary(entry: string, before: LifetimeLimits | undefined
 }
 
 /** The entry an Allow writes: a renewal writes the entry that exists (its text), an allow writes the exact command. */
-export function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined, input?: InputDeclaration, typed?: boolean, aliases?: readonly CommandAlias[]): PolicyEntry {
-  const declared = input === undefined ? {} : { input };
+export function entryOf(shell: string, command: string, renewal: AllowRenewal | undefined, limits: LifetimeLimits | undefined, input?: InputDeclaration, typed?: boolean, aliases?: readonly CommandAlias[], actor?: string): PolicyEntry {
+  // What the entry carries besides its text and limits: the stdin rule, and the actor whose messages it allows.
+  const declared = { ...(input === undefined ? {} : { input }), ...(actor === undefined ? {} : { actor }) };
   // A generic entry (the template of a read-only request): written as typed, and only when the text IS a typed entry. Without `typed` a command is always exact:
   // a caller's text that looks like a placeholder is refused, never turned into a template.
   if (typed === true && renewal === undefined) {
@@ -685,7 +686,7 @@ export async function loadContexts(api: AllowApi, machineUuids: string[]): Promi
 export interface BatchGroupInput {
   context: AllowContext;
   /** What the policy of this machine gets: one entry per distinct shell and text (duplicates are skipped anyway). A renewal replaces the entry its `renewal` names. */
-  entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>;
+  entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration; actor?: string }>;
   /** The command alias definitions that the entries of this machine use and that the policy lacks (proposed by sets, #388): signed in the SAME body. */
   addAliases?: readonly CommandAlias[];
 }
@@ -714,7 +715,7 @@ interface BatchPlan {
  * The batch when some entries are renewals: the same rule as `nextPolicyBodyMany` (ONE version, an entry already allowed is skipped, a duplicate counts once,
  * the list limit is checked), with `renew` for the entries that renew. A copy of that loop because the shared one adds, it does not renew.
  */
-function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number; machineName?: string }, entries: Array<{ shell: string; command: string; typed?: boolean; renewal?: AllowRenewal; input?: InputDeclaration }>, limits: LifetimeLimits | undefined, addAliases?: readonly CommandAlias[]): { changed: false } | { changed: true; body: PolicyBody; prunedExpired: number; prunedEntries: PolicyEntry[]; addedAliases: CommandAlias[] } {
+function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: string; adminKeyId: string; now: number; machineName?: string }, entries: BatchGroupInput['entries'], limits: LifetimeLimits | undefined, addAliases?: readonly CommandAlias[]): { changed: false } | { changed: true; body: PolicyBody; prunedExpired: number; prunedEntries: PolicyEntry[]; addedAliases: CommandAlias[] } {
   // The definitions the entries use travel in the same body: the edit starts from the policy WITH them.
   const { start, added: addedAliases } = withAddedAliases(current, ctx, addAliases);
   const table = effectiveTable(current?.aliases, addAliases);
@@ -724,7 +725,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
   const seen = new Set<string>();
   for (const e of entries) {
     // Two requests answered by one entry renew it once (a second renewal would bump its generation again).
-    const key = `${e.shell}\u0000${e.renewal?.entry ?? e.command}\u0000${e.renewal?.own === true ? e.renewal.peer : ''}`;
+    const key = `${e.shell}\u0000${e.renewal?.entry ?? e.command}\u0000${e.renewal?.own === true ? e.renewal.peer : ''}\u0000${e.actor ?? ''}`;
     if (seen.has(key)) {
       continue;
     }
@@ -734,7 +735,7 @@ function nextBodyWithRenewals(current: PolicyBody | undefined, ctx: { target: st
     }
     const edit = nextPolicyBody(working, ctx, {
       kind: 'allow',
-      entry: entryOf(e.shell, e.command, e.renewal, limits === undefined ? undefined : { ...limits }, e.input, e.typed, table),
+      entry: entryOf(e.shell, e.command, e.renewal, limits === undefined ? undefined : { ...limits }, e.input, e.typed, table, e.actor),
       ...(e.renewal !== undefined ? { renew: true } : {}),
       ...(e.renewal?.own === true ? { peer: e.renewal.peer as string } : {}),
     }, { skipCapCheck: true });
@@ -786,7 +787,7 @@ async function planBatch(groups: BatchGroupInput[], lifetime: LifetimeInput, now
       const table = effectiveTable(context.current?.body.aliases, addAliases);
       const edit = group.entries.some((e) => e.renewal !== undefined)
         ? nextBodyWithRenewals(context.current?.body, ctx, group.entries, limits, addAliases)
-        : nextPolicyBodyMany(context.current?.body, ctx, group.entries.map((e): PolicyEntry => entryOf(e.shell, e.command, undefined, limits === undefined ? undefined : { ...limits }, e.input, e.typed, table)), addAliases);
+        : nextPolicyBodyMany(context.current?.body, ctx, group.entries.map((e): PolicyEntry => entryOf(e.shell, e.command, undefined, limits === undefined ? undefined : { ...limits }, e.input, e.typed, table, e.actor)), addAliases);
       if (!edit.changed) {
         plans.push({ context, entries: group.entries });
         continue;

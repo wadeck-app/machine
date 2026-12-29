@@ -46,7 +46,11 @@ const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAli
   current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
 const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
 /** Copies of machine-core policyEdit.ts: every constructor of a body keeps the per-list cap of the policy it edits (D-257-1). */
-const capField = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number } => (current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList });
+const capField = (current: Pick<PolicyBody, 'maxEntriesPerList' | 'actors'> | undefined): Pick<PolicyBody, 'maxEntriesPerList' | 'actors'> => ({
+  ...(current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList }),
+  // The actor definitions are kept by every constructor of a body (MACH-331).
+  ...(current?.actors === undefined ? {} : { actors: JSON.parse(JSON.stringify(current.actors)) as NonNullable<PolicyBody['actors']> }),
+});
 const capExtras = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number | undefined } => ({ maxEntriesPerList: current?.maxEntriesPerList });
 export const entryCapOf = (body: { maxEntriesPerList?: number | undefined }): number => body.maxEntriesPerList ?? POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
 
@@ -299,6 +303,9 @@ export function nextPolicyBody(current: PolicyBody | undefined, ctx: EditContext
     const at = base.findIndex((e) => canonicalOf(e, aliasTable) === wanted);
     if (at >= 0) {
       const existing = base[at] as PolicyEntry;
+      if (existing.actor !== change.entry.actor) {
+        throw new Error(`the entry ${JSON.stringify(entryText(existing))} is allowed ${existing.actor === undefined ? 'as a command' : `for actor "${existing.actor}"`} and the new one ${change.entry.actor === undefined ? 'as a command' : `for actor "${change.entry.actor}"`}: nothing was signed. To change it, remove it first (machine admin allow <machine> --remove) then allow it`);
+      }
       // Stdin flags and the declaration of a caller cannot say a field list: replacing the entry with them would widen it to any JSON, unseen.
       if (existing.input?.fields !== undefined && change.entry.input !== undefined && change.entry.input.fields === undefined) {
         throw new Error(`the entry ${JSON.stringify(entryText(existing))} accepts only a field list on stdin and the new one has none, which would accept more: nothing was signed. Send the manifest with "fields" again (machine batch-allow), or, to widen it on purpose, remove it first (machine admin allow <machine> --remove) then allow it`);

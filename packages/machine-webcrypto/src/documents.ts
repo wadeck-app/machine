@@ -10,6 +10,8 @@ import { signBody, type AdminSigner } from './signed.js';
 import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } from '@wadeck-app/machine-core/src/template.js';
 import { TemplateError } from '@wadeck-app/machine-core/src/typedParams.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
+import { actorNameProblem, actorTableProblem } from '@wadeck-app/machine-core/src/actorDefinition.js';
 
 // Signing of what the admin page produces: registrations, policies, revocation lists, network aliases and the documents that carry them.
 // The shape validators are copies of the pure validators of machine-core (registration.ts, policy.ts, revocation.ts,
@@ -52,10 +54,10 @@ const isEpoch = posInt;
 // ---- registration
 
 export function assertRegistrationBody(value: unknown): asserts value is RegistrationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(value)) {
     throw new Error('registration: the body must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!REGISTRATION_FIELDS.includes(key)) {
       throw new Error(`registration: unknown field "${key}"`);
@@ -105,10 +107,10 @@ export async function signRegistration(body: RegistrationBody, adminPrivateKey: 
 // ---- revocation
 
 export function assertRevocationBody(value: unknown): asserts value is RevocationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(value)) {
     throw new Error('revocation: the body must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!['v', 'adminKeyId', 'issuedAt', 'entries'].includes(key)) {
       throw new Error(`revocation: unknown field "${key}"`);
@@ -127,9 +129,8 @@ export function assertRevocationBody(value: unknown): asserts value is Revocatio
     throw new Error('revocation: entries must be a list');
   }
   let previous: string | undefined;
-  for (const entry of record.entries as unknown[]) {
-    const e = entry as Record<string, unknown>;
-    if (typeof e !== 'object' || e === null) {
+  for (const e of record.entries as unknown[]) {
+    if (!isObject(e)) {
       throw new Error('revocation: every entry must be an object');
     }
     for (const key of Object.keys(e)) {
@@ -275,9 +276,8 @@ function assertDeny(list: unknown, version: number, aliases: readonly CommandAli
   }
   const where = 'deny';
   const seen = new Set<string>();
-  for (const raw of list as unknown[]) {
-    const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+  for (const entry of list as unknown[]) {
+    if (!isObject(entry)) {
       throw new Error(`policy: every entry of ${where} must be an object`);
     }
     if ('limits' in entry) {
@@ -317,18 +317,23 @@ export function assertEntries(list: unknown, where: string, version: number, ali
     throw new Error(`policy: ${where} has ${list.length} entries, the cap of this policy is ${cap}${raise}: remove entries (machine admin allow <machine> --remove --index <n>,<n>)`);
   }
   const seen = new Set<string>();
-  for (const raw of list as unknown[]) {
-    const entry = raw as Record<string, unknown>;
-    if (typeof entry !== 'object' || entry === null) {
+  for (const entry of list as unknown[]) {
+    if (!isObject(entry)) {
       throw new Error(`policy: every entry of ${where} must be an object`);
     }
     for (const key of Object.keys(entry)) {
-      if (!['shell', 'command', 'template', 'limits', 'input'].includes(key)) {
+      if (!['shell', 'command', 'template', 'limits', 'input', 'actor'].includes(key)) {
         throw new Error(`policy: unknown field "${key}" in an entry of ${where}`);
       }
     }
     if (!(SHELLS as readonly unknown[]).includes(entry.shell)) {
       throw new Error(`policy: shell must be one of ${SHELLS.join(', ')} (got ${String(entry.shell)})`);
+    }
+    if ('actor' in entry) {
+      const problem = actorNameProblem(entry.actor);
+      if (problem !== undefined) {
+        throw new Error(`policy: an entry of ${where}: ${problem}`);
+      }
     }
     const { canonical, shown } = readEntryText(entry, where, version, aliases);
     if ('input' in entry) {
@@ -351,8 +356,8 @@ export function assertEntries(list: unknown, where: string, version: number, ali
       throw new Error(`policy: limits of an entry of ${where} must be omitted, not undefined`);
     }
     if (entry.limits !== undefined) {
-      const limits = entry.limits as Record<string, unknown>;
-      if (typeof limits !== 'object' || limits === null) {
+      const limits: unknown = entry.limits;
+      if (!isObject(limits)) {
         throw new Error(`policy: limits of an entry of ${where} must be an object`);
       }
       for (const key of Object.keys(limits)) {
@@ -473,17 +478,17 @@ export interface PolicyReadOptions {
 
 export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}): asserts value is PolicyBody {
   const readsUpTo = options.readsUpTo ?? POLICY_MAX_VERSION;
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(value)) {
     throw new Error('policy: the body must be an object');
   }
   const size = JSON.stringify(value).length;
   if (size > MAX_BODY_CHARS) {
     throw new Error(`policy: the body is ${size} characters, above the limit of ${MAX_BODY_CHARS} characters (512 KiB): remove entries or peer lists`);
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList', 'actors'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) {
       throw new Error(`policy: unknown field "${key}"`);
@@ -501,6 +506,12 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
+  if ('actors' in r) {
+    const problem = actorTableProblem(r.actors);
+    if (problem !== undefined) {
+      throw new Error(`policy: ${problem}`);
+    }
+  }
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);
@@ -736,7 +747,7 @@ function policyEntryCount(input: { kind: string; payload: unknown }): number | u
   if (!Array.isArray(body?.defaults)) {
     return undefined;
   }
-  const own = typeof body?.peers === 'object' && body.peers !== null ? Object.values(body.peers as Record<string, unknown>) : [];
+  const own = isRecord(body?.peers) ? Object.values(body.peers) : [];
   return body.defaults.length + own.reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
 }
 

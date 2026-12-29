@@ -226,7 +226,7 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       return `${title}: grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'} (no baseline: showing everything)`;
     }
     const machine = (title.match(/machine ([0-9a-f]{8})/) ?? [])[1] ?? 'this machine';
-    const other = b.otherWidened === 0 ? '' : `; ${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened (a peer list dropped, a block lifted or a command alias changed)`;
+    const other = b.otherWidened === 0 ? '' : `; ${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened (a peer list dropped, a block lifted, a command alias changed or an actor defined or changed)`;
     return `Adds ${b.added} ${b.added === 1 ? 'command' : 'commands'} on machine ${machine}, removes ${b.removed}, ${b.unchanged} unchanged (compared with version ${b.version} signed here)${other}`;
   }
 

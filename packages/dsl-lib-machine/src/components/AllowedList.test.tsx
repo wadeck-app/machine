@@ -338,6 +338,16 @@ describe('failures', () => {
   });
 });
 
+describe('AllowedList, messages to an actor', () => {
+  it('says under the entry which actor receives it and how it is started', async () => {
+    const line = 'message to actor "task" (not run in a shell), starts ["/usr/bin/task"]';
+    answer = () => page({ machines: [{ ...installed, entries: [entry(1, { text: 'task sync', actorLine: line })] }] });
+    render(<AllowedList data={answer()} />);
+    await ready();
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+});
+
 describe('AllowedList, command aliases', () => {
   it('shows the expansion under an alias entry and the read-only alias definitions with their uses', async () => {
     answer = () => page({ machines: [{ ...installed, entries: [entry(1, { text: '<@say> world', expanded: 'echo hello world' })], aliases: [{ name: 'say', text: 'echo hello', uses: 1 }] }] });

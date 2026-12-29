@@ -18,21 +18,23 @@ export interface GrantEntry {
   expanded?: string;
   /** The rule on the payload the entry accepts on stdin. */
   stdin?: InputDeclaration;
+  /** The entry is a MESSAGE to an actor, not a command: its name and start command in words (MACH-331). */
+  actorLine?: string;
 }
 
 export const WIDENING_LINE = 'Also matches other commands of the same form: the parts in <angle brackets> accept any value of that kind.';
 
-/** The distinct entries of a selection (same shell, text and stdin rule once), first seen first. */
-export function grantEntries(rows: ReadonlyArray<Pick<BatchRow, 'shell' | 'command' | 'typed' | 'input'> & { expanded?: string }>): GrantEntry[] {
+/** The distinct entries of a selection (same shell, text, stdin rule and actor once), first seen first. */
+export function grantEntries(rows: ReadonlyArray<Pick<BatchRow, 'shell' | 'command' | 'typed' | 'input' | 'actor' | 'actorLine'> & { expanded?: string }>): GrantEntry[] {
   const out: GrantEntry[] = [];
   const seen = new Set<string>();
   for (const r of rows) {
-    const key = JSON.stringify([r.shell, r.command, r.input ?? null]);
+    const key = JSON.stringify([r.shell, r.command, r.input ?? null, r.actor ?? null]);
     if (seen.has(key)) {
       continue;
     }
     seen.add(key);
-    out.push({ shell: r.shell, text: r.command, widened: r.typed === true, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}), ...(r.input !== undefined ? { stdin: r.input } : {}) });
+    out.push({ shell: r.shell, text: r.command, widened: r.typed === true, ...(r.expanded !== undefined ? { expanded: r.expanded } : {}), ...(r.input !== undefined ? { stdin: r.input } : {}), ...(r.actorLine !== undefined ? { actorLine: r.actorLine } : {}) });
   }
   return out;
 }
@@ -71,7 +73,7 @@ export function hintedLifetime(asks: ReadonlyArray<CallerAsk | undefined>, chose
 // entry with a parameter that accepts any value, a stdin rule, or a command that is not recognised as read-only stays listed.
 const FOLD_ABOVE = 5;
 
-const isRoutine = (e: GrantEntry): boolean => !e.widened && e.stdin === undefined && e.expanded === undefined && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly;
+const isRoutine = (e: GrantEntry): boolean => !e.widened && e.stdin === undefined && e.expanded === undefined && e.actorLine === undefined && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly;
 
 export interface GrantSections {
   /** Shown at once, in the order of the selection. */
@@ -95,10 +97,14 @@ export function grantSections(entries: readonly GrantEntry[]): GrantSections {
 /** The one line the confirmation opens with: how many commands, where, in which shell, and how many of each kind. */
 export function grantSummary(machine: string, entries: readonly GrantEntry[]): string {
   const shells = [...new Set(entries.map((e) => e.shell))].sort();
-  const readOnly = entries.filter((e) => !e.widened && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly).length;
-  const wildcard = entries.filter((e) => e.widened).length;
-  const other = entries.length - readOnly - wildcard;
+  // A message to an actor is not a command: its text says nothing about what the actor does, so it is never counted as read-only.
+  const messages = entries.filter((e) => e.actorLine !== undefined).length;
+  const commands = entries.filter((e) => e.actorLine === undefined);
+  const readOnly = commands.filter((e) => !e.widened && readOnlyVerdict({ shell: e.shell, command: e.text }).readOnly).length;
+  const wildcard = commands.filter((e) => e.widened).length;
+  const other = commands.length - readOnly - wildcard;
   const parts = [
+    ...(messages > 0 ? [`${messages} ${messages === 1 ? 'message to an actor' : 'messages to actors'}`] : []),
     ...(readOnly > 0 ? [`${readOnly} recognised read-only`] : []),
     ...(wildcard > 0 ? [`${wildcard} with parameters that accept any value`] : []),
     ...(other > 0 ? [`${other} exact ${other === 1 ? 'command' : 'commands'} not recognised as read-only`] : []),

@@ -5,6 +5,22 @@ import { grantEntries, grantSections, grantSummary, hintedLifetime, setAllowTitl
 
 const STDIN = { format: 'json', chars: ['alnum'], maxBytes: 65536 } as never;
 
+describe('a message to an actor (MACH-331)', () => {
+  const LINE = 'message to actor "task" (not run in a shell), starts ["x"]';
+
+  it('keeps the actor line, is never counted as read-only and is never folded', () => {
+    const rows = [...['ls', 'pwd', 'uptime', 'whoami', 'date'].map((command) => ({ shell: 'sh', command })), { shell: 'sh', command: 'df -h', actor: 'task', actorLine: LINE }];
+    const entries = grantEntries(rows);
+    expect(entries[5]).toMatchObject({ actorLine: LINE });
+    expect(grantSections(entries).listed.map((e) => e.text)).toEqual(['df -h']);
+    expect(grantSummary('m', entries)).toContain('1 message to an actor, 5 recognised read-only.');
+  });
+
+  it('the same text as a command and as a message are two entries', () => {
+    expect(grantEntries([{ shell: 'sh', command: 'x' }, { shell: 'sh', command: 'x', actor: 'task', actorLine: LINE }])).toHaveLength(2);
+  });
+});
+
 describe('grantEntries', () => {
   it('names the shell and the exact text of each entry; an exact command is not widened', () => {
     expect(grantEntries([{ shell: 'sh', command: 'systemctl status nginx' }])).toEqual([{ shell: 'sh', text: 'systemctl status nginx', widened: false }]);

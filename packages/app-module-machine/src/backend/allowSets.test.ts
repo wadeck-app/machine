@@ -39,11 +39,14 @@ describe('setRows', () => {
     expect(row?.entries[1]?.why).toBe('show a flow');
   });
 
-  it('a message to an actor cannot be ticked on the page (the page would sign it as a command): the row names the command that signs it', () => {
-    const [row] = setRows([setView([{ id: 'a', shell: 'sh', text: 'task deliver', actor: 'task' }])], undefined, MACHINE, NOW);
-    expect(row?.entries[0]).toMatchObject({ pickable: false, selected: false });
-    expect(row?.entries[0]?.note).toContain('message to actor "task"');
-    expect(row?.entries[0]?.note).toContain(`machine admin allow-set thinkcentre ${row?.id}`);
+  it('a message to an actor can be ticked and says which actor receives it and how that actor is started', () => {
+    const view = setView([{ id: 'a', shell: 'sh', text: 'task deliver', actor: 'task' }]);
+    const policy = { ...policyOf([]), actors: [{ name: 'task', command: ['/usr/bin/task', 'apply'] }] };
+    const [row] = setRows([view], policy, MACHINE, NOW);
+    expect(row?.entries[0]).toMatchObject({ pickable: true, selected: true, actor: 'task', actorLine: 'message to actor "task" (not run in a shell), starts ["/usr/bin/task","apply"]' });
+    // No policy yet: the actor is not defined. A policy that could not be read: the definition is unknown, never "not defined".
+    expect(setRows([view], undefined, MACHINE, NOW)[0]?.entries[0]?.actorLine).toContain('NOT defined on this machine');
+    expect(setRows([view], undefined, MACHINE, NOW, 'unreadable')[0]?.entries[0]?.actorLine).toContain('start command not known here');
   });
 
   it('flags a hint the owner did not decide (permanent, 50 calls or more, more than 7 days) as asked by the caller', () => {

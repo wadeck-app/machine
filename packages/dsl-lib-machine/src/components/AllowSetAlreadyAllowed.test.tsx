@@ -29,6 +29,15 @@ describe('AllowSetEntries: already allowed entries', () => {
   });
 });
 
+describe('AllowSetEntries: a message to an actor', () => {
+  it('can be ticked and says, before the signature, which actor receives it and how it is started', () => {
+    const line = 'message to actor "task" (not run in a shell), starts ["/usr/bin/task"]';
+    render(<AllowSetEntries entries={[entry(1, { actor: 'task', actorLine: line })]} ticked={new Set([1])} canAllow onToggle={() => undefined} />);
+    expect(screen.getByText(line)).toBeVisible();
+    expect(screen.getByRole('checkbox', { name: 'Select entry 1' })).toBeEnabled();
+  });
+});
+
 describe('CommandCell of a set', () => {
   it('reads "4 of 6 left" when some entries are already allowed', () => {
     render(<CommandCell text="Batch" set={{ count: 4, total: 6, stdinCount: 0 }} />);

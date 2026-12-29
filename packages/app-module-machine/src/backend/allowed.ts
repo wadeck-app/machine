@@ -29,6 +29,8 @@ export interface AllowedEntryRow {
   text: string;
   /** What the command runs when it uses a command alias (command-aliases.md); empty for a command without one. */
   expanded: string;
+  /** For an entry that allows messages to an actor: its name and start command, as the daemon says it (absent: a command). */
+  actorLine?: string;
   typed: boolean;
   lifetimeText: string;
   /** True when the entry has a call count or an end date. */
@@ -164,6 +166,7 @@ function entryRow(raw: unknown, seen: Map<string, number>, list: { label: string
     shell: text(raw['shell']),
     text: text(raw['text']),
     expanded: text(raw['expanded']),
+    ...(typeof raw['actorLine'] === 'string' ? { actorLine: raw['actorLine'] } : {}),
     typed: raw['typed'] === true,
     lifetimeText: text(raw['lifetime'], 'permanent'),
     limited: maxCalls !== undefined || expiresAt !== undefined,

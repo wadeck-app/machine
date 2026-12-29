@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { isRecord } from '@wadeck-app/machine-core';
 import { allowedPage } from './allowed.js';
 import register from './index.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
@@ -81,6 +82,23 @@ async function withDaemon(answer: unknown, status = 200): Promise<string[]> {
 
 const entry = (index: number, over: Record<string, unknown> = {}) => ({ index, shell: 'sh', text: `echo ${index}`, typed: false, lifetime: 'permanent', ...over });
 
+const rec = (value: unknown, what: string): Record<string, unknown> => {
+  if (!isRecord(value)) {
+    throw new Error(`daemonAnswer(): ${what} is not an object`);
+  }
+  return value;
+};
+const items = (value: unknown, what: string): unknown[] => {
+  if (!Array.isArray(value)) {
+    throw new Error(`daemonAnswer(): ${what} is not an array`);
+  }
+  return value;
+};
+const machineAt = (answer: Record<string, unknown>, index: number): Record<string, unknown> => rec(items(answer['machines'], 'machines')[index], `machines[${index}]`);
+const policyAt = (answer: Record<string, unknown>, index: number): Record<string, unknown> => rec(machineAt(answer, index)['policy'], `machines[${index}].policy`);
+const listAt = (answer: Record<string, unknown>, index: number, list: number): Record<string, unknown> => rec(items(policyAt(answer, index)['lists'], 'lists')[list], `machines[${index}].policy.lists[${list}]`);
+const entryAt = (answer: Record<string, unknown>, index: number, list: number, entryIndex: number): Record<string, unknown> => rec(items(listAt(answer, index, list)['entries'], 'entries')[entryIndex], 'entry');
+
 /** What the daemon answers: this machine with an installed policy, the peer with a policy signed here, a third with nothing, a fourth unreadable. */
 function daemonAnswer(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -137,7 +155,7 @@ describe('allowedPage', () => {
   });
 
   it('has no summary and no change note any more: the page carries only counts', () => {
-    const page = allowedPage(daemonAnswer(), NOW) as unknown as Record<string, unknown>;
+    const page: Record<string, unknown> = { ...allowedPage(daemonAnswer(), NOW) };
     expect(page).toMatchObject({ entryCount: 4, machineCount: 2 });
     expect(page['summary']).toBeUndefined();
     expect(page['changeNote']).toBeUndefined();
@@ -153,9 +171,9 @@ describe('allowedPage', () => {
   });
 
   it('last use of an installed entry: the date (seconds), the age text and a sort key; the sort key of an unknown value is -1 (the oldest)', () => {
-    const answer = daemonAnswer() as any;
-    answer.machines[0].lastUse = { scanned: 10, damaged: 0, complete: true };
-    answer.machines[0].policy.lists[0].entries[0].lastUsedAt = NOW - 7200;
+    const answer = daemonAnswer();
+    machineAt(answer, 0)['lastUse'] = { scanned: 10, damaged: 0, complete: true };
+    entryAt(answer, 0, 0, 0)['lastUsedAt'] = NOW - 7200;
     const [first, second] = allowedPage(answer, NOW).machines[0]?.entries ?? [];
     expect(first).toMatchObject({ lastUsedAt: NOW - 7200, lastUsedSort: NOW - 7200, lastUsedText: '2 h ago', lastUsedNote: '' });
     expect(second).toMatchObject({ lastUsedAt: null, lastUsedSort: -1, lastUsedText: 'never' });
@@ -163,16 +181,16 @@ describe('allowedPage', () => {
   });
 
   it('a scan stopped by its bound does not say "never": it says how far it looked', () => {
-    const answer = daemonAnswer() as any;
-    answer.machines[0].lastUse = { scanned: 400000, damaged: 0, complete: false };
+    const answer = daemonAnswer();
+    machineAt(answer, 0)['lastUse'] = { scanned: 400000, damaged: 0, complete: false };
     const second = allowedPage(answer, NOW).machines[0]?.entries[1];
     expect(second?.lastUsedText).toBe('not in the last 400000 lines');
     expect(second?.lastUsedNote).toMatch(/older uses are not read/);
   });
 
   it('damaged audit lines are said in the note of an unused entry, never skipped silently', () => {
-    const answer = daemonAnswer() as any;
-    answer.machines[0].lastUse = { scanned: 10, damaged: 2, complete: true };
+    const answer = daemonAnswer();
+    machineAt(answer, 0)['lastUse'] = { scanned: 10, damaged: 2, complete: true };
     expect(allowedPage(answer, NOW).machines[0]?.entries[1]?.lastUsedNote).toMatch(/2 damaged line\(s\) were skipped/);
   });
 
@@ -193,10 +211,10 @@ describe('allowedPage', () => {
     expect(page.machines[0]?.entries[1]?.removeCommand).toBe('machine admin allow desktop --remove --index 2');
     expect(page.machines[1]?.entries[0]?.removeCommand).toBe('machine admin allow laptop --remove --index 1');
     expect(page.machines[1]?.entries[1]?.removeCommand).toBe('');
-    const local = daemonAnswer() as any;
-    local.machines[0].mode = 'local';
-    local.machines[0].fillCommand = 'machine policy allow -- <command>';
-    local.machines[0].policy.lists.push({ scope: 'peer', peer: { uuid: PEER.uuid, name: 'laptop' }, entries: [entry(1)] });
+    const local = daemonAnswer();
+    machineAt(local, 0)['mode'] = 'local';
+    machineAt(local, 0)['fillCommand'] = 'machine policy allow -- <command>';
+    items(policyAt(local, 0)['lists'], 'lists').push({ scope: 'peer', peer: { uuid: PEER.uuid, name: 'laptop' }, entries: [entry(1)] });
     const mine = allowedPage(local, NOW).machines[0];
     expect(mine?.entries[1]?.removeCommand).toBe('machine policy allow --remove --index 2');
     expect(mine?.entries[2]?.removeCommand).toBe('machine policy allow --peer laptop --remove --index 1');
@@ -215,11 +233,11 @@ describe('allowedPage', () => {
   });
 
   it('keeps only the fields of the page: a signature, a key or any other field of the daemon answer is not copied', () => {
-    const answer = daemonAnswer() as any;
-    answer.machines[1].signature = 'SIG-RAW-AAAA';
-    answer.machines[1].policy.signature = 'SIG-RAW-BBBB';
-    answer.machines[1].policy.lists[0].entries[0].secret = 'SECRET-CCCC';
-    answer.adminKey = 'KEY-DDDD';
+    const answer = daemonAnswer();
+    machineAt(answer, 1)['signature'] = 'SIG-RAW-AAAA';
+    policyAt(answer, 1)['signature'] = 'SIG-RAW-BBBB';
+    entryAt(answer, 1, 0, 0)['secret'] = 'SECRET-CCCC';
+    answer['adminKey'] = 'KEY-DDDD';
     const text = JSON.stringify(allowedPage(answer, NOW));
     for (const leak of ['SIG-RAW', 'SECRET-CCCC', 'KEY-DDDD']) {
       expect(text).not.toContain(leak);
@@ -248,9 +266,9 @@ describe('GET /allowed', () => {
   });
 
   it('the page never contains the raw policy signature or a secret, even when the daemon answer carries them', async () => {
-    const answer = daemonAnswer() as any;
-    answer.machines[1].policy.signature = 'SIG-RAW-AAAA';
-    answer.adminPrivateKey = 'PRIVATE-KEY-BBBB';
+    const answer = daemonAnswer();
+    policyAt(answer, 1)['signature'] = 'SIG-RAW-AAAA';
+    answer['adminPrivateKey'] = 'PRIVATE-KEY-BBBB';
     await withDaemon(answer);
     const r = await call();
     expect(r.status).toBe(200);
@@ -298,5 +316,13 @@ describe('allowedPage, command aliases', () => {
     expect(self?.entries.map((e) => e.expanded)).toEqual(['echo hello world', '']);
     expect(self?.aliases).toEqual([{ name: 'say', text: 'echo hello', uses: 1 }]);
     expect(peer?.aliases).toEqual([]);
+  });
+
+  it('an entry for an actor carries the line that names it and its start command', () => {
+    const answer = daemonAnswer();
+    const machines = answer['machines'] as Array<Record<string, any>>;
+    machines[0]!['policy'].lists[0].entries = [entry(1, { actorLine: 'message to actor "task" (not run in a shell), starts ["x"]' }), entry(2)];
+    const [self] = allowedPage(answer, NOW).machines;
+    expect(self?.entries.map((e) => e.actorLine)).toEqual(['message to actor "task" (not run in a shell), starts ["x"]', undefined]);
   });
 });

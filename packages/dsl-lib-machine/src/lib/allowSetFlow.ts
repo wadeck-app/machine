@@ -35,6 +35,9 @@ export interface AllowSetEntry {
   hintText: string;
   flag?: string;
   stdin?: InputDeclaration;
+  /** The entry allows MESSAGES to this actor, not a command; `actorLine` says it in words with its start command. */
+  actor?: string;
+  actorLine?: string;
   status: 'new' | 'renew' | 'already-allowed' | 'different' | 'refused' | 'declined';
   note?: string;
   pickable: boolean;
@@ -234,7 +237,7 @@ export async function prepareSetAllow(context: AllowContext, picked: readonly Al
       chosen += 1;
     }
     try {
-      entries.push(entryOf(e.shell, e.text, undefined, limits.limits === undefined ? undefined : { ...limits.limits }, e.stdin, e.kind === 'typed', table));
+      entries.push(entryOf(e.shell, e.text, undefined, limits.limits === undefined ? undefined : { ...limits.limits }, e.stdin, e.kind === 'typed', table, e.actor));
     } catch (err) {
       throw new Error(`${named(e)}: ${(err as Error).message}. Untick it, or ask the caller to fix its manifest. Nothing was signed`);
     }
@@ -400,5 +403,5 @@ export const defaultTicks = (set: Pick<AllowSet, 'entries'>): ReadonlySet<number
 /** One entry of a set as a row of a batch Allow (`groupSelection`): signed in the one policy of its machine with the singles. */
 export function entryAsBatchRow(set: Pick<AllowSet, 'id' | 'machine'> & Partial<Pick<AllowSet, 'entries' | 'proposedAliases'>>, e: AllowSetEntry): BatchRow {
   const defs = aliasesOfSelection(set, [e]);
-  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}), ...(defs.length === 0 ? {} : { aliasDefs: defs }) };
+  return { id: `${set.id}#${e.index}`, machine: set.machine, shell: e.shell, command: e.text, ...(e.expanded === undefined ? {} : { expanded: e.expanded }), ...(e.kind === 'typed' ? { typed: true } : {}), ...(e.stdin !== undefined ? { input: e.stdin } : {}), ...(e.actor === undefined ? {} : { actor: e.actor }), ...(e.actorLine === undefined ? {} : { actorLine: e.actorLine }), ...(defs.length === 0 ? {} : { aliasDefs: defs }) };
 }

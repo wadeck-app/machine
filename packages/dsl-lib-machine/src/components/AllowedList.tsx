@@ -23,6 +23,8 @@ export type AllowedEntryData = {
   text: string;
   /** What the command runs when it uses a command alias; empty otherwise. */
   expanded?: string;
+  /** For an entry that allows messages to an actor: its name and start command. */
+  actorLine?: string;
   typed: boolean;
   lifetimeText: string;
   limited: boolean;

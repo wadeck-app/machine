@@ -15,7 +15,7 @@ export function lifetimeOf(prepared: EditPrepared | undefined, r: AllowedEntryDa
 export function commandLines(rows: AllowedEntryData[], action: EditAction['kind'], prepared: EditPrepared | undefined): string[] {
   return rows.map((r) => {
     const life = action === 'lifetime' ? lifetimeOf(prepared, r) : undefined;
-    return `${r.shell} ${r.text}${where(r)}${life === undefined ? '' : `: ${life.before} -> ${life.after}${life.widens ? ' (widens)' : ''}`}`;
+    return `${r.shell} ${r.text}${where(r)}${r.actorLine === undefined ? '' : ` (${r.actorLine})`}${life === undefined ? '' : `: ${life.before} -> ${life.after}${life.widens ? ' (widens)' : ''}`}`;
   });
 }
 

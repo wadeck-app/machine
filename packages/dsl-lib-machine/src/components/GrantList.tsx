@@ -18,6 +18,7 @@ function Entry({ e, i, total, shell }: { e: GrantEntry; i: number; total: number
       <Text mono size="sm" wrap="anywhere" text={e.text} />
       {shell && <Text size="xs" tone="muted" text={`Shell: ${e.shell}`} />}
       {e.expanded !== undefined && <Text size="xs" tone="muted" wrap="anywhere" text={`Runs: ${e.expanded}`} />}
+      {e.actorLine !== undefined && <Text size="xs" wrap="anywhere" text={e.actorLine} />}
       {e.stdin !== undefined && <StdinBadge decl={e.stdin} />}
     </VerticalStack>
   );
@@ -26,7 +27,7 @@ function Entry({ e, i, total, shell }: { e: GrantEntry; i: number; total: number
 export function GrantList({ machine, entries }: GrantListProps) {
   const { listed, folded, shell } = grantSections(entries);
   const position = (e: GrantEntry) => entries.indexOf(e);
-  const show = (e: GrantEntry) => <Entry key={JSON.stringify([e.shell, e.text, e.stdin ?? null])} e={e} i={position(e)} total={entries.length} shell={shell === undefined} />;
+  const show = (e: GrantEntry) => <Entry key={JSON.stringify([e.shell, e.text, e.stdin ?? null, e.actorLine ?? null])} e={e} i={position(e)} total={entries.length} shell={shell === undefined} />;
   return (
     <VerticalStack gap="gap-1" data-testid="grant-list">
       <Text size="xs" tone="muted" text={`On ${machine}:`} />

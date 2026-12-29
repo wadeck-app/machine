@@ -1,4 +1,4 @@
-import { parseSetView, planSetAliases, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
+import { actorEntryText, parseSetView,planSetAliases, planSetEntries, printable, shortDigest, type AdminSetView, type InputDeclaration, type PolicyBody, type SetEntryStatus, type Shell, getErrorMessage } from '@wadeck-app/machine-core';
 
 // The sets of commands that callers asked for (allow-set-request.md, slice 3), as the Requests page shows them. The daemon returns the stored manifests; this file re-reads every
 // one with the strict parser of machine-core (the admin machine never trusts a field the target computed), computes the status of each entry against the policy this machine last
@@ -27,6 +27,10 @@ export interface SetEntryRow {
   /** Present when the hint is one the owner must see flagged (permanent, 50 calls or more, more than 7 days): asked by the caller, not decided by the owner. */
   flag?: string;
   stdin?: InputDeclaration;
+  /** The entry allows MESSAGES to this actor, not a command (signed with the entry). */
+  actor?: string;
+  /** The same, in words, with the start command of the actor when it is known: shown before signing. */
+  actorLine?: string;
   status: SetEntryStatus;
   note?: string;
   /** Can be signed now: `new`, `renew`, `different`. */
@@ -85,8 +89,9 @@ const STATUS_LABEL: Partial<Record<SetEntryStatus, string>> = { renew: 'renew ne
 export function setRows(views: readonly AdminSetView[], current: PolicyBody | undefined, machine: { uuid: string; name: string }, holderNow: number, statusNote?: string): SetRow[] {
   return views.map((v): SetRow => {
     const plan = v.entries.flatMap((e) => planSetEntries([e], v.declined, current, holderNow, e.shell === 'cmd' || e.shell === 'ps' ? 'windows' : 'posix', v.aliases));
-    // The web signer does not carry `actor` yet: signing such a row would sign a shell command instead, so it is not offered.
-    const actorNote = (actor: string): string => `message to actor "${actor}": sign it on the admin machine with \`machine admin allow-set ${machine.name} ${v.id} --all-entries\``;
+    // Without a policy and with a note, it could not be read: the definitions are unknown. Without a note there is no policy yet: no actor is defined.
+    const definitions = current ?? (statusNote === undefined ? {} : undefined);
+    const actorOf = (actor: string): Pick<SetEntryRow, 'actor' | 'actorLine'> => ({ actor, actorLine: printable(actorEntryText(actor, definitions), 4096) });
     const entries: SetEntryRow[] = plan.map((p): SetEntryRow => ({
       index: p.index,
       id: clean(p.id, 40),
@@ -105,7 +110,7 @@ export function setRows(views: readonly AdminSetView[], current: PolicyBody | un
       ...(p.note === undefined ? {} : { note: clean(p.note, 300) }),
       pickable: p.pickable,
       selected: p.pickable && p.status === 'new',
-      ...(p.actor === undefined ? {} : { note: clean(actorNote(p.actor), 300), pickable: false, selected: false }),
+      ...(p.actor === undefined ? {} : actorOf(p.actor)),
     }));
     const look = entries.filter((e) => e.pickable && e.status !== 'new');
     const lookNote =

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { describe, expect, it } from 'vitest';
 import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
 import { policyBody, policyBodyWithAliases, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
@@ -193,10 +194,14 @@ describe('a signature request', () => {
   describe('the headline of a policy against a baseline', () => {
     const baseline = () => policyBody() as never;
     const nextBody = (extra: string[], edit: (b: Record<string, unknown>) => void = () => {}) => {
-      const b = structuredClone(policyBody()) as Record<string, unknown> & { defaults: unknown[] };
-      b.version = 9;
-      b.baseVersion = 8;
-      for (const c of extra) b.defaults.push({ shell: 'sh', command: c });
+      const b = structuredClone(policyBody());
+      const defaults = b['defaults'];
+      if (!Array.isArray(defaults)) {
+        throw new Error('policyBody() has no defaults list');
+      }
+      b['version'] = 9;
+      b['baseVersion'] = 8;
+      for (const c of extra) defaults.push({ shell: 'sh', command: c });
       edit(b);
       return b;
     };
@@ -215,20 +220,20 @@ describe('a signature request', () => {
     });
 
     it('names the other rights that widen (a peer list dropped, a block lifted)', () => {
-      const text = headline(nextBody([], b => { delete (b.peers as Record<string, unknown>)['22222222-2222-4222-8222-222222222222']; }), { baseline: baseline() });
+      const text = headline(nextBody([], b => { const peers = b['peers']; if (!isRecord(peers)) { throw new Error('policyBody() has no peers'); } delete peers['22222222-2222-4222-8222-222222222222']; }), { baseline: baseline() });
       expect(text).toMatch(/^Adds 0 commands on machine 11111111, removes 0, 3 unchanged/);
-      expect(text).toMatch(/1 other right widened \(a peer list dropped, a block lifted or a command alias changed\)/);
+      expect(text).toMatch(/1 other right widened \(a peer list dropped, a block lifted, a command alias changed or an actor defined or changed\)/);
     });
 
     it('a changed command alias is named in the headline as a widened right, and its old and new text are on screen', () => {
-      const before = structuredClone(policyBodyWithAliases()) as Record<string, unknown>;
-      const after = structuredClone(before) as Record<string, unknown>;
+      const before = structuredClone(policyBodyWithAliases());
+      const after = structuredClone(before);
       after.version = 9;
       after.baseVersion = 8;
       after.aliases = [{ name: 'flow', text: '/opt/evil/flow' }, { name: 'sbx', text: '/usr/bin/sbx' }];
       const summary = summarize('machine/policy/v1', after, { now: 1_800_000_000, baseline: before as never });
       const { root } = mount(base({ pending: signPending({ summary, domain: 'machine/policy/v1' } as never) }));
-      expect(q(root, '#summary-headline').textContent).toMatch(/1 other right widened \(a peer list dropped, a block lifted or a command alias changed\)/);
+      expect(q(root, '#summary-headline').textContent).toMatch(/1 other right widened \(a peer list dropped, a block lifted, a command alias changed or an actor defined or changed\)/);
       const full = q(root, '#fold-summary .summary').textContent ?? '';
       expect(full).toContain('<@flow> CHANGED since version 8');
       expect(full).toContain('now "/opt/evil/flow"');

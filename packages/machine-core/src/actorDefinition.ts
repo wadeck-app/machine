@@ -24,6 +24,17 @@ export function actorCommandProblem(command: unknown): string | undefined {
   return ok ? undefined : `the start command of an actor is a list of 1 to ${ACTOR_MAX_ARGS} strings (program then arguments), each 1 to ${ACTOR_ARG_MAX} printable ASCII characters`;
 }
 
+/**
+ * What an entry with `actor` does, as the screens that show it before and after a signature say it (the web page and the signing window).
+ * `body` is the policy that holds the definitions; undefined when it is not known (never "not defined" then).
+ */
+export function actorEntryText(actor: string, body: { actors?: readonly ActorDefinition[] | undefined } | undefined): string {
+  const head = `message to actor "${actor}" (not run in a shell)`;
+  if (body === undefined) return `${head}, start command not known here: the current policy could not be read`;
+  const definition = body.actors?.find((a) => a.name === actor);
+  return definition === undefined ? `${head}, NOT defined on this machine: its messages wait until it is` : `${head}, starts ${JSON.stringify(definition.command)}`;
+}
+
 /** Why the `actors` table of a policy body is refused, or undefined: not empty, sorted by name, unique. */
 export function actorTableProblem(actors: unknown): string | undefined {
   if (!Array.isArray(actors)) return 'actors must be a list (omit the field when none is defined)';

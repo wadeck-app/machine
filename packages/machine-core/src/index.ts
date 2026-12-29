@@ -1204,7 +1204,7 @@ export {
 } from './awaitOutcomeWire.js';
 export { getErrorMessage } from './errors.js';
 export { isRecord, parseJsonObject } from './isRecord.js';
-export { type ActorDefinition, actorCommandProblem, actorNameProblem, actorTableProblem } from './actorDefinition.js';
+export { type ActorDefinition, actorCommandProblem, actorEntryText,actorNameProblem, actorTableProblem } from './actorDefinition.js';
 export { type ActorSettings, DEFAULT_ACTOR_SETTINGS, parseActorSettings } from './actorSettings.js';
 export { nextActorBody, type ActorChange, type ActorEdit } from './policyEdit.js';
 export { ACTOR_RESULTS, type ActorDeliveryLine, type ActorLine, type ActorResult, parseActorLine } from './actorProtocol.js';

@@ -145,6 +145,8 @@ export function AllowSetEntries({ entries, ticked, aliases = [], aliasTicks = NO
                 <>
                   {/* A command alias: the alias form is what is signed, the full line is what runs; both are always shown, never cut. */}
                   {e.expanded !== undefined && <Text mono size="xs" tone="muted" wrap="anywhere" text={`expands to: ${e.expanded}${definedNote(e)}`} />}
+                  {/* A message to an actor: who receives it and the program that starts, read before the box is ticked (never a tooltip, never cut). */}
+                  {e.actorLine !== undefined && <Text size="xs" wrap="anywhere" text={e.actorLine} />}
                   {badge === undefined && e.note !== undefined && <Text size="xs" tone="muted" text={e.note} />}
                 </>
               }

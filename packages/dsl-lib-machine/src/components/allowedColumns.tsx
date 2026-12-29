@@ -22,6 +22,7 @@ function commandColumn(variant: AllowedDetailVariant, canEdit: boolean): TableCo
         <Text tone="inherit" wrap="anywhere" text="">
           <PatternText size="sm" text={r.text} />
           {r.expanded !== undefined && r.expanded !== '' ? <Text block mono size="sm" tone="muted" wrap="anywhere" text={`= ${r.expanded}`} /> : null}
+          {r.actorLine !== undefined ? <Text block size="sm" tone="muted" wrap="anywhere" text={r.actorLine} /> : null}
         </Text>
         {r.typed ? <Badge label="typed" variant="default" tone="subtle" title="A typed entry: each placeholder in it accepts only a value of its declared type" /> : null}
         {variant === 'chips' ? <WhoBadge row={r} canEdit={canEdit} /> : null}

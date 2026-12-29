@@ -28,6 +28,11 @@ describe('GrantList', () => {
     expect(screen.getByTestId('stdin-badge')).toBeVisible();
   });
 
+  it('says which actor receives an entry and how it is started', () => {
+    render(<GrantList machine="m" entries={[{ shell: 'sh', text: 'task sync', widened: false, actorLine: 'message to actor "task" (not run in a shell), starts ["x"]' }]} />);
+    expect(screen.getByText('message to actor "task" (not run in a shell), starts ["x"]')).toBeVisible();
+  });
+
   it('groups each entry when there are several', () => {
     render(<GrantList machine="m" entries={[{ shell: 'sh', text: 'df -h', widened: false }, { shell: 'sh', text: 'uptime', widened: false }]} />);
     expect(screen.getAllByTestId('grant-entry')).toHaveLength(2);

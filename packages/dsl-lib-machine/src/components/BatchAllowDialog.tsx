@@ -69,7 +69,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
   const singleRows: BatchRow[] = singleRowsOf(items, entryOf);
   // What the callers asked as a lifetime (Q4): pre-filled when they all agree, said when they differ or when the owner already chose in the bar.
   const hints = hintedLifetime([...items.map((i) => i.row.ask), ...sets.flatMap((i) => selectionOf(i).picked.map((e) => ({ ...(e.times !== undefined ? { times: e.times } : {}), ...(e.for !== undefined ? { for: e.for } : {}) })))], initialChoice !== undefined);
-  const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? hints.choice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows]), customKind: 'duration', customText: '' }));
+  const [choice, setChoice] = useState<LifetimeChoice>(() => initialChoice ?? hints.choice ?? ({ kind: readOnlyDefaultKind([...items.map((i) => i.row), ...setRows.map((r) => (r.actor === undefined ? r : {}))]), customKind: 'duration', customText: '' }));
 
   // Only the machines that have something to sign get a policy: a set whose entries were all unticked adds none.
   const groups = groupSelection([...singleRows, ...setRows], sets.map((i) => ({ machine: i.set.machine, aliases: aliasesOfSelection(i.set, [], selectionOf(i).aliasPicks) })));
@@ -167,7 +167,7 @@ export function BatchAllowDialog({ items, sets = NO_SETS, selections = NO_SELECT
     <ConfirmSignModal
       title={title}
       summary={groups.length === 1 ? grantSummary(machineNames, grantEntries((groups[0] as (typeof groups)[number]).rows.map((r) => ({ ...r, command: r.renewal?.entry ?? r.command })))) : `${count} selected ${count === 1 ? 'request' : 'requests'}, one lifetime for all.`}
-      consequence={`Every trusted peer may then run ${exact ? (count === 1 ? 'exactly this command' : 'exactly these commands') : 'these commands and every variant of the generic ones'} on ${machineNames} ${untilPhrase(words)}.`}
+      consequence={`Every trusted peer may then run ${exact ? (count === 1 ? 'exactly this command' : 'exactly these commands') : 'these commands and every variant of the generic ones'} on ${machineNames} ${untilPhrase(words)}.${setRows.some((r) => r.actor !== undefined) ? ' An entry for an actor is a message that the actor receives, not a command that is run.' : ''}`}
       folded={
         <VerticalStack gap="gap-1">
           {notes.map((n) => (

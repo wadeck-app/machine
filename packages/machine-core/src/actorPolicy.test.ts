@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { actorEntryText } from './actorDefinition.js';
 import { generateSigningKeyPair, keyId } from './keys.js';
 import { assertPolicyBody, authorize, type PolicyBody, type PolicyEntry } from './policy.js';
 import { nextActorBody, nextPolicyBody, nextPolicyBodyRemoveMany } from './policyEdit.js';
@@ -30,6 +31,14 @@ describe('the policy body with actors', () => {
     expect(() => assertPolicyBody(body([], { actors: [TASK, TASK] }))).toThrow(/sorted by name/);
     expect(() => assertPolicyBody(body([], { actors: [{ ...TASK, shell: 'sh' } as never] }))).toThrow(/unknown field "shell"/);
     expect(() => assertPolicyBody(body([{ ...forTask, actor: 'No Good' }]))).toThrow(/actor name/);
+  });
+});
+
+describe('the text of an actor entry on an approval screen', () => {
+  it('names the start command, says when it is not defined, and never says "not defined" for an unknown policy', () => {
+    expect(actorEntryText('task', { actors: [TASK] })).toBe('message to actor "task" (not run in a shell), starts ["node","actor.js"]');
+    expect(actorEntryText('task', {})).toBe('message to actor "task" (not run in a shell), NOT defined on this machine: its messages wait until it is');
+    expect(actorEntryText('task', undefined)).toBe('message to actor "task" (not run in a shell), start command not known here: the current policy could not be read');
   });
 });
 
