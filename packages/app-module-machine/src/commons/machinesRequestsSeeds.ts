@@ -70,25 +70,29 @@ const base = (): Record<string, RequestsMachineSeed> => ({
   [MAC_M2]: { mode: 'answers', held: [held('req-mac-01', 'midgard2', 'queue --version', 1560, 40)], pending: [] },
 });
 
-// MACH-329: a command line, an actor name and an optional stdin payload. machine checks the command and the stdin rule, nothing of the content.
-const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: number, stdin?: { format: 'text' | 'json'; maxBytes: number; chars: string[]; payload: string }): HeldSeed => {
+// MACH-329: a command line, an actor name and an optional stdin payload: structured JSON, free text, open JSON or none. The field lists of the structured ones are in the page (display only).
+const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: number, stdin?: object | string): HeldSeed => {
   const base = held(id, 'thinkcentre', command, 1800, askedSecondsAgo);
   if (stdin === undefined) {
     return { ...base, actorSample: { actor } };
   }
-  const { payload, ...inputDecl } = stdin;
-  return { ...base, inputDecl, actorSample: { actor, payload } };
+  const text = typeof stdin === 'string';
+  const inputDecl = { format: text ? ('text' as const) : ('json' as const), maxBytes: 4 * 1024, chars: ['letters', 'digits', 'space', 'punct', ...(text ? [] : ['json'])] };
+  return { ...base, inputDecl, actorSample: { actor, payload: text ? stdin : JSON.stringify(stdin) } };
 };
-const json = ['letters', 'digits', 'space', 'json'];
-const task = (i: number) => ({ title: `Migrate page ${i}`, details: 'move the old view to the new component and keep the same tests', priority: 'normal' });
-const paragraph = (i: number) => `Run ${i}: the build passed, 12 steps done, no step was retried. Next: publish the package.`;
+// @formatter:off
 const actorCommands = (): HeldSeed[] => [
-  actorHeld('req-actor-01', 'task', 'task create', 20, { format: 'json', maxBytes: 4 * 1024, chars: json, payload: JSON.stringify({ title: 'Fix the login page', priority: 'high' }) }),
-  actorHeld('req-actor-02', 'task', 'task import', 25, { format: 'json', maxBytes: 64 * 1024, chars: json, payload: JSON.stringify(Array.from({ length: 300 }, (_, i) => task(i + 1))) }),
-  actorHeld('req-actor-03', 'task', 'task comment 42', 30, { format: 'text', maxBytes: 4 * 1024, chars: ['letters', 'digits', 'space'], payload: 'Reproduced on the second machine\nThe fix is ready for review' }),
-  actorHeld('req-actor-04', 'flow', 'flow report r81', 35, { format: 'text', maxBytes: 64 * 1024, chars: ['letters', 'digits', 'space', 'punct'], payload: Array.from({ length: 260 }, (_, i) => paragraph(i + 1)).join('\n') }),
-  actorHeld('req-actor-05', 'flow', 'flow status r81', 40),
+  actorHeld('req-actor-01', 'task', 'task create', 20, { title: 'Fix the login page', priority: 'high', project: 'website' }),
+  actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '7f3b2c1a-9d4e-4f6a-8b21-5c0d9e7a1f34' }),
+  actorHeld('req-actor-03', 'task', 'task import', 25, { tasks: [{ title: 'Migrate the settings page', priority: 'normal', project: 'website' }, { title: 'Remove the old router', priority: 'low', project: 'website' }, { title: 'Update the install guide', priority: 'normal', project: 'docs' }] }),
+  actorHeld('req-actor-04', 'task', 'task comment 42', 30, 'Reproduced on the second machine.\nThe fix is ready for review.'),
+  actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '4m12s' }),
+  actorHeld('req-actor-06', 'flow', 'flow status', 40),
+  actorHeld('req-actor-07', 'flow', 'flow event r81', 45, { event: 'artifact-published', commit: 'a1b2c3d', artifacts: ['cli.tgz', 'daemon.tgz'] }),
+  actorHeld('req-actor-08', 'queue', 'queue push', 50, { queue: 'builds', priority: 2, delay: '30s' }),
+  actorHeld('req-actor-09', 'queue', 'queue listen', 55, { queue: 'deploy-events', port: 8787 }),
 ];
+// @formatter:on
 
 /** A fresh state: nothing is shared between two scenarios. `startedAtMs` is the moment the scenario is created. */
 export function requestsSeed(name: RequestsSeedName, startedAtMs: number): RequestsState {

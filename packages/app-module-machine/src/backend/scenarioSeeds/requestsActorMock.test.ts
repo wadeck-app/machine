@@ -1,6 +1,8 @@
 import { assertInputDeclaration } from '@wadeck-app/machine-core/src/inputDeclaration.js';
 import { checkInputPayload } from '@wadeck-app/machine-core/src/stdinInput.js';
 import { describe, expect, it } from 'vitest';
+// The field lists of the samples are display data of the page (machine does not know them): read where they are.
+import { fieldProblems, sampleFields } from '../../../../dsl-lib-machine/src/lib/actorSample.js';
 import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
 import { REQUESTS_SEED_NAMES, requestsSeed, type RequestsSeedName } from '../../commons/machinesRequestsSeeds.js';
 import { MODULE_PREFIX } from '../../commons/mockRoutes.js';
@@ -23,22 +25,31 @@ describe('scenario requests-actor-commands (MACH-329)', () => {
     expect(SCENARIOS.find((s) => s.id === 'requests-actor-commands')?.pages).toEqual(['/requests']);
   });
 
-  it('serves held requests with an actor through GET /requests: small and large, JSON and text, and none, all accepted by machine', () => {
+  it('serves commands of 3 actors: structured, free text, open JSON and no payload, all accepted by machine, the structured ones by their field list', () => {
+    const open: string[] = [];
     const rows = waitingOf('requests-actor-commands');
-    expect(rows.every((r) => r.actorSample !== undefined)).toBe(true);
-    const kinds = rows.map((r) => {
+    expect([...new Set(rows.map((r) => r.actorSample?.actor))].sort()).toEqual(['flow', 'queue', 'task']);
+    expect(rows.filter((r) => r.actorSample?.payload === undefined)).toHaveLength(1);
+    for (const r of rows) {
+      const fields = sampleFields(r.command);
       const payload = r.actorSample?.payload;
       if (payload === undefined) {
         expect(r.inputDecl).toBeUndefined();
-        return 'none';
+        expect(fields).toEqual([]);
+        continue;
       }
       const rule = r.inputDecl!;
       assertInputDeclaration(rule, r.command);
-      const bytes = new TextEncoder().encode(payload);
-      expect(checkInputPayload(bytes, rule)).toEqual({ ok: true });
-      return `${rule.format} ${bytes.length > 20 * 1024 ? 'large' : 'small'}`;
-    });
-    expect(kinds.sort()).toEqual(['json large', 'json small', 'none', 'text large', 'text small']);
+      expect(checkInputPayload(new TextEncoder().encode(payload), rule)).toEqual({ ok: true });
+      if (typeof fields === 'string') {
+        expect(rule.format).toBe(fields);
+        open.push(fields);
+        continue;
+      }
+      expect(rule.format).toBe('json');
+      expect(fieldProblems(fields, JSON.parse(payload)), r.command).toEqual([]);
+    }
+    expect(open.sort()).toEqual(['json', 'text']);
   });
 
   it('is the only scenario of the seeds with actor data', () => {

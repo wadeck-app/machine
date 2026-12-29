@@ -1,59 +1,66 @@
 import React, { useState } from 'react';
-import { Badge, ButtonAction, CodeBlock, Collapsible, Dialog, HorizontalStack, KeyValueList, Text, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
-import { describeInput } from '@wadeck-app/machine-webcrypto';
-import { payloadBlock, payloadExcerpt, payloadSummary, tickedMessages, type ActorMessage, type ActorSampleRow } from '../lib/actorSample.js';
+import { Badge, ButtonAction, CodeBlock, DataTable, Dialog, HorizontalStack, KeyValueList, Text, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
+import { actorHue, compactRule, fieldLines, tickedMessages, type ActorMessage, type ActorSampleRow, type FieldLine } from '../lib/actorSample.js';
 import { untilPhrase } from '../lib/allowDialogText.js';
-import { grantEntries } from '../lib/grantBlock.js';
 import { choiceOfBatchOption, lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
 import type { ActorSample } from './actorSampleVariant.js';
 import { AllowSetRow } from './AllowSetRow.js';
 import { CommandCell } from './CommandCell.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { GrantList } from './GrantList.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { StdinBadge } from './StdinBadge.js';
 
-// What a sample row with an actor shows (MACH-329): its cells, its open row and the look-alike of its Allow. Same components as the requests; nothing here signs or calls the backend.
+// What a sample row with an actor shows (MACH-329): its cells, its open row and the look-alike of its Allow. Nothing here signs or calls the backend.
 
-const CHECKED = 'machine checks the command, the payload size, its characters and that JSON parses. The actor checks the content.';
+const NOT_ENFORCED = 'Fields are not enforced yet (sample).';
 
 const sampleOf = (row: TableRow): ActorSampleRow => row.sample as ActorSampleRow;
 const firstOf = (row: TableRow): ActorMessage => sampleOf(row).messages[0] as ActorMessage;
-
-const actorBadge = (actor: string) => <Badge label={`actor: ${actor}`} variant="info" tone="subtle" />;
+const hasFields = (m: ActorMessage): boolean => typeof m.stdin !== 'string' && m.stdin.length > 0;
+const linesOf = (m: ActorMessage): FieldLine[] => (typeof m.stdin === 'string' ? [] : fieldLines(m.stdin, m.payload === undefined ? [] : [JSON.parse(m.payload) as Record<string, unknown>]));
+const openCount = (messages: readonly ActorMessage[]): number => messages.filter((m) => typeof m.stdin === 'string').length;
 const sampleMark = <Text size="xs" tone="muted" text="sample" />;
+const noPayload = <Text size="xs" tone="muted" text="No payload" />;
 
-function StdinRule({ message }: { message: ActorMessage }) {
-  return message.stdin === undefined ? null : <StdinBadge decl={message.stdin.rule} compact />;
+/** An open stdin says so with the badge of its rule; a closed field list and no payload have none. */
+function OpenBadge({ message }: { message: ActorMessage }) {
+  return typeof message.stdin === 'string' && message.decl !== undefined ? <StdinBadge decl={message.decl} compact /> : null;
 }
 
-function Payload({ message }: { message: ActorMessage }) {
-  if (message.stdin === undefined) {
-    return <Text size="xs" tone="muted" text="No stdin payload." />;
+const RULE_COLUMNS: Array<TableColumn<FieldLine>> = [
+  { key: 'key', label: 'Field', render: (l) => <Text mono size="xs" text={l.key} /> },
+  { key: 'rule', label: 'Allowed', wrap: 'words', render: (l) => <Text size="xs" text={l.optional ? `${l.rule}, optional` : l.rule} /> },
+];
+const VALUE_COLUMN: TableColumn<FieldLine> = { key: 'value', label: 'This request', wrap: 'words', render: (l) => <Text size="xs" wrap="anywhere" text={l.value} /> };
+
+/** The closed field list of a message, with this request's values unless it is what gets signed (`rulesOnly`). An open stdin shows its payload, or its badge when signed. */
+function Fields({ message, rulesOnly = false }: { message: ActorMessage; rulesOnly?: boolean }) {
+  if (typeof message.stdin === 'string') {
+    if (rulesOnly) {
+      return <OpenBadge message={message} />;
+    }
+    const text = message.payload as string;
+    return <CodeBlock text={message.stdin === 'json' ? JSON.stringify(JSON.parse(text), null, 2) : text} wrap copyable={false} maxHeight="14rem" ariaLabel={`Payload of ${message.command}`} />;
   }
-  const { text, cutNote } = payloadBlock(message.stdin);
-  return (
-    <VerticalStack gap="gap-1" data-testid="actor-payload">
-      <CodeBlock text={text} wrap copyable={false} maxHeight="14rem" ariaLabel={`Payload of ${message.command}`} />
-      {cutNote !== undefined && <Text size="xs" tone="muted" text={cutNote} />}
-    </VerticalStack>
-  );
+  if (message.stdin.length === 0) {
+    return noPayload;
+  }
+  return <DataTable<FieldLine> ariaLabel={`Fields of ${message.command}`} rows={linesOf(message)} columns={rulesOnly ? RULE_COLUMNS : [...RULE_COLUMNS, VALUE_COLUMN]} rowKey="key" />;
 }
 
-/** Variant "viewer": the payload is read in a dialog opened from the row. */
-function PayloadViewer({ message }: { message: ActorMessage }) {
+/** Variant "dialog": the field table (or the open payload) is read in a dialog opened from the row. */
+function FieldsViewer({ message }: { message: ActorMessage }) {
   const [open, setOpen] = useState(false);
-  if (message.stdin === undefined) {
-    return <Text size="xs" tone="muted" text={`For ${message.actor}, no payload`} />;
+  if (typeof message.stdin !== 'string' && message.stdin.length === 0) {
+    return noPayload;
   }
   return (
     <HorizontalStack wrap align="items-center" gap="gap-1.5">
-      <ButtonAction label={`Payload for ${message.actor} (${payloadSummary(message)})`} variant="secondary" size="sm" onClick={() => setOpen(true)} />
-      <StdinRule message={message} />
+      <ButtonAction label={typeof message.stdin === 'string' ? 'Payload' : `Fields (${linesOf(message).length})`} variant="secondary" size="sm" onClick={() => setOpen(true)} />
       {open && (
-        <Dialog open size="lg" title={`Payload of ${message.command}`} onOpenChange={setOpen} actions={<ButtonAction label="Close" variant="secondary" onClick={() => setOpen(false)} />}>
-          <Payload message={message} />
+        <Dialog open size="lg" title={`Stdin of ${message.command}`} onOpenChange={setOpen} actions={<ButtonAction label="Close" variant="secondary" onClick={() => setOpen(false)} />}>
+          <Fields message={message} />
         </Dialog>
       )}
     </HorizontalStack>
@@ -63,58 +70,62 @@ function PayloadViewer({ message }: { message: ActorMessage }) {
 export function ActorCommandCell({ row }: { row: TableRow }) {
   const { variant, messages } = sampleOf(row);
   const first = firstOf(row);
-  if (variant === 'grouped') {
-    const stdinCount = messages.filter((m) => m.stdin !== undefined).length;
-    return (
-      <CommandCell text={`actor: ${first.actor}`} set={{ count: messages.length, stdinCount }}>
-        {sampleMark}
-      </CommandCell>
-    );
-  }
   return (
-    <CommandCell text={first.command}>
-      {variant === 'badges' && (
-        <HorizontalStack wrap align="items-center" gap="gap-1.5">
-          {actorBadge(first.actor)}
-          <StdinRule message={first} />
+    <CommandCell text={row.command}>
+      {variant === 'chips' && hasFields(first) && (
+        <HorizontalStack wrap align="items-center" gap="gap-1">
+          {linesOf(first).map((l) => (
+            <Badge key={l.key} label={compactRule(l)} variant="default" tone="subtle" size="xs" />
+          ))}
         </HorizontalStack>
       )}
-      {variant === 'from' && (
-        <>
-          <Text mono size="xs" tone="muted" wrap="anywhere" text={payloadExcerpt(first)} />
-          <StdinRule message={first} />
-        </>
-      )}
-      {variant === 'columns' && <StdinRule message={first} />}
-      {variant === 'viewer' && <PayloadViewer message={first} />}
+      {variant === 'line' && hasFields(first) && <Text size="xs" tone="muted" wrap="words" text={linesOf(first).map(compactRule).join(', ')} />}
+      {variant === 'dialog' && <FieldsViewer message={first} />}
+      {(variant === 'chips' || variant === 'line') && first.stdin.length === 0 && noPayload}
+      {(variant === 'chips' || variant === 'line' || variant === 'dialog') && <OpenBadge message={first} />}
+      {/* A group row counts its open entries: one entry's badge would read as the rule of the whole group. */}
+      {variant === 'grouped' && openCount(messages) > 0 && <Text size="xs" tone="muted" text={`${openCount(messages)} with open stdin (broad)`} />}
       {sampleMark}
     </CommandCell>
   );
 }
 
-/** Variant "from": the line under From -> To. */
-export function ActorSender({ row }: { row: TableRow }) {
-  return row.sample?.variant === 'from' ? actorBadge(firstOf(row).actor) : null;
-}
+/** The "Actor" column, the only place of a row that names the actor; empty on the real requests. */
+export const ACTOR_COLUMN: TableColumn<TableRow> = {
+  key: 'actor',
+  label: 'Actor',
+  nowrap: true,
+  render: (r) => (r.sample === undefined ? null : <Badge label={firstOf(r).actor} hue={actorHue(firstOf(r).actor)} />),
+};
 
-/** Variant "columns": one narrow column before Command (two wrapped the badges at 1024 px); empty on the real requests. */
-export const ACTOR_COLUMNS: Array<TableColumn<TableRow>> = [
-  {
-    key: 'actor',
-    label: 'Actor and payload',
-    render: (r) =>
-      r.sample === undefined ? null : (
-        <VerticalStack gap="gap-1">
-          <Text text={firstOf(r).actor} />
-          <Text size="xs" tone="muted" text={payloadSummary(firstOf(r))} />
-        </VerticalStack>
-      ),
+/** Variant "column": the rules in their own column. */
+export const FIELDS_COLUMN: TableColumn<TableRow> = {
+  key: 'fields',
+  label: 'Allowed fields',
+  wrap: 'words',
+  render: (r) => {
+    if (r.sample === undefined) {
+      return null;
+    }
+    const first = firstOf(r);
+    if (typeof first.stdin === 'string') {
+      return <Text size="xs" tone="muted" text={first.stdin === 'json' ? 'Any JSON (broad)' : 'Any text (broad)'} />;
+    }
+    return first.stdin.length === 0 ? (
+      noPayload
+    ) : (
+      <VerticalStack gap="gap-0">
+        {linesOf(first).map((l) => (
+          <Text key={l.key} size="xs" text={compactRule(l)} />
+        ))}
+      </VerticalStack>
+    );
   },
-];
+};
 
 function Messages({ row, sample }: { row: TableRow; sample: ActorSample }) {
   return (
-    <VerticalStack as="ul" gap="gap-1.5" ariaLabel={`Commands of ${row.command}`}>
+    <VerticalStack as="ul" gap="gap-1.5" ariaLabel={`Commands ${row.command}`}>
       {sampleOf(row).messages.map((m) => (
         <AllowSetRow
           key={m.command}
@@ -124,8 +135,8 @@ function Messages({ row, sample }: { row: TableRow; sample: ActorSample }) {
           select={{ label: `Select ${m.command}`, checked: !sample.off.has(m.command), disabled: false, onChange: (on) => sample.tick(m.command, on) }}
           lead={null}
           text={<Text mono size="sm" wrap="anywhere" text={m.command} />}
-          badges={<StdinRule message={m} />}
-          {...(m.stdin !== undefined ? { lines: <Collapsible title={`Payload (${payloadSummary(m)})`}>{<Payload message={m} />}</Collapsible> } : {})}
+          badges={<OpenBadge message={m} />}
+          lines={<Fields message={m} />}
         />
       ))}
     </VerticalStack>
@@ -134,20 +145,14 @@ function Messages({ row, sample }: { row: TableRow; sample: ActorSample }) {
 
 /** The open row of a sample. */
 export function ActorDetails({ row, sample }: { row: TableRow; sample: ActorSample }) {
-  const { variant } = sampleOf(row);
-  const first = firstOf(row);
-  const facts = [
-    { label: 'Actor', value: first.actor, mono: true },
-    { label: 'Shell', value: row.shell, mono: true },
-    ...(variant === 'grouped' ? [] : [{ label: 'Stdin rule', value: first.stdin === undefined ? 'none' : describeInput(first.stdin.rule) }, { label: 'Payload', value: payloadSummary(first) }]),
-  ];
+  const { variant, messages } = sampleOf(row);
   return (
     <LabelledStack direction="block" contained>
       <VerticalStack gap="gap-2">
-        <KeyValueList ariaLabel={`Details of ${row.command}`} items={facts} />
+        <KeyValueList ariaLabel={`Details of ${row.command}`} items={[{ label: 'Shell', value: row.shell, mono: true }]} />
         {variant === 'grouped' && <Messages row={row} sample={sample} />}
-        {variant !== 'grouped' && variant !== 'viewer' && <Payload message={first} />}
-        <Text size="xs" tone="muted" text={CHECKED} />
+        {variant !== 'grouped' && variant !== 'dialog' && <Fields message={firstOf(row)} />}
+        {messages.some(hasFields) && <Text size="xs" tone="muted" text={NOT_ENFORCED} />}
       </VerticalStack>
     </LabelledStack>
   );
@@ -159,14 +164,13 @@ function SampleDialog({ rows, sample, lifetimeId }: { rows: TableRow[]; sample: 
   const lifetime = lifetimeInput(choice);
   const now = Math.floor(Date.now() / 1000);
   const words = lifetime.ok ? lifetimeWords(lifetime.limits(now), now) : 'for the lifetime you enter';
-  const to = (rows[0] as TableRow).to;
+  const { to, shell } = rows[0] as TableRow;
   const messages = tickedMessages(rows.flatMap((r) => sampleOf(r).messages), sample.off);
-  const actors = [...new Set(messages.map((m) => m.actor))].join(', ');
   return (
     <Dialog
       open
       size="lg"
-      title={`Allow ${messages.length} ${messages.length === 1 ? 'command' : 'commands'} of actor ${actors} on ${to}?`}
+      title={`Allow ${messages.length} ${messages.length === 1 ? 'command' : 'commands'} on ${to}?`}
       onOpenChange={(open) => !open && sample.ask(null)}
       actions={
         <>
@@ -176,11 +180,16 @@ function SampleDialog({ rows, sample, lifetimeId }: { rows: TableRow[]; sample: 
       }
     >
       <VerticalStack gap="gap-3">
-        <Text size="sm" tone="muted" text="Sample: nothing is signed." />
-        <GrantList machine={to} entries={grantEntries(messages.map((m) => ({ shell: (rows[0] as TableRow).shell, command: m.command, ...(m.stdin !== undefined ? { input: m.stdin.rule } : {}) })))} />
+        <Text size="sm" tone="muted" text={`Sample: nothing is signed. Shell: ${shell}`} />
+        {messages.map((m) => (
+          <VerticalStack key={m.command} gap="gap-1" align="items-start">
+            <Text mono size="sm" wrap="anywhere" text={m.command} />
+            <Fields message={m} rulesOnly />
+          </VerticalStack>
+        ))}
+        {messages.some(hasFields) && <Text size="sm" text={NOT_ENFORCED} />}
         <LifetimePicker choice={choice} onChange={setChoice} label="How long?" quiet />
-        {/* The entry accepts any payload within its rule, not only the one of this request. */}
-        <Text size="sm" text={`Any payload within the stdin rule is accepted ${untilPhrase(words)}.`} />
+        <Text size="sm" text={`Allowed ${untilPhrase(words)}.`} />
       </VerticalStack>
     </Dialog>
   );

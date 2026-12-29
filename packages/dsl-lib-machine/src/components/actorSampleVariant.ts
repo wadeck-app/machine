@@ -3,18 +3,18 @@ import { useAbExperiments, useAbTest, useRegisterAbTests } from '@wadeck-app/dsl
 import { hasActor, withActorSamples, type ActorVariant } from '../lib/actorSample.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
 
-// A/B test `actor-command` (MACH-329): where the actor and the payload of a command read among the allow requests. Display only, on the sample data of a scenario.
+// A/B test `actor-command` (MACH-329): how the allowed stdin of a command with an actor reads among the allow requests. Display only, on the sample data of a scenario.
 // Same pattern as allowedDetailVariant.ts. No variant is deleted before the user picks.
 
 const OPTIONS = {
-  badges: { label: '1 Badges', hint: 'Actor and stdin rule as badges under the command; payload in the open row.' },
-  from: { label: '2 Sender', hint: 'Actor under From -> To, payload excerpt under the command; whole payload in the open row.' },
-  columns: { label: '3 Columns', hint: 'Actor and payload size in their own column; payload in the open row.' },
-  viewer: { label: '4 Viewer', hint: 'One button under the command names the actor and opens the payload in a dialog.' },
-  grouped: { label: '5 Grouped', hint: 'One row per actor, like a set: tick its commands and read their payloads in the open row.' },
+  chips: { label: '1 Chips', hint: 'One chip per allowed field under the command; values against the rules in the open row.' },
+  line: { label: '2 Line', hint: 'The allowed fields on one compact line under the command; table in the open row.' },
+  column: { label: '3 Column', hint: 'The allowed fields in their own column; table in the open row.' },
+  dialog: { label: '4 Dialog', hint: 'A button under the command opens the field, rule, value table in a dialog.' },
+  grouped: { label: '5 Grouped', hint: 'The commands of an actor share one row: tick them there, one table per command in the open row.' },
 } as const;
 
-const SPEC = { id: 'actor-command', label: 'Command with actor (sample)', initial: 'badges', options: OPTIONS } as const;
+const SPEC = { id: 'actor-command', label: 'Command with actor (sample)', initial: 'chips', options: OPTIONS } as const;
 
 export interface ActorSample {
   /** The commands unticked in the open rows. */

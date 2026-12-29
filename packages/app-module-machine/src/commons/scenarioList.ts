@@ -501,7 +501,7 @@ const requests: RequestsScenario[] = [
   {
     id: 'requests-actor-commands',
     label: 'Requests: commands with an actor (sample)',
-    hint: 'Five sample commands of the actors "task" and "flow" wait on this machine, with JSON, text and no stdin payload. Compare the 5 displays with "Command with actor (sample)" in the dock. Allow opens a look-alike: nothing is signed.',
+    hint: 'Nine sample commands of the actors "task", "flow" and "queue" wait on this machine: closed field lists, free text, open JSON and no payload. Compare the 5 displays with "Command with actor (sample)" in the dock. Allow opens a look-alike: nothing is signed.',
   },
 ];
 

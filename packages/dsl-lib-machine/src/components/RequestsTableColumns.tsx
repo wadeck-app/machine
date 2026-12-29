@@ -8,7 +8,7 @@ import { askedCell, STATE_LABEL, typeBadge } from '../lib/requestsTable.js';
 import { leftText, refusedKey, type TableRow } from '../lib/requestsTableRows.js';
 import { rowActionTips, type RowActionKind } from '../lib/rowActionTips.js';
 import { rowProgressOf, type RowProgress } from '../lib/rowProgress.js';
-import { ACTOR_COLUMNS, ActorCommandCell, ActorSender } from './ActorSampleCells.js';
+import { ACTOR_COLUMN, ActorCommandCell, FIELDS_COLUMN } from './ActorSampleCells.js';
 import { MachineName } from './MachineName.js';
 import { RequestCommandCell } from './RequestCommandCell.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -67,7 +67,6 @@ function FromToCell({ r, reachability }: { r: TableRow; reachability: Reachabili
       </Text>
       {/* Only a channel that is NOT direct is worth a badge (via relay, unknown): a direct one is the normal case and says nothing. */}
       {reach !== undefined && reach.state !== 'direct' && <Badge label={reach.state === 'not-direct' ? 'via relay' : 'unknown'} variant={reach.state === 'not-direct' ? 'warning' : 'default'} tone="subtle" title={`Reachability: ${reach.text}`} />}
-      <ActorSender row={r} />
     </VerticalStack>
   );
 }
@@ -115,8 +114,9 @@ export function requestsTableColumns(c: RequestsTableController, reachability: R
     ...([...c.rows, ...shown].some((r) => r.isSet) ? [typeColumn] : []),
     { key: 'stateRank', label: 'State', nowrap: true, sortable: true, render: (r) => <StateCell r={r} c={c} /> },
     { key: 'from', label: 'From -> To', nowrap: true, render: (r) => <FromToCell r={r} reachability={reachability} /> },
-    ...(shown.some((r) => r.sample?.variant === 'columns') ? ACTOR_COLUMNS : []),
+    ...(shown.some((r) => r.sample !== undefined) ? [ACTOR_COLUMN] : []),
     { key: 'command', label: 'Command', wrap: 'words', render: (r) => (r.sample !== undefined ? <ActorCommandCell row={r} /> : <RequestCommandCell row={r} c={c} />) },
+    ...(shown.some((r) => r.sample?.variant === 'column') ? [FIELDS_COLUMN] : []),
     {
       key: 'asked',
       label: 'Asked',
