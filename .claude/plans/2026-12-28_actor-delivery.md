@@ -28,7 +28,7 @@ Optional per entry (P2): a closed field list, signed with the entry and checked 
 ## Protocol, child process (stdin/stdout, one JSON per line)
 
 ```json
-{"v":1,"id":"<proposalId>","actor":"task","command":"task create","stdin":"{...}","at":0,"author":"<machine uuid>","attempt":1,"redelivery":false,"catchup":false}
+{"v":1,"id":"<proposalId>","index":1,"actor":"task","command":"task create","stdin":"{...}","at":0,"author":"<machine uuid>","attempt":1,"redelivery":false,"catchup":false}
 ```
 
 ```json

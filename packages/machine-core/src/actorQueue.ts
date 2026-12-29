@@ -91,10 +91,10 @@ function deliverHead(state: ActorQueueState, gate: ActorDeliverGate, wake: boole
   if (message === undefined || !deliverable) return { state };
   if (!gate.ok) return { state: { ...state, head: blocked(head, gate.code, gate.reason) } };
   const attempt = head.attempts + 1;
-  const { id, command, stdin, at, author, catchup } = message;
+  const { id, index, command, stdin, at, author, catchup } = message;
   return {
     state: { ...state, head: { ...counters(head), phase: 'delivering', attempts: attempt } },
-    deliver: { v: 1, id, actor: state.actor, command, ...(stdin !== undefined ? { stdin } : {}), at, author, attempt, redelivery: head.redelivery, catchup },
+    deliver: { v: 1, id, index, actor: state.actor, command, ...(stdin !== undefined ? { stdin } : {}), at, author, attempt, redelivery: head.redelivery, catchup },
   };
 }
 

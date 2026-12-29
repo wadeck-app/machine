@@ -15,7 +15,7 @@ const queued = (...indexes: number[]) => run(emptyActorQueue('task'), ...indexes
 describe('delivery', () => {
   it('delivers the head with the protocol line and counts the attempt', () => {
     const r = step(run(emptyActorQueue('task'), enqueue(message(1, { stdin: '{"a":1}' }))), deliver());
-    expect(r.deliver).toEqual({ v: 1, id: 'p1', actor: 'task', command: 'task create', stdin: '{"a":1}', at: 1001, author: 'machine-a', attempt: 1, redelivery: false, catchup: false });
+    expect(r.deliver).toEqual({ v: 1, id: 'p1', index: 1, actor: 'task', command: 'task create', stdin: '{"a":1}', at: 1001, author: 'machine-a', attempt: 1, redelivery: false, catchup: false });
     expect(r.state.head).toMatchObject({ phase: 'delivering', attempts: 1 });
   });
 

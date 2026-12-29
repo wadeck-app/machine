@@ -113,7 +113,7 @@ describe('actor host', () => {
     await until(() => expect(removed).toEqual(['a:applied', 'b:applied']));
     await settled(h);
     expect(lines().map((l) => l.id)).toEqual(['a', 'b']);
-    expect(lines()[0]).toEqual({ v: 1, id: 'a', actor: 'task', command: 'ok', at: 1, author: 'u', attempt: 1, redelivery: false, catchup: false });
+    expect(lines()[0]).toEqual({ v: 1, id: 'a', index: 1, actor: 'task', command: 'ok', at: 1, author: 'u', attempt: 1, redelivery: false, catchup: false });
     for (const s of seen().filter((x) => x.line)) {
       expect(s.state?.head.phase).toBe('delivering');
       expect(s.state?.items[0]?.id).toBe(s.line?.id);

@@ -54,7 +54,7 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 | Allow | `machine admin allow <machine> --actor <name> -- <command>`, or `actor` on a `batch-allow` manifest entry. An actor entry never allows a shell run, nor the reverse |
 | Send | `machine distribute --actor <name> -- <command>` |
 | Queue | one per actor per machine, serial; a slow actor never delays the log |
-| Child protocol | one JSON per line. In: `{v,id,actor,command,stdin?,at,author,attempt,redelivery,catchup}`. Out: `{v:1,claim:id}`, then `{v:1,done:id,result,reason?}` with `result` = `applied`, `refused`, `failed`, `unavailable` or `ignored`. stdout is the protocol only, logs go to stderr |
+| Child protocol | one JSON per line. In: `{v,id,index,actor,command,stdin?,at,author,attempt,redelivery,catchup}` (`index`: unique, increasing, orders the messages; `at`: seconds, not unique). Out: `{v:1,claim:id}`, then `{v:1,done:id,result,reason?}` with `result` = `applied`, `refused`, `failed`, `unavailable` or `ignored`. stdout is the protocol only, logs go to stderr |
 | Idempotence | CMD-6 on `id`: exit or deadline before `done` redelivers |
 | Failure | `failed` or too many attempts blocks the queue: `machine distribute status`, then `retry` or `skip <actor> <id>` |
 | Settings | unsigned, `<configDir>/actor-settings.json`: `maxAttempts` 3, `deadlineMs` 600000, `maxLineBytes` 65536, `exitGraceMs` 5000, `keepAliveMs` 0, per actor under `actors.<name>` |

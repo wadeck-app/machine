@@ -10,6 +10,8 @@ export type ActorResult = (typeof ACTOR_RESULTS)[number];
 export interface ActorDeliveryLine {
   v: 1;
   id: string;
+  /** Log index: unique and increasing, so it orders the messages (several can share `at`, which is in seconds). */
+  index: number;
   actor: string;
   command: string;
   stdin?: string;
