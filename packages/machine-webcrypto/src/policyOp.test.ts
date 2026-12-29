@@ -33,7 +33,7 @@ const ID = 'O'.repeat(22);
 const remove = (text: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ list: 'defaults', shell: 'sh', text, action: 'remove', expanded: text, ...over });
 const block = (text: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ list: 'deny', shell: 'sh', text, action: 'put', expanded: text, ...over });
 
-const body = (items: Array<Record<string, unknown>> = [remove('uptime')], over: Record<string, unknown> = {}): Record<string, unknown> => ({
+const body = (items: unknown[] = [remove('uptime')], over: Record<string, unknown> = {}): Record<string, unknown> => ({
   v: 1,
   level: 1,
   id: ID,
@@ -62,7 +62,7 @@ const outcome = (fn: () => void): string => {
 
 const LONG = 'x'.repeat(2000);
 
-const CASES: Array<[string, Record<string, unknown>]> = [
+const CASES: Array<[string, unknown]> = [
   ['remove from the defaults', body()],
   ['remove with scope all', body([remove('uptime', { scope: 'all' })])],
   ['remove with scope list', body([remove('uptime', { scope: 'list' })])],
@@ -79,8 +79,8 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['unknown shell', body([remove('uptime', { shell: 'zsh' })])],
   ['unknown action', body([remove('uptime', { action: 'drop' })])],
   ['unknown item field', body([remove('uptime', { reason: 'x' })])],
-  ['item not an object', body(['x' as unknown as Record<string, unknown>])],
-  ['item an array', body([[] as unknown as Record<string, unknown>])],
+  ['item not an object', body(['x'])],
+  ['item an array', body([[]])],
   ['text not a string', body([remove('uptime', { text: 5 })])],
   ['empty text', body([remove('', { expanded: '' })])],
   ['text with a control character', body([remove('a\nb', { expanded: 'a\nb' })])],
@@ -94,7 +94,7 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['33 items', body(Array.from({ length: CORE_MAX_ITEMS + 1 }, (_, i) => remove(`cmd${i}`)))],
   ['no items', body([])],
   ['items not a list', body([], { items: 'x' })],
-  ['body an array', [] as unknown as Record<string, unknown>],
+  ['body an array', []],
   ['unknown body field', body([remove('uptime')], { extra: 1 })],
   ['missing id', without(body(), 'id')],
   ['missing level', without(body(), 'level')],
@@ -114,7 +114,7 @@ const CASES: Array<[string, Record<string, unknown>]> = [
   ['notAfter equal to notBefore', body([remove('uptime')], { notAfter: NOW })],
   ['window of exactly 30 days', body([remove('uptime')], { notAfter: NOW + CORE_MAX_WINDOW })],
   ['window above 30 days', body([remove('uptime')], { notAfter: NOW + CORE_MAX_WINDOW + 1 })],
-  ['null body', null as unknown as Record<string, unknown>],
+  ['null body', null],
 ];
 
 describe('policy-op of the browser equals the one of machine-core', () => {

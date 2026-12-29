@@ -1,4 +1,5 @@
 import { placeholderShape } from './template.js';
+import { isRecord } from './isRecord.js';
 
 // Command aliases `<@name>` (command-aliases.md, decision 183). Pure, no I/O; imported by path (`@wadeck-app/machine-core/src/commandAlias.js`) by machine-webcrypto: keep it free of node: imports.
 //
@@ -79,10 +80,10 @@ export function aliasTableProblem(table: unknown): string | undefined {
   }
   let previous: string | undefined;
   for (const raw of table as unknown[]) {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    if (!isRecord(raw)) {
       return 'every alias must be an object { name, text }';
     }
-    const alias = raw as Record<string, unknown>;
+    const alias = raw;
     for (const key of Object.keys(alias)) {
       if (key !== 'name' && key !== 'text') {
         return `unknown field "${key}" in an alias (an alias is { name, text })`;

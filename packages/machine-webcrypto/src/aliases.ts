@@ -1,6 +1,7 @@
 import type { Json } from './canonical.js';
 import { machineNameProblem, normalizeMachineName } from './reference.js';
 import { signBody, type AdminSigner } from './signed.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // Network aliases (decision 116) as the page signs them: copies of machine-core aliases.ts (shape check, plan of one change), message for message;
 // aliases.test.ts proves the answers equal. An alias is a human-read label, NOT a right.
@@ -61,10 +62,10 @@ export function assertAliasesBody(value: unknown): asserts value is AliasesBody 
   }
   let previous: string | undefined;
   for (const entry of record.entries as unknown[]) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
       throw new Error('aliases: every entry must be an object { alias, uuid }');
     }
-    const e = entry as Record<string, unknown>;
+    const e = entry;
     for (const key of Object.keys(e)) {
       if (key !== 'alias' && key !== 'uuid') {
         throw new Error(`aliases: unknown field "${key}" in an entry`);

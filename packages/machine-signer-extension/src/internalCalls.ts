@@ -1,5 +1,6 @@
 import type { SenderLike } from './originGate.js';
 import type { SignerCore } from './signerCore.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The operations the popup (and the service worker, for pages) ask of the core. Strict: an exact set of fields per operation. The messages travel between
 // pages of THIS extension only (the glue checks `sender` with isOwnExtensionPage); a passphrase rides only in `unlock`, `approve`, `approvePair` and
@@ -53,10 +54,10 @@ export type ParsedCall = { ok: true; call: InternalCall } | { ok: false; message
 const no = (message: string): ParsedCall => ({ ok: false, message });
 
 export function parseInternalCall(raw: unknown): ParsedCall {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return no('internal call: not an object');
   }
-  const m = raw as Record<string, unknown>;
+  const m = raw;
   if (m.target !== CORE_TARGET) {
     return no(`internal call: "target" must be "${CORE_TARGET}"`);
   }

@@ -1,5 +1,6 @@
 import { POLICY_OP_LEVEL } from './policyOp.js';
 import { isUuid } from './reference.js';
+import { isRecord } from './isRecord.js';
 
 // What THIS machine knows about which targets can hold restriction ops (policy-deltas-candidate.md section 7, decision 49). Capability gate DATA only: the sender
 // (package 6) asks `queryOpsCapability` before it sends an op through the inbox, because an old build DELETES an unknown document kind from the relay.
@@ -79,10 +80,10 @@ export type ParsedOpsCapability = { ok: true; record: OpsCapabilityRecord } | { 
 /** Strict: a hand-edited or damaged record is refused, never half-read. */
 export function parseOpsCapability(raw: unknown): ParsedOpsCapability {
   const bad = (why: string): ParsedOpsCapability => ({ ok: false, message: why });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return bad('not an object');
   }
-  const r = raw as Record<string, unknown>;
+  const r = raw;
   if (r['v'] !== 1) {
     return bad(`unsupported version ${String(r['v'])}`);
   }
@@ -98,10 +99,10 @@ export function parseOpsCapability(raw: unknown): ParsedOpsCapability {
     if (!isUuid(uuid)) {
       return bad(`"${uuid.slice(0, 40)}" is not a machine uuid`);
     }
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return bad(`entry of ${uuid} is not an object`);
     }
-    const e = value as Record<string, unknown>;
+    const e = value;
     if (Object.keys(e).some((k) => !['level', 'source', 'at', 'writes'].includes(k)) || Object.keys(e).length < 3) {
       return bad(`entry of ${uuid} has unexpected fields`);
     }

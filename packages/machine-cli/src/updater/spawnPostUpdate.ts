@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { resolveSelfCheckTarget } from './selfCheckTarget.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+// By path, never the barrel: it would put the whole of machine-core in the updater bundle.
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 export const POST_UPDATE_TIMEOUT_MS = 120_000;
 const PKG_NAME = '@wadeck-app/machine-cli';

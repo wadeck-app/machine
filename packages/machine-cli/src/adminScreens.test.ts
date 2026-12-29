@@ -3,7 +3,7 @@ import { unlockAdminKey, WrongPassphraseError } from './admin.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { formatFullKeyFingerprint, keyId, newCandidacyRandom } from '@wadeck-app/machine-core';
+import { formatFullKeyFingerprint, keyId, newCandidacyRandom, parseJsonObject } from '@wadeck-app/machine-core';
 import { runApprove, type IntroductionSource } from './adminApprove.js';
 import { runAdminInvite, type InviteAsk, type InviteDeps } from './adminInvite.js';
 import { EXIT, type CommandContext, type Parsed } from './cliTypes.js';
@@ -252,7 +252,7 @@ describe('screen: the approval (admin approve and the foreground of admin invite
 
   it('a damaged key file is not a wrong passphrase: no retry, the file error as is', async () => {
     const file = join(adminDir, '_secrets_', 'admin.key.json');
-    const envelope = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const envelope = parseJsonObject(readFileSync(file, 'utf8'), 'the parsed JSON');
     writeFileSync(file, JSON.stringify({ ...envelope, v: 9 }));
     const r = await run(answers('whatever'));
     expect(r.prompts.length).toBeLessThanOrEqual(1);

@@ -4,7 +4,8 @@ import { armSelfCheck, type SelfCheckTarget } from './selfCheckTarget.js';
 import { machineHealthCheck } from './healthCheck.js';
 import { durationText, isRetryable, retryDelayMs } from './retryBackoff.js';
 import type { UpdateRecords } from './updateRecords.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+// By path, never the barrel: it would put the whole of machine-core in the updater bundle.
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // The logic of the updater entry (entry.ts), with every side effect injected so that tests never run npm, touch the install
 // or spawn a process. Must NOT import any machine runtime module: the updater runs from the install it is about to replace.

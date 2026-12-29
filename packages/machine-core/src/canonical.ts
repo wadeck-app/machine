@@ -1,3 +1,4 @@
+import { isRecord } from './isRecord.js';
 // Deterministic JSON for signatures: sorted keys, no whitespace, safe integers only.
 // Floats, undefined, functions and __proto__ keys are refused loudly, never dropped or rounded.
 
@@ -32,7 +33,10 @@ function walk(value: unknown, path: string): string {
     const kind = (value as { constructor?: { name?: string } }).constructor?.name ?? 'object';
     throw new Error(`canonicalize: ${path} is a ${kind}, not a plain JSON object; convert it to plain data before signing`);
   }
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) {
+    throw new Error(`canonicalize: ${path} is not a JSON object`);
+  }
+  const record = value;
   const keys = Object.keys(record).sort();
   const parts = keys.map(key => {
     if (key === '__proto__') {

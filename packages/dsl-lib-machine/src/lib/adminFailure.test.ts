@@ -1,3 +1,4 @@
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { describe, expect, it } from 'vitest';
 import type { AllowApi } from './allowFlow.js';
 import { auditNoteOf, reportAdminFailure, stagedApi, withFailureReport } from './adminFailure.js';
@@ -68,7 +69,10 @@ describe('reportAdminFailure', () => {
     const { api, posts } = recordingApi();
     const error = Object.assign(new Error('refused'), { passphrase: 'hunter2 hunter2', signature: 'abc', reason: 'stale-base' });
     await reportAdminFailure(api, WHAT, error, 'send');
-    const body = posts[0]?.body as Record<string, unknown>;
+    const body = posts[0]?.body;
+    if (!isRecord(body)) {
+      throw new Error('the failure report was not posted with a JSON object body');
+    }
     expect(Object.keys(body).sort()).toEqual(['action', 'command', 'message', 'reason', 'shell', 'stage', 'target']);
     expect(JSON.stringify(body)).not.toContain('hunter2');
     expect(body['reason']).toBe('stale-base');

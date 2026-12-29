@@ -1,3 +1,4 @@
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import {
   NO_EXPIRY_SECONDS,
   approvalSealContext,
@@ -434,7 +435,10 @@ describe('a machine of the acceptance window of this machine (source "introducti
     expect(Object.keys(approve).sort()).toEqual(['adminImport', 'approval']);
     expect(approve.approval.v).toBe(2);
     expect(approve.adminImport['candidateUuid']).toBe(CANDIDATE.uuid);
-    const distribute = api.sent[2]?.body as Record<string, unknown>;
+    const distribute = api.sent[2]?.body;
+    if (!isRecord(distribute)) {
+      throw new Error('/approve-distribute was not posted with a JSON object body');
+    }
     expect(Object.keys(distribute).sort()).toEqual(['candidateUuid', 'documents', 'introductionId', 'noticeRecipients']);
     expect(distribute['introductionId']).toBe('Zm9vYmFyYmF6cXV4MTIzNA');
     expect(result.finalCode).toBe(coreFinalCode(CANDIDATE.identity.publicKey, admin.publicKey, RANDOM));

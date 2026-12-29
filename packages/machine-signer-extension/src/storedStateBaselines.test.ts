@@ -2,6 +2,7 @@ import type { PolicyBody } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { U1, policyBody } from '../../machine-webcrypto/test-support/signerBodies.js';
 import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
+import { isRecord, parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The baselines of the stored state (spec browser-signer-extension.md section 18): schema version 2, strict, loud.
 
@@ -9,7 +10,14 @@ const KEY_ID = '0123456789abcdef0123456789abcdef';
 const body = (): PolicyBody => policyBody() as unknown as PolicyBody;
 const paired = (over: Partial<StoredState> = {}): StoredState => ({ ...EMPTY_STATE, paired: true, keyId: KEY_ID, publicKey: 'A'.repeat(43), origins: ['http://localhost:5173'], keyFile: '{"v":2}', ...over });
 const withBaseline = (): StoredState => paired({ baselines: { [U1]: { body: body(), signedAt: 1_800_000_000 } } });
-const raw = (s: StoredState): Record<string, unknown> => JSON.parse(JSON.stringify(s)) as Record<string, unknown>;
+const baselinesOf = (s: Record<string, unknown>): Record<string, unknown> => {
+  const baselines = s['baselines'];
+  if (!isRecord(baselines)) {
+    throw new Error('the raw state has no baselines object');
+  }
+  return baselines;
+};
+const raw = (s: StoredState): Record<string, unknown> => parseJsonObject(JSON.stringify(s), 'the parsed JSON');
 
 describe('stored state schema 2: baselines', () => {
   it('the empty state is version 2 with no baseline', () => {
@@ -34,7 +42,7 @@ describe('stored state schema 2: baselines', () => {
   });
 
   it.each<[string, (s: Record<string, unknown>) => void]>([
-    ['a key that is not the target of its body', s => { (s.baselines as Record<string, unknown>)[KEY_ID] = (s.baselines as Record<string, unknown>)[U1]; delete (s.baselines as Record<string, unknown>)[U1]; }],
+    ['a key that is not the target of its body', s => { const baselines = baselinesOf(s); baselines[KEY_ID] = baselines[U1]; delete baselines[U1]; }],
     ['a body that is not a valid policy', s => { ((s.baselines as Record<string, { body: Record<string, unknown> }>)[U1]!.body).defaults = 'x'; }],
     ['a body signed by another admin key than the pinned one', s => { ((s.baselines as Record<string, { body: Record<string, unknown> }>)[U1]!.body).adminKeyId = 'f'.repeat(32); }],
     ['an unknown field of a baseline', s => { (s.baselines as Record<string, Record<string, unknown>>)[U1]!.extra = 1; }],

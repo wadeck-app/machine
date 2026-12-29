@@ -189,8 +189,8 @@ describe('allow-set-request frame', () => {
   it('is strict: an unknown key, a missing key or a bad type is malformed', () => {
     expect(verifyAllowSetRequest(make({ extra: 1 }), ctx)).toMatchObject({ ok: false, reason: 'malformed' });
     const noMode = make();
-    delete (noMode.body as unknown as Record<string, unknown>).mode;
-    expect(verifyAllowSetRequest(noMode, ctx)).toMatchObject({ ok: false, reason: 'malformed' });
+    const { mode: _mode, ...bodyWithoutMode } = noMode.body;
+    expect(verifyAllowSetRequest({ ...noMode, body: bodyWithoutMode }, ctx)).toMatchObject({ ok: false, reason: 'malformed' });
     expect(verifyAllowSetRequest(make({ mode: 'run' }), ctx)).toMatchObject({ ok: false, reason: 'malformed' });
     expect(verifyAllowSetRequest(make({ source: 'nope' }), ctx)).toMatchObject({ ok: false, reason: 'malformed' });
     expect(verifyAllowSetRequest('x', ctx)).toMatchObject({ ok: false, reason: 'malformed' });
@@ -227,7 +227,7 @@ describe('allow-set-request frame', () => {
     expect(verifyAllowSetRequest(make({ manifest: many }), ctx)).toMatchObject({ ok: false, reason: 'bad-manifest' });
     const long = { v: 1, name: 'x', entries: [{ id: 'a', shell: 'sh', text: `flow ${'a'.repeat(508)}` }] };
     expect(verifyAllowSetRequest(make({ manifest: long }), ctx)).toMatchObject({ ok: false, reason: 'bad-manifest' });
-    // keys that no manifest has make the document big: refused as unknown, never stored
+    // keys that no manifest has make the document big: refused for being unrecognized, never stored
     const wide = { v: 1, name: 'x', entries: [{ id: 'a', shell: 'sh', text: 'flow status' }], junk: 'j'.repeat(70 * 1024) };
     expect(verifyAllowSetRequest(make({ manifest: wide }), ctx)).toMatchObject({ ok: false, reason: 'bad-manifest' });
   });
@@ -269,7 +269,7 @@ describe('allow-set-ack and allow-set-notice frames', () => {
     expect(parseAllowSetAck(frame)).toEqual({ ok: true, ack: frame });
   });
   it('refuses an ack with an unknown field, a bad state, a bad digest, too many entries, or a control character', () => {
-    const frame = buildAllowSetAck(ack) as unknown as Record<string, unknown>;
+    const frame = buildAllowSetAck(ack);
     expect(parseAllowSetAck({ ...frame, extra: 1 }).ok).toBe(false);
     expect(parseAllowSetAck({ ...frame, state: 'granted-ish' }).ok).toBe(false);
     expect(parseAllowSetAck({ ...frame, digest: 'zz' }).ok).toBe(false);

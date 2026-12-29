@@ -1,6 +1,7 @@
 import { hkdfSync, randomBytes } from 'node:crypto';
 import { reviewCandidacy } from './candidacyReview.js';
 import { POLICY_MODES, type PolicyMode } from './policy.js';
+import { isRecord } from './isRecord.js';
 
 // Relay-free enrollment (relay-free.md section 3, decisions 145 to 149): pure parts, no I/O. The introduction PIN, the secret derived from it, the
 // candidacy frame a stranger may send, and the window with its caps. The transport and the daemon call these; nothing here knows a socket or a file.
@@ -102,13 +103,13 @@ const FRAME_FIELDS = new Set(['type', 'name', 'hostname', 'identityPublicKey', '
  */
 export function parseCandidacyFrame(raw: unknown, tlsPublicKey: string): CandidacyFrameParse {
   const refuse = (message: string): CandidacyFrameParse => ({ ok: false, message });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return refuse('the candidacy is not an object: the candidate runs an incompatible version of machine');
   }
   if (Buffer.byteLength(JSON.stringify(raw), 'utf8') > CANDIDACY_FRAME_MAX_BYTES) {
     return refuse(`the candidacy is larger than ${CANDIDACY_FRAME_MAX_BYTES} bytes: refused, run \`machine join\` again from an up to date machine`);
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const field of Object.keys(o)) {
     if (!FRAME_FIELDS.has(field)) {
       return refuse('the candidacy has a field this machine does not know: the candidate runs another version of machine, update both and join again');

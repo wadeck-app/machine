@@ -6,6 +6,7 @@ import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { patternAllowCommand } from './runPattern.js';
 import { cli, provision } from './testing.js';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 // allow-set-request.md "Caller-proposed pattern", phase P1 (discovery, NO wire change): `machine run --explain-pattern` and the one-line hint.
 // Nothing here sends a pattern: the request in flight stays the exact command.
@@ -85,7 +86,7 @@ describe('machine run --explain-pattern (offline: no daemon, no relay, no key)',
   it('--json: one stable v1 document on stdout (no runArgs before the flag exists)', async () => {
     const r = await cli(a, ['run', '--explain-pattern', COMMAND, '--shell', 'sh', '--json']);
     expect(r.code, r.err).toBe(0);
-    const doc = JSON.parse(r.out) as Record<string, unknown>;
+    const doc = parseJsonObject(r.out, 'the parsed JSON');
     expect(doc).toMatchObject({
       v: 1,
       ok: true,

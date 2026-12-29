@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DaemonAuthError, DaemonCommandError, DaemonUnreachableError, callDaemon } from './daemonClient.js';
+import { DaemonAuthError, DaemonCommandError, DaemonUnreachableError, callDaemon, daemonObject } from './daemonClient.js';
 import { refusedPort } from './refusedPort.testUtil.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 
@@ -57,6 +57,20 @@ function writePortFile(port: number): void {
 function writeToken(): void {
   writeFileSync(join(configDir, 'health_token'), `${TOKEN}\n`);
 }
+
+describe('daemonObject', () => {
+  it('returns an object answer as it is', () => {
+    const answer = { ok: true };
+    expect(daemonObject(answer, 'revokeApply')).toBe(answer);
+  });
+
+  it('refuses any other answer, naming the command and the fix', () => {
+    for (const answer of [undefined, null, 'ok', 3, []]) {
+      expect(() => daemonObject(answer, 'revokeApply')).toThrow(DaemonCommandError);
+      expect(() => daemonObject(answer, 'revokeApply')).toThrow(/"revokeApply".*restart the daemon/);
+    }
+  });
+});
 
 describe('callDaemon', () => {
   it('posts the command to 127.0.0.1 on the port of daemon.port.json with the health token, and returns the result', async () => {

@@ -6,6 +6,7 @@ import { SIGNER_DOMAINS, type SignerDomain } from './domains.js';
 import { parsePageMessage, type SignPageMessage } from './messages.js';
 import { prepareSign } from './prepare.js';
 import { summarize } from './summary.js';
+import { parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 
 const bodies: Record<SignerDomain, () => Record<string, unknown>> = {
   'machine/policy/v1': policyBody,
@@ -99,7 +100,7 @@ function leaves(value: unknown, path: (string | number)[] = []): (string | numbe
 
 // Which end of a text value to change: the last character, or the first (a base64url value keeps its last character canonical).
 function mutate(body: unknown, path: (string | number)[], end: 'last' | 'first' = 'last'): unknown {
-  const copy = JSON.parse(JSON.stringify(body)) as Record<string, unknown>;
+  const copy = parseJsonObject(JSON.stringify(body), 'the parsed JSON');
   let at: any = copy;
   for (const key of path.slice(0, -1)) at = at[key];
   const last = path[path.length - 1] as string | number;

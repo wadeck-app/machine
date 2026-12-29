@@ -21,7 +21,7 @@ async function setup() {
   let n = 0;
   const core = createSignerCore({ clock, storage, unlockKey: kit.unlockKey, requestAttention: () => {}, extVersion: '0.1.0', newId: () => `req-${++n}` });
   await core.unlock(PASSPHRASE);
-  const body = (over: Record<string, unknown> = {}) => ({ ...(structuredClone(policyBodyWithAliases()) as Record<string, unknown>), adminKeyId: kit.keyId, ...over });
+  const body = (over: Record<string, unknown> = {}) => ({ ...structuredClone(policyBodyWithAliases()), adminKeyId: kit.keyId, ...over });
   const message = (b: Record<string, unknown>) => ({ v: 1, type: 'sign', domain: policy, body: b, adminKeyId: kit.keyId });
   const view = async (): Promise<PopupView> => {
     for (let i = 0; i < 200; i++) {

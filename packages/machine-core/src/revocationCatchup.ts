@@ -1,3 +1,4 @@
+import { isRecord } from './isRecord.js';
 // Revocation catch-up between two peers (threat model T-06): the first application frame of a session is a `hello` that
 // says which revocation list the sender holds. Pure functions only: the session code lives in machine-cli.
 
@@ -15,10 +16,10 @@ export interface RevocationHello {
 export type HelloResult = { ok: true; hello: RevocationHello } | { ok: false; message: string };
 
 export function parseRevocationHello(value: unknown): HelloResult {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return { ok: false, message: 'revocation hello: the frame must be an object' };
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!['type', 'revocationDigest', 'revocationVersion', 'revocationsFollow'].includes(key)) {
       return { ok: false, message: `revocation hello: unknown field "${key}"` };

@@ -1,28 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs';
 import {
+  type AdminPolicyDelivery,
+  adminPolicySignedEntry,
   assertPolicyBody,
   canonicalize,
   canonicalSignedNoticeRecipients,
   compareNoticeRecipients,
-  adminPolicySignedEntry,
-  describePolicySigned,
   deliveryFailureSentence,
+  describePolicySigned,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
+  isRecord,
+  type Json,
   POLICY_DOMAIN,
+  type PolicyBody,
+  type PolicyMode,
   printable,
   resolveMachineRef,
+  type SignedDocument,
+  type SignedNoticeRecipients,
+  type SignedPolicy,
   summarizePolicyChange,
   verifyDocument,
   verifyDocumentEnvelope,
   verifyNoticeRecipients,
-  type AdminPolicyDelivery,
-  type Json,
-  type PolicyBody,
-  type PolicyMode,
-  type SignedDocument,
-  type SignedNoticeRecipients,
-  type SignedPolicy,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { dropPendingVersion, policyPendingFile, readPolicyRecord, readPendingPolicy, recordInstalled, recordPending } from './policyRecord.js';
@@ -72,10 +73,10 @@ export function adminKeyText(configDir: string): { ok: true; file: string } | Fa
   } catch {
     return invalid('it is corrupt or invalid (not valid JSON)');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     return invalid('it is not an admin key file');
   }
-  const envelope = parsed as Record<string, unknown>;
+  const envelope = parsed;
   // Only an encrypted envelope leaves the disk: an unexpected field could be a plain key, so the whole file is refused (the value is never echoed).
   const extra = Object.keys(envelope).find((k) => !KEY_FILE_FIELDS.includes(k));
   if (extra !== undefined) {

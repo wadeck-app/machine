@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isRecord } from './isRecord.js';
 import { allowSetDigest, manifestOfWire, manifestToWire } from './allowSet.js';
 import type { CommandAlias } from './commandAlias.js';
 import { formatManifestSummary, parseManifest, summarizeManifest, type Manifest } from './manifest.js';
@@ -142,7 +143,10 @@ describe('manifest aliases: wire, digest', () => {
     expect(allowSetDigest(changed)).not.toBe(allowSetDigest(base));
     expect(allowSetDigest(fewer)).not.toBe(allowSetDigest(base));
     const none = manifestOf([entry({ text: 'flow status' })]);
-    const wire = manifestToWire(none) as Record<string, unknown>;
+    const wire = manifestToWire(none);
+    if (!isRecord(wire)) {
+      throw new Error('manifestToWire did not answer an object');
+    }
     expect('aliases' in wire).toBe(false);
   });
 });

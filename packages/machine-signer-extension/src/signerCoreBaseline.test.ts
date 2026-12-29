@@ -39,11 +39,15 @@ async function setup(initial: Partial<StoredState> | ((kit: Awaited<ReturnType<t
   };
   /** A policy for U1 (or `target`): version, baseVersion and an edit of the default list. */
   const body = (version: number, baseVersion: number, extra: string[] = [], over: Record<string, unknown> = {}) => {
-    const b = structuredClone(policyBody()) as Record<string, unknown> & { defaults: unknown[] };
-    b.version = version;
-    b.baseVersion = baseVersion;
-    b.adminKeyId = kit.keyId;
-    for (const c of extra) b.defaults.push({ shell: 'sh', command: c });
+    const b = structuredClone(policyBody());
+    const defaults = b['defaults'];
+    if (!Array.isArray(defaults)) {
+      throw new Error('policyBody() has no defaults list');
+    }
+    b['version'] = version;
+    b['baseVersion'] = baseVersion;
+    b['adminKeyId'] = kit.keyId;
+    for (const c of extra) defaults.push({ shell: 'sh', command: c });
     return { ...b, ...over };
   };
   const message = (b: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ v: 1, type: 'sign', domain: policy, body: b, adminKeyId: kit.keyId, ...extra });

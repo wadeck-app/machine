@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DIST_DIR, assertExactVersion, distPackageJson, generateDistPackage } from './distPackage.ts';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 const BUILD = '2026.11.14-003-cafebabe';
 let root: string;
@@ -17,7 +18,7 @@ function seed(): void {
   mkdirSync(join(bundle, 'app-module'), { recursive: true });
   writeFileSync(join(bundle, 'app-module', 'manifest.json'), '{}');
 }
-const json = (p: string): Record<string, unknown> => JSON.parse(readFileSync(p, 'utf8')) as Record<string, unknown>;
+const json = (p: string): Record<string, unknown> => parseJsonObject(readFileSync(p, 'utf8'), 'the parsed JSON');
 const opts = (over = {}) => ({ outDir: out, version: BUILD, bundleDir: bundle, shimPath: SHIM, readmePath: README, strict: true, ...over });
 
 beforeEach(() => {

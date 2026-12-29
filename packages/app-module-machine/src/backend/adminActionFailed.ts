@@ -51,7 +51,7 @@ export function registerAdminActionFailedRoute(ctx: RouteContext, deps: AdminAct
       return reply.code(400).send(errorBody(400, 'bad_request', parsed.message));
     }
     try {
-      const answer = (await callDaemon(deps.configDir(), 'adminActionFailed', undefined, report)) as Record<string, unknown>;
+      const answer = await callDaemon(deps.configDir(), 'adminActionFailed', undefined, report);
       if (isObject(answer) && answer['ok'] === false) {
         const reason = typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
         const status = STATUS[reason] ?? 502;

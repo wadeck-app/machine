@@ -1,3 +1,4 @@
+import { isRecord } from './isRecord.js';
 import { describe, expect, it } from 'vitest';
 import { authorize, type PolicyBody, type PolicyEntry } from './policy.js';
 import { parseManifest, type Manifest } from './manifest.js';
@@ -261,13 +262,24 @@ describe('the store file with declined and denied', () => {
     }
     expect(parseAllowSetsData(JSON.parse(JSON.stringify(denied.data)))).toEqual(denied.data);
     const raw = JSON.parse(JSON.stringify(r.data)) as { sets: Array<Record<string, unknown>> };
+    const firstSet = (doc: typeof raw): Record<string, unknown> => {
+      const set = doc.sets[0];
+      if (set === undefined) {
+        throw new Error('the stored data has no set');
+      }
+      return set;
+    };
     for (const bad of [[0], [4], [2, 2], ['1'], [3, 1]]) {
       const copy = JSON.parse(JSON.stringify(raw)) as typeof raw;
-      (copy.sets[0] as Record<string, unknown>).declined = bad;
+      firstSet(copy)['declined'] = bad;
       expect(() => parseAllowSetsData(copy)).toThrow(/allow-sets\.json cannot be used.*declined/);
     }
     const copy = JSON.parse(JSON.stringify(denied.data)) as typeof raw;
-    ((copy.sets[0] as Record<string, unknown>).closed as Record<string, unknown>).reason = 'x'.repeat(5000);
+    const closed = firstSet(copy)['closed'];
+    if (!isRecord(closed)) {
+      throw new Error('the denied set has no closed record');
+    }
+    closed['reason'] = 'x'.repeat(5000);
     expect(() => parseAllowSetsData(copy)).toThrow(/allow-sets\.json cannot be used/);
   });
 });

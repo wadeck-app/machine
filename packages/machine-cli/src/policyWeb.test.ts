@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDocument, buildRequestNotice, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, parseDeliveryFailure, signDocument, signNoticeRecipients, signPolicy, verifyInboxDocument, type PolicyBody, type SignedPolicy, type SignedDocument } from '@wadeck-app/machine-core';
+import { buildDocument, buildRequestNotice, DOCUMENT_DOMAIN, documentId, generateSigningKeyPair, keyId, nextPolicyBody, parseDeliveryFailure, parseJsonObject, type PolicyBody, signDocument, type SignedDocument, type SignedPolicy, signNoticeRecipients, signPolicy, verifyInboxDocument } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminKeyFile, unlockAdminKey } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
@@ -107,7 +107,7 @@ describe('adminKeyText: the encrypted admin key file for the page', () => {
     }
     const onDisk = readFileSync(join(a, '_secrets_', 'admin.key.json'), 'utf8');
     expect(answer.file).toBe(onDisk);
-    const parsed = JSON.parse(answer.file) as Record<string, unknown>;
+    const parsed = parseJsonObject(answer.file, 'the parsed JSON');
     expect(Object.keys(parsed).sort()).toEqual(expect.arrayContaining(['cipher', 'ciphertext', 'kdf', 'publicKey', 'v']));
   });
 

@@ -1,6 +1,7 @@
 import { canonicalize, type Json } from './canonical.js';
 import { parseCarryAck, verifyCarryAck, type CarryAck } from './carryAck.js';
 import { DOCUMENT_SKEW_SECONDS, MAX_DOCUMENT_BYTES, verifyDocumentEnvelope, type DocumentFailure, type DocumentKind, type SignedDocument } from './document.js';
+import { isRecord } from './isRecord.js';
 
 // Peer carriers (peer-fallback.md Part 1, decision 174): a trusted peer keeps sealed, admin-signed documents addressed to OTHER machines and hands them
 // on. A carrier cannot open the payload, so it checks only what the envelope shows (shape, pinned admin signature, addressee shape, id, time window).
@@ -404,10 +405,10 @@ export class CarryStore {
    * data is not a snapshot at all (the caller moves the file aside).
    */
   restore(data: unknown, ctx: CarryContext, identityKeyOf: (uuid: string) => string | undefined): CarryRestoreReport {
-    if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    if (!isRecord(data)) {
       throw new Error('carry store: the saved state must be an object { documents, acks, evicted }');
     }
-    const d = data as Record<string, unknown>;
+    const d = data;
     if (!Array.isArray(d['documents'])) {
       throw new Error('carry store: "documents" must be a list');
     }

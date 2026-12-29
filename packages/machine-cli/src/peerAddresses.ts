@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { destinationProblem, isUuid, verifyAddressRecord, type AddressEntry, type ConnectFailureKind, type LastSeenRecord, getErrorMessage } from '@wadeck-app/machine-core';
+import { type AddressEntry, type ConnectFailureKind, destinationProblem, getErrorMessage, isRecord, isUuid, type LastSeenRecord, verifyAddressRecord } from '@wadeck-app/machine-core';
 import { ConnectError } from '@wadeck-app/machine-transport';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { RelayError, type RelayClient } from './relayClient.js';
@@ -73,11 +73,11 @@ export function readPeerRecords(configDir: string): Record<string, RememberedRec
     throw corrupt(file, 'not valid JSON');
   }
   const o = raw as { v?: unknown; peers?: unknown } | null;
-  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) {
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || !isRecord(o.peers)) {
     throw corrupt(file, 'unexpected shape');
   }
   const out: Record<string, RememberedRecord> = {};
-  for (const [uuid, value] of Object.entries(o.peers as Record<string, unknown>)) {
+  for (const [uuid, value] of Object.entries(o.peers)) {
     const r = value as Partial<RememberedRecord> | null;
     const okAddresses = Array.isArray(r?.addresses) && r.addresses.every((a) => typeof a?.host === 'string' && Number.isInteger(a?.port));
     if (!isUuid(uuid) || typeof r !== 'object' || r === null || !Number.isSafeInteger(r.seq) || (r.seq as number) < 1 || typeof r.signature !== 'string' || !okAddresses || typeof r.issuedAt !== 'number' || typeof r.seenAt !== 'number') {

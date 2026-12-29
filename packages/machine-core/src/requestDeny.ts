@@ -1,4 +1,5 @@
 import { checkDenyReason } from './hold.js';
+import { isRecord } from './isRecord.js';
 
 // The `request-deny` frame (decision 85): a machine named in the notice-recipients list of a TARGET tells that target to refuse a request it holds.
 // Restricting only (hard rule 4): no signature. Who may send it is decided by the target from the authenticated connection, never from this frame.
@@ -29,10 +30,10 @@ type Fail = { ok: false; message: string };
 
 export function parseRequestDeny(message: unknown): { ok: true; deny: ParsedRequestDeny } | Fail {
   const fail = (m: string): Fail => ({ ok: false, message: `request-deny: ${m}` });
-  if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+  if (!isRecord(message)) {
     return fail('the frame must be an object');
   }
-  const m = message as Record<string, unknown>;
+  const m = message;
   for (const key of Object.keys(m)) {
     if (key !== 'type' && key !== 'id' && key !== 'reason') {
       return fail(`unknown field "${key}"`);

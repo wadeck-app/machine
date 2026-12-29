@@ -44,7 +44,7 @@ describe('request-notice frame', () => {
   });
 
   it('refuses unknown fields, a bad state, control and non-ASCII characters in the command, and an oversized frame, naming the field', () => {
-    const base = held() as unknown as Record<string, unknown>;
+    const base = held();
     const bad = (patch: Record<string, unknown>) => parseRequestNotice({ ...base, ...patch });
     expect(bad({ extra: 1 })).toMatchObject({ ok: false, message: expect.stringContaining('unknown field "extra"') });
     expect(bad({ state: 'weird' })).toMatchObject({ ok: false, message: expect.stringContaining('state') });

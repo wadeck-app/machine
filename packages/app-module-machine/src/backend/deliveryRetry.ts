@@ -49,7 +49,7 @@ export function registerDeliveryRetryRoutes(ctx: RouteContext, deps: DeliveryRet
       return reply.code(400).send(errorBody(400, 'bad_request', RETRY_RULE));
     }
     try {
-      const answer = (await callDaemon(deps.configDir(), 'retryDelivery', RETRY_TIMEOUT_MS, { uuid: body['uuid'] })) as Record<string, unknown>;
+      const answer = await callDaemon(deps.configDir(), 'retryDelivery', RETRY_TIMEOUT_MS, { uuid: body['uuid'] });
       if (isObject(answer) && answer['ok'] === false) {
         const reason = typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
         const status = RETRY_STATUS[reason] ?? 502;

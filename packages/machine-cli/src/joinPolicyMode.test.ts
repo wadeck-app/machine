@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import { bodyObject, startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readPolicyMode } from './policyMode.js';
 import { readCandidacy, writeCandidacy } from './relayStore.js';
 import { cliRaw, fakeTiming } from './testing.js';
@@ -123,8 +123,8 @@ describe('a relay that refuses the field (before poc-node 73b4465)', () => {
     const r = await setup(['--policy', 'local'], human(''));
     expect(r.code, r.err).toBe(0);
     expect(posts()).toHaveLength(2);
-    expect((posts()[0]?.body as Record<string, unknown>).policyMode).toBe('local');
-    expect('policyMode' in (posts()[1]?.body as Record<string, unknown>)).toBe(false);
+    expect(bodyObject(posts()[0], 'candidacy').policyMode).toBe('local');
+    expect('policyMode' in bodyObject(posts()[1], 'candidacy')).toBe(false);
     expect(r.err).toContain('[warn] this relay does not carry the allow-list type yet');
     expect(r.err).toContain('tell them you chose local');
     // Repeated in the final summary: the warning alone scrolls away.

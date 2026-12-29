@@ -1,28 +1,7 @@
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { writeFileAtomic } from './fsutil.js';
 import { join } from 'node:path';
-import {
-  assertPolicyBody,
-  adminKeyHint,
-  checkHint,
-  checkPassphrase,
-  passphraseAdvice,
-  PASSPHRASE_MIN_LENGTH,
-  PASSPHRASE_RECOMMENDED_LENGTH,
-  decryptAdminKey,
-  describeInput,
-  encryptAdminKey,
-  entryText,
-  generatePassphrase,
-  generateSigningKeyPair,
-  isTyped,
-  keyId,
-  signPolicy,
-  type AdminKeyEnvelope,
-  type PolicyBody,
-  type PolicyEntry,
-  type SignedPolicy,
-} from '@wadeck-app/machine-core';
+import { type AdminKeyEnvelope, adminKeyHint, assertPolicyBody, checkHint, checkPassphrase, decryptAdminKey, describeInput, encryptAdminKey, entryText, generatePassphrase, generateSigningKeyPair, isTyped, keyId, parseJsonObject, PASSPHRASE_MIN_LENGTH, PASSPHRASE_RECOMMENDED_LENGTH, passphraseAdvice, type PolicyBody, type PolicyEntry, type SignedPolicy, signPolicy } from '@wadeck-app/machine-core';
 import { PromptTimeoutError } from './prompt.js';
 import { SECRETS_DIRNAME } from './paths.js';
 
@@ -331,7 +310,7 @@ export async function signPolicyFile(configDir: string, draftFile: string, optio
   const pin = readAdminPin(configDir);
   let draft: Record<string, unknown>;
   try {
-    draft = JSON.parse(readFileSync(draftFile, 'utf8')) as Record<string, unknown>;
+    draft = parseJsonObject(readFileSync(draftFile, 'utf8'), `policy draft ${draftFile}`);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new Error(`policy draft ${draftFile} does not exist`);

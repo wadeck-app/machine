@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { hostname as osHostname } from 'node:os';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodeBase64urlStrict, generateSigningKeyPair, machineNameProblem, normalizeMachineName, signBytes, verifyBytes, type SignedRegistration, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { decodeBase64urlStrict, generateSigningKeyPair, machineNameProblem, normalizeMachineName, parseJsonObject, signBytes, type SignedRegistration, type SigningKeyPair, verifyBytes } from '@wadeck-app/machine-core';
 import { MachineNameError, NotInitializedError } from './errors.js';
 import { writeFileAtomic } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
@@ -193,7 +193,7 @@ export function setMachineName(configDir: string, name: string, serial: number, 
   }
   readMachine(configDir);
   const file = identityFile(configDir);
-  const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+  const raw = parseJsonObject(readFileSync(file, 'utf8'), file);
   // A name that comes from elsewhere (an approval, a self-registration document) makes an earlier self-issued registration stale: it is dropped, never kept next to another name.
   const { registration: _stale, ...kept } = raw;
   writeFileAtomic(file, `${JSON.stringify({ ...kept, name, nameSerial: serial, ...(registration !== undefined ? { registration } : {}) }, null, 2)}\n`, 0o600);

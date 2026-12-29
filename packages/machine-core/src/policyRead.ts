@@ -6,6 +6,7 @@ import { assertPolicyBody, POLICY_MAX_VERSION, UPDATE_HINT, verifyPolicySignatur
 import type { SignedPolicyOp } from './policyOp.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 // The `policy-read` frame pair (policy-read-from-target.md): the ADMIN asks a target for the signed policy it enforces NOW, so that a change is
 // built on the target's real version and never on a local record. One request, one answer, both read-only.
@@ -82,10 +83,10 @@ function wellFormed(signed: unknown): signed is SignedPolicyRead {
     return false;
   }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+  if (typeof signature !== 'string' || !isRecord(body)) {
     return false;
   }
-  const b = body as Record<string, unknown>;
+  const b = body;
   if (b['v'] !== 1 && b['v'] !== 2) {
     return false;
   }
@@ -211,10 +212,10 @@ const PLAIN = /^[\x20-\x7e]*$/;
 /** The `ops` section of a v 2 answer, strictly. Returns the reason in words when it is not valid. */
 function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: PolicyReadOps } | { ok: false; why: string } {
   const no = (why: string): { ok: false; why: string } => ({ ok: false, why: `ops: ${why}` });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return no('not an object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const key of Object.keys(o)) if (!OPS_KEYS.includes(key)) {
     return no(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
   }
@@ -266,11 +267,11 @@ function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: P
   }
   let reset: PolicyReadOps['reset'];
   if (o['reset'] !== undefined) {
-    const r = o['reset'] as Record<string, unknown> | null;
+    const r: unknown = o['reset'];
     if (state !== 'damaged') {
       return no('a reset token without a damaged store');
     }
-    if (typeof r !== 'object' || r === null || Object.keys(r).length !== 3 || typeof r['token'] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(r['token']) || typeof r['fileDigest'] !== 'string' || !/^[0-9a-f]{64}$/.test(r['fileDigest']) || !isCount(r['resetBase'])) {
+    if (!isRecord(r) || Object.keys(r).length !== 3 || typeof r['token'] !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(r['token']) || typeof r['fileDigest'] !== 'string' || !/^[0-9a-f]{64}$/.test(r['fileDigest']) || !isCount(r['resetBase'])) {
       return no('reset token');
     }
     reset = { token: r['token'], fileDigest: r['fileDigest'], resetBase: r['resetBase'] };
@@ -309,10 +310,10 @@ function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: P
  */
 export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options: { ops?: boolean } = {}): ParsedPolicyReadAnswer {
   const bad = (why: string): ParsedPolicyReadAnswer => ({ ok: false, message: `the peer answered with a malformed policy (${why}): it runs an incompatible version` });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return bad('not an object');
   }
-  const a = raw as Record<string, unknown>;
+  const a = raw;
   if (a['type'] !== 'policy-read' || a['id'] !== expectedId) {
     return bad('it answers another request');
   }
@@ -404,7 +405,7 @@ export function verifyFetchedBase(answer: PolicyReadAnswer, ctx: FetchedBaseCont
     if (document === undefined) {
       return failure('inconsistent', `${name} says it is at policy version ${answer.version} but sent no document`, `update ${name}: \`machine cli update\` on it, then retry. Nothing was signed`);
     }
-    const body = document.body as unknown as Record<string, unknown>;
+    const body: Record<string, unknown> = { ...document.body };
     if (body['target'] !== ctx.targetUuid) {
       return failure('wrong-target', `the policy sent by ${name} is written for machine ${clip(body['target'])}, not for ${ctx.targetUuid}`, `${name} holds the document of another machine: check \`machine list\` and the policy files of that machine. Nothing was signed`);
     }

@@ -2,6 +2,7 @@ import type { Json } from './canonical.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
 import { signDocument, verifyDocument } from './signed.js';
 import { UUID_V4 } from './document.js';
+import { isRecord } from './isRecord.js';
 
 // The `message-rights` manifest (distributed-mode.md step 5, hard rules 3 and 4): admin-signed, it lists per RECEIVING machine the topics each ORIGIN machine may send,
 // (no quorum K: machine ignores task claims). A message never grants, widens or implies a right: only a manifest signed by the pinned admin key does. No I/O, no clock.
@@ -46,10 +47,10 @@ const KEY_ID = /^[0-9a-f]{32}$/;
 const FIELDS = ['v', 'adminKeyId', 'serial', 'issuedAt', 'rights'];
 
 export function assertMessageRightsBody(value: unknown): asserts value is MessageRightsBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error('message-rights: the body must be an object');
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   // The quorum K of the old task claims is gone (machine ignores task claims; the ordered log uses the strict majority of the awake machines). The version stays 1:
   // a build older than this change refuses a body WITHOUT k with its own loud error ("k must be a whole number"), and this build refuses one WITH k, so every machine
   // must be updated (they all get it with the same publish).
@@ -81,10 +82,10 @@ export function assertMessageRightsBody(value: unknown): asserts value is Messag
   }
   let previous: string | undefined;
   for (const e of r['rights'] as unknown[]) {
-    if (typeof e !== 'object' || e === null || Array.isArray(e)) {
+    if (!isRecord(e)) {
       throw new Error('message-rights: every entry must be an object');
     }
-    const entry = e as Record<string, unknown>;
+    const entry = e;
     for (const key of Object.keys(entry)) {
       if (!['receiver', 'origin', 'topics'].includes(key)) {
         throw new Error(`message-rights: unknown entry field "${key}"`);

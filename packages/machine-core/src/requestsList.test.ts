@@ -3,6 +3,7 @@ import { generateSigningKeyPair } from './keys.js';
 import { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_MAX_GROUPS, REQUESTS_LIST_MAX_WAITING, buildRequestsListAnswer, newRequestsList, parseRequestsListAnswer, signRequestsList, verifyRequestsList } from './requestsList.js';
 import { signDocument } from './signed.js';
 import type { PendingGroup, WaitingRequest } from './requests.js';
+import { parseJsonObject } from './isRecord.js';
 
 const ADMIN_MACHINE = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 const TARGET = '9c5d1e2f-3a4b-4c6d-8e7f-abcdef012345';
@@ -119,7 +120,7 @@ describe('requests-list answer', () => {
 });
 
 describe('parseRequestsListAnswer (what the admin machine reads from a peer: untrusted)', () => {
-  const valid = () => JSON.parse(JSON.stringify(buildRequestsListAnswer(data([group(1)]), 1_048_576))) as Record<string, unknown>;
+  const valid = () => parseJsonObject(JSON.stringify(buildRequestsListAnswer(data([group(1)]), 1_048_576)), 'the parsed JSON');
 
   it('accepts a well-formed answer for the request id', () => {
     const r = parseRequestsListAnswer(valid(), 'a1b2c3d4-0000-4000-8000-000000000000');
@@ -173,7 +174,7 @@ describe('parseRequestsListAnswer (what the admin machine reads from a peer: unt
   });
 
   it('the answer a machine builds carries its list serial when it has one to tell', () => {
-    const built = JSON.parse(JSON.stringify(buildRequestsListAnswer({ ...data([]), noticeRecipientsSerial: 77 }, 1_048_576))) as Record<string, unknown>;
+    const built = parseJsonObject(JSON.stringify(buildRequestsListAnswer({ ...data([]), noticeRecipientsSerial: 77 }, 1_048_576)), 'the parsed JSON');
     expect(built['noticeRecipientsSerial']).toBe(77);
   });
 

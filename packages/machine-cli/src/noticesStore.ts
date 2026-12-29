@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_NOTICES, applyNotice, dismissNotices, dropCoveredNotices, endNotice, parseRequestNotice, type DismissSelector, type NoticeOutcome, type PolicyBody, type StoredNotice } from '@wadeck-app/machine-core';
+import { applyNotice, dismissNotices, type DismissSelector, dropCoveredNotices, endNotice, isRecord, MAX_NOTICES, type NoticeOutcome, parseRequestNotice, type PolicyBody, type StoredNotice } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 import { recordNoticeEndOutcome } from './noticeEnds.js';
 
@@ -43,7 +43,7 @@ function validated(raw: unknown, file: string): StoredNotice[] {
     throw unusable(file, 'unexpected content');
   }
   return list.map((entry: unknown) => {
-    const o = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
+    const o = isRecord(entry) ? entry : {};
     const { machine, machineName, receivedAt, ...frame } = o;
     const parsed = parseRequestNotice({ type: 'request-notice', ...frame });
     if (!parsed.ok || typeof machine !== 'string' || !UUID.test(machine) || typeof machineName !== 'string' || !NAME.test(machineName) || !Number.isSafeInteger(receivedAt)) {

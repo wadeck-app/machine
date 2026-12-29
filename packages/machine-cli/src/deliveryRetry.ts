@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { isUuid, mayClearWith, verifyDocumentEnvelope, type PolicyBody, type SignedDocument, type SignedNoticeRecipients, getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord, isUuid, mayClearWith, type PolicyBody, type SignedDocument, type SignedNoticeRecipients, verifyDocumentEnvelope } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { readPendingPolicy, readPolicyRecord, recordInstalled } from './policyRecord.js';
 import type { ApproveDistributeAnswer } from './approveDistribute.js';
@@ -158,7 +158,7 @@ export async function retryDelivery(
   now: number,
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<RetryDeliveryAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   const uuid = p?.['uuid'];
   if (p === undefined || Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
     return fail('bad-payload', BAD_PAYLOAD);

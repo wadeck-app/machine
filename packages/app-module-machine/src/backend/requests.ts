@@ -1,4 +1,4 @@
-import { assertInputDeclaration, allowCommand, clockSkewProblem, localModeSetNotice, explainHistory, parseCallerAsk, parseWaitingRenewal, type InputDeclaration, type HistoryEntry, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type CallerAsk, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { allowCommand, assertInputDeclaration, type CallerAsk, clockSkewProblem, explainHistory, type HistoryEntry, type InputDeclaration, isRecord, localModeSetNotice, parseCallerAsk, parseWaitingRenewal, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
 import { historyTextTitle, shortHistorySentence } from '../commons/historySentence.js';
@@ -246,7 +246,7 @@ function historyRow(h: HistoryEntry, now: number): HistoryRow {
 }
 
 function isAnswer(answer: unknown): answer is RequestsAnswerLike {
-  const a = typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : undefined;
+  const a = isRecord(answer) ? answer : undefined;
   return a !== undefined && a['initialized'] === true && a['ok'] === true && typeof a['summary'] === 'object' && a['summary'] !== null && Array.isArray((a['summary'] as { waiting?: unknown }).waiting) && typeof a['self'] === 'object' && a['self'] !== null;
 }
 

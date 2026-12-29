@@ -196,7 +196,7 @@ describe('NETWORK_ALIASES_SUBJECT_UUID (the key under which the daemon keeps the
 
 describe('local aliases are removed (2026-11-29, user): every alias is a network alias', () => {
   it('the package no longer exports a local-versus-network conflict check', async () => {
-    const api = (await import('./index.js')) as Record<string, unknown>;
+    const api: Record<string, unknown> = { ...(await import('./index.js')) };
     expect(api['aliasConflicts']).toBeUndefined();
   });
 });

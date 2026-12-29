@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { insecureTlsProblem } from './candidacies.js';
 import { SECRETS_DIRNAME } from './configDir.js';
 import { callDaemon } from './daemonClient.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord } from '@wadeck-app/machine-core';
 
 // Update test of app-core-cli: GET /api/modules/machine/health (module-authoring.md, "Update test of app-core-cli").
 // READ ONLY: this file never writes, creates or deletes anything, and never puts a token or a key in an answer.
@@ -57,7 +57,7 @@ function readJson(file: string): FileRead {
   }
 }
 
-const asObject = (value: unknown): Record<string, unknown> | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+const asObject = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 function checkConfigDir(configDir: string): HealthCheck {
   const name = 'config-dir';

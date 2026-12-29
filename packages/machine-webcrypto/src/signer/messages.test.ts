@@ -131,7 +131,7 @@ describe('parsePageMessage: the body', () => {
     ['Infinity', Number.POSITIVE_INFINITY],
   ])('refuses %s anywhere in the body with its path', (_n, value) => {
     const body = revocationBody();
-    (body as Record<string, unknown>).issuedAt = value;
+    body.issuedAt = value;
     const parsed = parsePageMessage(sign('machine/revocation/v1', body));
     expect(parsed).toMatchObject({ ok: false, field: 'body.issuedAt' });
   });
@@ -140,7 +140,7 @@ describe('parsePageMessage: the body', () => {
     const body = revocationBody();
     body.entries = [new Date(0)];
     expect(parsePageMessage(sign('machine/revocation/v1', body))).toMatchObject({ ok: false, field: 'body.entries[0]' });
-    const withProto = JSON.parse('{"v":1,"adminKeyId":"' + ADMIN_ID + '","issuedAt":1,"entries":[],"__proto__":{"x":1}}') as unknown;
+    const withProto = JSON.parse('{"v":1,"adminKeyId":"' + ADMIN_ID + '","issuedAt":1,"entries":[],"__proto__":{"x":1}}');
     expect(parsePageMessage(sign('machine/revocation/v1', withProto))).toMatchObject({ ok: false, field: 'body.__proto__' });
   });
 

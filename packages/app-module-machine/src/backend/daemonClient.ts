@@ -35,6 +35,16 @@ export class DaemonCommandError extends Error {
 
 const START_ADVICE = 'press "Start the daemon" on the page, or run `machine daemon`';
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The answer of a daemon command that must be an object: anything else is refused, never read as an empty success. */
+export function daemonObject(answer: unknown, command: string): Record<string, unknown> {
+  if (!isObject(answer)) {
+    throw new DaemonCommandError(`the daemon answered "${command}" with something that is not an object: update machine, then restart the daemon (\`machine stop\` then \`machine daemon\`)`);
+  }
+  return answer;
+}
+
 function readPort(configDir: string): number {
   const file = join(configDir, 'daemon.port.json');
   let text: string;

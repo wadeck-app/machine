@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord } from '@wadeck-app/machine-core';
 
 // Same shape as UUID_V4 of machine-core document.ts (not exported by the package index).
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -37,10 +37,10 @@ export function readCarrySettings(configDir: string): CarrySettings {
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw unusable(file, 'not an object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const key of Object.keys(o)) if (!['v', 'hold', 'exclude'].includes(key)) {
     throw unusable(file, `unknown field "${key}"`);
   }

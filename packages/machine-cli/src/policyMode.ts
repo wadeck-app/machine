@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { keyId, type PolicyMode } from '@wadeck-app/machine-core';
+import { isRecord, keyId, type PolicyMode } from '@wadeck-app/machine-core';
 import { SECRETS_DIRNAME } from './paths.js';
 
 // Who manages the allow list of THIS machine (hard rule 4 as amended). No mode file means mode `admin` (delegation, the default).
@@ -77,13 +77,13 @@ export function readPolicyMode(configDir: string): ModeInfo {
     }
     throw new Error(`cannot read ${file}: ${(e as Error).message}`);
   }
-  let raw: Record<string, unknown>;
+  let raw: unknown;
   try {
-    raw = JSON.parse(text) as Record<string, unknown>;
+    raw = JSON.parse(text);
   } catch {
     throw new Error(`${file} is corrupt or invalid (not valid JSON): ${FIX}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new Error(`${file} is corrupt or invalid (not an object): ${FIX}`);
   }
   const keys = Object.keys(raw);

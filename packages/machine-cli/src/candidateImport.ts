@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, importCandidateSealContext, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, verifyRegistration, type SignedAliases, type SignedNoticeRecipients, type SignedRegistration, getErrorMessage } from '@wadeck-app/machine-core';
+import { decodeBase64urlStrict, DOCUMENT_SKEW_SECONDS, getErrorMessage, importCandidateSealContext, isRecord, isUuid, NOT_YET_VALID_LEEWAY_SECONDS, openSealed, type SignedAliases, type SignedNoticeRecipients, type SignedRegistration, verifyRegistration } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { NotInitializedError } from './errors.js';
 import { readMachine, type MachineIdentity } from './identity.js';
@@ -57,7 +57,7 @@ export interface ApproveContextOk {
 
 /** Everything the page needs BEFORE it asks the passphrase. Read-only. Payload: exactly `{ candidateUuid }`. */
 export function approveContext(configDir: string, payload: unknown, _now: number): ApproveContextOk | Failure {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const p = isRecord(payload) ? payload : {};
   const extra = Object.keys(p).find((k) => k !== 'candidateUuid');
   const uuid = p['candidateUuid'];
   if (extra !== undefined || typeof uuid !== 'string' || !isUuid(uuid)) {
@@ -105,7 +105,7 @@ export type ImportCandidateAnswer = { ok: true; candidate: { uuid: string; name:
  * Payload: exactly `{ registration, sealedPairSecret, adminUuid, candidateUuid, random }`; any other field is refused.
  */
 export async function importCandidate(configDir: string, payload: unknown, now: number): Promise<ImportCandidateAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   if (p === undefined || Object.keys(p).some((k) => !IMPORT_FIELDS.includes(k)) || IMPORT_FIELDS.some((k) => p[k] === undefined)) {
     return fail('bad-payload', BAD_IMPORT);
   }

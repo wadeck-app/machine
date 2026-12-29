@@ -151,7 +151,8 @@ describe('parseManifest: the document as a whole', () => {
       const e = errorsOf(parse(at(where)));
       expect(e.some((x) => x.message.includes(`unknown key "${key}"`)), `${where}: ${JSON.stringify(e)}`).toBe(true);
     }
-    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+    const empty: Record<string, unknown> = {};
+    expect(empty['polluted']).toBeUndefined();
   });
 
   it('refuses a duplicate key (JSON.parse would silently keep the last one), at every level', () => {

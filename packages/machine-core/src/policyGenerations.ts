@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { getErrorMessage } from './errors.js';
+import { isRecord } from './isRecord.js';
 
 // Generation files of the policy store and their commit protocol (policy-deltas-candidate.md 2.5, 2.7, 12). The file system is INJECTED (`StoreFs`): this module
 // does no I/O of its own, so every crash, race and error code of the protocol is testable with a fake. The real adapter lives in machine-cli (`storeFs.ts`).
@@ -206,10 +207,10 @@ function parseGeneration(text: string, gen: number, file: string): LoadedGenerat
   } catch (e) {
     return damaged('unparseable', getErrorMessage(e));
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     return damaged('bad-shape', 'the content is not an object');
   }
-  const rec = parsed as Record<string, unknown>;
+  const rec = parsed;
   if (typeof rec.schema === 'number' && rec.schema > GENERATION_SCHEMA) {
     return damaged('newer-schema', `schema ${rec.schema}, this build reads schema ${GENERATION_SCHEMA}`);
   }
@@ -258,8 +259,8 @@ export function readMirror(fs: StoreFs, file: string): MirrorValue | null {
   } catch {
     raw = undefined;
   }
-  const r = raw as Record<string, unknown> | undefined;
-  if (typeof r !== 'object' || r === null || r.v !== 1 || !isCount(r.version) || !isCount(r.highestSeen) || (r.gen !== undefined && !isCount(r.gen))) {
+  const r: unknown = raw;
+  if (!isRecord(r) || r.v !== 1 || !isCount(r.version) || !isCount(r.highestSeen) || r.gen !== undefined && !isCount(r.gen)) {
     throw new StoreError('store-mirror', `${file} is corrupt or invalid (unexpected shape): it protects against installing an older policy: delete it only if you accept that an older policy could be installed again`);
   }
   return { v: 1, version: r.version, highestSeen: r.highestSeen, ...(r.gen === undefined ? {} : { gen: r.gen }) };

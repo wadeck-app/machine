@@ -1,4 +1,4 @@
-import { callDaemon } from './daemonClient.js';
+import { callDaemon, daemonObject } from './daemonClient.js';
 import { errorBody, type ErrorBody } from './errorBody.js';
 import { checkModuleHeader } from './guard.js';
 
@@ -75,13 +75,13 @@ export function registerRenameRoutes(ctx: RouteContext, deps: RenameDeps): void 
   const SENSITIVE = { effect: 'sensitive' } as const;
 
   const daemon = async (command: string, payload: unknown, timeoutMs?: number): Promise<{ ok: true; answer: Record<string, unknown> } | { ok: false; failure: ErrorBody }> => {
-    const answer = (await callDaemon(deps.configDir(), command, timeoutMs, payload)) as Record<string, unknown>;
+    const answer = await callDaemon(deps.configDir(), command, timeoutMs, payload);
     if (isObject(answer) && answer['ok'] === false) {
       const reason = typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
       const status = RENAME_STATUS[reason] ?? 502;
       return { ok: false, failure: errorBody(status, reason, typeof answer['message'] === 'string' ? answer['message'] : `the daemon refused the ${command} command`) };
     }
-    return { ok: true, answer };
+    return { ok: true, answer: daemonObject(answer, command) };
   };
 
   ctx.registerRoute('GET', '/rename-context/:uuid', async (req, reply) => {

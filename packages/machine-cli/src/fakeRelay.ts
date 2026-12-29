@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { completeDraft } from './approvalDraft.js';
+import { isRecord, parseJsonObject } from '@wadeck-app/machine-core';
 
 // Test helper (not shipped logic): a fake relay implementing the routes of relay-api.md v0.2 that the client uses,
 // on a real local HTTP server. It enforces what the real one does that matters to the client: scopes, canonical
@@ -253,7 +254,7 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
     const raw = Buffer.concat(chunks).toString('utf8');
-    const body = raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : undefined;
+    const body = raw.length > 0 ? parseJsonObject(raw, 'the request body') : undefined;
     const path = (req.url ?? '').split('?')[0] as string;
     const method = req.method ?? 'GET';
     const authorization = req.headers.authorization;
@@ -719,4 +720,33 @@ export async function startFakeRelay(options: FakeRelayOptions = {}): Promise<Fa
     pendingIds: () => [...candidacies.entries()].filter(([, c]) => c.status === 'pending').map(([id]) => id),
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+}
+
+/** The stored candidacy `id` of a fake relay, mutable in place (throws when the relay holds no such candidacy). */
+export function candidacyOf(relay: FakeRelay, id: string): Record<string, unknown> & { status: string } {
+  const entry = relay.candidacies.get(id);
+  if (entry === undefined) {
+    throw new Error(`The fake relay holds no candidacy "${id}": post it first (known: ${[...relay.candidacies.keys()].join(', ') || 'none'}).`);
+  }
+  return entry;
+}
+
+/** A string field of the stored candidacy `id` (throws when the candidacy or the field is missing or not a string). */
+export function candidacyString(relay: FakeRelay, id: string, field: string): string {
+  const value = candidacyOf(relay, id)[field];
+  if (typeof value !== 'string') {
+    throw new Error(`The candidacy "${id}" holds no string field "${field}" (got ${typeof value}).`);
+  }
+  return value;
+}
+
+/** The recorded request body as an object (throws when the request has no JSON object body). */
+export function bodyObject(request: { body: unknown } | undefined, what: string): Record<string, unknown> {
+  if (request === undefined) {
+    throw new Error(`No ${what} request was recorded by the fake relay.`);
+  }
+  if (!isRecord(request.body)) {
+    throw new Error(`The ${what} request has no JSON object body (got ${JSON.stringify(request.body)}).`);
+  }
+  return request.body;
 }

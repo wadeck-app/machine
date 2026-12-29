@@ -15,6 +15,7 @@ import {
   type IdleDarwinProbeId,
 } from './idleSuspendDarwin.js';
 import { idleSuspendSchedulerFor, idleSuspendScriptFor } from './idleSuspendPlatform.js';
+import { parseJsonObject } from './isRecord.js';
 
 const TOOLS = { date: '/usr/bin/date', ss: '/usr/bin/ss', systemdInhibit: '/usr/bin/systemd-inhibit', logger: '/usr/bin/logger', systemctl: '/usr/bin/systemctl', loginctl: '/usr/bin/loginctl', runuser: '/usr/sbin/runuser', xprintidle: '/usr/bin/xprintidle' };
 const OPTIONS: IdleScriptOptions = { minutes: 30, rdpMinutes: 20, sshMinutes: 20, wakeGraceMinutes: 5, root: '', configDir: '/home/alice/.config/machine', tools: TOOLS };
@@ -37,7 +38,7 @@ const CASES: Record<string, Partial<InstallFacts>> = {
 
 describe('linux output is byte-identical to the output before the platform parameter existed', () => {
   // The fixture was generated from the code BEFORE this change (plan, script, units, summary, notes, next and afterRemove texts for five option sets).
-  const snapshot = JSON.parse(readFileSync(new URL('./fixtures/idleSuspendLinux.pre-change.json', import.meta.url), 'utf8')) as Record<string, unknown>;
+  const snapshot = parseJsonObject(readFileSync(new URL('./fixtures/idleSuspendLinux.pre-change.json', import.meta.url), 'utf8'), 'the parsed JSON');
 
   it('the snapshot holds every case (a missing case is an error, never a skip)', () => {
     expect(Object.keys(snapshot)).toEqual(Object.keys(CASES));

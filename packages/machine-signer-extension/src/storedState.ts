@@ -1,5 +1,6 @@
 import type { PolicyBody } from '@wadeck-app/machine-core';
 import { KEEP_PRESETS, assertBodyForDomain, MAX_CUSTOM_DURATIONS, MAX_CUSTOM_MINUTES, MIN_CUSTOM_MINUTES, EXTENSION_DEFAULT_KEEP, keepChoices, type KeepSetting } from '@wadeck-app/machine-webcrypto';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // What the extension keeps on disk (`chrome.storage.local`). NEVER the passphrase and NEVER the key: the encrypted key file (already readable on disk by a
 // same-user process, AR-7, and useless without the passphrase) and settings. Strict: a stored value that does not fit is a loud error, not a default.
@@ -59,10 +60,10 @@ const FIELDS = ['v', 'paired', 'keyId', 'publicKey', 'origins', 'signOnlyWithExt
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function parseBaselines(value: unknown, keyId: string | null): Record<string, PolicyBaseline> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new StoredStateError('baselines', 'not an object keyed by machine');
   }
-  const entries = Object.entries(value as Record<string, unknown>);
+  const entries = Object.entries(value);
   if (entries.length > MAX_BASELINES) {
     throw new StoredStateError('baselines', `more than ${MAX_BASELINES} machines`);
   }
@@ -74,10 +75,10 @@ function parseBaselines(value: unknown, keyId: string | null): Record<string, Po
     if (!UUID.test(target)) {
       throw new StoredStateError('baselines', `${JSON.stringify(target)} is not a machine uuid`);
     }
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    if (!isRecord(raw)) {
       throw new StoredStateError('baselines', `the entry of ${target} is not an object`);
     }
-    const r = raw as Record<string, unknown>;
+    const r = raw;
     for (const k of Object.keys(r)) if (k !== 'body' && k !== 'signedAt') {
       throw new StoredStateError('baselines', `the entry of ${target} has an unknown field ${JSON.stringify(k)}`);
     }
@@ -131,10 +132,10 @@ export function parseStoredState(raw: unknown): StoredState {
   if (raw === undefined) {
     return structuredClone(EMPTY_STATE);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new StoredStateError('state', 'not an object');
   }
-  const s = raw as Record<string, unknown>;
+  const s = raw;
   for (const key of Object.keys(s)) {
     if (!(FIELDS as readonly string[]).includes(key)) {
       throw new StoredStateError(key, 'unknown field');

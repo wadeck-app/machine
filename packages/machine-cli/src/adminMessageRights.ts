@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import {
-  TOPIC_PATTERN,
   applyMessageRight,
+  getErrorMessage,
+  isRecord,
   keyId,
-  messageRightsWidenings,
-  resolveMachineRef,
-  signMessageRights,
   type MessageRightsBody,
   type MessageRightsEntry,
-  type SignedMessageRights, getErrorMessage,
+  messageRightsWidenings,
+  resolveMachineRef,
+  type SignedMessageRights,
+  signMessageRights,
+  TOPIC_PATTERN,
 } from '@wadeck-app/machine-core';
 import { readAdminPin, type Prompt } from './admin.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
@@ -297,10 +299,10 @@ function parseManifestFile(file: string): ManifestFile {
   } catch (e) {
     return refuse(`it is not valid JSON (${(e as Error).message})`);
   }
-  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+  if (!isRecord(json)) {
     return refuse('it must hold one JSON object');
   }
-  const obj = json as Record<string, unknown>;
+  const obj = json;
   if ('k' in obj) {
     return refuse('this build has no K (the quorum is the strict majority of the awake machines)', `remove "k" from the file; the file is ${example}`);
   }
@@ -312,10 +314,10 @@ function parseManifestFile(file: string): ManifestFile {
     return refuse('the "rights" list is missing (use [] to remove every right)');
   }
   const rights = obj.rights.map((r: unknown, i): ManifestFile['rights'][number] => {
-    if (typeof r !== 'object' || r === null || Array.isArray(r)) {
+    if (!isRecord(r)) {
       return refuse(`rights[${i}] must be an object`);
     }
-    const e = r as Record<string, unknown>;
+    const e = r;
     for (const key of Object.keys(e)) if (key !== 'from' && key !== 'to' && key !== 'topic') {
       return refuse(`rights[${i}] has the unknown key "${key}"`, 'use only "from", "to" and "topic"');
     }

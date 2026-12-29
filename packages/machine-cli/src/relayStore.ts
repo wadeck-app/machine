@@ -2,6 +2,7 @@ import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { writeFileAtomic } from './fsutil.js';
 import { SECRETS_DIRNAME } from './paths.js';
+import { isRecord } from '@wadeck-app/machine-core';
 
 // The relay token of this machine. It lives only in <configDir>/_secrets_/relay.json (mode 0600) and is never part of
 // an error, a log line or a command answer: errors here name the file, never its content.
@@ -42,10 +43,10 @@ function readConfigAt(path: string, again: string): RelayConfig | undefined {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw corrupt('not a JSON object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const key of ['relayUrl', 'token', 'label', 'claimedAt'] as const) {
     if (typeof o[key] !== 'string') {
       throw corrupt(`${key} is missing`);
@@ -129,10 +130,10 @@ export function readCandidacy(configDir: string): CandidacyState | undefined {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw corrupt('not a JSON object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const key of ['id', 'random', 'name', 'identityPublicKey'] as const) {
     if (typeof o[key] !== 'string' || (o[key] as string).length === 0) {
       throw corrupt(`${key} is missing`);

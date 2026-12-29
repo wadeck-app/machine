@@ -6,6 +6,7 @@ import { runCli } from './cli.js';
 import { readMachine } from './identity.js';
 import { appVersion } from './version.js';
 import { recordAppCoreStatus } from './appCoreStatus.js';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 let dir: string;
 beforeEach(() => {
@@ -306,7 +307,7 @@ describe('machine admin (review hardening)', () => {
   it('admin init --json keeps the passphrase out of stdout', async () => {
     const r = await runWith(never, ['admin', 'init', '--generate', '--json']);
     expect(r.code).toBe(0);
-    const parsed = JSON.parse(r.out) as Record<string, unknown>;
+    const parsed = parseJsonObject(r.out, 'the parsed JSON');
     expect(parsed).not.toHaveProperty('passphrase');
     expect(parsed.adminKeyId).toBeTruthy();
     expect(r.err).toMatch(/shown once/i);

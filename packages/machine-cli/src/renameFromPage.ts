@@ -7,18 +7,20 @@ import {
   DOCUMENT_RETENTION_SECONDS,
   DOCUMENT_SKEW_SECONDS,
   documentId,
+  getErrorMessage,
+  isRecord,
   isUuid,
   keyId,
   NOT_YET_VALID_LEEWAY_SECONDS,
   pairSecretDocumentContext,
   registrationReplaces,
   sealTo,
+  type SignedDocument,
+  type SignedNoticeRecipients,
+  type SignedRegistration,
   verifyDocumentEnvelope,
   verifyNoticeRecipients,
   verifyRegistration,
-  type SignedDocument,
-  type SignedNoticeRecipients,
-  type SignedRegistration, getErrorMessage,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { retryRename } from './adminRename.js';
@@ -104,7 +106,7 @@ const revokedUpToOf = (configDir: string, uuid: string): number | null =>
 
 /** Everything the page needs BEFORE it asks the passphrase. Read-only. Payload: exactly `{ uuid }`. */
 export function renameContext(configDir: string, payload: unknown, now: number): RenameContextOk | Failure {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const p = isRecord(payload) ? payload : {};
   const uuid = p['uuid'];
   if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
     return fail('bad-payload', BAD_CONTEXT);
@@ -233,7 +235,7 @@ export async function renameApply(
     /** The daemon takes the new name of THIS machine (decision 120) in its in-memory identity. */ onSelfRenamed?: (name: string) => void;
   } = {},
 ): Promise<RenameApplyAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
     return fail('bad-payload', BAD_PAYLOAD);
   }

@@ -2,31 +2,32 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  DOCUMENT_SKEW_SECONDS,
-  NOT_YET_VALID_LEEWAY_SECONDS,
   applyPolicy,
   applyRevocation,
   assertPolicyBody,
   canonicalSignedRevocation,
   decodeBase64urlStrict,
+  DOCUMENT_SKEW_SECONDS,
+  isRecord,
   isUuid,
   machineNameProblem,
   mergeRevocations,
-  registrationValidTo,
-  retainedOps,
-  revocationDigest,
-  verifyRevocation,
-  signRegistration,
-  tryKeyId,
-  verifyPolicySignature,
-  verifyRegistration,
+  NOT_YET_VALID_LEEWAY_SECONDS,
   type PolicyBody,
   type PolicyMode,
   type RegistrationBody,
+  registrationValidTo,
+  retainedOps,
+  revocationDigest,
   type RevocationEntry,
   type SignedPolicy,
   type SignedRegistration,
   type SignedRevocation,
+  signRegistration,
+  tryKeyId,
+  verifyPolicySignature,
+  verifyRegistration,
+  verifyRevocation,
 } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey, adminPinFile, type Prompt } from './admin.js';
 import { buildDirectory, type Directory, type PairedRegistration } from './directory.js';
@@ -82,10 +83,10 @@ function readJsonObject(file: string, what: string): Record<string, unknown> | u
   } catch {
     throw new Error(`${file} is corrupt or invalid (not valid JSON): ${what}`);
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw new Error(`${file} is corrupt or invalid (not an object): ${what}`);
   }
-  return parsed as Record<string, unknown>;
+  return parsed;
 }
 
 export function exportMachineInfo(configDir: string): MachineInfo {
@@ -514,11 +515,11 @@ export function readRevocationSeen(configDir: string, onWarning?: (message: stri
       return {};
     }
     const peers = raw.peers;
-    if (raw.v !== 1 || typeof peers !== 'object' || peers === null || Array.isArray(peers)) {
+    if (raw.v !== 1 || !isRecord(peers)) {
       throw new Error(`${file} is corrupt or invalid (unexpected shape): ${SEEN_HINT}`);
     }
     const out: Record<string, RevocationSeen> = {};
-    for (const [uuid, value] of Object.entries(peers as Record<string, unknown>)) {
+    for (const [uuid, value] of Object.entries(peers)) {
       const v = value as { version?: unknown; digest?: unknown; at?: unknown } | null;
       if (!isUuid(uuid) || typeof v?.version !== 'number' || typeof v.digest !== 'string' || typeof v.at !== 'number') {
         throw new Error(`${file} is corrupt or invalid (bad entry for "${uuid}"): ${SEEN_HINT}`);

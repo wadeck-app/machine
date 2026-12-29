@@ -1,5 +1,6 @@
 import { SIGNER_PROTOCOL_VERSION, type PageMessage, type StatusReply } from '@wadeck-app/machine-webcrypto';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The page side of the signer extension (spec browser-signer-extension.md sections 5, 6, 11): the ONE interface the flows talk to. The real implementation is
 // `createChromePort` (chrome.runtime.sendMessage), the tests and the dev scenarios use `createFakeExtensionPort`. Nothing here is silent: a port that cannot
@@ -79,10 +80,10 @@ export interface ExtensionPort {
 export const STATUS_TIMEOUT_MS = 5_000;
 
 function isStatusReply(value: unknown): value is StatusReply {
-  if (typeof value !== 'object' || value === null) {
+  if (!isRecord(value)) {
     return false;
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   return typeof r['unlocked'] === 'boolean' && (r['extVersion'] === undefined || typeof r['extVersion'] === 'string') && (r['protocols'] === undefined || (Array.isArray(r['protocols']) && r['protocols'].every((p) => typeof p === 'number'))) && (r['domains'] === undefined || (Array.isArray(r['domains']) && r['domains'].every((d) => typeof d === 'string'))) && (r['clockBound'] === undefined || typeof r['clockBound'] === 'boolean') && typeof r['keep'] === 'string';
 }
 

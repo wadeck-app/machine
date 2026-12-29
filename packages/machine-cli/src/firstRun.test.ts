@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkPassphrase } from '@wadeck-app/machine-core';
+import { checkPassphrase, parseJsonObject } from '@wadeck-app/machine-core';
 import { adminKeyFile } from './admin.js';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { identityFile, readMachine } from './identity.js';
@@ -423,7 +423,7 @@ describe('passphrase hint (decision 57)', () => {
 
   it('a malformed hint in the key file stops the unlock before the prompt, naming the file', async () => {
     await ok(a, ['admin', 'init', '--generate', '--hint', 'fine']);
-    const file = JSON.parse(readFileSync(adminKeyFile(a), 'utf8')) as Record<string, unknown>;
+    const file = parseJsonObject(readFileSync(adminKeyFile(a), 'utf8'), 'the parsed JSON');
     writeFileSync(adminKeyFile(a), JSON.stringify({ ...file, hint: 'bad' + String.fromCharCode(27) }));
     await ok(a, ['init', '--name', 'desktop']);
     await ok(a, ['peer', 'info', '--out', join(root, 'info.json')]);

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 import { createRelayClient, RelayError } from '../relayClient.js';
 import { startWorld, type World } from './world.js';
 
@@ -25,7 +26,7 @@ describe('a plain machine token on the real relay', () => {
 
   it('the raw answer of the gate on the candidacy list: 403, a free text, no code', async () => {
     const r = await fetch(`${w.relay.url}/api/machines/candidacies`, { headers: { authorization: `Bearer ${token}` } });
-    const body = (await r.json()) as Record<string, unknown>;
+    const body = parseJsonObject(await r.text(), 'the answer of the gate');
     expect(r.status).toBe(403);
     expect(body.error).toMatch(/^This token is limited to the scope machine and cannot call GET \/api\/machines\/candidacies/);
     expect(body.code).toBeUndefined();

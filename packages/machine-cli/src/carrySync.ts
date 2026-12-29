@@ -1,22 +1,4 @@
-import {
-  buildCarryAckFrame,
-  buildCarryPut,
-  buildCarryWant,
-  carryHaveFor,
-  classifyCarryRefusal,
-  parseCarryDoc,
-  parseCarryHave,
-  parseCarryStored,
-  parseDeliverAck,
-  planCarryRound,
-  printable,
-  type CarryBackoff,
-  type CarryAck,
-  type CarryDialOutcome,
-  type CarryStore,
-  type Json,
-  type SignedDocument,
-} from '@wadeck-app/machine-core';
+import { buildCarryAckFrame, buildCarryPut, buildCarryWant, type CarryAck, type CarryBackoff, type CarryDialOutcome, carryHaveFor, type CarryStore, classifyCarryRefusal, isRecord, type Json, parseCarryDoc, parseCarryHave, parseCarryStored, parseDeliverAck, planCarryRound, printable, type SignedDocument } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import type { CarryPutResult } from './carryOrigin.js';
 import { recordOwnAck, withSelfKey } from './carryOwn.js';
@@ -91,7 +73,7 @@ export interface CarryRoundResult extends CarryDialOutcome {
 export const DEFAULT_STEP_TIMEOUT_MS = 8000;
 
 const typeOf = (m: unknown): unknown => (typeof m === 'object' && m !== null ? (m as { type?: unknown }).type : undefined);
-const field = (m: unknown, name: string): unknown => (typeof m === 'object' && m !== null ? (m as Record<string, unknown>)[name] : undefined);
+const field = (m: unknown, name: string): unknown => (isRecord(m) ? m[name] : undefined);
 
 async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;

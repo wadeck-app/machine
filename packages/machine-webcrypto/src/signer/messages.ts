@@ -7,6 +7,7 @@ import { NOTICE_RECIPIENTS_DOMAIN, assertNoticeRecipientsBody, type SignedNotice
 import { BodyProblem, assertBodyForDomain } from './bodies.js';
 import { SIGNER_DOMAINS, isSignerDomain, type SignerDomain } from './domains.js';
 import { KEEP_PRESETS, type KeepChoice } from './keepTiming.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The strict, versioned messages a page sends to the signer extension (spec browser-signer-extension.md section 5, with the corrections of section 16).
 // Pure: the router of the extension calls `parsePageMessage` on whatever arrives and answers `refusalReply` when it says no. Nothing here trusts the
@@ -182,7 +183,7 @@ export interface StatusReply {
   extVersion?: string;
   /** The message protocol versions this build speaks (`[1, 2]`: 2 is sign-many). Optional: a build older than sign-many does not send it, and the page reads that as "no sign-many". */
   protocols?: number[];
-  /** The signing domains this build knows (`SIGNER_DOMAINS` of the build). Optional: an older build does not send it; the page then reads the list as unknown, never as complete. */
+  /** The signing domains this build knows (`SIGNER_DOMAINS` of the build). Optional: an older build does not send it; the page then treats the list as not known, never as complete. */
   domains?: string[];
   /** `true` when this build checks the dates of what it signs against its own clock (`clock-ahead` / `clock-behind`). Optional: an older build does not send it, and the page reads that as NOT bounded, never as bounded. */
   clockBound?: boolean;
@@ -293,12 +294,12 @@ function walkBody(value: unknown, path: string, depth: number, state: Walk): Mes
   if (proto !== Object.prototype && proto !== null) {
     return refuse('wrong-type', path, `${path} is not a plain JSON object: convert it to plain data before sending`);
   }
-  for (const key of Object.keys(value)) {
+  for (const [key, child] of Object.entries(value)) {
     if (key === '__proto__') {
       return refuse('wrong-type', `${path}.__proto__`, `${path} has a "__proto__" key, which is refused: remove it`);
     }
     state.bytes += key.length;
-    const problem = walkBody((value as Record<string, unknown>)[key], `${path}.${key}`, depth + 1, state);
+    const problem = walkBody(child, `${path}.${key}`, depth + 1, state);
     if (problem !== undefined) {
       return problem;
     }
@@ -374,7 +375,10 @@ function checkMachine(path: string, value: unknown, withRandom: boolean): Messag
   if (shape !== undefined) {
     return shape;
   }
-  const m = value as Record<string, unknown>;
+  if (!isRecord(value)) {
+    return shape ?? refuse('wrong-type', path, `${path} must be an object`);
+  }
+  const m = value;
   const badUuid = checkUuid(`${path}.uuid`, m.uuid);
   if (badUuid !== undefined) {
     return badUuid;
@@ -683,10 +687,10 @@ function parseSignMany(raw: Record<string, unknown>): ParsedMessage {
 
 /** The only door of a page message into the extension. `raw` is whatever `onMessageExternal` delivered. */
 export function parsePageMessage(raw: unknown): ParsedMessage {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return refuse('bad-message', 'message', 'the message must be an object { v: 1, type, ... }: send an object, not text, a list or null');
   }
-  const m = raw as Record<string, unknown>;
+  const m = raw;
   if (!('v' in m)) {
     return refuse('missing-field', 'v', `"v" is missing: send v: ${SIGNER_PROTOCOL_VERSION} (the version of this message format)`);
   }

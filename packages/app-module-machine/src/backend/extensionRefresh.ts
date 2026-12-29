@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { EXTENSION_BUILD_SCRIPT, EXTENSION_OUT_DIRNAME } from './extensionInstall.js';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage, parseJsonObject } from '@wadeck-app/machine-core';
 
 // The "Update the extension" button of the pages: the module rewrites `<configDir>/signer-extension` itself, so nobody opens a terminal. Two sources:
 //  - the PREBUILT extension that ships inside the module (built once at packaging by scripts/embedExtension.mjs from the same build.mjs, with a placeholder page origin);
@@ -68,7 +68,7 @@ function readManifest(folder: string): Record<string, unknown> | undefined {
     return undefined;
   }
   try {
-    return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+    return parseJsonObject(readFileSync(path, 'utf8'), path);
   } catch (e) {
     throw new Error(`${path} is not valid JSON (${getErrorMessage(e)}): refresh the extension folder from the page, or delete the folder and load it again`);
   }

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { keyId, NO_EXPIRY_SECONDS, newCandidacyRandom, openPairSecret, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
+import { keyId, newCandidacyRandom, NO_EXPIRY_SECONDS, openPairSecret, parseJsonObject, signRegistration, signRevocation, verifyInboxDocument } from '@wadeck-app/machine-core';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import type { CliLog } from './cliLog.js';
 import { createDocumentApplier } from './documentApply.js';
@@ -118,7 +118,7 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
 
   it('the identity file takes the name and the serial, keeps uuid, keys and creation date; `machine status` shows it at once', async () => {
     const before = readMachine(adminDir);
-    const raw = JSON.parse(readFileSync(identityFile(adminDir), 'utf8')) as Record<string, unknown>;
+    const raw = parseJsonObject(readFileSync(identityFile(adminDir), 'utf8'), 'the parsed JSON');
     const r = await rename(['desktop', 'main']);
     expect(r.code, r.err).toBe(0);
     const after = readMachine(adminDir);
@@ -126,7 +126,7 @@ describe('machine admin rename of THIS machine: what the admin sees, signs and k
     expect(after.uuid).toBe(before.uuid);
     expect(after.createdAt).toBe(before.createdAt);
     expect(after.identity.publicKey).toBe(before.identity.publicKey);
-    const written = JSON.parse(readFileSync(identityFile(adminDir), 'utf8')) as Record<string, unknown>;
+    const written = parseJsonObject(readFileSync(identityFile(adminDir), 'utf8'), 'the parsed JSON');
     expect(written['privateKey']).toBe(raw['privateKey']);
     expect(readNameSerial(adminDir)).toBeGreaterThanOrEqual(nowSeconds() - 5);
     const status = await cli(adminDir, ['status']);
@@ -285,7 +285,7 @@ describe('machine admin rename of THIS machine: retry guards and peers that are 
     if (kept === undefined) {
       throw new Error('test: no self registration kept');
     }
-    const raw = JSON.parse(readFileSync(identityFile(adminDir), 'utf8')) as Record<string, unknown>;
+    const raw = parseJsonObject(readFileSync(identityFile(adminDir), 'utf8'), 'the parsed JSON');
     writeFileSync(identityFile(adminDir), `${JSON.stringify({ ...raw, nameSerial: kept.body.serial + 10 }, null, 2)}
 `, { mode: 0o600 });
     baseline = relay.requests.length;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { StoreError, probeHardLinks, type StoreEnv, type StoreFs, getErrorMessage } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord, probeHardLinks, type StoreEnv, StoreError, type StoreFs } from '@wadeck-app/machine-core';
 
 // Per-key store of the convergent policy model (convergent-policy-model.md 2, 6, 7, 9): the winning write of every key plus the tombstones of the last R days.
 // It MIMICS the generation store of the policy (policyStore.ts, machine-core policyGenerations.ts): immutable generation files published by an EXCLUSIVE hard link
@@ -159,7 +159,7 @@ export function readWriteMirror(fs: StoreFs, file: string): WriteMirror | null {
   } catch {
     raw = undefined;
   }
-  const r = raw as Record<string, unknown> | undefined;
+  const r = isRecord(raw) ? raw : undefined;
   if (typeof r !== 'object' || r === null || r.v !== 1 || !isCount(r.gen) || !isCount(r.maxAt) || (r.digest !== undefined && typeof r.digest !== 'string')) {
     throw new StoreError('store-mirror', `${file} is corrupt or invalid (unexpected shape): it protects against a restored older write store: delete it only if you accept that an older state could be loaded again`);
   }
@@ -221,10 +221,10 @@ function parseGeneration<W>(ctx: WriteStoreCtx<W>, text: string, gen: number, fi
   } catch (e) {
     return damaged(`is not valid JSON (${getErrorMessage(e)})`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return damaged('is not a write store generation (the content is not an object)');
   }
-  const rec = raw as Record<string, unknown>;
+  const rec = raw;
   if (typeof rec.schema === 'number' && rec.schema > WRITE_STORE_SCHEMA) {
     return { state: 'damaged', gen, file, message: `${file} was written by a newer build (schema ${rec.schema}, this build reads schema ${WRITE_STORE_SCHEMA}): update this build; until then no write is in force and every command is refused` };
   }

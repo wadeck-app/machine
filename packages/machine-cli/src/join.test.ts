@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { candidacyCode } from '@wadeck-app/machine-core';
+import { candidacyCode, parseJsonObject } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
@@ -71,7 +71,7 @@ describe('machine join', () => {
     relay = await startFakeRelay();
     await ok(dir, ['init', '--name', 'laptop']);
     const r = await ok(dir, ['join', '12345678', '--relay', relay.url, '--json', '--no-wait']);
-    const parsed = JSON.parse(r.out) as Record<string, unknown>;
+    const parsed = parseJsonObject(r.out, 'the parsed JSON');
     expect(parsed.verificationCode).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
     expect(r.out).not.toContain(relay.token);
   });
@@ -162,7 +162,7 @@ describe('machine join', () => {
     relay.reject('stale-entry');
     const resumed = await ok(dir, ['join', '--resume', '--no-wait']);
     expect(resumed.code).toBe(0);
-    const posted = [...relay.candidacies.entries()].filter(([id]) => id !== 'stale-entry').map(([, c]) => c as Record<string, unknown>);
+    const posted = [...relay.candidacies.entries()].filter(([id]) => id !== 'stale-entry').map(([, c]) => c);
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ uuid: me.uuid, identityPublicKey: me.identity.publicKey });
   });
@@ -173,11 +173,11 @@ describe('machine join', () => {
     await ok(dir, ['join', '12345678', '--relay', relay.url, '--no-wait']);
     const me = readMachine(dir);
     const file = candidacyFile(dir);
-    const saved = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const saved = parseJsonObject(readFileSync(file, 'utf8'), 'the parsed JSON');
     delete saved.uuid;
     writeFileSync(file, JSON.stringify(saved));
     await ok(dir, ['join', '--resume', '--no-wait', '--relay', relay.url]);
-    const uuids = [...relay.candidacies.values()].map((c) => (c as Record<string, unknown>).uuid);
+    const uuids = [...relay.candidacies.values()].map((c) => c.uuid);
     expect(uuids).toEqual([me.uuid, me.uuid]);
   });
 

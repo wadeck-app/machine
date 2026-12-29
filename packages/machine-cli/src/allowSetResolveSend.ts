@@ -1,4 +1,4 @@
-import { buildAllowSetResolve, parseAllowSetResolveAck, printable, type AllowSetResolveAck } from '@wadeck-app/machine-core';
+import { type AllowSetResolveAck, buildAllowSetResolve, isRecord, parseAllowSetResolveAck, printable } from '@wadeck-app/machine-core';
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { openPeerSession } from './denyRemote.js';
 
@@ -77,10 +77,10 @@ const bad = (message: string): { ok: false; reason: string; message: string } =>
  * connection: nothing but what restricts can travel (no policy, no key), and a resolve that does nothing is refused instead of sent.
  */
 export async function allowSetResolveRemoteCommand(configDir: string, payload: unknown, now: number, options: { allowLocal?: boolean; address?: string } = {}): Promise<ResolveOnPeerResult> {
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+  if (!isRecord(payload)) {
     return bad(REMOTE_SHAPE);
   }
-  const p = payload as Record<string, unknown>;
+  const p = payload;
   const extra = Object.keys(p).find((k) => !['peer', 'id', 'declined', 'deny', 'reason'].includes(k));
   if (extra !== undefined) {
     return bad(`the field "${extra.slice(0, 40)}" is not accepted: a resolve only restricts and carries no policy and no key (${REMOTE_SHAPE})`);

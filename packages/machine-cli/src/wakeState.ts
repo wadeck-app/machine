@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isUuid } from '@wadeck-app/machine-core';
+import { isRecord, isUuid } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from './fsutil.js';
 
 // <configDir>/wake-state.json: when each peer was last woken from this machine (the cooldown between two wake runs). Uuids and times only.
@@ -30,11 +30,11 @@ export function readWakeState(configDir: string): WakeState {
     throw unusable(file, 'not valid JSON');
   }
   const o = raw as { v?: unknown; peers?: unknown } | null;
-  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || typeof o.peers !== 'object' || o.peers === null || Array.isArray(o.peers)) {
+  if (typeof o !== 'object' || o === null || Array.isArray(o) || o.v !== 1 || !isRecord(o.peers)) {
     throw unusable(file, 'unexpected shape');
   }
   const peers: WakeState['peers'] = {};
-  for (const [uuid, value] of Object.entries(o.peers as Record<string, unknown>)) {
+  for (const [uuid, value] of Object.entries(o.peers)) {
     const at = (value as { lastWakeAt?: unknown } | null)?.lastWakeAt;
     if (!isUuid(uuid) || typeof at !== 'number' || !Number.isFinite(at)) {
       throw unusable(file, `the entry of ${uuid} needs a numeric lastWakeAt`);

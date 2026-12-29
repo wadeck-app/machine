@@ -10,6 +10,7 @@ import { signDocument } from './signed.js';
 import { MAX_PENDING_SETS, allowSetDigest, manifestOfWire, type AllowSetView } from './allowSet.js';
 import type { CommandAlias } from './commandAlias.js';
 import type { ManifestEntry } from './manifest.js';
+import { isRecord } from './isRecord.js';
 
 // The `requests-list` frame pair (decision 74): the ADMIN asks a peer for the requests that peer refused because the command is not
 // allowed. One request frame, one answer frame, both read-only: nothing is run, nothing is written, no right is widened.
@@ -87,10 +88,10 @@ function wellFormed(signed: unknown): signed is SignedRequestsList {
     return false;
   }
   const { body, signature } = signed as { body?: unknown; signature?: unknown };
-  if (typeof signature !== 'string' || typeof body !== 'object' || body === null) {
+  if (typeof signature !== 'string' || !isRecord(body)) {
     return false;
   }
-  const b = body as Record<string, unknown>;
+  const b = body;
   if (b['v'] !== 1) {
     return false;
   }
@@ -218,10 +219,10 @@ const isInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numb
 /** What the admin machine reads from a peer: validated strictly, every text reduced to bounded printable ASCII. */
 export function parseRequestsListAnswer(raw: unknown, expectedId: string): ParsedAnswer {
   const bad = (why: string): ParsedAnswer => ({ ok: false, message: `the peer answered with a malformed requests list (${why}): it runs an incompatible version` });
-  if (typeof raw !== 'object' || raw === null) {
+  if (!isRecord(raw)) {
     return bad('not an object');
   }
-  const a = raw as Record<string, unknown>;
+  const a = raw;
   if (a['type'] !== 'requests-list' || a['id'] !== expectedId) {
     return bad('it answers another request');
   }

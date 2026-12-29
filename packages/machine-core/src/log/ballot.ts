@@ -1,3 +1,4 @@
+import { isRecord } from '../isRecord.js';
 // Ballot of a Paxos round (ordered-log.md section 5): (counter, proposerId), compared lexicographically. Pure.
 
 export interface Ballot {
@@ -16,10 +17,10 @@ export function compareBallots(a: Ballot, b: Ballot): number {
 }
 
 export function parseBallot(x: unknown): Ballot {
-  if (typeof x !== 'object' || x === null) {
+  if (!isRecord(x)) {
     throw new Error('ballot: expected { counter, proposer }');
   }
-  const b = x as Record<string, unknown>;
+  const b = x;
   if (typeof b.counter !== 'number' || !Number.isSafeInteger(b.counter) || b.counter < 0) {
     throw new Error('ballot: counter must be a non-negative whole number');
   }

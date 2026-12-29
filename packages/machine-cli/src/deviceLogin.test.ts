@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import { bodyObject, startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { classifyJoinArgument, deviceLabel, MIN_DEVICE_POLL_MS } from './join.js';
 import { candidacyFile, readCandidacy, readRelayConfig, relayFile } from './relayStore.js';
 import { makeOrchStub, type OrchStub } from './orchStub.js';
 import { buildApproval, cli, cliRaw, fakeTiming, makeAdmin, ok } from './testing.js';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 let root: string;
 let dir: string;
@@ -114,8 +115,8 @@ describe('machine join by device login', () => {
     expect(readRelayConfig(dir)).toMatchObject({ relayUrl: relay.url, token: relay.token, label: 'laptop' });
     expect(deviceRequests('start')[0]?.body).toEqual({ label: 'laptop' });
     expect(deviceRequests('poll')).toHaveLength(3);
-    const posted = [...relay.candidacies.values()][0] as Record<string, unknown>;
-    expect(posted.uuid).toBe(readMachine(dir).uuid);
+    const posted = [...relay.candidacies.values()][0];
+    expect(posted?.uuid).toBe(readMachine(dir).uuid);
     noSecrets(r.out, r.err);
     // The token is only in the secrets file, and the deviceCode is nowhere on disk.
     expect(readFileSync(relayFile(dir), 'utf8')).toContain(relay.token);
@@ -292,7 +293,7 @@ describe('machine join by device login', () => {
 describe('machine join --resume and the candidacy uuid', () => {
   it('a candidacy saved without uuid (older version) is replaced by a new one that carries it', async () => {
     await ok(dir, ['join', '12345678', '--relay', relay.url, '--no-wait']);
-    const saved = JSON.parse(readFileSync(candidacyFile(dir), 'utf8')) as Record<string, unknown>;
+    const saved = parseJsonObject(readFileSync(candidacyFile(dir), 'utf8'), 'the parsed JSON');
     delete saved.uuid;
     writeFileSync(candidacyFile(dir), JSON.stringify(saved));
     const posts = () => relay.requests.filter((q) => q.method === 'POST' && q.path === '/api/machines/candidacies');
@@ -301,7 +302,7 @@ describe('machine join --resume and the candidacy uuid', () => {
     const r = await cli(dir, ['join', '--resume', '--no-wait']);
     expect(r.code, r.err).toBe(0);
     expect(posts()).toHaveLength(2);
-    expect((posts()[1]?.body as Record<string, unknown>).uuid).toBe(readMachine(dir).uuid);
+    expect(bodyObject(posts()[1], 'candidacy').uuid).toBe(readMachine(dir).uuid);
     expect(readCandidacy(dir)?.uuid).toBe(readMachine(dir).uuid);
   });
 });

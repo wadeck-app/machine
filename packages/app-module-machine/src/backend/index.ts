@@ -26,7 +26,7 @@ import { registerNetworksRoutes } from './networksRoute.js'; // MACH-197
 import { registerAllowedRoute } from './allowedRoute.js';
 import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
 import { registerDaemonStartRoute } from './daemonStartRoute.js';
-import { checkDenyReason, type ReadRequestsListAnswer, getErrorMessage } from '@wadeck-app/machine-core';
+import { checkDenyReason, getErrorMessage, isRecord, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { errorBody } from './errorBody.js';
 import type { MachinesPage } from './machinesPage.js';
 import type { MachineRow } from '../commons/machinesState.js';
@@ -144,10 +144,10 @@ const ALLOW_TIMEOUT_MS = 20_000;
 /** Why a body is not `{ policy, document? }` (names the offending field, never its value); undefined when it is. */
 function allowBodyProblem(body: unknown): string | undefined {
   const expected = 'expected {"policy": <signed policy>, "document": <signed inbox document, for another machine>}: the page signs them in the browser';
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+  if (!isRecord(body)) {
     return expected;
   }
-  const record = body as Record<string, unknown>;
+  const record = body;
   const extra = Object.keys(record).find((k) => k !== 'policy' && k !== 'document' && k !== 'noticeRecipients');
   if (extra !== undefined) {
     return `the field "${extra}" is not accepted: this route takes only the signed policy, its document and the signed list of notice recipients, never a passphrase or a key (${expected})`;

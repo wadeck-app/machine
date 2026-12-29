@@ -5,18 +5,20 @@ import {
   compareNoticeRecipients,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
+  getErrorMessage,
+  isRecord,
   isUuid,
   keyId,
   mergeRevocations,
   revocationDigest,
-  verifyDocumentEnvelope,
-  verifyNoticeRecipients,
-  verifyRevocation,
   type RevocationEntry,
   type SignedDocument,
   type SignedNoticeRecipients,
   type SignedRegistration,
-  type SignedRevocation, getErrorMessage,
+  type SignedRevocation,
+  verifyDocumentEnvelope,
+  verifyNoticeRecipients,
+  verifyRevocation,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -88,7 +90,7 @@ function untrusted(configDir: string, uuid: string): Failure {
 
 /** Everything the page needs BEFORE it asks the passphrase. Read-only. Payload: exactly `{ uuid }`. */
 export function revokeContext(configDir: string, payload: unknown, now: number): RevokeContextOk | Failure {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+  const p = isRecord(payload) ? payload : {};
   const uuid = p['uuid'];
   if (Object.keys(p).some((k) => k !== 'uuid') || typeof uuid !== 'string' || !isUuid(uuid)) {
     return fail('bad-payload', BAD_CONTEXT);
@@ -169,7 +171,7 @@ export async function revokeApply(
   now: number,
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<RevokeApplyAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
     return fail('bad-payload', BAD_PAYLOAD);
   }

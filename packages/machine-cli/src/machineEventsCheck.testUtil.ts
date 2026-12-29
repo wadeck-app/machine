@@ -8,7 +8,7 @@ export function expectDeclaredPayload(event: MachineEvent): void {
     throw new Error(`${event.name} is not in machineEventDeclarations: declare it (packages/machine-core/src/machineEvents.ts)`);
   }
   const properties = (declaration.schema as { properties: Record<string, { type: string | string[] }> }).properties;
-  const payload = event.payload as unknown as Record<string, unknown>;
+  const payload: Record<string, unknown> = { ...event.payload };
   expect(Object.keys(payload).sort(), `${event.name}: payload fields vs declared schema`).toEqual(Object.keys(properties).sort());
   for (const [key, spec] of Object.entries(properties)) {
     const types = Array.isArray(spec.type) ? spec.type : [spec.type];

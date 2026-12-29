@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { Json } from '@wadeck-app/machine-core';
 import { withFileLock } from './fsutil.js';
 import { FileAuditLog } from './stores.js';
+import { isRecord } from '@wadeck-app/machine-core';
 
 // The audit lines of an admin key copy that a COMMAND produces (decision 177, section 5): sent (on the sender), accepted and rejected (on the receiver). The arrival
 // line `admin-key-copy-received` is written by the document applier. The audit log belongs to the daemon (it keeps the chain head in memory), so a command sends
@@ -36,10 +37,10 @@ export function createKeyCopyAuditor(deps: { configDir: string; now: () => numbe
   };
   return {
     record(payload) {
-      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      if (!isRecord(payload)) {
         return { ok: false, message: 'the audit line of an admin key copy must be an object: it was NOT recorded' };
       }
-      const fields = payload as Record<string, unknown>;
+      const fields = payload;
       const shape = typeof fields.event === 'string' ? SHAPES[fields.event] : undefined;
       if (shape === undefined) {
         return { ok: false, message: `unknown audit event ${JSON.stringify(String(fields.event).slice(0, 40))} for an admin key copy: it was NOT recorded` };

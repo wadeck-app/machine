@@ -2,6 +2,7 @@ import { tryKeyId } from './keys.js';
 import { POLICY_MODES, type PolicyMode } from './policy.js';
 import { isUuid, machineNameProblem } from './reference.js';
 import { candidacyCode } from './sas.js';
+import { isRecord } from './isRecord.js';
 
 // The review of a candidacy the relay lists, and the rules of a relay URL. Pure (no I/O): the CLI and the module of the app both call them and keep their own
 // wording and types. The relay is untrusted: the verification code is recomputed from the key and random AS RECEIVED, a code the relay sends is only compared.
@@ -13,7 +14,7 @@ const normalizeCode = (code: string): string => code.toUpperCase().replace(/[\s-
 // Fields in which a relay (or its web UI) might hand over a code of its own: compared, never trusted.
 const RELAY_CODE_FIELDS = ['code', 'verificationCode', 'candidacyCode'] as const;
 
-const asObject = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const asObject = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 const typeName = (value: unknown): string => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
 
 /** Epoch seconds of an ISO 8601 string (strict start `YYYY-MM-DDT`) or of a positive finite number; undefined for anything else. */

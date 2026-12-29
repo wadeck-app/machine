@@ -1,3 +1,4 @@
+import { isRecord } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { readIntroductionCandidates } from '../../../../dsl-lib-machine/src/lib/introductionFlow.js';
 import { INTRODUCTION_SEED_NAMES, introductionRoutes, type IntroductionSeedName } from '../../commons/candidaciesIntroductionMock.js';
@@ -18,7 +19,13 @@ const call = (routes: MockRoutes, key: string, params: Record<string, string> = 
   return (handler as NonNullable<typeof handler>)({ params, body });
 };
 const candidates = async (routes: MockRoutes) => readIntroductionCandidates({ get: async () => call(routes, 'GET /introduction/candidates').body } as never);
-const status = (routes: MockRoutes): Record<string, unknown> => call(routes, 'GET /introduction').body as Record<string, unknown>;
+const status = (routes: MockRoutes): Record<string, unknown> => {
+  const body = call(routes, 'GET /introduction').body;
+  if (!isRecord(body)) {
+    throw new Error('GET /introduction answered a body that is not an object');
+  }
+  return body;
+};
 
 /** What the page posts to approve: the real crypto is not needed, the mock reads the shape and the identity of the candidate. */
 const approvalBody = async (routes: MockRoutes, over: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {

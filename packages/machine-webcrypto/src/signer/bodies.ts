@@ -7,6 +7,7 @@ import { POLICY_OP_DOMAIN, assertPolicyOpBody, assertSignedPolicyOpSize } from '
 import { POLICY_READ_DOMAIN, POLICY_READ_MAX_LIFETIME_SECONDS } from '../policyRead.js';
 import { REQUESTS_LIST_DOMAIN, REQUESTS_LIST_MAX_LIMIT } from '../requestsList.js';
 import type { SignerDomain } from './domains.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The strict shape check of the body of each signer domain. It is the validator the builders already use (the page and the daemon read the same
 // rules), plus the two that have no browser validator yet: requests-list, and the sealed envelope of document/v2.
@@ -27,10 +28,10 @@ const REQUESTS_LIST_MAX_LIFETIME = 60;
 const REQUESTS_LIST_FIELDS = ['v', 'id', 'nonce', 'source', 'target', 'limit', 'issuedAt', 'expiresAt'];
 
 export function assertRequestsListBody(value: unknown): void {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new BodyProblem('requests-list: the body must be an object');
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   for (const key of Object.keys(r)) if (!REQUESTS_LIST_FIELDS.includes(key)) {
     throw new BodyProblem(`requests-list: unknown field "${key}"`);
   }
@@ -68,10 +69,10 @@ const POLICY_READ_FIELDS = ['v', 'id', 'nonce', 'source', 'target', 'issuedAt', 
 
 /** The body of requests-list without `limit` (machine-core policyRead.ts): the target refuses an unknown field, a longer life and a version other than 1. */
 export function assertPolicyReadBody(value: unknown): void {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new BodyProblem('policy-read: the body must be an object');
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   for (const key of Object.keys(r)) if (!POLICY_READ_FIELDS.includes(key)) {
     throw new BodyProblem(`policy-read: unknown field "${key}"`);
   }

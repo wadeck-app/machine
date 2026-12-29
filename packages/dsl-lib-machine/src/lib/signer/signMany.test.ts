@@ -1,4 +1,5 @@
 import { generateSigningKeyPair, keyId, signNoticeRecipients as coreSignList, verifyInboxDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { DOCUMENT_DOMAIN_V2, MESSAGE_TYPES, POLICY_DOMAIN, POLICY_READ_DOMAIN, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from '../allowFlow.js';
@@ -152,7 +153,14 @@ describe('createExtensionBodySigner.signMany: every answer is checked before any
     { kind: 'seal' as const, docKind: 'policy' as const, of: 0, to: PEERS[0] as string, recipientIdentityPublicKey: generateSigningKeyPair().publicKey },
   ];
   const policyBody = (w: FakeExtension) => ({ v: 1, target: PEERS[0] as string, version: 1, baseVersion: 0, adminKeyId: w.keyId, issuedAt: NOW, notBefore: NOW, notAfter: NOW + 86_400, defaults: [{ shell: 'sh', command: 'uptime' }], peers: {} });
-  const through = (mutate: (reply: Record<string, unknown>) => unknown): ExtensionPort => ({ send: async (m, o) => mutate((await fake.send(m, o)) as Record<string, unknown>), detect: () => fake.detect() });
+  const replyRecord = async (reply: Promise<unknown>): Promise<Record<string, unknown>> => {
+    const value = await reply;
+    if (!isRecord(value)) {
+      throw new Error('the fake extension answered something that is not an object');
+    }
+    return value;
+  };
+  const through = (mutate: (reply: Record<string, unknown>) => unknown): ExtensionPort => ({ send: async (m, o) => mutate(await replyRecord(fake.send(m, o))), detect: () => fake.detect() });
   const signer = (port: ExtensionPort) => createExtensionBodySigner(port, { adminKeyId: fake.keyId, adminPublicKey: fake.publicKey });
   const ask = (port: ExtensionPort) => (signer(port).signMany as NonNullable<ReturnType<typeof signer>['signMany']>)(items(fake));
 

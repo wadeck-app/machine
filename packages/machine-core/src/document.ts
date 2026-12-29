@@ -13,6 +13,7 @@ import { assertMessageRightsBody, verifyMessageRights, type SignedMessageRights 
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
 import { getErrorMessage } from './errors.js';
+import { isRecord } from './isRecord.js';
 
 // Documents distributed through the relay (distribution.md): a JSON object signed by the admin key and addressed to ONE
 // machine. The relay only stores them; the recipient verifies everything locally. No I/O.
@@ -316,7 +317,7 @@ function policyEntryCount(input: { kind: string; payload: unknown }): number | u
   if (!Array.isArray(body?.defaults)) {
     return undefined;
   }
-  const own = typeof body?.peers === 'object' && body.peers !== null ? Object.values(body.peers as Record<string, unknown>) : [];
+  const own = isRecord(body?.peers) ? Object.values(body.peers) : [];
   return body.defaults.length + own.reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0);
 }
 

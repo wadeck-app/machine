@@ -94,8 +94,8 @@ describe('enrollment with an approver that holds admin.key.json', () => {
   });
 
   it('a copy of another admin key than the one in the approval: the approval is refused, nothing is pinned or stored', async () => {
-    const approval = await approvalWithCopy();
-    (approval as Record<string, unknown>).adminKeyFile = encryptAdminKey(generateSigningKeyPair(), 'correct horse battery staple 7391');
+    const approval: Record<string, unknown> = await approvalWithCopy();
+    approval.adminKeyFile = encryptAdminKey(generateSigningKeyPair(), 'correct horse battery staple 7391');
     const r = await runJoinCli([], { timing: approveOnFirstSleep(approval), ask: yes });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/another admin key.*another network/s);

@@ -7,6 +7,7 @@ import { VersionValidation } from '@wadeck-app/shared-cli/VersionValidation';
 import { forgetLastUpdate, prepareRollback, recordUpdateFromState } from './rollbackRecord.js';
 import { readUpdateStateReadOnly } from './updateNotice.js';
 import { LAST_UPDATE_FILE } from './updater/updateRecords.js';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 // `machine cli rollback` needs update-state.json (shared-cli), but the daemon consumes that file at its start (readAndClearState deletes
 // a terminal state). The durable record of the last successful update is what makes a rollback possible afterwards.
@@ -81,7 +82,7 @@ describe('forgetLastUpdate', () => {
 // An update done by an OLDER updater (no last-update.json writing) leaves only update-state.json: the new code records it before it is consumed.
 describe('recordUpdateFromState', () => {
   const success = (over: Record<string, unknown> = {}) => ({ status: 'success', targetVersion: TARGET, previousVersion: PREVIOUS, timestamp: 5, ...over });
-  const read = () => JSON.parse(readFileSync(recordFile(), 'utf8')) as Record<string, unknown>;
+  const read = () => parseJsonObject(readFileSync(recordFile(), 'utf8'), 'the parsed JSON');
 
   it('writes the record from a success state', () => {
     expect(recordUpdateFromState(dir, success()).action).toBe('written');

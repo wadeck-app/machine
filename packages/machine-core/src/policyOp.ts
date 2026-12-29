@@ -7,6 +7,7 @@ import type { InputDeclaration } from './inputDeclaration.js';
 import { SKEW_SECONDS, WINDOW_MAX_SECONDS, checkAdmission, type FoldWrite, type Refusal } from './convergentFold.js';
 import { looksLikePlaceholder } from './template.js';
 import { signDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 // The signed restriction op (policy-deltas-candidate.md 2.1, hard rule 4 as amended): ONE signed batch of restrictions (remove an allow entry, add a block)
 // for ONE target, valid in a window, with NO base version. Pure, no I/O, no clock: the caller gives `now`.
@@ -150,10 +151,10 @@ function listProblem(list: unknown): string | undefined {
 
 function assertItem(raw: unknown, index: number, writes: boolean): asserts raw is OpItem {
   const where = `policy-op: items[${index}]`;
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw new Error(`${where} must be an object`);
   }
-  const item = raw as Record<string, unknown>;
+  const item = raw;
   for (const key of Object.keys(item)) {
     if (!['list', 'shell', 'text', 'action', 'expanded', 'scope', ...(writes ? ['limits', 'input'] : [])].includes(key)) {
       throw new Error(`${where}: unknown field "${key}"`);
@@ -242,10 +243,10 @@ export interface PolicyOpReadOptions {
 
 /** Strict reading of an op body: every field named, nothing unknown, every refusal says which field and what to write. */
 export function assertPolicyOpBody(value: unknown, options: PolicyOpReadOptions = {}): asserts value is PolicyOpBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error('policy-op: the body must be an object');
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   for (const key of Object.keys(r)) if (!BODY_KEYS.includes(key)) {
     throw new Error(`policy-op: unknown field "${key}"`);
   }

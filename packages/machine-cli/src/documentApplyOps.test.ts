@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { generateSigningKeyPair, generationName, type Json, type StoreFs } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, generationName, type Json, parseJsonObject, type StoreFs } from '@wadeck-app/machine-core';
 import { createDocumentApplier, type DocumentApplier } from './documentApply.js';
 import { readMachine } from './identity.js';
 import { installPolicy, loadNetwork } from './network.js';
@@ -143,7 +143,7 @@ describe('store states: deferred with cause and fix, cured when the file is back
 
   it('store-rolled-back: the mirror is ahead of the newest generation', () => {
     const mirror = join(fx.dir, 'policy-state.json');
-    const m = JSON.parse(readFileSync(mirror, 'utf8')) as Record<string, unknown>;
+    const m = parseJsonObject(readFileSync(mirror, 'utf8'), 'the parsed JSON');
     writeFileSync(mirror, `${JSON.stringify({ ...m, gen: 5 })}\n`);
     expect(applier()(opDoc([rm('b')]))).toMatchObject({ status: 'deferred', reason: 'store-rolled-back' });
   });

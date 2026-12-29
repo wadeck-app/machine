@@ -1,4 +1,4 @@
-import { MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore, generateSigningKeyPair, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore, parseJsonObject, type SigningKeyPair } from '@wadeck-app/machine-core';
 import { createLogService, type AppliedCommand, type LogApplier, type LogNode, type LogTopic, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, type LogSettings } from './logSettings.js';
 import { MemoryAppliedStore, MemoryPendingStore } from './logStores.js';
@@ -121,7 +121,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
             awaits: machines.get(id)!.awaits,
             report: {
               send: async (to: string, payload: Uint8Array, lifetimeSeconds: number) => {
-                cluster.reports.push({ from: id, to, body: JSON.parse(Buffer.from(payload).toString('utf8')) as Record<string, unknown>, lifetimeSeconds });
+                cluster.reports.push({ from: id, to, body: parseJsonObject(Buffer.from(payload).toString('utf8'), 'a report payload'), lifetimeSeconds });
                 if (asleep.has(id) || asleep.has(to)) {
                   cluster.outbox.push({ from: id, to, payload });
                   return;

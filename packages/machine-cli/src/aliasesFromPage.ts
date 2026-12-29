@@ -1,18 +1,20 @@
 import { existsSync } from 'node:fs';
 import {
+  type AliasChange,
+  type AliasEntry,
   canonicalSignedAliases,
   compareAliases,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
+  getErrorMessage,
+  isRecord,
   NETWORK_ALIASES_SUBJECT_UUID,
   planAliasChange,
-  verifyAliases,
-  verifyDocumentEnvelope,
-  type AliasChange,
-  type AliasEntry,
   type SignedAliases,
   type SignedDocument,
-  type SignedRegistration, getErrorMessage,
+  type SignedRegistration,
+  verifyAliases,
+  verifyDocumentEnvelope,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { installAliases, readAliasesList } from './aliasesStore.js';
@@ -141,7 +143,7 @@ export async function aliasesApply(
   now: number,
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<AliasesApplyAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
     return fail('bad-payload', BAD_PAYLOAD);
   }

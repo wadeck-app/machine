@@ -93,7 +93,7 @@ describe('signAliases', () => {
 
 describe('local aliases are removed (2026-11-29, user)', () => {
   it('the package no longer exports a local-versus-network conflict check', async () => {
-    const api = (await import('./index.js')) as Record<string, unknown>;
+    const api: Record<string, unknown> = { ...(await import('./index.js')) };
     expect(api['aliasConflicts']).toBeUndefined();
   });
 });

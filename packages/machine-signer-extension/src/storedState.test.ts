@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_STATE, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
+import { parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 
 const KEY_ID = '0123456789abcdef0123456789abcdef';
 const PUBLIC_KEY = 'A'.repeat(43);
@@ -31,7 +32,7 @@ describe('parseStoredState', () => {
     ['too many custom durations', s => (s.customMinutes = [2, 3, 4, 6, 7, 8, 9, 10, 11]), /customMinutes/],
     ['a non-boolean flag', s => (s.signOnlyWithExtension = 'yes'), /signOnlyWithExtension/],
   ])('refuses %s, naming the field and the fix', (_name, mutate, field) => {
-    const raw = JSON.parse(JSON.stringify(paired())) as Record<string, unknown>;
+    const raw = parseJsonObject(JSON.stringify(paired()), 'the parsed JSON');
     mutate(raw);
     expect(() => parseStoredState(raw)).toThrow(StoredStateError);
     expect(() => parseStoredState(raw)).toThrow(field);

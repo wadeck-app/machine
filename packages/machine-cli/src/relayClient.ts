@@ -1,4 +1,4 @@
-import { DOCUMENT_KINDS, checkRelayUrl } from '@wadeck-app/machine-core';
+import { checkRelayUrl, DOCUMENT_KINDS, isRecord } from '@wadeck-app/machine-core';
 import { adminLoginFix, fullPairingFix, MACHINE_ADMIN_RELAY_COMMIT } from './adminAccess.js';
 // Client of the relay API (relay-api.md v0.2 + pairing claim). The relay is untrusted: this client only moves opaque
 // documents. The token is held in a closure and is never part of an error message, a log line or a returned value.
@@ -286,7 +286,7 @@ const relayText = (text: string): string => {
   return clean.length > MAX_RELAY_TEXT ? `${clean.slice(0, MAX_RELAY_TEXT)}...` : clean;
 };
 
-const asObject = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const asObject = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 const UUID_SEGMENT = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const ID_SEGMENT = '[A-Za-z0-9_-]{22}';

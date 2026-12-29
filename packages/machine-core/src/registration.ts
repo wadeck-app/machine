@@ -1,6 +1,7 @@
 import type { Json } from './canonical.js';
 import { INVALID_ADMIN_KEY_MESSAGE, keyId, tryKeyId } from './keys.js';
 import { signDocument, verifyDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 export const REGISTRATION_DOMAIN = 'machine/registration/v1';
 
@@ -63,10 +64,10 @@ function isNonNegativeInt(x: unknown): x is number {
 
 /** Throws an Error naming the first problem; the message is meant to be shown to the user. */
 export function assertRegistrationBody(value: unknown): asserts value is RegistrationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error('registration: the body must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!FIELDS.includes(key)) {
       throw new Error(`registration: unknown field "${key}"`);

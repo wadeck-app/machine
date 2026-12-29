@@ -1,4 +1,5 @@
 import { candidacyCode, encryptAdminKey, finalCode as coreFinalCode, generateSigningKeyPair, keyId, newCandidacyRandom, signRegistration as coreSignRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -212,7 +213,10 @@ describe('Add a machine: Approve', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sign and approve' }));
     expect(await screen.findByLabelText('Security code', {}, { timeout: 20_000 })).toHaveTextContent(CODE);
     expect(api.sent.filter((s) => s.method === 'POST').map((s) => s.path)).toEqual([`/introduction/candidates/${ID}/approve`, '/approval-codes', '/approve-distribute']);
-    const distribute = api.sent.find((s) => s.path === '/approve-distribute')?.body as Record<string, unknown>;
+    const distribute = api.sent.find((s) => s.path === '/approve-distribute')?.body;
+    if (!isRecord(distribute)) {
+      throw new Error('/approve-distribute was not posted with a JSON object body');
+    }
     expect(distribute['introductionId']).toBe(ID);
     // Never the relay route, never a passphrase on the wire.
     expect(api.sent.some((s) => s.path.startsWith('/candidacies'))).toBe(false);

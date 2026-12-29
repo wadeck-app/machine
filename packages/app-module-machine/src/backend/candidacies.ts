@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkRelayUrl, printableAscii, reviewCandidacy, type CandidacyProblem } from '@wadeck-app/machine-core';
+import { type CandidacyProblem, checkRelayUrl, isRecord, printableAscii, reviewCandidacy } from '@wadeck-app/machine-core';
 import { SECRETS_DIRNAME } from './configDir.js';
 
 // Lists the pending candidacies with the admin token of `machine admin login` (scope machine-admin, or a legacy full-access one; <configDir>/_secrets_/relay-admin.json,
@@ -98,10 +98,10 @@ function readAdminConfig(configDir: string): AdminConfig {
   } catch {
     throw corrupt('not valid JSON');
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw corrupt('not a JSON object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   if (typeof o['relayUrl'] !== 'string' || o['relayUrl'].length === 0) {
     throw corrupt('relayUrl is missing');
   }
@@ -134,7 +134,7 @@ function normalizeRelayUrl(input: string, file: string): string {
 /** Text from the relay or the candidate is shown with printable ASCII only: no escape sequence reaches the page. */
 const printable = printableAscii;
 
-const asObject = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const asObject = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {});
 
 /** "now", "45 s", "10 min", "3 h", "3 days": the wording of machine-cli humanTime.ts without the "ago". No age: "unknown", never a number made up. */
 export function ageText(seconds: number | undefined): string {

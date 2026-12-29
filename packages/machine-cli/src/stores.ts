@@ -353,7 +353,7 @@ export class FileAuditLog {
     }
     let first: { seq: number; prev: string } | undefined;
     try {
-      const p = JSON.parse(lines[0] as string) as unknown;
+      const p: unknown = JSON.parse(lines[0] as string);
       if (isRecord(p) && typeof p.seq === 'number' && Number.isInteger(p.seq) && p.seq >= 0 && typeof p.prev === 'string') {
         first = { seq: p.seq, prev: p.prev };
       }

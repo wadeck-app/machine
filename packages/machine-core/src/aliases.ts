@@ -2,6 +2,7 @@ import type { Json } from './canonical.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
 import { machineNameProblem, normalizeMachineName } from './reference.js';
 import { signDocument, verifyDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 // Network aliases (decision 116): an admin-signed list of labels, each pointing to a machine uuid, sent to every machine as a sealed inbox document.
 // An alias is a human-read label, NOT a right: it only decides what a reference means on the machine that reads it. No I/O.
@@ -74,10 +75,10 @@ export function assertAliasesBody(value: unknown): asserts value is AliasesBody 
   }
   let previous: string | undefined;
   for (const entry of record.entries as unknown[]) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
       throw new Error('aliases: every entry must be an object { alias, uuid }');
     }
-    const e = entry as Record<string, unknown>;
+    const e = entry;
     for (const key of Object.keys(e)) {
       if (key !== 'alias' && key !== 'uuid') {
         throw new Error(`aliases: unknown field "${key}" in an entry`);

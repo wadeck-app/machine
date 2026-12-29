@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { canonicalize, type Json } from './canonical.js';
 import { INVALID_ADMIN_KEY_MESSAGE, tryKeyId } from './keys.js';
 import { signDocument, verifyDocument } from './signed.js';
+import { isRecord } from './isRecord.js';
 
 export const REVOCATION_DOMAIN = 'machine/revocation/v1';
 
@@ -34,10 +35,10 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const KEY_ID = /^[0-9a-f]{32}$/;
 
 export function assertRevocationBody(value: unknown): asserts value is RevocationBody {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new Error('revocation: the body must be an object');
   }
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.keys(record)) {
     if (!['v', 'adminKeyId', 'issuedAt', 'entries'].includes(key)) {
       throw new Error(`revocation: unknown field "${key}"`);
@@ -59,9 +60,8 @@ export function assertRevocationBody(value: unknown): asserts value is Revocatio
     throw new Error(`revocation: too many entries (${record.entries.length}); a list holds at most ${MAX_REVOCATION_ENTRIES}`);
   }
   let previous: string | undefined;
-  for (const entry of record.entries as unknown[]) {
-    const e = entry as Record<string, unknown>;
-    if (typeof e !== 'object' || e === null) {
+  for (const e of record.entries as unknown[]) {
+    if (!isRecord(e)) {
       throw new Error('revocation: every entry must be an object');
     }
     for (const key of Object.keys(e)) {

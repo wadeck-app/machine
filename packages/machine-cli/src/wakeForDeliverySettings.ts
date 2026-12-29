@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isRecord } from '@wadeck-app/machine-core';
 
 // <configDir>/wake-settings.json: the LOCAL rate limit of the wakes that the daemon makes before delivering a message (D-K5b). Same shape as `carry-settings.json`
 // (owner-written, unsigned, strict fields, a damaged file is an error and never a silent default). Nothing a peer sends can change it.
@@ -33,10 +34,10 @@ export function readWakeDeliverySettings(configDir: string): WakeDeliverySetting
   } catch (e) {
     throw unusable(file, e instanceof SyntaxError ? 'not valid JSON' : `cannot be read: ${(e as Error).message}`);
   }
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     throw unusable(file, 'not an object');
   }
-  const o = raw as Record<string, unknown>;
+  const o = raw;
   for (const key of Object.keys(o)) if (!['v', 'wakeRatePerHour'].includes(key)) {
     throw unusable(file, `unknown field "${key}"`);
   }

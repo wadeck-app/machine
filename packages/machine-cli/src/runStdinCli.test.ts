@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
 import { cli, provision } from './testing.js';
+import { parseJsonObject } from '@wadeck-app/machine-core';
 
 // `machine run <machine> --stdin <file|-> ... --json` end to end (stdin-input.md, decisions 114 and D5): a real daemon on loopback, a stand-in for the executor
 // that records what reached the command, and the documents `--json` prints for EVERY outcome.
@@ -51,7 +52,7 @@ const run = async (extra: string[], command: string[], io: Parameters<typeof cli
 const doc = (out: string): Record<string, unknown> => {
   // exactly ONE document on stdout
   expect(out.trim().length, 'stdout is empty').toBeGreaterThan(0);
-  return JSON.parse(out) as Record<string, unknown>;
+  return parseJsonObject(out, 'the parsed JSON');
 };
 const shapeOf = (value: object): Record<string, string> => Object.fromEntries(Object.entries(value).sort(([x], [y]) => x.localeCompare(y)).map(([k, v]) => [k, v === null ? 'null' : typeof v]));
 

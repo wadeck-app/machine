@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killProcessTree, type WithoutDaemonConfig } from '@wadeck-app/shared-updater';
-import { getErrorMessage } from '@wadeck-app/machine-core';
+// By path, never the barrel: it would put the whole of machine-core in the updater bundle.
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 type HealthCheck = NonNullable<WithoutDaemonConfig['healthCheck']>;
 

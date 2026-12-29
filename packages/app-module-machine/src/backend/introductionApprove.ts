@@ -1,7 +1,7 @@
 import { printableAscii } from '@wadeck-app/machine-core';
 import { ageText, isCandidacyId, review, type CandidacyListView } from './candidacies.js';
 import { APPROVE_STATUS, IMPORT_FIELDS, IMPORT_TIMEOUT_MS, isObject, parseBody, type ApproveDeps, type RouteContext } from './candidacyApprove.js';
-import { callDaemon } from './daemonClient.js';
+import { callDaemon, daemonObject } from './daemonClient.js';
 import { errorBody, type ErrorBody } from './errorBody.js';
 import { checkModuleHeader } from './guard.js';
 
@@ -79,13 +79,13 @@ export function registerIntroductionApproveRoutes(ctx: RouteContext, deps: Appro
 
   /** One daemon command: its answer, or the failure to send (a refusal keeps the daemon's reason and sentence). */
   const daemon = async (command: string, payload: unknown, statuses: Record<string, number>, timeoutMs?: number): Promise<{ ok: true; answer: Record<string, unknown> } | { ok: false; failure: ErrorBody }> => {
-    const answer = (await callDaemon(deps.configDir(), command, timeoutMs, payload)) as unknown;
+    const answer = await callDaemon(deps.configDir(), command, timeoutMs, payload);
     if (isObject(answer) && answer['ok'] === false) {
       const reason = typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
       const status = statuses[reason] ?? 502;
       return { ok: false, failure: errorBody(status, reason, typeof answer['message'] === 'string' ? answer['message'] : `the daemon refused the ${command} command`) };
     }
-    return { ok: true, answer: isObject(answer) ? answer : {} };
+    return { ok: true, answer: daemonObject(answer, command) };
   };
 
   /** The candidates of the window, reviewed. */

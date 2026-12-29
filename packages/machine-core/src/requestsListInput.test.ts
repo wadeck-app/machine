@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildRequestsListAnswer, parseRequestsListAnswer } from './requestsList.js';
 import type { WaitingRequest } from './requests.js';
+import { parseJsonObject } from './isRecord.js';
 
 // A held request that carries a caller-declared stdin (stdin-input.md, D-stdin-caller-declared): the admin machine reads the held list of a peer
 // through `requests-list`; the declaration must survive that parse, otherwise the Allow of the page writes an entry that declares no input and the
@@ -25,7 +26,7 @@ const held: WaitingRequest = {
 };
 const wire = (w: unknown) => {
   const answer = buildRequestsListAnswer({ id: ID, machine: { uuid: TARGET, name: 'target' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 0, allowedNow: 0, waiting: [], pending: [] }, 1_048_576);
-  return JSON.parse(JSON.stringify({ ...answer, waiting: [w] })) as Record<string, unknown>;
+  return parseJsonObject(JSON.stringify({ ...answer, waiting: [w] }), 'the parsed JSON');
 };
 
 describe('parseRequestsListAnswer keeps the stdin declaration of a held request', () => {
@@ -53,7 +54,7 @@ describe('the pending groups of the requests-list answer carry the stdin declara
   const group = { peer: PEER, peerName: 'laptop', shell: 'sh', command: 'task serve -p ab6b11a2 --stdio', count: 105, firstSeen: NOW - 100, lastSeen: NOW - 1, reason: 'not-listed' };
   const wirePending = (g: unknown) => {
     const answer = buildRequestsListAnswer({ id: ID, machine: { uuid: TARGET, name: 'target' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 1, allowedNow: 0, waiting: [], pending: [g as never] }, 1_048_576);
-    return JSON.parse(JSON.stringify(answer)) as Record<string, unknown>;
+    return parseJsonObject(JSON.stringify(answer), 'the parsed JSON');
   };
   it('reads inputDecl of a group', () => {
     const r = parseRequestsListAnswer(wirePending({ ...group, inputDecl: decl }), ID);

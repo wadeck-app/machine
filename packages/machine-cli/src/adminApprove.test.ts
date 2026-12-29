@@ -6,7 +6,7 @@ import { candidacyCode, finalCode, generateSigningKeyPair, NO_EXPIRY_SECONDS, ne
 import { pairSecretContext } from './approval.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin } from './admin.js';
-import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import { bodyObject, candidacyOf, candidacyString, startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { exportMachineInfo, loadNetwork } from './network.js';
 import { createRelayClient } from './relayClient.js';
@@ -44,10 +44,10 @@ async function candidatePosts(withUuid = true): Promise<{ id: string; code: stri
   const joined = await ok(cand, ['join', '12345678', '--relay', relay.url, '--no-wait', '--verbose']);
   const id = [...relay.candidacies.keys()].at(-1) as string;
   // The relay stored the uuid the join sent.
-  expect((relay.candidacies.get(id) as Record<string, unknown>).uuid).toBe(readMachine(cand).uuid);
+  expect(candidacyOf(relay, id).uuid).toBe(readMachine(cand).uuid);
   // An old entry: posted before the join sent the uuid.
   if (!withUuid) {
-    delete (relay.candidacies.get(id) as Record<string, unknown>).uuid;
+    delete candidacyOf(relay, id).uuid;
   }
   return { id, code: lastCodeLine(joined.out) };
 }
@@ -231,7 +231,7 @@ describe('machine admin approve: listing', () => {
     const verbose = await approve(['--verbose']);
     expect(verbose.code, verbose.err).toBe(0);
     expect(verbose.out).toContain(code);
-    const posted = relay.candidacies.get(id) as unknown as { identityPublicKey: string; random: string };
+    const posted = { identityPublicKey: candidacyString(relay, id, 'identityPublicKey'), random: candidacyString(relay, id, 'random') };
     expect(code).toBe(candidacyCode(posted.identityPublicKey, posted.random));
     noToken(r.out, r.err);
   });
@@ -260,7 +260,7 @@ describe('machine admin approve: listing', () => {
   it('a relay code that differs from the code of the key and random it sent: listed with the real code, exit 1', async () => {
     const { id, code } = await candidatePosts();
     await strayPosts();
-    (relay.candidacies.get(id) as Record<string, unknown>).code = 'AAAA-AAAA-AAAA-AAAA';
+    candidacyOf(relay, id).code = 'AAAA-AAAA-AAAA-AAAA';
     const r = await approve();
     expect(r.code).toBe(1);
     expect(r.out).toContain(code);
@@ -343,7 +343,7 @@ describe('machine admin (bare, decision 66): the read-only list of what waits fo
   it('a relay that contradicts itself is a failure, as in the approve list', async () => {
     await login();
     const { id } = await candidatePosts();
-    (relay.candidacies.get(id) as Record<string, unknown>).code = 'AAAA-AAAA-AAAA-AAAA';
+    candidacyOf(relay, id).code = 'AAAA-AAAA-AAAA-AAAA';
     const r = await bare();
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/does not match the key and random/);
@@ -390,7 +390,7 @@ describe('machine admin approve: deciding', () => {
     expect(inner.peers).toHaveLength(1);
     noToken(approved.out, approved.err);
 
-    const random = (relay.candidacies.get(id) as unknown as { random: string }).random;
+    const random = candidacyString(relay, id, 'random');
     const expectedFinal = finalCode(readMachine(cand).identity.publicKey, admin.adminPublicKey, random);
     expect(approved.out.split('\n')).toContain(`      Security code   ${expectedFinal}`);
     expect(expectedFinal).toMatch(/^\d{5}( \d{5}){4}$/);
@@ -419,7 +419,7 @@ describe('machine admin approve: deciding', () => {
     expect(r.out).toContain('  Approved: "laptop"\n');
     // No validity sentence at all by default (the rest of the output holds random ids and codes, which can contain "365" by chance: only words are checked).
     expect(r.out).not.toMatch(/Valid for|stop trusting|day\(s\)|until you revoke/);
-    const approval = decisions()[0]?.body as unknown as { approval: unknown };
+    const approval = bodyObject(decisions()[0], 'decision');
     const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
     expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(NO_EXPIRY_SECONDS);
   });
@@ -428,7 +428,7 @@ describe('machine admin approve: deciding', () => {
     const r = await approve([id, '--days', '30']);
     expect(r.code, r.err).toBe(0);
     expect(r.out).toMatch(/\n {2}Valid for 30 day\(s\), until \d{4}-\d{2}-\d{2} \d{2}:\d{2}\. After that the machines stop trusting it until you approve it again\.\n/);
-    const approval = decisions()[0]?.body as unknown as { approval: unknown };
+    const approval = bodyObject(decisions()[0], 'decision');
     const sent = openApprovalFor(cand, approval.approval) as { self: { registration: { body: { validFrom: number; validTo: number } } } };
     expect(sent.self.registration.body.validTo - sent.self.registration.body.validFrom).toBe(30 * 86_400);
   });
@@ -436,7 +436,7 @@ describe('machine admin approve: deciding', () => {
   it('the pair secrets travel sealed to the identity key of the candidate, bound to admin, candidate, candidacy random and slot', async () => {
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
-    const approval = decisions()[0]?.body as unknown as { approval: unknown };
+    const approval = bodyObject(decisions()[0], 'decision');
     const sent = openApprovalFor(cand, approval.approval) as { adminUuid: string; random: string; self: Record<string, unknown>; peers: Record<string, unknown>[] };
     const adminUuid = readMachine(adminDir).uuid;
     const candidateUuid = readMachine(cand).uuid;
@@ -524,7 +524,7 @@ describe('machine admin approve: deciding', () => {
 
   it('a relay that swaps the key but keeps its code: refused, nothing signed, and the shown code is not the candidate one', async () => {
     const other = readMachine(adminDir).identity.publicKey;
-    const entry = relay.candidacies.get(id) as Record<string, unknown>;
+    const entry = candidacyOf(relay, id);
     entry.code = candidateCode;
     entry.identityPublicKey = other;
     const r = await approve([id, '--verbose'], { ask: forbidden('a confirmation'), prompt: forbidden('the passphrase') });
@@ -540,7 +540,7 @@ describe('machine admin approve: deciding', () => {
 
   it('a relay that swaps the key and says nothing else: the admin sees another code than the candidate', async () => {
     const other = readMachine(adminDir).identity.publicKey;
-    (relay.candidacies.get(id) as Record<string, unknown>).identityPublicKey = other;
+    candidacyOf(relay, id).identityPublicKey = other;
     const r = await approve([id, '--verbose'], { ask: forbidden('a confirmation'), prompt: async () => '' });
     expect(r.code).toBe(1);
     expect(lastCodeLine(r.out)).not.toBe(candidateCode);
@@ -548,7 +548,7 @@ describe('machine admin approve: deciding', () => {
   });
 
   it('a candidacy without uuid: refused loudly, nothing invented, nothing signed', async () => {
-    delete (relay.candidacies.get(id) as Record<string, unknown>).uuid;
+    delete candidacyOf(relay, id).uuid;
     const r = await approve([id], { ask: forbidden('a confirmation'), prompt: forbidden('the passphrase') });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/carries no uuid/);
@@ -559,7 +559,7 @@ describe('machine admin approve: deciding', () => {
   });
 
   it('an invalid uuid or an expired candidacy: refused', async () => {
-    const entry = relay.candidacies.get(id) as Record<string, unknown>;
+    const entry = candidacyOf(relay, id);
     entry.uuid = 'not-a-uuid';
     const bad = await approve([id], { ask: forbidden('a confirmation'), prompt: forbidden('the passphrase') });
     expect(bad.code).toBe(1);
@@ -782,7 +782,7 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
   it('a relay that says uuidBound without boundToCandidateToken is treated as a rebind (the safe reading)', async () => {
     expect((await approve([firstId])).code).toBe(0);
     const second = await secondTokenPosts();
-    delete (relay.candidacies.get(second) as Record<string, unknown>).boundToCandidateToken;
+    delete candidacyOf(relay, second).boundToCandidateToken;
     const r = await approve([second], { prompt: async () => '' });
     expect(r.out).toMatch(/already bound to/);
   });
@@ -790,7 +790,7 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
   it('an invalid boundToCandidateToken blocks the approval, loudly', async () => {
     expect((await approve([firstId])).code).toBe(0);
     const second = await secondTokenPosts();
-    (relay.candidacies.get(second) as Record<string, unknown>).boundToCandidateToken = 'yes';
+    candidacyOf(relay, second).boundToCandidateToken = 'yes';
     const r = await approve([second], { ask: forbidden('the question') });
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/invalid "boundToCandidateToken"/);
@@ -822,7 +822,7 @@ describe('machine admin approve: a uuid already bound to a token (deployed relay
     expect((await approve([firstId])).code).toBe(0);
     const second = await secondTokenPosts();
     // A tampered label: what the relay says is shown as printable ASCII.
-    (relay.candidacies.get(second) as Record<string, unknown>).boundTokenLabel = 'ev\u001b[31mil';
+    candidacyOf(relay, second).boundTokenLabel = 'ev\u001b[31mil';
     const r = await approve([second], { ask: forbidden('a confirmation') });
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('"ev?[31mil"');
@@ -843,7 +843,7 @@ describe('a candidacy id that starts with "--"', () => {
   const rekey = (dashed: string): void => {
     const real = [...relay.candidacies.keys()].at(-1) as string;
     expect(real, 'the random id never equals a fixed one').not.toBe(dashed);
-    const entry = relay.candidacies.get(real) as Record<string, unknown> & { status: string };
+    const entry = candidacyOf(relay, real);
     relay.candidacies.delete(real);
     relay.candidacies.set(dashed, entry);
   };
@@ -934,7 +934,7 @@ describe('machine admin approve: the allow list the candidate declared', () => {
 
   it('not declared (older build or relay): nothing is said, the approval goes on', async () => {
     const id = await postsWith('admin');
-    delete (relay.candidacies.get(id) as Record<string, unknown>).policyMode;
+    delete candidacyOf(relay, id).policyMode;
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
     expect(r.out).not.toContain('allow list');
@@ -942,7 +942,7 @@ describe('machine admin approve: the allow list the candidate declared', () => {
 
   it('an unusable value sent by the relay does not block and is not shown', async () => {
     const id = await postsWith('admin');
-    (relay.candidacies.get(id) as Record<string, unknown>).policyMode = 'root';
+    candidacyOf(relay, id).policyMode = 'root';
     const r = await approve([id]);
     expect(r.code, r.err).toBe(0);
     expect(r.out).not.toContain('allow list');

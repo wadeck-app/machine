@@ -8,7 +8,7 @@ import { pairSecretContext } from './approval.js';
 import { finalCode } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { adminPinFile, pinAdminKey, readAdminPin } from './admin.js';
-import { startFakeRelay, type FakeRelay } from './fakeRelay.js';
+import { candidacyOf, candidacyString, startFakeRelay, type FakeRelay } from './fakeRelay.js';
 import { readMachine } from './identity.js';
 import { exportMachineInfo, loadNetwork } from './network.js';
 import { candidacyFile, readCandidacy, readRelayConfig } from './relayStore.js';
@@ -314,7 +314,7 @@ describe('machine join: approvals that must be refused', () => {
   });
 
   it('with an unknown field', async () => {
-    const approval = (await approvalFor()) as Record<string, unknown>;
+    const approval: Record<string, unknown> = await approvalFor();
     approval.extra = 1;
     await refused(approval, /unknown field "extra"/);
   });
@@ -433,9 +433,9 @@ describe('machine join: the pair secrets are sealed to this machine', () => {
         const id = relay.pendingIds()[0] as string;
         relay.approve(id, approval);
         // The relay knows the candidate public key and every part of the context: it can seal a secret of its own.
-        const stored = relay.candidacies.get(id) as unknown as { random: string; approval: unknown };
+        const stored = candidacyOf(relay, id);
         const slot = `peer:${readMachine(peerDir).uuid}`;
-        const context = pairSecretContext({ adminUuid: null, candidateUuid: readMachine(cand).uuid, random: stored.random, slot });
+        const context = pairSecretContext({ adminUuid: null, candidateUuid: readMachine(cand).uuid, random: candidacyString(relay, id, 'random'), slot });
         // Seal the whole approval is a public-key operation too: the relay would redo it around the forged secret (the test reuses the helper).
         rewriteApprovalFor(cand, stored.approval, (inner: { peers: { sealedPairSecret: string }[] }) => {
           (inner.peers[0] as { sealedPairSecret: string }).sealedPairSecret = sealTo(readMachine(cand).identity.publicKey, forged, context);
@@ -486,7 +486,7 @@ describe('machine join: the pair secrets are sealed to this machine', () => {
   });
 
   it('an approval without the adminUuid field is refused', async () => {
-    const approval = (await approvalFor()) as Record<string, unknown>;
+    const approval: Record<string, unknown> = await approvalFor();
     delete approval.adminUuid;
     await refused(approval, /adminUuid/);
   });

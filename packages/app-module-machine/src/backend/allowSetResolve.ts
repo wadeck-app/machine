@@ -113,9 +113,9 @@ export function registerAllowSetResolveRoute(ctx: RouteContext, deps: AllowSetRe
       // Only these fields go to the daemon, re-built here: nothing else of the request can travel with them.
       const rest = { id: parsed.id, ...(parsed.declined !== undefined ? { declined: parsed.declined } : {}), ...(parsed.deny ? { deny: true } : {}), ...(parsed.reason !== undefined ? { reason: parsed.reason } : {}) };
       try {
-        const answer = (await (parsed.machine === undefined
+        const answer = await (parsed.machine === undefined
           ? callDaemon(deps.configDir(), 'allowSetLocal', RESOLVE_TIMEOUT_MS, { op: 'resolve', ...rest })
-          : callDaemon(deps.configDir(), 'allowSetResolveRemote', RESOLVE_TIMEOUT_MS, { peer: parsed.machine, ...rest }))) as Record<string, unknown>;
+          : callDaemon(deps.configDir(), 'allowSetResolveRemote', RESOLVE_TIMEOUT_MS, { peer: parsed.machine, ...rest }));
         if (!isObject(answer) || answer['ok'] !== true) {
           const reason = isObject(answer) && typeof answer['reason'] === 'string' ? answer['reason'] : 'refused';
           const status = RESOLVE_STATUS[reason] ?? 502;

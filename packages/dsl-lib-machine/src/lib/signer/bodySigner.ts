@@ -21,6 +21,7 @@ import { PortError, type ExtensionPort } from './port.js';
 import { domainWords } from './extensionCoverage.js';
 import { signerRoute } from './signerRoute.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The page side of ONE signature: the page proposes `{ domain, body }`, the extension shows it, a human clicks in its popup, the signature comes back and is
 // checked here against the admin key this machine pinned. The page never holds a key or a passphrase on this route.
@@ -202,13 +203,13 @@ async function ask(port: ExtensionPort, message: Parameters<ExtensionPort['send'
     }
     throw portFailure(e);
   }
-  if (typeof reply !== 'object' || reply === null || typeof (reply as { ok?: unknown }).ok !== 'boolean') {
+  if (!isRecord(reply) || typeof reply['ok'] !== 'boolean') {
     throw new SignerError('bad-reply', `The extension answered with something this page does not understand: update the extension or the machine module. ${NOTHING_SIGNED}`);
   }
   if (!(reply as SignReply).ok) {
     throw refusal(reply as Extract<SignReply, { ok: false }>, what);
   }
-  return reply as Record<string, unknown>;
+  return reply;
 }
 
 function operationFailure(e: unknown): never {
@@ -276,9 +277,8 @@ async function checkManyResults(items: ManyItem[], raw: unknown, identity: Signe
     throw bad(`The extension answered ${Array.isArray(raw) ? raw.length : 'no'} results for ${items.length} documents: your signer extension is out of date. ${UPDATE_FIX}`);
   }
   const results = raw as Array<Record<string, unknown>>;
-  for (let i = 0; i < items.length; i++) {
+  for (const [i, r] of results.entries()) {
     const item = items[i] as ManyItem;
-    const r = results[i] as Record<string, unknown>;
     if (item.kind === 'sign') {
       const signed = r['kind'] === 'signed' ? (r['signed'] as { body?: unknown; signature?: unknown } | undefined) : undefined;
       if (signed === undefined || typeof signed.signature !== 'string' || typeof signed.body !== 'object' || signed.body === null) {

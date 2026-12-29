@@ -3,6 +3,7 @@ import { generateSigningKeyPair, keyId } from './keys.js';
 import { signPolicy, type PolicyBody, type SignedPolicy } from './policy.js';
 import { POLICY_READ_DOMAIN, POLICY_READ_MAX_DOCUMENT_BYTES, buildPolicyReadAnswer, newPolicyRead, parsePolicyReadAnswer, signPolicyRead, verifyFetchedBase, verifyPolicyRead } from './policyRead.js';
 import { signDocument } from './signed.js';
+import { parseJsonObject } from './isRecord.js';
 
 const ADMIN_MACHINE = '1b4e28ba-2fa1-4d3b-a3f4-0123456789ab';
 const TARGET = '9c5d1e2f-3a4b-4c6d-8e7f-abcdef012345';
@@ -109,7 +110,7 @@ describe('policy-read answer', () => {
   });
 
   it('is malformed with an unknown field, a wrong type, a bad mode or a negative counter', () => {
-    const good = JSON.parse(JSON.stringify(buildPolicyReadAnswer(data, 1_000_000))) as Record<string, unknown>;
+    const good = parseJsonObject(JSON.stringify(buildPolicyReadAnswer(data, 1_000_000)), 'the parsed JSON');
     for (const bad of [{ ...good, extra: 1 }, { ...good, version: '55' }, { ...good, mode: 'owner' }, { ...good, highestSeen: -1 }, { ...good, now: 1.5 }, { ...good, document: 'x' }, { ...good, document: { body: {}, signature: 1 } }, { ...good, document: { ...doc, extra: 1 } }]) {
       expect(parsePolicyReadAnswer(bad, data.id)).toMatchObject({ ok: false, message: expect.stringContaining('incompatible version') });
     }
@@ -125,7 +126,8 @@ describe('policy-read answer', () => {
 describe('verifyFetchedBase (the checks of the admin before it builds on what a target says)', () => {
   const admin = generateSigningKeyPair();
   const base = (over: Partial<{ now: number; cache: { version: number; readAt?: number } }> = {}) => ({ adminPublicKey: admin.publicKey, targetUuid: TARGET, targetName: 'mac-m2', now: NOW, ...over });
-  const answer = (over: Record<string, unknown> = {}) => ({ type: 'policy-read' as const, id: 'i', now: NOW, mode: 'admin' as const, version: 55, highestSeen: 55, document: signedPolicy(admin.privateKeyPkcs8, admin.publicKey), ...over }) as never;
+  const rawAnswer = (over: Record<string, unknown> = {}) => ({ type: 'policy-read' as const, id: 'i', now: NOW, mode: 'admin' as const, version: 55, highestSeen: 55, document: signedPolicy(admin.privateKeyPkcs8, admin.publicKey), ...over });
+  const answer = (over: Record<string, unknown> = {}) => rawAnswer(over) as never;
 
   it('accepts a verified document and returns it as the base with its version', () => {
     expect(verifyFetchedBase(answer(), base())).toMatchObject({ ok: true, version: 55, base: { body: { version: 55 } }, warnings: [] });
@@ -136,19 +138,19 @@ describe('verifyFetchedBase (the checks of the admin before it builds on what a 
   });
 
   it('refuses mode local with the fix of the existing mode-local refusal', () => {
-    const { document: _d, ...rest } = answer() as Record<string, unknown>;
+    const { document: _d, ...rest } = rawAnswer();
     const r = verifyFetchedBase({ ...rest, mode: 'local' } as never, base());
     expect(r).toMatchObject({ ok: false, reason: 'mode-local' });
     expect(r.ok === false && r.fix).toContain('machine policy delegate');
   });
 
   it('version 0 without a document is "no policy yet": base is nothing', () => {
-    const { document: _d, ...rest } = answer() as Record<string, unknown>;
+    const { document: _d, ...rest } = rawAnswer();
     expect(verifyFetchedBase({ ...rest, version: 0, highestSeen: 0 } as never, base())).toMatchObject({ ok: true, version: 0, base: undefined });
   });
 
   it('version above 0 without a document is inconsistent', () => {
-    const { document: _d, ...rest } = answer() as Record<string, unknown>;
+    const { document: _d, ...rest } = rawAnswer();
     expect(verifyFetchedBase(rest as never, base())).toMatchObject({ ok: false, reason: 'inconsistent' });
   });
 
@@ -208,7 +210,7 @@ describe('verifyFetchedBase (the checks of the admin before it builds on what a 
   });
 
   it('highestSeen above version also refuses version 0 (a wiped target)', () => {
-    const { document: _d, ...rest } = answer() as Record<string, unknown>;
+    const { document: _d, ...rest } = rawAnswer();
     expect(verifyFetchedBase({ ...rest, version: 0, highestSeen: 4 } as never, base())).toMatchObject({ ok: false, reason: 'restored-target' });
   });
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { assertPolicyBody, POLICY_DOMAIN, verifyDocument, type Json, type SignedPolicy } from '@wadeck-app/machine-core';
+import { assertPolicyBody, isRecord, type Json, POLICY_DOMAIN, type SignedPolicy, verifyDocument } from '@wadeck-app/machine-core';
 import { writeFileAtomic } from './fsutil.js';
 import { auditLinesNewestFirst } from './activityLogs.js';
 
@@ -142,10 +142,10 @@ export function deliveryOf(configDir: string, uuid: string, version: number): { 
 /** The entry of one line of the audit log. A real line is `{ seq, prev, entry, hash }` (appendAudit): the event is inside `entry`. Throws on any other shape (a line without `entry` was not written by the audit log). */
 function auditEntryOf(line: string): Record<string, unknown> {
   const inner = (JSON.parse(line) as { entry?: unknown }).entry;
-  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) {
+  if (!isRecord(inner)) {
     throw new Error('not a chained audit line');
   }
-  return inner as Record<string, unknown>;
+  return inner;
 }
 
 function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): boolean {

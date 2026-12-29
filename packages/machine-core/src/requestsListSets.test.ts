@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRequestsListAnswer, parseRequestsListAnswer, REQUESTS_LIST_MAX_SETS, type RequestsListData } from './requestsList.js';
 import { allowSetDigest, manifestToWire, type AllowSetView } from './allowSet.js';
 import { parseManifest } from './manifest.js';
+import { parseJsonObject } from './isRecord.js';
 
 // allow-set-request.md, slice 2: `requests-list` carries the sets that wait for the owner (`sets`, whole or not at all), strictly parsed by the admin machine.
 
@@ -44,16 +45,23 @@ describe('requests-list answer: sets', () => {
   });
 
   it('an answer with sets still holds every key an older reader requires (an older admin machine ignores `sets` and keeps working)', () => {
-    const wire = JSON.parse(JSON.stringify(buildRequestsListAnswer(data({ sets: [view()], setsTotal: 1 }), 1_000_000))) as Record<string, unknown>;
+    const wire = parseJsonObject(JSON.stringify(buildRequestsListAnswer(data({ sets: [view()], setsTotal: 1 }), 1_000_000)), 'the parsed JSON');
     for (const key of ['type', 'id', 'machine', 'policyMode', 'now', 'chain', 'pendingTotal', 'allowedNow', 'waiting', 'pending', 'truncated']) {
       expect(wire).toHaveProperty(key);
     }
   });
 
   it('refuses a set that is not valid, loudly and as a whole (never a partial list): bad manifest, unknown key, bad digest, bad index in declined, too many sets', () => {
+    const firstSet = (doc: { sets: Array<Record<string, unknown>> }): Record<string, unknown> => {
+      const set = doc.sets[0];
+      if (set === undefined) {
+        throw new Error('the answer has no set');
+      }
+      return set;
+    };
     const wire = (mutate: (set: Record<string, unknown>) => void): unknown => {
       const raw = JSON.parse(JSON.stringify(buildRequestsListAnswer(data({ sets: [view()], setsTotal: 1 }), 1_000_000))) as { sets: Array<Record<string, unknown>> };
-      mutate(raw.sets[0] as Record<string, unknown>);
+      mutate(firstSet(raw));
       return raw;
     };
     const bad = (mutate: (set: Record<string, unknown>) => void): string => {
@@ -79,8 +87,12 @@ describe('requests-list answer: sets', () => {
 
   it('display strings are reduced to printable ASCII (a control or bidi character becomes ?) and bounded', () => {
     const raw = JSON.parse(JSON.stringify(buildRequestsListAnswer(data({ sets: [view()], setsTotal: 1 }), 1_000_000))) as { sets: Array<Record<string, unknown>> };
-    (raw.sets[0] as Record<string, unknown>).peerName = 'lap\u001b[31mtop‮';
-    (raw.sets[0] as Record<string, unknown>).why = 'a'.repeat(500);
+    const first = raw.sets[0];
+    if (first === undefined) {
+      throw new Error('the answer has no set');
+    }
+    first['peerName'] = 'lap\u001b[31mtop‮';
+    first['why'] = 'a'.repeat(500);
     const parsed = parseRequestsListAnswer(raw, ID);
     if (!parsed.ok) {
       throw new Error(parsed.message);

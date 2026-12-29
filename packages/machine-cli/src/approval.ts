@@ -1,4 +1,4 @@
-import { approvalSealContext, canonicalize, checkAdminKeyCopy, decodeBase64urlStrict, isUuid, openSealed, pairSecretContext, sealTo, verifyRegistration, type AdminKeyEnvelope, type Json, type RegistrationBody, type SealContextParts, type SignedRegistration } from '@wadeck-app/machine-core';
+import { type AdminKeyEnvelope, approvalSealContext, canonicalize, checkAdminKeyCopy, decodeBase64urlStrict, isRecord, isUuid, type Json, openSealed, pairSecretContext, type RegistrationBody, type SealContextParts, sealTo, type SignedRegistration, verifyRegistration } from '@wadeck-app/machine-core';
 import { assertPinCompatible, parseAdminPinDocument, pinAdminDocument, type AdminPin } from './admin.js';
 import { storeAdminKeyCopy, type CopyOutcome } from './adminKeyCopy.js';
 import { readNameSerial, setMachineName } from './identity.js';
@@ -69,7 +69,7 @@ export function sealApproval(approval: Approval | Record<string, unknown>, candi
 
 const OUTER_KEYS = ['v', 'random', 'sealed'];
 const KEYS = ['v', 'self', 'admin', 'adminUuid', 'peers', 'random', 'adminKeyFile'];
-const asObject = (value: unknown): Record<string, unknown> | undefined => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined);
+const asObject = (value: unknown): Record<string, unknown> | undefined => (isRecord(value) ? value : undefined);
 
 function bundleShape(value: unknown, where: string): SealedBundle {
   const o = asObject(value);

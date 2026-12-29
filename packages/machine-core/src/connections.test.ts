@@ -18,7 +18,7 @@ describe('default shell of a peer', () => {
   it('reads and serializes a valid shell', () => {
     const c = parseConnections({ v: 1, peers: { [UUID]: { type: 'direct', shell: 'sh' } } });
     expect(c.peers[UUID]).toEqual({ type: 'direct', shell: 'sh' });
-    expect(parseConnections(JSON.parse(serializeConnections(c)) as unknown)).toEqual(c);
+    expect(parseConnections(JSON.parse(serializeConnections(c)))).toEqual(c);
   });
 
   it.each(['zsh', 'SH', '', 7, null])('refuses the shell %j, naming the allowed ones', (shell) => {
@@ -73,6 +73,13 @@ describe('parseConnections', () => {
     expect(parseConnections(JSON.parse(serializeConnections(c)))).toEqual(c);
   });
 
+  const peerOf = (o: { peers: Record<string, Record<string, unknown>> }): Record<string, unknown> => {
+    const peer = o.peers[UUID];
+    if (peer === undefined) {
+      throw new Error('valid() has no peer for UUID');
+    }
+    return peer;
+  };
   const mutate = (fn: (o: { peers: Record<string, Record<string, unknown>> } & Record<string, unknown>) => void): unknown => {
     const o = valid() as { peers: Record<string, Record<string, unknown>> } & Record<string, unknown>;
     fn(o);
@@ -85,9 +92,9 @@ describe('parseConnections', () => {
     ['unknown top-level field', { v: 1, peers: {}, extra: 1 }, /unknown field "extra"/],
     ['missing peers', { v: 1 }, /"peers"/],
     ['peer key not a uuid', { v: 1, peers: { box: { type: 'direct' } } }, /"box" is not a machine uuid/],
-    ['unknown type', mutate((o) => ((o.peers[UUID] as Record<string, unknown>).type = 'ssh-proxy')), /type.*"ssh-proxy".*direct, ping-if-not-reachable-magic-packet/],
+    ['unknown type', mutate((o) => (peerOf(o).type = 'ssh-proxy')), /type.*"ssh-proxy".*direct, ping-if-not-reachable-magic-packet/],
     ['missing type', { v: 1, peers: { [UUID]: {} } }, /missing field "type"/],
-    ['unknown peer field', mutate((o) => ((o.peers[UUID] as Record<string, unknown>).proxy = 'x')), /unknown field "proxy"/],
+    ['unknown peer field', mutate((o) => (peerOf(o).proxy = 'x')), /unknown field "proxy"/],
     ['unknown wake field', mutate((o) => ((o.peers[UUID] as { wake: Record<string, unknown> }).wake.port = 7)), /wake: unknown field "port"/],
     ['unknown address field', mutate((o) => ((o.peers[UUID] as { addresses: Array<Record<string, unknown>> }).addresses[0]!.command = 'x')), /unknown field "command"/],
     ['bad MAC', mutate((o) => ((o.peers[UUID] as { wake: Record<string, unknown> }).wake.mac = 'nope')), /wake\.mac.*invalid MAC/],
@@ -106,14 +113,14 @@ describe('parseConnections', () => {
     ['wait not a number', mutate((o) => ((o.peers[UUID] as { wake: Record<string, unknown> }).wake.waitSeconds = '90')), /wake\.waitSeconds/],
     ['bad port', mutate((o) => ((o.peers[UUID] as { addresses: Array<Record<string, unknown>> }).addresses[0]!.port = 70000)), /addresses\[0\]\.port/],
     ['bad host', mutate((o) => ((o.peers[UUID] as { addresses: Array<Record<string, unknown>> }).addresses[0]!.host = 'http://x')), /addresses\[0\]\.host/],
-    ['too many addresses', mutate((o) => ((o.peers[UUID] as Record<string, unknown>).addresses = Array.from({ length: 9 }, (_, i) => ({ host: `10.0.0.${i + 1}`, port: 1 })))), /at most 8/],
+    ['too many addresses', mutate((o) => (peerOf(o).addresses = Array.from({ length: 9 }, (_, i) => ({ host: `10.0.0.${i + 1}`, port: 1 })))), /at most 8/],
     ['magic packet without a MAC', { v: 1, peers: { [UUID]: { type: 'ping-if-not-reachable-magic-packet' } } }, /needs "wake"/],
   ])('refuses %s, naming the field', (_what, input, message) => {
     expect(() => parseConnections(input)).toThrow(message);
   });
 
   it('names the peer uuid in the error of a peer field', () => {
-    expect(() => parseConnections(mutate((o) => ((o.peers[UUID] as Record<string, unknown>).type = 'x')))).toThrow(UUID);
+    expect(() => parseConnections(mutate((o) => (peerOf(o).type = 'x')))).toThrow(UUID);
   });
 });
 

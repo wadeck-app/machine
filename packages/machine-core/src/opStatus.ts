@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { OP_ID_PATTERN } from './policy.js';
 import { isUuid } from './reference.js';
+import { isRecord } from './isRecord.js';
 
 // The `op-status` frame (policy-deltas-candidate.md 3.2, 12 "Decisions taken during P5"): an UNSIGNED, DISPLAY-ONLY answer from a target about the restriction ops
 // the sender signed. The op id (random, 128 bits) is the capability: the answer holds no command, no entry, nothing that is not already the sender's.
@@ -56,10 +57,10 @@ export type ParsedOpStatusRequest = { ok: true; request: { id: string; ids: stri
 
 export function parseOpStatusRequest(message: unknown): ParsedOpStatusRequest {
   const fail = (why: string): ParsedOpStatusRequest => ({ ok: false, message: `op-status: ${why}` });
-  if (typeof message !== 'object' || message === null || Array.isArray(message)) {
+  if (!isRecord(message)) {
     return fail('the frame must be an object');
   }
-  const m = message as Record<string, unknown>;
+  const m = message;
   for (const key of Object.keys(m)) if (key !== 'type' && key !== 'id' && key !== 'ids') {
     return fail(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
   }
@@ -159,10 +160,10 @@ const ANSWER_KEYS = ['type', 'id', 'now', 'opsLevel', 'store', 'retainedCount', 
 /** Strict, like every frame: an unknown field, a free text in a state or an answer about other ids is an incompatible version, never ignored. */
 export function parseOpStatusAnswer(raw: unknown, expectedId: string, askedIds: readonly string[]): ParsedOpStatusAnswer {
   const bad = (why: string): ParsedOpStatusAnswer => ({ ok: false, message: `the peer answered op-status with a malformed answer (${why}): it runs an incompatible version` });
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+  if (!isRecord(raw)) {
     return bad('not an object');
   }
-  const a = raw as Record<string, unknown>;
+  const a = raw;
   if (a['type'] !== OP_STATUS_TYPE || a['id'] !== expectedId) {
     return bad('it answers another request');
   }
@@ -181,10 +182,10 @@ export function parseOpStatusAnswer(raw: unknown, expectedId: string, askedIds: 
   }
   const entries: OpStatusEntry[] = [];
   for (const [i, r] of results.entries()) {
-    if (typeof r !== 'object' || r === null || Array.isArray(r)) {
+    if (!isRecord(r)) {
       return bad('result');
     }
-    const { id, state, ...rest } = r as Record<string, unknown>;
+    const { id, state, ...rest } = r;
     if (Object.keys(rest).length > 0 || id !== askedIds[i] || typeof state !== 'string' || !STATE_PATTERN.test(state)) {
       return bad('result');
     }

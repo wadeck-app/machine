@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isRecord } from '@wadeck-app/machine-core';
 
 // The security code of each approval made from the page, kept so that it can be read again after the dialog is closed (admin-ui.md, "Approve from the page"). The
 // relay purges the candidacy random once approved, so the code cannot be recomputed later: the page hands it over right after the approval. It is a PUBLIC value
@@ -32,11 +33,11 @@ const RULE = 'expected exactly {"uuid": "<uuid of the approved machine>", "name"
 
 /** The shape of the page's request, or the sentence that says what is wrong. */
 export function parseApprovalCode(body: unknown): ApprovalCode | string {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+  if (!isRecord(body)) {
     return RULE;
   }
   const keys = Object.keys(body);
-  const b = body as Record<string, unknown>;
+  const b = body;
   if (keys.length !== 3 || !keys.every((k) => k === 'uuid' || k === 'name' || k === 'code')) {
     return RULE;
   }
@@ -79,8 +80,9 @@ function read(configDir: string): RecordedApproval[] {
   }
   const out: RecordedApproval[] = [];
   for (const raw of list.approvals) {
-    const entry = parseApprovalCode({ uuid: (raw as Record<string, unknown> | null)?.['uuid'], name: (raw as Record<string, unknown> | null)?.['name'], code: (raw as Record<string, unknown> | null)?.['code'] });
-    const at = (raw as Record<string, unknown> | null)?.['at'];
+    const item = isRecord(raw) ? raw : undefined;
+    const entry = parseApprovalCode({ uuid: item?.['uuid'], name: item?.['name'], code: item?.['code'] });
+    const at = item?.['at'];
     if (typeof entry === 'string' || typeof at !== 'number' || !Number.isFinite(at)) {
       throw damaged(file, 'an entry is not a uuid, a name, a code and a time');
     }

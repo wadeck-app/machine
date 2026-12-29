@@ -178,7 +178,7 @@ describe('extended policy-read over a real channel', () => {
     const w = await world();
     const s = await w.open();
     s.send({ type: 'policy-read', request: signPolicyRead(newPolicyRead({ source: A, target: w.self.uuid, now: Math.floor(Date.now() / 1000) }), fx.adminPrivateKeyPkcs8) });
-    const answer = (await s.next()) as Record<string, unknown>;
+    const answer = await s.next();
     expect(answer).toMatchObject({ type: 'policy-read', version: 2 });
     expect(answer).not.toHaveProperty('ops');
   });

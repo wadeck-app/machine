@@ -4,13 +4,15 @@ import {
   compareNoticeRecipients,
   DOCUMENT_RETENTION_SECONDS,
   documentId,
+  getErrorMessage,
+  isRecord,
   MAX_NOTICE_RECIPIENTS,
   NOTICE_RECIPIENTS_SUBJECT_UUID,
-  verifyDocumentEnvelope,
-  verifyNoticeRecipients,
   type SignedDocument,
   type SignedNoticeRecipients,
-  type SignedRegistration, getErrorMessage,
+  type SignedRegistration,
+  verifyDocumentEnvelope,
+  verifyNoticeRecipients,
 } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin } from './admin.js';
 import { deliveryMachines, type DeliveryMachine } from './deliveryMachines.js';
@@ -140,7 +142,7 @@ export async function noticeRecipientsApply(
   now: number,
   options: { client?: RelayClient; /** Tries the peer channel before the inbox (decision 86). Absent: the inbox only. */ direct?: DirectDelivery } = {},
 ): Promise<NoticeRecipientsApplyAnswer> {
-  const p = typeof payload === 'object' && payload !== null && !Array.isArray(payload) ? (payload as Record<string, unknown>) : undefined;
+  const p = isRecord(payload) ? payload : undefined;
   if (p === undefined || Object.keys(p).some((k) => !FIELDS.includes(k)) || FIELDS.some((k) => p[k] === undefined)) {
     return fail('bad-payload', BAD_PAYLOAD);
   }

@@ -1,10 +1,11 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { applyApproval, type CheckedApproval } from './approval.js';
 import { readMachine, readNameSerial } from './identity.js';
-import { recordRevocationSeen, revokedMachines } from './network.js';
+import { readAdminPin } from './admin.js';
+import { recordRevocationSeen, revokedMachines, type PeerBundle } from './network.js';
 import { cli, ok } from './testing.js';
 
 // A machine revoked and then approved again (a registration with a higher serial than the revocation entry, rule `isRevoked`: serial <= entry.serial)
@@ -65,7 +66,7 @@ describe('machine status after a re-enrollment', () => {
     expect(r.out).not.toMatch(/refused here/);
     expect(r.out).toMatch(/re-enrolled machines \(1\):/);
     expect(r.out).toMatch(/dave {2}uuid [0-9a-f]{8} {2}re-enrolled \(revoked earlier at .*approved again .*\)/);
-    const json = JSON.parse((await cli(a, ['status', '--json'], undefined, at(t0 + HOUR + 60))).out) as Record<string, unknown> & { reenrolled: Array<{ uuid: string; name: string; serial: number; revokedSerial: number }> };
+    const json: { reenrolled: Array<{ uuid: string; name: string; serial: number; revokedSerial: number }> } = JSON.parse((await cli(a, ['status', '--json'], undefined, at(t0 + HOUR + 60))).out);
     expect(json).not.toHaveProperty('revoked');
     expect(json.reenrolled).toHaveLength(1);
     expect(json.reenrolled[0]).toMatchObject({ uuid: readMachine(d).uuid, name: 'dave', serial: t0 + HOUR });
@@ -98,9 +99,10 @@ describe('machine status after a re-enrollment', () => {
 
     // The approval of the new registration records its serial (applyApproval).
     await register('dave', t0 + HOUR, join(root, 'second.json'));
-    const body = (JSON.parse(await (await import('node:fs/promises')).readFile(join(root, 'second.json'), 'utf8')) as { registration: { body: { name: string; serial: number } } }).registration.body;
-    const admin = JSON.parse(await (await import('node:fs/promises')).readFile(join(a, 'admin.json'), 'utf8')) as unknown;
-    applyApproval(d, { approval: { admin, peers: [] }, selfBody: body } as unknown as CheckedApproval, t0 + HOUR);
+    const bundle: PeerBundle = JSON.parse(readFileSync(join(root, 'second.json'), 'utf8'));
+    const pin = readAdminPin(a);
+    const checked: CheckedApproval = { approval: { v: 1, self: bundle, admin: { v: 1, ...pin }, adminUuid: null, peers: [], random: '' }, admin: pin, selfBody: bundle.registration.body, peerBodies: [] };
+    applyApproval(d, checked, t0 + HOUR);
     expect(readNameSerial(d)).toBe(t0 + HOUR);
 
     const r = await cli(d, ['status'], undefined, at(t0 + HOUR + 60));

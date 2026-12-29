@@ -66,7 +66,7 @@ describe('address record v2 (R1: readers)', () => {
 
   it('the signature of a v2 body does not verify once the key is dropped or the value changed', () => {
     const rec = v2();
-    const { policyMode: _dropped, ...rest } = rec.body as unknown as Record<string, unknown>;
+    const { policyMode: _dropped, ...rest } = rec.body;
     expect(verifyAddressRecord({ body: { ...rest, v: 1 }, signature: rec.signature }, registered, NOW)).toMatchObject({ ok: false, reason: 'bad-signature' });
     expect(verifyAddressRecord({ body: { ...rec.body, policyMode: 'admin' }, signature: rec.signature }, registered, NOW)).toMatchObject({ ok: false, reason: 'bad-signature' });
   });

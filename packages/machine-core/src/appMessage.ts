@@ -184,7 +184,7 @@ export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext):
   if (body.notAfter <= body.issuedAt || body.notAfter - body.issuedAt > APP_MESSAGE_MAX_LIFETIME_SECONDS) {
     return fail('lifetime-too-long', `app-message ${body.id} refused: its lifetime must be positive and at most 30 days (${APP_MESSAGE_MAX_LIFETIME_SECONDS} s)`);
   }
-  const payload = body.payload as unknown;
+  const payload: unknown = body.payload;
   if (!isObject(payload) || typeof payload.sealed !== 'string' || Object.keys(payload).length !== 1) {
     return fail('not-sealed', `app-message ${body.id} refused: its payload is not sealed to this machine (plaintext): the relay or a carrier could read it, so it is never accepted. The sender runs a build that does not seal: \`machine cli update\` there`);
   }

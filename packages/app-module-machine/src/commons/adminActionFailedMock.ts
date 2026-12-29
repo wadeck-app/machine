@@ -9,14 +9,15 @@ const STAGES = ['derive', 'sign', 'send', 'apply', 'unknown'];
 const REASON = /^[a-z][a-z0-9-]{0,63}$/;
 const RULE = 'expected {"action", "stage", "reason", "message"} and optionally "target", "shell" and "command", nothing else (the module sets "via" itself)';
 
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const refuse = (error: string): RouteAnswer<never> => ({ status: 400, body: { status: 400, kind: 'bad_request', error, message: error } as ErrorBody });
 
 /** The answer of the module for the report of a failed admin action. */
 export function adminActionFailedAnswer(body: unknown): { status: number; body: unknown } {
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+  if (!isObject(body)) {
     return refuse(`an admin-action-failed report must be an object: ${RULE}`);
   }
-  const report = body as Record<string, unknown>;
+  const report = body;
   const extra = Object.keys(report).find((k) => !FIELDS.includes(k));
   if (extra !== undefined) {
     return refuse(`"${extra}" is not a field of an admin-action-failed report: ${RULE}`);

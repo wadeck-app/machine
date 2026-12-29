@@ -1,24 +1,26 @@
 import {
   adminTargetModeVerdict,
   aliasProgramProblem,
+  type AliasRewriteResult,
   checkPolicySize,
   formatManifestError,
+  getErrorMessage,
+  isRecord,
+  type LifetimeInput,
+  type Manifest,
   nextPolicyBodyMany,
   parseManifest,
   pickSetEntries,
   planSetAliases,
   planSetEntries,
-  proposalConflicts,
-  rewriteAliases,
-  setEntryLifetime,
-  signPolicy,
-  type AliasRewriteResult,
-  type LifetimeInput,
-  type Manifest,
   type PolicyBody,
   type PolicyEditMany,
   type PolicyEntry,
-  type SetEntryPlan, getErrorMessage,
+  proposalConflicts,
+  rewriteAliases,
+  setEntryLifetime,
+  type SetEntryPlan,
+  signPolicy,
 } from '@wadeck-app/machine-core';
 import { msysGuard } from './msysGuard.js';
 import { readPolicyRecord } from './policyRecord.js';
@@ -190,14 +192,14 @@ function parseAliasDefs(text: string, names: string[]): Record<string, unknown> 
   } catch (e) {
     throw new Error(`--alias-defs is not valid JSON (${(e as Error).message}): write { "<machine>": [ { "name": "flow", "text": "/opt/bin/flow" } ] }. Nothing was signed`);
   }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
+  if (!isRecord(doc)) {
     throw new Error('--alias-defs must be a JSON object { "<machine>": [ { "name": ..., "text": ... } ] }. Nothing was signed');
   }
   const unknown = Object.keys(doc).filter((k) => !names.includes(k));
   if (unknown.length > 0) {
     throw new Error(`--alias-defs names ${unknown.map((k) => JSON.stringify(k)).join(', ')}, not a trusted machine (${names.join(', ')}): write the names that \`machine list\` prints. Nothing was signed`);
   }
-  return doc as Record<string, unknown>;
+  return doc;
 }
 
 /** The manifest with the definitions of ONE machine as its `aliases` (replacing the ones it carried): the manifest validator then checks them, as for any manifest. */
@@ -209,10 +211,10 @@ function withAliases(manifest: string, mine: unknown): string {
     // Not JSON: parseManifest names the problem.
     return manifest;
   }
-  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) {
+  if (!isRecord(doc)) {
     return manifest;
   }
-  const { aliases: _replaced, ...rest } = doc as Record<string, unknown>;
+  const { aliases: _replaced, ...rest } = doc;
   return JSON.stringify(mine === undefined ? rest : { ...rest, aliases: mine });
 }
 

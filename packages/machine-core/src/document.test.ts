@@ -266,8 +266,7 @@ describe('verifyDocument: tampering and addressing', () => {
     const s = setup();
     expect(verifyDocument(signRaw(s, rawBody(s), { extra: true }), s.ctx())).toMatchObject({ ok: false, reason: 'malformed' });
     expect(verifyDocument(signRaw(s, rawBody(s, { extra: 1 })), s.ctx())).toMatchObject({ ok: false, reason: 'malformed' });
-    const noVersion = rawBody(s);
-    delete (noVersion as Record<string, unknown>).v;
+    const { v: _v, ...noVersion } = rawBody(s);
     expect(verifyDocument(signRaw(s, noVersion), s.ctx())).toMatchObject({ ok: false, reason: 'malformed' });
   });
 

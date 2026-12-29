@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { buildDocument, documentId, generateSigningKeyPair, signRegistration, type Json, type RegistrationBody, type SignedDocument } from '@wadeck-app/machine-core';
+import { buildDocument, documentId, generateSigningKeyPair, type Json, parseJsonObject, type RegistrationBody, type SignedDocument, signRegistration } from '@wadeck-app/machine-core';
 import { unlockAdminKey } from './admin.js';
 import { createDocumentApplier } from './documentApply.js';
 import { identityFile, readMachine } from './identity.js';
@@ -56,7 +56,7 @@ const applier = (hooks: { onInstalled?: () => void } = {}, self = readMachine(la
 describe('a self-registration document renames the machine that receives it', () => {
   it('installs the new name in the identity file, keeps uuid, keys and creation date, and tells the daemon', async () => {
     const before = readMachine(laptop);
-    const raw = JSON.parse(readFileSync(identityFile(laptop), 'utf8')) as Record<string, unknown>;
+    const raw = parseJsonObject(readFileSync(identityFile(laptop), 'utf8'), 'the parsed JSON');
     let installed = 0;
     const result = applier({ onInstalled: () => void installed++ })(await selfDocument());
     expect(result).toMatchObject({ status: 'installed', kind: 'self-registration' });
@@ -67,7 +67,7 @@ describe('a self-registration document renames the machine that receives it', ()
     expect(after.createdAt).toBe(before.createdAt);
     expect(after.identity.publicKey).toBe(before.identity.publicKey);
     expect(Buffer.from(after.identity.privateKeyPkcs8)).toEqual(Buffer.from(before.identity.privateKeyPkcs8));
-    const written = JSON.parse(readFileSync(identityFile(laptop), 'utf8')) as Record<string, unknown>;
+    const written = parseJsonObject(readFileSync(identityFile(laptop), 'utf8'), 'the parsed JSON');
     expect(written.privateKey).toBe(raw.privateKey);
     expect(written.publicKey).toBe(raw.publicKey);
   });

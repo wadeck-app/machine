@@ -8,6 +8,7 @@ import { unlockAdminKey } from './adminKey.js';
 import { buildDocument, signRegistration } from './documents.js';
 import { sealTo } from './seal.js';
 import { derivePairSecretFromSignature } from './pairSecret.js';
+import { parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sources = readdirSync(here).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'));
@@ -63,7 +64,7 @@ describe('browser safety of the sources', () => {
   });
 
   it('package.json declares no runtime dependency', () => {
-    const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as Record<string, unknown>;
+    const pkg = parseJsonObject(readFileSync(join(here, '..', 'package.json'), 'utf8'), 'the parsed JSON');
     expect(pkg.dependencies).toBeUndefined();
   });
 });

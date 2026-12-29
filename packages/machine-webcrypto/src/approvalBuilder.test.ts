@@ -106,13 +106,15 @@ describe('buildApproval: the sealed approval', () => {
     expect(Object.keys(built.approval).sort()).toEqual(['random', 'sealed', 'v']);
     expect(built.approval.v).toBe(2);
     expect(built.approval.random).toBe(s.candidate.random);
-    const inner = JSON.parse(text(openSealed(s.candidateIdentity.privateKeyPkcs8, built.approval.sealed, approvalSealContext(s.candidate.uuid, s.candidate.random)))) as Record<string, unknown> & {
+    const inner = JSON.parse(text(openSealed(s.candidateIdentity.privateKeyPkcs8, built.approval.sealed, approvalSealContext(s.candidate.uuid, s.candidate.random)))) as {
+      admin: unknown;
+      adminUuid: unknown;
       self: { registration: never };
       peers: Array<{ registration: never }>;
     };
     expect(Object.keys(inner).sort()).toEqual(['admin', 'adminUuid', 'peers', 'random', 'self', 'v']);
-    expect(inner['admin']).toEqual({ v: 1, adminPublicKey: s.adminPair.publicKey, adminKeyId: keyId(s.adminPair.publicKey) });
-    expect(inner['adminUuid']).toBe(s.adminMachine.uuid);
+    expect(inner.admin).toEqual({ v: 1, adminPublicKey: s.adminPair.publicKey, adminKeyId: keyId(s.adminPair.publicKey) });
+    expect(inner.adminUuid).toBe(s.adminMachine.uuid);
     expect(verifyRegistration(inner.self.registration, { adminPublicKey: s.adminPair.publicKey, now: NOW }).ok).toBe(true);
     expect(verifyRegistration(inner.peers[0]!.registration, { adminPublicKey: s.adminPair.publicKey, now: NOW }).ok).toBe(true);
     // The relay sees nothing of it.

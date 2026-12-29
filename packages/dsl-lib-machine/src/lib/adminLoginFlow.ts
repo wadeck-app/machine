@@ -1,4 +1,5 @@
 import type { AllowApi } from './allowFlow.js';
+import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The relay login started from the page (admin-ui.md, "A failed source: three cases"). The daemon runs `machine admin login` in the background (machine-cli
 // adminLoginFromPage.ts); the module routes carry its state: GET /admin-login (read), POST /admin-login (start) and POST /admin-login/cancel (both sensitive: the app-core PIN).
@@ -17,10 +18,10 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 
 /** Reads one answer of the login routes; throws when it is not a state. */
 export function parseAdminLogin(answer: unknown): AdminLoginState {
-  if (typeof answer !== 'object' || answer === null) {
+  if (!isRecord(answer)) {
     throw bad(answer);
   }
-  const o = answer as Record<string, unknown>;
+  const o = answer;
   if (o['ok'] !== true) {
     throw bad(answer);
   }
