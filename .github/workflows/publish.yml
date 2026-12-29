@@ -269,6 +269,7 @@ jobs:
               working-directory: packages/machine-distribute-client
               run: |
                   npm pkg set version="${{ needs.build-packages.outputs.version }}"
+                  mkdir -p "${{ runner.temp }}/sdk"
                   npm pack --pack-destination "${{ runner.temp }}/sdk"
 
             # Outside the checkout: nothing can resolve from the workspace
