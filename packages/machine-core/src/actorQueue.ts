@@ -88,8 +88,12 @@ function deliverHead(state: ActorQueueState, gate: ActorDeliverGate, wake: boole
   const { head } = state;
   const message = state.items[0];
   const deliverable = head.phase === 'queued' || (head.phase === 'unavailable' && wake) || (head.phase === 'blocked' && isGateBlock(head));
-  if (message === undefined || !deliverable) return { state };
-  if (!gate.ok) return { state: { ...state, head: blocked(head, gate.code, gate.reason) } };
+  if (message === undefined || !deliverable) {
+    return { state };
+  }
+  if (!gate.ok) {
+    return { state: { ...state, head: blocked(head, gate.code, gate.reason) } };
+  }
   const attempt = head.attempts + 1;
   const { id, index, command, stdin, at, author, catchup } = message;
   return {
@@ -104,7 +108,9 @@ function actorLine(state: ActorQueueState, line: ActorLine): ActorQueueStep {
   if (head.phase !== 'delivering' || line.id !== id) {
     throw new Error(`actor "${state.actor}" wrote "${line.kind}" for ${line.id}, which is not the message in delivery (${head.phase === 'delivering' ? id : 'none'}). Fix: the actor answers only the id of the line it just received`);
   }
-  if (line.kind === 'claim') return { state: { ...state, head: { ...head, claimed: true } } };
+  if (line.kind === 'claim') {
+    return { state: { ...state, head: { ...head, claimed: true } } };
+  }
   const { result, reason } = line;
   switch (result) {
     case 'failed':
@@ -120,9 +126,13 @@ function actorLine(state: ActorQueueState, line: ActorLine): ActorQueueStep {
 
 function interrupted(state: ActorQueueState, cause: string, maxAttempts: number): ActorQueueStep {
   // a child that exits while nothing is in flight is normal
-  if (state.head.phase !== 'delivering') return { state };
+  if (state.head.phase !== 'delivering') {
+    return { state };
+  }
   const head: ActorHead = { ...counters(state.head), interrupted: state.head.interrupted + 1, redelivery: true };
-  if (head.interrupted < maxAttempts) return { state: { ...state, head } };
+  if (head.interrupted < maxAttempts) {
+    return { state: { ...state, head } };
+  }
   const reason = `${head.interrupted} deliveries ended without "done" (bound ${maxAttempts}, last: ${cause}). Fix: read the log of actor "${state.actor}", repair it, then retry or skip`;
   return { state: { ...state, head: blocked(head, 'attempts-exhausted', reason) } };
 }
@@ -133,13 +143,25 @@ function operatorHead(state: ActorQueueState, kind: 'retry' | 'skip', id: string
   const refuse = (cause: string): never => {
     throw new Error(`cannot ${kind} ${id} of actor "${state.actor}": ${cause}`);
   };
-  if (current === undefined) return refuse('the queue is empty. Fix: read the queue status');
-  if (current !== id) return refuse(`the head is ${current}. Fix: ${kind} that id, or read the queue status`);
+  if (current === undefined) {
+    return refuse('the queue is empty. Fix: read the queue status');
+  }
+  if (current !== id) {
+    return refuse(`the head is ${current}. Fix: ${kind} that id, or read the queue status`);
+  }
   const { head } = state;
-  if (head.phase === 'delivering') return refuse('it is in delivery. Fix: wait for its result or the deadline');
-  if (head.phase === 'queued') return refuse('it is not blocked, it is waiting for its delivery. Fix: nothing to do');
-  if (kind === 'retry' && head.phase === 'unavailable') return refuse('the actor is unavailable, it is delivered again on the next event. Fix: make the actor available, or skip');
-  if (kind === 'retry' && isGateBlock(head)) return refuse(`it is delivered by itself once this is solved: ${head.block?.reason}`);
+  if (head.phase === 'delivering') {
+    return refuse('it is in delivery. Fix: wait for its result or the deadline');
+  }
+  if (head.phase === 'queued') {
+    return refuse('it is not blocked, it is waiting for its delivery. Fix: nothing to do');
+  }
+  if (kind === 'retry' && head.phase === 'unavailable') {
+    return refuse('the actor is unavailable, it is delivered again on the next event. Fix: make the actor available, or skip');
+  }
+  if (kind === 'retry' && isGateBlock(head)) {
+    return refuse(`it is delivered by itself once this is solved: ${head.block?.reason}`);
+  }
   return head;
 }
 
@@ -149,7 +171,9 @@ export function reduceActorQueue(state: ActorQueueState, event: ActorQueueEvent,
   }
   switch (event.kind) {
     case 'enqueue':
-      if (event.message.index <= state.lastIndex) return { state };
+      if (event.message.index <= state.lastIndex) {
+        return { state };
+      }
       return { state: { ...state, lastIndex: event.message.index, items: [...state.items, event.message] } };
     case 'deliver':
       return deliverHead(state, event.gate, event.wake);

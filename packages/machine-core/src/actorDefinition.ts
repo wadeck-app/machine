@@ -30,24 +30,40 @@ export function actorCommandProblem(command: unknown): string | undefined {
  */
 export function actorEntryText(actor: string, body: { actors?: readonly ActorDefinition[] | undefined } | undefined): string {
   const head = `message to actor "${actor}" (not run in a shell)`;
-  if (body === undefined) return `${head}, start command not known here: the current policy could not be read`;
+  if (body === undefined) {
+    return `${head}, start command not known here: the current policy could not be read`;
+  }
   const definition = body.actors?.find((a) => a.name === actor);
   return definition === undefined ? `${head}, NOT defined on this machine: its messages wait until it is` : `${head}, starts ${JSON.stringify(definition.command)}`;
 }
 
 /** Why the `actors` table of a policy body is refused, or undefined: not empty, sorted by name, unique. */
 export function actorTableProblem(actors: unknown): string | undefined {
-  if (!Array.isArray(actors)) return 'actors must be a list (omit the field when none is defined)';
-  if (actors.length === 0) return 'actors is empty: omit the field';
-  if (actors.length > ACTOR_MAX_COUNT) return `actors has ${actors.length} definitions, the limit is ${ACTOR_MAX_COUNT}`;
+  if (!Array.isArray(actors)) {
+    return 'actors must be a list (omit the field when none is defined)';
+  }
+  if (actors.length === 0) {
+    return 'actors is empty: omit the field';
+  }
+  if (actors.length > ACTOR_MAX_COUNT) {
+    return `actors has ${actors.length} definitions, the limit is ${ACTOR_MAX_COUNT}`;
+  }
   let previous = '';
   for (const a of actors as unknown[]) {
-    if (!isRecord(a)) return 'every actor definition must be an object { name, command }';
+    if (!isRecord(a)) {
+      return 'every actor definition must be an object { name, command }';
+    }
     const unknown = Object.keys(a).find((k) => k !== 'name' && k !== 'command');
-    if (unknown !== undefined) return `unknown field "${unknown}" in an actor definition`;
+    if (unknown !== undefined) {
+      return `unknown field "${unknown}" in an actor definition`;
+    }
     const problem = actorNameProblem(a['name']) ?? actorCommandProblem(a['command']);
-    if (problem !== undefined) return problem;
-    if ((a['name'] as string) <= previous) return 'actors must be sorted by name, each name once';
+    if (problem !== undefined) {
+      return problem;
+    }
+    if ((a['name'] as string) <= previous) {
+      return 'actors must be sorted by name, each name once';
+    }
     previous = a['name'] as string;
   }
   return undefined;

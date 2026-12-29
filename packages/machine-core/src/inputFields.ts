@@ -157,7 +157,10 @@ function ruleText(type: InputFieldType): string {
       return `list <=${type.max} of (${describeFields(type.fields)})`;
     case 'hexid':
       return 'hex id';
-    default:
+    case 'name':
+    case 'uuid':
+    case 'duration':
+    case 'port':
       return type.kind;
   }
 }
@@ -173,7 +176,11 @@ function expected(type: InputFieldType): string {
       return 'a duration written as one number then s, m, h or d';
     case 'hexid':
       return `${HEXID_MIN_LENGTH} to ${HEXID_MAX_LENGTH} lower-case hexadecimal digits`;
-    default:
+    case 'enum':
+    case 'int':
+    case 'port':
+    case 'text':
+    case 'list':
       return ruleText(type);
   }
 }

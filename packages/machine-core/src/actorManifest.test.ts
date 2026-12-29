@@ -9,7 +9,9 @@ import type { PolicyBody } from './policy.js';
 const doc = (actor?: unknown): string => JSON.stringify({ v: 1, name: 'tool', entries: [{ id: 'create', text: 'task create', ...(actor === undefined ? {} : { actor }) }] });
 const valid = (actor?: string): Manifest => {
   const r = parseManifest(doc(actor), 'sh');
-  if (!r.ok) throw new Error(r.errors.map(formatManifestError).join(' | '));
+  if (!r.ok) {
+    throw new Error(r.errors.map(formatManifestError).join(' | '));
+  }
   return r.manifest;
 };
 

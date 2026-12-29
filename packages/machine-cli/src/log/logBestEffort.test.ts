@@ -1,4 +1,7 @@
-import { generateSigningKeyPair } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore } from '@wadeck-app/machine-core';
+import { createLogService } from './logService.js';
+import { DEFAULT_LOG_SETTINGS } from './logSettings.js';
+import { MemoryAppliedStore, MemoryPendingStore } from './logStores.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -36,6 +39,32 @@ describe('log wire over the real sender', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('a warning about a machine whose name cannot be read', () => {
+  it('names the uuid and the cause, it never throws from the failure handler of a send', async () => {
+    const lines: string[] = [];
+    const node = createLogService({
+      self: { uuid: UA, privateKeyPkcs8: a.privateKeyPkcs8 },
+      stores: { voter: new MemoryVoterStore(), counter: new MemoryCounterStore(), decided: new MemoryDecidedStore(), applied: new MemoryAppliedStore(), pending: new MemoryPendingStore() },
+      wire: { send: async () => Promise.reject(new Error('connection refused')) },
+      peers: () => [UB],
+      probe: async () => [UB],
+      resolveKey: () => undefined,
+      nameOf: () => {
+        throw new Error('machine.json is unreadable');
+      },
+      now: () => T0,
+      settings: () => DEFAULT_LOG_SETTINGS,
+      random: () => 0.5,
+      sleep: async () => undefined,
+      log: (line) => void lines.push(line),
+    });
+    node.start();
+    await waitFor(() => lines.some((l) => l.includes('was not sent')), 'the warning of the failed send');
+    expect(lines.join('\n')).toContain(`log-fetch to ${UB} (name unknown: machine.json is unreadable) was not sent: connection refused`);
+    node.stop();
   });
 });
 

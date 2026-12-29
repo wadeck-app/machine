@@ -73,7 +73,8 @@ describe('two machines through the command line', () => {
   it('writes an audit log on the target that verifies and shows who ran what', async () => {
     const { address } = await setUp([{ shell: SHELL, command: 'echo audited' }]);
     await ok(a, ['run', 'laptop', '--no-wait', '--address', address, '--shell', SHELL, '--', 'echo', 'audited']);
-    const lines = readFileSync(join(b, 'audit.log'), 'utf8').trim().split('\n');
+    // Without the outbox flush of the daemon start (allow-sync to desktop, which has no daemon here): it is written at any moment.
+    const lines = readFileSync(join(b, 'audit.log'), 'utf8').trim().split('\n').filter((l) => !l.includes('"event":"app-message-flush"'));
     expect(lines.map((l) => (JSON.parse(l) as { entry: { event: string } }).entry.event)).toEqual(['accepted', 'completed']);
     expect(lines[0]).toContain(readMachine(a).uuid);
   });

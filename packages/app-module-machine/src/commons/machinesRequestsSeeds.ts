@@ -83,7 +83,7 @@ const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: 
 // @formatter:off
 const actorCommands = (): HeldSeed[] => [
   actorHeld('req-actor-01', 'task', 'task create', 20, { title: 'Fix the login page', priority: 'high', project: 'website' }),
-  actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '7f3b2c1a-9d4e-4f6a-8b21-5c0d9e7a1f34' }),
+  actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '11111111-1111-4111-8111-111111111111' }),
   actorHeld('req-actor-03', 'task', 'task import', 25, { tasks: [{ title: 'Migrate the settings page', priority: 'normal', project: 'website' }, { title: 'Remove the old router', priority: 'low', project: 'website' }, { title: 'Update the install guide', priority: 'normal', project: 'docs' }] }),
   actorHeld('req-actor-04', 'task', 'task comment 42', 30, 'Reproduced on the second machine.\nThe fix is ready for review.'),
   actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '252s' }),

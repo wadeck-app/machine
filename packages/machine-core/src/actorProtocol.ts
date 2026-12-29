@@ -41,17 +41,29 @@ export function parseActorLine(line: string): ActorLine {
   } catch (e) {
     return refuse(e instanceof SyntaxError ? `not JSON (${getErrorMessage(e)})` : getErrorMessage(e));
   }
-  if (body['v'] !== 1) refuse('"v" must be 1');
+  if (body['v'] !== 1) {
+    refuse('"v" must be 1');
+  }
   const isDone = 'done' in body;
   const allowed = isDone ? ['v', 'done', 'result', 'reason'] : ['v', 'claim'];
   const unknown = Object.keys(body).find((k) => !allowed.includes(k));
-  if (unknown !== undefined) refuse(`unknown key "${unknown}"`);
+  if (unknown !== undefined) {
+    refuse(`unknown key "${unknown}"`);
+  }
   const key = isDone ? 'done' : 'claim';
   const id = body[key];
-  if (typeof id !== 'string' || id === '') return refuse(`"${key}" must be the message id (a non-empty string)`);
-  if (!isDone) return { kind: 'claim', id };
+  if (typeof id !== 'string' || id === '') {
+    return refuse(`"${key}" must be the message id (a non-empty string)`);
+  }
+  if (!isDone) {
+    return { kind: 'claim', id };
+  }
   const { result, reason } = body;
-  if (!isResult(result)) return refuse(`"result" must be one of ${ACTOR_RESULTS.join(', ')}`);
-  if (reason !== undefined && typeof reason !== 'string') return refuse('"reason" must be a string');
+  if (!isResult(result)) {
+    return refuse(`"result" must be one of ${ACTOR_RESULTS.join(', ')}`);
+  }
+  if (reason !== undefined && typeof reason !== 'string') {
+    return refuse('"reason" must be a string');
+  }
   return { kind: 'done', id, result, ...(reason !== undefined ? { reason } : {}) };
 }

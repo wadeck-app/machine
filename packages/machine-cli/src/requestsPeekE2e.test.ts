@@ -62,6 +62,8 @@ const eventsOf = (dir: string) =>
     .trim()
     .split('\n')
     .map((l) => (JSON.parse(l) as { entry: Record<string, unknown> }).entry);
+/** Without what the two daemons send each other on their own, at any moment: the log catch-up, allow-sync and the outbox flush. */
+const eventsNotBackground = (dir: string) => eventsOf(dir).filter((e) => e['event'] !== 'app-message-flush' && !/^(log-|allow-sync$)/.test(String(e['topic'] ?? '')));
 
 describe('requests-peek between two daemons', () => {
   it('machine requests <machine> lists the pending requests of a machine that lists this one as a recipient, WITHOUT asking the passphrase; the target audits a peek, not a signed list', async () => {
@@ -118,9 +120,9 @@ describe('requests-peek between two daemons', () => {
   it('a peek writes nothing but its audit line: the held requests and the policy are untouched, and a peek cannot allow or deny', async () => {
     await listFor(b, [readMachine(a).uuid]);
     await refuseOnce(['echo', 'something']);
-    const before = readFileSync(join(b, 'audit.log'), 'utf8').trim().split('\n').length;
+    const before = eventsNotBackground(b).length;
     await cli(a, ['requests', 'laptop', '--address', addressB], noPassphrase, { allowLoopbackPeers: true });
-    const after = eventsOf(b);
+    const after = eventsNotBackground(b);
     expect(after).toHaveLength(before + 1);
     expect(after.at(-1)).toMatchObject({ event: 'requests-peek' });
   });

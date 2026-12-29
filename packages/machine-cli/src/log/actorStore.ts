@@ -19,7 +19,9 @@ export function actorFile(configDir: string, actor: string): string {
 /** The actors that have a queue file. */
 export function listActors(configDir: string): string[] {
   const dir = actorsDir(configDir);
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
   return readdirSync(dir)
     .filter((n) => n.endsWith('.json'))
     .map((n) => n.slice(0, -'.json'.length))
@@ -32,11 +34,15 @@ export function writeActorState(configDir: string, state: ActorQueueState): void
 }
 
 function ensure(ok: boolean, what: string): void {
-  if (!ok) throw new Error(what);
+  if (!ok) {
+    throw new Error(what);
+  }
 }
 
 function object(value: unknown, keys: string[], what: string): Record<string, unknown> {
-  if (!isRecord(value)) throw new Error(`${what} is not an object`);
+  if (!isRecord(value)) {
+    throw new Error(`${what} is not an object`);
+  }
   const unknown = Object.keys(value).find((k) => !keys.includes(k));
   ensure(unknown === undefined, `unknown key "${unknown}" in ${what}`);
   return value;
@@ -56,7 +62,9 @@ function checkState(raw: unknown, actor: string): ActorQueueState {
   const lastIndex = state['lastIndex'];
   ensure(isCount(lastIndex), '"lastIndex" must be a whole number');
   const items = state['items'];
-  if (!Array.isArray(items)) throw new Error('"items" is not a list');
+  if (!Array.isArray(items)) {
+    throw new Error('"items" is not a list');
+  }
   let previous = -1;
   for (const [i, value] of items.entries()) {
     const m = object(value, ['id', 'index', 'command', 'stdin', 'at', 'author', 'catchup'], `items[${i}]`);
@@ -82,7 +90,9 @@ function checkState(raw: unknown, actor: string): ActorQueueState {
 /** undefined when the actor has no queue yet; throws, naming the file and the fix, when the file cannot be used. */
 export function readActorState(configDir: string, actor: string): ActorQueueState | undefined {
   const file = actorFile(configDir, actor);
-  if (!existsSync(file)) return undefined;
+  if (!existsSync(file)) {
+    return undefined;
+  }
   try {
     return checkState(parseJsonObject(readFileSync(file, 'utf8'), 'the file'), actor);
   } catch (e) {

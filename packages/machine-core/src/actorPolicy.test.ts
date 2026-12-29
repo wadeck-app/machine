@@ -58,10 +58,14 @@ describe('edits', () => {
   it('defines, changes and removes an actor; other edits keep the definitions', () => {
     const defined = nextActorBody(undefined, ctx, { kind: 'set', name: 'task', command: TASK.command });
     expect(defined).toMatchObject({ changed: true, body: { actors: [TASK], version: 1 } });
-    if (!defined.changed) return;
+    if (!defined.changed) {
+      return;
+    }
     expect(nextActorBody(defined.body, ctx, { kind: 'set', name: 'task', command: TASK.command }).changed).toBe(false);
     const allowed = nextPolicyBody(defined.body, ctx, { kind: 'allow', entry: forTask });
-    if (!allowed.changed) throw new Error('not changed');
+    if (!allowed.changed) {
+      throw new Error('not changed');
+    }
     expect(allowed.body.actors).toEqual([TASK]);
     const emptied = nextPolicyBodyRemoveMany(allowed.body, ctx, [{ index: 1, shell: 'sh', text: 'task create' }]);
     expect(emptied.body.actors).toEqual([TASK]);

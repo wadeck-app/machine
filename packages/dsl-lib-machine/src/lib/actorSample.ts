@@ -96,7 +96,10 @@ export function ruleText(type: FieldType): string {
       return `list <=${type.max}`;
     case 'hexid':
       return 'hex id';
-    default:
+    case 'name':
+    case 'uuid':
+    case 'duration':
+    case 'port':
       return type.kind;
   }
 }
@@ -116,7 +119,10 @@ function fits(value: unknown, type: FieldType): boolean {
       return typeof value === 'string' && value.length <= type.max;
     case 'list':
       return Array.isArray(value) && value.length <= type.max;
-    default:
+    case 'name':
+    case 'uuid':
+    case 'hexid':
+    case 'duration':
       return typeof value === 'string' && PATTERNS[type.kind].test(value);
   }
 }

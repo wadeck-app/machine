@@ -964,7 +964,12 @@ export class LogNode implements LogService {
   // ---- proposer side ----
 
   private name(uuid: string): string {
-    return this.deps.nameOf?.(uuid) ?? uuid;
+    // A name only words a message, often in the failure handler of a promise: an unreadable network is said there, never an unhandled rejection.
+    try {
+      return this.deps.nameOf?.(uuid) ?? uuid;
+    } catch (e) {
+      return `${uuid} (name unknown: ${getErrorMessage(e)})`;
+    }
   }
 
   /** For each missing machine that did not take the message: its own error, and the update to run there (the cause of a mixed-version network). */

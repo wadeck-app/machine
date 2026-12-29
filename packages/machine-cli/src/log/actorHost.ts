@@ -84,18 +84,25 @@ function readLines(stream: NodeJS.ReadableStream, max: number, onLine: (line: st
   let pending = Buffer.alloc(0);
   let discarding = false;
   const emit = (line: Buffer): void => {
-    if (line.length > max) onTooLong(line.subarray(0, max).toString('utf8'));
-    else onLine(line.toString('utf8').replace(/\r$/, ''));
+    if (line.length > max) {
+      onTooLong(line.subarray(0, max).toString('utf8'));
+    } else {
+      onLine(line.toString('utf8').replace(/\r$/, ''));
+    }
   };
   stream.on('data', (chunk: Buffer) => {
     let rest = chunk;
     for (let end = rest.indexOf(10); end !== -1; end = rest.indexOf(10)) {
-      if (!discarding) emit(Buffer.concat([pending, rest.subarray(0, end)]));
+      if (!discarding) {
+        emit(Buffer.concat([pending, rest.subarray(0, end)]));
+      }
       discarding = false;
       pending = Buffer.alloc(0);
       rest = rest.subarray(end + 1);
     }
-    if (discarding) return;
+    if (discarding) {
+      return;
+    }
     pending = Buffer.concat([pending, rest]);
     if (pending.length > max) {
       emit(pending);
@@ -104,7 +111,9 @@ function readLines(stream: NodeJS.ReadableStream, max: number, onLine: (line: st
     }
   });
   stream.on('end', () => {
-    if (pending.length > 0) emit(pending);
+    if (pending.length > 0) {
+      emit(pending);
+    }
   });
 }
 
@@ -126,7 +135,9 @@ export class ActorHost {
         this.deps.log(`actor "${actor}": ${getErrorMessage(e)}`);
       }
     }
-    if (problems.length > 0) throw new Error(problems.join('\n'));
+    if (problems.length > 0) {
+      throw new Error(problems.join('\n'));
+    }
   }
 
   enqueue(actor: string, message: ActorMessage): void {
@@ -134,7 +145,9 @@ export class ActorHost {
     const before = this.state(actor);
     // a replayed message changes nothing and wakes nothing
     // once persisted, a failure of the delivery is not a failure of the enqueue
-    if (this.apply(actor, { kind: 'enqueue', message }).state !== before) this.guard(actor, () => this.pump(actor, true));
+    if (this.apply(actor, { kind: 'enqueue', message }).state !== before) {
+      this.guard(actor, () => this.pump(actor, true));
+    }
   }
 
   /** An outside event (definition or allow change): tries the queue of this actor, or of all, again. */
@@ -187,7 +200,9 @@ export class ActorHost {
   }
 
   private assertRunning(): void {
-    if (this.stopped) throw new Error('the actor host is stopped (the daemon is shutting down). Fix: send the request again once the daemon is up');
+    if (this.stopped) {
+      throw new Error('the actor host is stopped (the daemon is shutting down). Fix: send the request again once the daemon is up');
+    }
   }
 
   private settings(actor: string): ActorSettings {
@@ -205,10 +220,14 @@ export class ActorHost {
   /** The queue of the actor, from memory, else from disk: a "delivering" state read from disk has no child any more. */
   private state(actor: string): ActorQueueState {
     const known = this.states.get(actor);
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      return known;
+    }
     const stored = readActorState(this.deps.configDir, actor) ?? emptyActorQueue(actor);
     this.states.set(actor, stored);
-    if (stored.head.phase !== 'delivering') return stored;
+    if (stored.head.phase !== 'delivering') {
+      return stored;
+    }
     try {
       return this.apply(actor, { kind: 'interrupted', cause: 'restart' }).state;
     } catch (e) {
@@ -221,7 +240,9 @@ export class ActorHost {
   private apply(actor: string, event: ActorQueueEvent): ActorQueueStep {
     const before = this.state(actor);
     const step = reduceActorQueue(before, event, this.settings(actor));
-    if (step.state === before) return step;
+    if (step.state === before) {
+      return step;
+    }
     writeActorState(this.deps.configDir, step.state);
     this.states.set(actor, step.state);
     try {
@@ -234,16 +255,22 @@ export class ActorHost {
 
   /** Delivers the head if it can be, else lets the idle child go. */
   private pump(actor: string, wake: boolean): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     const state = this.state(actor);
     const runner = this.runners.get(actor);
     if (runner?.closing) {
       runner.wake ||= wake;
       return;
     }
-    if (state.head.phase === 'delivering') return;
+    if (state.head.phase === 'delivering') {
+      return;
+    }
     const message = state.items[0];
-    if (message === undefined) return this.idle(actor);
+    if (message === undefined) {
+      return this.idle(actor);
+    }
     let gate = this.deps.gate(actor, message, state.head.attempts);
     const argv = this.deps.definition(actor);
     if (gate.ok && !argv?.[0]) {
@@ -254,9 +281,13 @@ export class ActorHost {
       runner.wake ||= wake;
       return this.close(actor, runner);
     }
-    if (gate.ok && state.head.attempts === 0) this.deps.accept?.(actor, message);
+    if (gate.ok && state.head.attempts === 0) {
+      this.deps.accept?.(actor, message);
+    }
     const { deliver } = this.apply(actor, { kind: 'deliver', gate, wake });
-    if (deliver === undefined) return this.idle(actor);
+    if (deliver === undefined) {
+      return this.idle(actor);
+    }
     this.send(actor, argv as readonly string[], deliver);
   }
 
@@ -303,7 +334,7 @@ export class ActorHost {
 
     child.on('error', (e) => this.logStartFailure(actor, argv, e));
     // a child that exits without reading makes the write fail: its exit is what is handled
-    child.stdin.on('error', (e) => this.deps.log(`actor "${actor}": cannot write to its stdin (${e.message})`));
+    child.stdin.on('error', (e) => this.deps.log(`actor "${actor}": cannot write to its stdin (${getErrorMessage(e)})`));
     readLines(
       child.stdout,
       settings.maxLineBytes,
@@ -330,9 +361,13 @@ export class ActorHost {
   }
 
   private ended(actor: string, runner: Runner, code: number | null, signal: NodeJS.Signals | null): void {
-    if (this.stopped) return;
+    if (this.stopped) {
+      return;
+    }
     if (this.state(actor).head.phase === 'delivering') {
-      if (runner.killed === undefined) this.deps.log(`actor "${actor}": the child ended before "done" (exit code ${String(code)}, signal ${String(signal)})`);
+      if (runner.killed === undefined) {
+        this.deps.log(`actor "${actor}": the child ended before "done" (exit code ${String(code)}, signal ${String(signal)})`);
+      }
       this.apply(actor, { kind: 'interrupted', cause: runner.killed ?? 'exit' });
       return this.pump(actor, runner.wake);
     }
@@ -340,20 +375,26 @@ export class ActorHost {
   }
 
   private receive(actor: string, runner: Runner, text: string): void {
-    if (this.stopped || runner.killed !== undefined) return;
+    if (this.stopped || runner.killed !== undefined) {
+      return;
+    }
     let step: ActorQueueStep;
     try {
       step = this.apply(actor, { kind: 'line', line: parseActorLine(text) });
     } catch (e) {
       return this.violation(actor, runner, getErrorMessage(e));
     }
-    if (step.state.head.phase === 'delivering') return;
+    if (step.state.head.phase === 'delivering') {
+      return;
+    }
     clearTimeout(runner.deadline);
     this.pump(actor, false);
   }
 
   private violation(actor: string, runner: Runner, why: string): void {
-    if (runner.killed !== undefined) return;
+    if (runner.killed !== undefined) {
+      return;
+    }
     this.deps.log(`actor "${actor}": ${why}. The child is killed`);
     this.kill(runner, 'exit');
   }
@@ -361,10 +402,14 @@ export class ActorHost {
   /** Nothing to deliver: close stdin, at once or after keepAliveMs. */
   private idle(actor: string): void {
     const runner = this.runners.get(actor);
-    if (runner === undefined || runner.closing) return;
+    if (runner === undefined || runner.closing) {
+      return;
+    }
     clearTimeout(runner.keepAlive);
     const keepAliveMs = runner.settings.keepAliveMs ?? 0;
-    if (keepAliveMs === 0) return this.close(actor, runner);
+    if (keepAliveMs === 0) {
+      return this.close(actor, runner);
+    }
     runner.keepAlive = setTimeout(() => this.close(actor, runner), keepAliveMs);
   }
 
@@ -386,7 +431,9 @@ export class ActorHost {
     clearTimeout(runner.deadline);
     clearTimeout(runner.keepAlive);
     // a child that already exited must not be killed: its PID may belong to someone else by now
-    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+      return;
+    }
     killTree(child.pid, process.env, () => child.kill('SIGKILL'));
   }
 

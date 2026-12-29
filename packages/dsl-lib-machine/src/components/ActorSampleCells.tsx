@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, DataTable, Dialog, KeyValueList, Text, VerticalStack, type TableColumn } from '@wadeck-app/dsl-ui';
+import { parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 import { actorHue, ROW_FIELDS, compactRule, fieldLines, type ActorMessage, type FieldLine } from '../lib/actorSample.js';
 import { untilPhrase } from '../lib/allowDialogText.js';
 import { choiceOfBatchOption, lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
@@ -15,7 +16,7 @@ const NOT_ENFORCED = 'Fields are not enforced yet (sample).';
 
 const messageOf = (row: TableRow): ActorMessage => row.sample as ActorMessage;
 const hasFields = (m: ActorMessage): boolean => typeof m.stdin !== 'string' && m.stdin.length > 0;
-const linesOf = (m: ActorMessage): FieldLine[] => (typeof m.stdin === 'string' ? [] : fieldLines(m.stdin, m.payload === undefined ? [] : [JSON.parse(m.payload) as Record<string, unknown>]));
+const linesOf = (m: ActorMessage): FieldLine[] => (typeof m.stdin === 'string' ? [] : fieldLines(m.stdin, m.payload === undefined ? [] : [parseJsonObject(m.payload, 'the sample payload')]));
 const sampleMark = <Text size="xs" tone="muted" text="sample" />;
 const noPayload = <Text mono size="xs" tone="muted" text="No payload" />;
 

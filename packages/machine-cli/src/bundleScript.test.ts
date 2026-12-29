@@ -81,7 +81,8 @@ describe('the bundle script', () => {
     });
 
     it('imports nothing of the runtime: it runs from the install it is about to replace', () => {
-      const text = readFileSync(updater(), 'utf8');
+      // getErrorMessage is the one pure file of machine-core the updater inlines (no import of its own): only its path comment is set aside.
+      const text = readFileSync(updater(), 'utf8').replace('// ../machine-core/src/errors.ts', '');
       // Identifiers and package names that only the daemon and the CLI bring in.
       for (const marker of ['startMachineDaemon', 'makeCommands', 'machine-transport', 'machine-core', 'machine-exec', 'singleton-daemon-kit']) {
         expect(text, marker).not.toContain(marker);

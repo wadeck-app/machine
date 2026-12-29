@@ -36,14 +36,17 @@ describe('browser-safe imports of machine-core', () => {
     expect(importsValueFromBarrel("import { lifeWord } from '@wadeck-app/machine-core/src/lifeStatus.js';")).toBe(false);
   });
 
-  it('the pure files imported by path import nothing from node', () => {
+  it('the pure files imported by path import nothing from node, nor do the files they import', () => {
     const core = join(SRC, '..', '..', 'machine-core', 'src');
     const paths = new Set(runtime.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/'@wadeck-app\/machine-core\/src\/([A-Za-z]+)\.js'/g)].map((m) => m[1] as string)));
     expect(paths.size).toBeGreaterThan(0);
+    // A Set grows while it is iterated: what a file imports (types aside, erased at build) is checked too.
     for (const name of paths) {
       const text = readFileSync(join(core, `${name}.ts`), 'utf8');
       expect(text, name).not.toMatch(/from 'node:/);
-      expect([...text.matchAll(/from '\.\/([A-Za-z]+)\.js'/g)].map((m) => m[1]), name).toEqual([]);
+      for (const m of text.matchAll(/^(?:import|export)\s+(?!type\s)[^;']*?from '\.\/([A-Za-z]+)\.js'/gm)) {
+        paths.add(m[1] as string);
+      }
     }
   });
 });

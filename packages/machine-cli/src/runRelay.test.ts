@@ -114,11 +114,12 @@ describe('machine run without --address', () => {
 
   it('--address stays an explicit override: the relay is not asked', async () => {
     const daemon = await startLaptop([{ host: '127.0.0.1' }]);
-    joinRelay(a, relay.addMachineToken());
-    const mark = relay.requests.length;
+    const token = relay.addMachineToken();
+    joinRelay(a, token);
     const r = await cli(a, ['run', 'laptop', '--address', `127.0.0.1:${daemon.peerPort}`, '--shell', SHELL, '--', 'echo', 'hello', 'from', 'laptop']);
     expect(r.code).toBe(0);
-    expect(relay.requests.length).toBe(mark);
+    // Only the requests of the caller's token: the daemon of laptop looks desktop up on its own at start (allow-sync delivery).
+    expect(relay.requests.filter((q) => q.authorization === `Bearer ${token}`)).toEqual([]);
   });
 
   it('without a relay and without --address: names both ways out', async () => {

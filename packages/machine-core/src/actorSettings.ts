@@ -23,8 +23,12 @@ const KEYS = Object.keys(DEFAULT_ACTOR_SETTINGS) as (keyof ActorSettings)[];
 function read(raw: Record<string, unknown>, at: string, extra: readonly string[]): Partial<ActorSettings> {
   const out: Partial<ActorSettings> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (extra.includes(key)) continue;
-    if (!(KEYS as string[]).includes(key)) throw new Error(`unknown field "${at}${key}" (known: ${KEYS.join(', ')})`);
+    if (extra.includes(key)) {
+      continue;
+    }
+    if (!(KEYS as string[]).includes(key)) {
+      throw new Error(`unknown field "${at}${key}" (known: ${KEYS.join(', ')})`);
+    }
     const min = key === 'keepAliveMs' ? 0 : 1;
     if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > MAX_MS) {
       throw new Error(`"${at}${key}" must be a whole number from ${min} to ${MAX_MS}`);
@@ -36,14 +40,22 @@ function read(raw: Record<string, unknown>, at: string, extra: readonly string[]
 
 /** `raw`: the parsed file, undefined when there is none. Returns the settings of one actor. Throws on any unknown or invalid field. */
 export function parseActorSettings(raw: unknown): (actor: string) => ActorSettings {
-  if (raw === undefined) return () => DEFAULT_ACTOR_SETTINGS;
-  if (!isRecord(raw)) throw new Error('the file must be a JSON object');
+  if (raw === undefined) {
+    return () => DEFAULT_ACTOR_SETTINGS;
+  }
+  if (!isRecord(raw)) {
+    throw new Error('the file must be a JSON object');
+  }
   const common = read(raw, '', ['actors']);
   const actors = raw['actors'] ?? {};
-  if (!isRecord(actors)) throw new Error('"actors" must be a JSON object: actor name to settings');
+  if (!isRecord(actors)) {
+    throw new Error('"actors" must be a JSON object: actor name to settings');
+  }
   const own = new Map(
     Object.entries(actors).map(([name, value]) => {
-      if (!isRecord(value)) throw new Error(`"actors.${name}" must be a JSON object`);
+      if (!isRecord(value)) {
+        throw new Error(`"actors.${name}" must be a JSON object`);
+      }
       return [name, read(value, `actors.${name}.`, [])] as const;
     }),
   );

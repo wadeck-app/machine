@@ -39,7 +39,9 @@ export type ActorAnswer = { ok: true; actors: ActorStatus[] } | { ok: false; mes
 export function actorCommands(host: () => ActorHost | undefined): Record<'actorStatus' | 'actorRetry' | 'actorSkip', (payload?: unknown) => Promise<ActorAnswer>> {
   const run = async (act: (h: ActorHost) => void): Promise<ActorAnswer> => {
     const h = host();
-    if (h === undefined) return { ok: false, message: 'the daemon is still starting: ask again in a moment' };
+    if (h === undefined) {
+      return { ok: false, message: 'the daemon is still starting: ask again in a moment' };
+    }
     try {
       act(h);
       return { ok: true, actors: h.status() };
@@ -117,7 +119,9 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
     accept: (actor, message) => {
       const policy = deps.policy() as PolicyBody;
       const judged = judge(policy, actor, message, (key) => deps.usage.count(key));
-      if (!judged.allowed) throw new Error(judged.refusal.message);
+      if (!judged.allowed) {
+        throw new Error(judged.refusal.message);
+      }
       audit({ event: 'accepted', source: message.author, id: message.id, shell: judged.shell, command: message.command, actor, via: 'ordered-log', index: message.index });
       deps.usage.record(judged.decision.entryKey);
     },

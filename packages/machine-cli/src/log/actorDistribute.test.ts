@@ -19,7 +19,9 @@ describe('a message to an actor, submitted by the SDK command', () => {
     const cmds = distributeCommands({ service: () => c.m('m1').node, awaits: () => c.m('m1').awaits, settings: () => c.settings, precheck: () => ({ refused: [], unknown: [] }) });
 
     const sub = await cmds.distributeSubmit({ protocol, text: 'task create', stdin: '{"a":1}', actor: 'task' });
-    if (!sub.ok) throw new Error(sub.message);
+    if (!sub.ok) {
+      throw new Error(sub.message);
+    }
     await waitFor(() => queued.size === 3, 'the message queued on the 3 machines');
 
     for (const message of queued.values()) {

@@ -78,7 +78,9 @@ function host(over: Partial<ActorHostDeps> = {}, settings: Partial<ActorSettings
     settings: () => ({ ...SETTINGS, ...settings }),
     log: (l) => logs.push(l),
     onStep: (_actor, step) => {
-      if (step.removed) removed.push(`${step.removed.id}:${step.removed.result}`);
+      if (step.removed) {
+        removed.push(`${step.removed.id}:${step.removed.result}`);
+      }
     },
     ...over,
   });
