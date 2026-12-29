@@ -53,6 +53,8 @@ export interface HeldRequestRow {
   ask?: CallerAsk;
   /** The rule the CALLER declared for the stdin of the held request (stdin-input.md): the Allow writes it into the entry, otherwise the held run ends `input-not-allowed`. */
   inputDecl?: InputDeclaration;
+  /** MACH-329: a SAMPLE actor and stdin payload, served by a data scenario only (no real request has them). The row is marked sample and signs nothing. */
+  actorSample?: { actor: string; payload?: string };
 }
 
 /** A request refused because its command is not allowed (nobody waits). */

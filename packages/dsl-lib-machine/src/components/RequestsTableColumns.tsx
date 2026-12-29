@@ -110,12 +110,12 @@ function actionsColumn(c: RequestsTableController, onAction: (action: string, ro
   };
 }
 
-export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, sampleRows: readonly TableRow[] = [], onAction = c.a.onAction): Array<TableColumn<TableRow>> {
+export function requestsTableColumns(c: RequestsTableController, reachability: Reachability, shown: readonly TableRow[] = [], onAction = c.a.onAction): Array<TableColumn<TableRow>> {
   return [
-    ...([...c.rows, ...sampleRows].some((r) => r.isSet) ? [typeColumn] : []),
+    ...([...c.rows, ...shown].some((r) => r.isSet) ? [typeColumn] : []),
     { key: 'stateRank', label: 'State', nowrap: true, sortable: true, render: (r) => <StateCell r={r} c={c} /> },
     { key: 'from', label: 'From -> To', nowrap: true, render: (r) => <FromToCell r={r} reachability={reachability} /> },
-    ...(sampleRows.some((r) => r.sample?.variant === 'columns') ? ACTOR_COLUMNS : []),
+    ...(shown.some((r) => r.sample?.variant === 'columns') ? ACTOR_COLUMNS : []),
     { key: 'command', label: 'Command', wrap: 'words', render: (r) => (r.sample !== undefined ? <ActorCommandCell row={r} /> : <RequestCommandCell row={r} c={c} />) },
     {
       key: 'asked',

@@ -45,7 +45,7 @@ export type TableRow = RequestEntry & {
   /** The plain reason of a row without a live selection box (the table shows it as the tooltip of the disabled box); empty when the row is selectable. */
   whyNot: string;
   src: Src;
-  /** MACH-329: a sample command with an actor (A/B, dev server only): drawn as a row, never signed nor sent. */
+  /** MACH-329: set on a row whose request carries a SAMPLE actor (data scenario): how the A/B draws it. Such a row is never signed nor sent. */
   sample?: ActorSampleRow;
 };
 
@@ -107,6 +107,8 @@ function heldRows(i: RowsInput): TableRow[] {
       to: r.machine?.name ?? r.targetName ?? i.allow?.machine.name ?? '',
       shell: r.shell,
       command: r.command,
+      // The search of the table finds a command by its actor too.
+      ...(r.actorSample !== undefined ? { searchText: `${r.command}\n${r.actorSample.actor}` } : {}),
       timesText: '1 time',
       askedAtMs,
       askedFallback: r.askedText,

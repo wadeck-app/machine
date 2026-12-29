@@ -168,7 +168,7 @@ function SampleDialog({ rows, sample, lifetimeId }: { rows: TableRow[]; sample: 
     >
       <VerticalStack gap="gap-3">
         <Text size="sm" tone="muted" text="Sample: nothing is signed." />
-        <GrantList machine={to} entries={grantEntries(messages.map((m) => ({ shell: 'bash', command: m.command, ...(m.stdin !== undefined ? { input: m.stdin.rule } : {}) })))} />
+        <GrantList machine={to} entries={grantEntries(messages.map((m) => ({ shell: (rows[0] as TableRow).shell, command: m.command, ...(m.stdin !== undefined ? { input: m.stdin.rule } : {}) })))} />
         <LifetimePicker choice={choice} onChange={setChoice} label="How long?" quiet />
         {/* The entry accepts any payload within its rule, not only the one of this request. */}
         <Text size="sm" text={`Any payload within the stdin rule is accepted ${untilPhrase(words)}.`} />

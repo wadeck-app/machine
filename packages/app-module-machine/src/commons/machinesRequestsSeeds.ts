@@ -32,7 +32,7 @@ const pending = (peer: 'midgard2' | 'thinkcentre' | 'mac-m2', command: string, c
   ...(lastSeenAgoSeconds !== undefined ? { lastSeenAgoSeconds } : {}),
 });
 
-export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-allow-stale-base', 'requests-allow-install-refused', 'requests-allow-asleep', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder', 'requests-expiring'] as const;
+export const REQUESTS_SEED_NAMES = ['requests-two-peers', 'requests-peer-unreachable', 'requests-allow-offline', 'requests-allow-offline-restarted', 'requests-allow-stale-base', 'requests-allow-install-refused', 'requests-allow-asleep', 'requests-read-none', 'requests-read-unreachable', 'requests-read-unreachable-nocopy', 'requests-read-old-build', 'requests-read-stale', 'requests-peer-too-old', 'requests-truncated', 'requests-deny-refused', 'requests-only-refused', 'requests-only-waiting', 'requests-many-rows', 'requests-refused-hide', 'requests-network-mixed', 'requests-network-online', 'requests-bad-placeholder', 'requests-expiring', 'requests-actor-commands'] as const;
 export type RequestsSeedName = (typeof REQUESTS_SEED_NAMES)[number];
 
 const PC_WFOLLONIER = '44444444-4444-4444-8444-444444444444';
@@ -69,6 +69,26 @@ const base = (): Record<string, RequestsMachineSeed> => ({
   },
   [MAC_M2]: { mode: 'answers', held: [held('req-mac-01', 'midgard2', 'queue --version', 1560, 40)], pending: [] },
 });
+
+// MACH-329: a command line, an actor name and an optional stdin payload. machine checks the command and the stdin rule, nothing of the content.
+const actorHeld = (id: string, actor: string, command: string, askedSecondsAgo: number, stdin?: { format: 'text' | 'json'; maxBytes: number; chars: string[]; payload: string }): HeldSeed => {
+  const base = held(id, 'thinkcentre', command, 1800, askedSecondsAgo);
+  if (stdin === undefined) {
+    return { ...base, actorSample: { actor } };
+  }
+  const { payload, ...inputDecl } = stdin;
+  return { ...base, inputDecl, actorSample: { actor, payload } };
+};
+const json = ['letters', 'digits', 'space', 'json'];
+const task = (i: number) => ({ title: `Migrate page ${i}`, details: 'move the old view to the new component and keep the same tests', priority: 'normal' });
+const paragraph = (i: number) => `Run ${i}: the build passed, 12 steps done, no step was retried. Next: publish the package.`;
+const actorCommands = (): HeldSeed[] => [
+  actorHeld('req-actor-01', 'task', 'task create', 20, { format: 'json', maxBytes: 4 * 1024, chars: json, payload: JSON.stringify({ title: 'Fix the login page', priority: 'high' }) }),
+  actorHeld('req-actor-02', 'task', 'task import', 25, { format: 'json', maxBytes: 64 * 1024, chars: json, payload: JSON.stringify(Array.from({ length: 300 }, (_, i) => task(i + 1))) }),
+  actorHeld('req-actor-03', 'task', 'task comment 42', 30, { format: 'text', maxBytes: 4 * 1024, chars: ['letters', 'digits', 'space'], payload: 'Reproduced on the second machine\nThe fix is ready for review' }),
+  actorHeld('req-actor-04', 'flow', 'flow report r81', 35, { format: 'text', maxBytes: 64 * 1024, chars: ['letters', 'digits', 'space', 'punct'], payload: Array.from({ length: 260 }, (_, i) => paragraph(i + 1)).join('\n') }),
+  actorHeld('req-actor-05', 'flow', 'flow status r81', 40),
+];
 
 /** A fresh state: nothing is shared between two scenarios. `startedAtMs` is the moment the scenario is created. */
 export function requestsSeed(name: RequestsSeedName, startedAtMs: number): RequestsState {
@@ -165,6 +185,14 @@ export function requestsSeed(name: RequestsSeedName, startedAtMs: number): Reque
     case 'requests-bad-placeholder':
       // A command whose second word is an angle bracket that is not a complete placeholder (<label:type>): the policy cannot hold it, the Allow derivation refuses it (decision 125).
       mac.held = [held('req-mac-bad', 'midgard2', 'git <name>', 1560, 40)];
+      break;
+    case 'requests-actor-commands':
+      // Only the sample commands wait on this machine: the peers hold nothing.
+      for (const m of Object.values(byMachine)) {
+        m.held = [];
+        m.pending = [];
+      }
+      (byMachine[MIDGARD2] as RequestsMachineSeed).held = actorCommands();
       break;
     case 'requests-expiring': {
       // One request ends 25 s after the scenario starts: the page counts it down to "expired" (the mock lists nothing whose time ran out, so the state is the page's own countdown), next to one that waits long.

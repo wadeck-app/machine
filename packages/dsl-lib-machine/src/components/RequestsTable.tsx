@@ -62,10 +62,10 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
   const emptyText = emptyTableText({ rows: c.rows.length, hiddenCount: c.hiddenCount, stateFilter: c.s.stateFilter, query: c.s.query, shown: c.shown.length, emptyMessage });
 
-  // MACH-329: sample rows of the A/B (null outside the dev server). Their clicks stop here: they never reach the daemon.
-  const { sample, switcher } = useActorSample(allow?.machine.name, { state: c.s.stateFilter, query: c.s.query });
+  // MACH-329: requests carrying a sample actor (data scenario) are drawn in the variant of the A/B. Their clicks stop here: they never reach the daemon.
+  const { rows, sample, switcher } = useActorSample(c.rows, c.shown);
 
-  const onAction = (action: string, row: TableRow) => (row.sample === undefined ? c.a.onAction(action, row) : sample?.ask([row]));
+  const onAction = (action: string, row: TableRow) => (row.sample === undefined ? c.a.onAction(action, row) : sample.ask([row]));
 
   return (
     <VerticalStack gap="gap-3">
@@ -75,8 +75,8 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
       {c.lifetime.problem !== undefined && <Notice variant="warning" label={`Allow lifetime: ${c.lifetime.problem}`} />}
       {c.s.stateFilterProblem !== undefined && <Notice variant="warning" label={`Status filter: ${c.s.stateFilterProblem}`} />}
       <DataTable<TableRow>
-        rows={sample === null ? c.shown : [...c.shown, ...sample.rows]}
-        columns={requestsTableColumns(c, reachability, sample?.rows ?? [], onAction)}
+        rows={rows}
+        columns={requestsTableColumns(c, reachability, rows, onAction)}
         rowKey="rowId"
         emptyMessage={emptyText}
         selectable
@@ -92,7 +92,7 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
           if (real.length > 0) {
             c.a.onBatchAction(action, real, info);
           } else if (action === 'allow') {
-            sample?.ask(list);
+            sample.ask(list);
           }
         }}
         onAction={onAction}
@@ -104,11 +104,11 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         expansionMode="multiple"
         renderNode={(_node, ctx) => {
           const row = ctx['row'] as TableRow;
-          return row.sample !== undefined && sample !== null ? <ActorDetails row={row} sample={sample} /> : <RequestRowDetails row={row} c={c} reachability={reachability} />;
+          return row.sample !== undefined ? <ActorDetails row={row} sample={sample} /> : <RequestRowDetails row={row} c={c} reachability={reachability} />;
         }}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
-      {sample !== null && <ActorAllow sample={sample} lifetimeId={c.lifetime.id} />}
+      <ActorAllow sample={sample} lifetimeId={c.lifetime.id} />
       {switcher}
       <RequestsDenyCard c={c} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />

@@ -1,10 +1,9 @@
 import { createElement, useEffect, useState, type ReactElement } from 'react';
 import { useAbExperiments, useAbTest, useRegisterAbTests } from '@wadeck-app/dsl-ui';
-import { actorSampleRows, type ActorVariant } from '../lib/actorSample.js';
-import { filterEntries, type StateFilter } from '../lib/requestsTable.js';
+import { hasActor, withActorSamples, type ActorVariant } from '../lib/actorSample.js';
 import type { TableRow } from '../lib/requestsTableRows.js';
 
-// A/B test `actor-command` (MACH-329): where the actor and the payload of a command read among the allow requests. Display only, on sample data.
+// A/B test `actor-command` (MACH-329): where the actor and the payload of a command read among the allow requests. Display only, on the sample data of a scenario.
 // Same pattern as allowedDetailVariant.ts. No variant is deleted before the user picks.
 
 const OPTIONS = {
@@ -18,8 +17,6 @@ const OPTIONS = {
 const SPEC = { id: 'actor-command', label: 'Command with actor (sample)', initial: 'badges', options: OPTIONS } as const;
 
 export interface ActorSample {
-  /** The sample rows the filters of the table keep. */
-  rows: TableRow[];
   /** The commands unticked in the open rows. */
   off: ReadonlySet<string>;
   tick: (command: string, on: boolean) => void;
@@ -36,20 +33,16 @@ function Switcher({ onValue }: { onValue: (variant: ActorVariant) => void }) {
   return null;
 }
 
-/** `sample` is null where the host has no dock (the app as installed): the table then has no sample row at all. `switcher` must be rendered by the caller. */
-export function useActorSample(to: string | undefined, filter: { state: StateFilter; query: string }): { sample: ActorSample | null; switcher: ReactElement | null } {
+/**
+ * `rows`: the rows to show, those carrying an actor drawn in the chosen variant (the first one where the host has no dock). The switcher is offered only when
+ * `all` (every row of the table, whatever the filters) holds such a row; the caller renders it.
+ */
+export function useActorSample(all: readonly TableRow[], shown: TableRow[]): { rows: TableRow[]; sample: ActorSample; switcher: ReactElement | null } {
   const host = useAbExperiments();
-  const [variant, setVariant] = useState<ActorVariant | null>(null);
-  const [askedAtMs] = useState(() => Date.now() - 60_000);
+  const [variant, setVariant] = useState<ActorVariant>(SPEC.initial);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [asking, ask] = useState<TableRow[] | null>(null);
-  if (host?.enabled !== true) {
-    return { sample: null, switcher: null };
-  }
-  const switcher = createElement(Switcher, { onValue: setVariant });
-  if (variant === null) {
-    return { sample: null, switcher };
-  }
+  const switcher = host?.enabled === true && all.some(hasActor) ? createElement(Switcher, { onValue: setVariant }) : null;
   const tick = (command: string, on: boolean) => setOff((prev) => new Set(on ? [...prev].filter((c) => c !== command) : [...prev, command]));
-  return { switcher, sample: { rows: filterEntries(actorSampleRows(variant, to ?? 'this machine', askedAtMs, off), filter), off, tick, asking, ask } };
+  return { rows: withActorSamples(shown, variant, off), switcher, sample: { off, tick, asking, ask } };
 }

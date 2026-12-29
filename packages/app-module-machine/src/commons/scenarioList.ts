@@ -498,6 +498,11 @@ const requests: RequestsScenario[] = [
     label: 'Requests: a held request that expires',
     hint: `Two held requests: "uname -a" ends 25 s after the scenario starts, "systemctl status nginx" waits long. When the countdown reaches "expired" the row has no live checkbox (disabled, its tooltip says why) and no Allow or Deny; the other stays selectable. The 10 s refresh of the page then removes it (a real daemon forgets it), so it stays visible for a few seconds only: look right after the countdown ends. ${SIGN}`,
   },
+  {
+    id: 'requests-actor-commands',
+    label: 'Requests: commands with an actor (sample)',
+    hint: 'Five sample commands of the actors "task" and "flow" wait on this machine, with JSON, text and no stdin payload. Compare the 5 displays with "Command with actor (sample)" in the dock. Allow opens a look-alike: nothing is signed.',
+  },
 ];
 
 interface RequestsSetsScenario {

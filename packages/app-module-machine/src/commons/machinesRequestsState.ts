@@ -22,6 +22,8 @@ export interface HeldSeed {
   askedSecondsAgo: number;
   /** The stdin the caller declared for the request (same shape as the wire `inputDecl`): the cards, the dialog and the bars say the Allow accepts it. */
   inputDecl?: { format: 'text' | 'json'; maxBytes: number; chars: string[] };
+  /** MACH-329: a sample actor and stdin payload (no real request has them): the page marks the row as sample and signs nothing of it. */
+  actorSample?: { actor: string; payload?: string };
 }
 
 export interface PendingSeed {
@@ -160,6 +162,7 @@ function rowsOf(seed: RequestsMachineSeed, machine: { uuid: string; name: string
       nextCommand: allowCommandOf(seed, machine.name, h.shell, h.command),
       nextWhere: nextWhereOf(seed, machine.name),
       ...(h.inputDecl !== undefined ? { inputDecl: h.inputDecl } : {}),
+      ...(h.actorSample !== undefined ? { actorSample: h.actorSample } : {}),
     }))
     .sort((a, b) => a.secondsLeft - b.secondsLeft);
   const pending = seed.pending.map((g) => ({
