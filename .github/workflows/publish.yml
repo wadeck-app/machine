@@ -233,6 +233,57 @@ jobs:
                   path: published-version
                   retention-days: 1
 
+    # The SDK @wadeck-app/machine-distribute-client, same version as the CLI. Its own job: its tests gate it without slowing or
+    # blocking the CLI publish. The tarball that was installed and imported is the one published.
+    publish-sdk:
+        needs: [packed-smoke, build-packages]
+        if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        # TODO(user): the duration of this job is not measured yet; adjust after the first runs.
+        timeout-minutes: 15
+        permissions:
+            contents: read
+            packages: write
+        env:
+            NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        steps:
+            - uses: actions/checkout@v5
+
+            - uses: actions/setup-node@v5
+              with:
+                  node-version: '24'
+                  registry-url: 'https://npm.pkg.github.com'
+                  scope: '@wadeck-app'
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci --prefer-offline
+
+            - name: Typecheck and test the SDK
+              run: |
+                  npm run typecheck --workspace @wadeck-app/machine-distribute-client
+                  npm test --workspace @wadeck-app/machine-distribute-client
+
+            # prepack builds dist (ESM, CJS, d.ts)
+            - name: Pack with the computed version
+              working-directory: packages/machine-distribute-client
+              run: |
+                  npm pkg set version="${{ needs.build-packages.outputs.version }}"
+                  npm pack --pack-destination "${{ runner.temp }}/sdk"
+
+            # Outside the checkout: nothing can resolve from the workspace
+            - name: Install the tarball and import it
+              run: |
+                  mkdir -p "${{ runner.temp }}/sdk-smoke"
+                  cd "${{ runner.temp }}/sdk-smoke"
+                  echo '{"private":true}' > package.json
+                  npm install --no-audit --no-fund "${{ runner.temp }}"/sdk/*.tgz
+                  node --input-type=module -e "const m = await import('@wadeck-app/machine-distribute-client'); if (typeof m.distribute !== 'function' || typeof m.result !== 'function') throw new Error('distribute/result are not exported (ESM)')"
+                  node -e "const m = require('@wadeck-app/machine-distribute-client'); if (typeof m.distribute !== 'function' || typeof m.result !== 'function') throw new Error('distribute/result are not exported (CJS)')"
+
+            - name: Publish the SDK
+              run: npm publish "${{ runner.temp }}"/sdk/*.tgz --tag ${{ needs.build-packages.outputs.dist_tag }}
+
     # What was just published is installed from the registry on Linux, in an isolated temp environment (npm prefix, config folder,
     # app-core folder, home). Skipped when publish did not run. The scripts are the shared ones of @wadeck-app/shared-cli (ci/verify/README.md); what is specific to machine is in packages/machine-cli/ci/scripts/verify-hooks.sh (see its header to run them locally).
     verify-install:

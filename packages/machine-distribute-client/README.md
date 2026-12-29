@@ -2,6 +2,18 @@
 
 Run a command on every machine of your machine network from Node and `await` it. The call resolves when every machine that was awake at submission has finished; it never polls and has no delay to set. Node >= 24, ESM and CommonJS.
 
+## Install
+
+In the consuming project's `.npmrc`: `@wadeck-app:registry=https://npm.pkg.github.com` (plus your GitHub Packages token in your user config).
+
+```sh
+npm install @wadeck-app/machine-distribute-client@latest
+```
+
+Published by `publish.yml` on each push to `main`, with the same CalVer version as `machine-cli`.
+
+## Use
+
 ```ts
 import { distribute } from '@wadeck-app/machine-distribute-client';
 
@@ -26,5 +38,4 @@ A machine that refused, failed or did not answer is data in `machines[]`, not a 
 
 - [Reference](docs/reference.md): options, result, errors, reconnect, abort, versioning.
 - [Troubleshooting](docs/troubleshooting.md): every error, its cause and the fix.
-- [Protocol](../../docs/distribute-protocol.md) and [contract file](contract/distribute-protocol-1.json): the wire, for clients in other languages.
-- Design: `.claude/specs/2026-12-25_ordered-log/awaited-call.md`.
+- [Protocol](https://github.com/wadeck-app/machine/blob/main/docs/distribute-protocol.md) and [contract file](contract/distribute-protocol-1.json): the wire, for clients in other languages.
