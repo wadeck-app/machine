@@ -194,6 +194,8 @@ export function acceptMessageRights(current: SignedMessageRights | undefined, in
  * execution, the receiver acts on it only for a proposalId it submitted. The single source of truth is this list: no manifest row, no signature.
  */
 export const LOG_TOPICS = ['log-prepare', 'log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-fetch', 'log-entries', 'log-outcome'] as const;
+/** The log topics whose messages hold a command (with its stdin): they have their own, larger size cap (appMessage.ts). */
+export const LOG_COMMAND_TOPICS = ['log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-entries'] as const satisfies readonly (typeof LOG_TOPICS)[number][];
 /** D-LOG-14: the view of an allow list (prediction data, grants nothing) is implied by enrolment too. */
 export const ALLOW_SYNC_TOPIC = 'allow-sync';
 export const impliedByEnrolment = (topic: string): boolean => topic === ALLOW_SYNC_TOPIC || (LOG_TOPICS as readonly string[]).includes(topic);

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRecord } from '@wadeck-app/machine-core';
+import { isRecord, LOG_MESSAGE_MAX_PAYLOAD_BYTES } from '@wadeck-app/machine-core';
 
 // <configDir>/log-settings.json: the LOCAL settings of the ordered log (ordered-log.md section 14). Owner-written, unsigned, strict fields, every field optional
 // (absent = the default below), a damaged file is an error and never a silent default. Nothing a peer sends can change it. Same pattern as wake-settings.json.
@@ -21,9 +21,12 @@ export interface LogSettings {
   requestLifetimeSeconds: number;
   /** Minimum time between two catch-up requests to the same peer on contact. */
   catchUpMinIntervalMs: number;
-  /** A page of `log-entries` stays under this many bytes (the app-message payload limit is 16 KiB). */
+  /**
+   * A page of `log-entries` stays under this many bytes; an entry larger than that travels alone (0 to 224 KiB). Raise it only when every machine reads large log
+   * messages: a build that predates them refuses a page above 16 KiB.
+   */
   pageBytes: number;
-  /** Largest serialized command accepted by `submit`. */
+  /** Largest serialized command `{ text, stdin?, actor? }` accepted by `submit`, in JSON bytes (0 to 224 KiB). */
   maxCommandBytes: number;
   /** How many outcomes (`result(id)`) and failed proposals this machine remembers across restarts: the oldest are forgotten first (`log.resultHistory`). */
   resultHistory: number;
@@ -75,14 +78,15 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   requestLifetimeSeconds: 120,
   catchUpMinIntervalMs: 15_000,
   pageBytes: 12_000,
-  maxCommandBytes: 6_000,
+  // 64 KiB of stdin with every byte escaped in JSON, plus the text and the actor
+  maxCommandBytes: 136 * 1024,
   resultHistory: 1000,
   cmdIdempotent: true,
   cmdTimeoutMs: 30_000,
   cmdSuspendTickMs: 1000,
   cmdSuspendGapMs: 5000,
   cmdSlowPercent: 25,
-  cmdMaxInputBytes: 32_768,
+  cmdMaxInputBytes: 64 * 1024,
   cmdMaxOutputBytes: 4096,
   leftAside: [],
   awaitProbeIntervalMs: 5000,
@@ -176,7 +180,11 @@ export function readLogSettings(configDir: string): LogSettings {
       throw unusable(file, `${key} must be from 1 to 1048576`);
     }
   }
-  const awaitRanges: [keyof LogSettings, number, number][] = [
+  // a command and a page travel in one log message, with room left for its certificate
+  const messageRoom = LOG_MESSAGE_MAX_PAYLOAD_BYTES - 32 * 1024;
+  const ranges: [keyof LogSettings, number, number][] = [
+    ['maxCommandBytes', 0, messageRoom],
+    ['pageBytes', 0, messageRoom],
     ['awaitProbeIntervalMs', 1, 3600 * 1000],
     ['awaitProbeMisses', 1, 1000],
     ['awaitCeilingSeconds', 1, MAX / 1000],
@@ -185,7 +193,7 @@ export function readLogSettings(configDir: string): LogSettings {
     ['awaitMaxRejectsPerSender', 1, 1_000_000],
     ['awaitMaxWatchers', 1, 10_000],
   ];
-  for (const [key, min, max] of awaitRanges) {
+  for (const [key, min, max] of ranges) {
     if ((out[key] as number) < min || (out[key] as number) > max) {
       throw unusable(file, `${key} must be a whole number from ${min} to ${max}`);
     }

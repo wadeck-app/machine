@@ -279,7 +279,7 @@ export class LogNode implements LogService {
     }
     const max = this.deps.settings().maxCommandBytes;
     if (size > max) {
-      throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes, and the 16 KiB message limit): send a reference (an id) and keep the data outside the log`);
+      throw new Error(`log submit: the arguments of "${cmd.topic}" are ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json): send a reference (an id) and keep the data outside the log`);
     }
     const id = randomUUID();
     // signed by this machine as origin: every voter checks it, the applier can trust `origin`

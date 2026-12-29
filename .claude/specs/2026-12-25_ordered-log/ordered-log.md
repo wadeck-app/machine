@@ -56,7 +56,7 @@ Signed COMMAND (slot-free, carrier-friendly): `{ proposalId, origin, targets, to
 **Command signature: no expiry, restore, mixed versions (MACH-318).** The signature carries no `at` or expiry: a signed command that was never decided stays decidable while its origin is registered; the bound is the registration (a revoked, expired or re-registered origin is refused by every voter, tested over the real `resolveKey` of `logWiring.ts`). Chosen because the smallest alternative (an expiry in the signed body) would be re-checked by no adopter (section 5, item 3) and a clock check at first accept already exists for `at`. A decided slot is never pruned: the duplicate check (`findProposal`) relies on it. At daemon start a queued own command whose signature is missing or no longer verifies ends `failed` (cause from the check, fix: resubmit with `machine distribute`); it is not re-signed. A proposer that cannot reach a peer because that peer refuses the message (older build) puts the peer's own error and "run `machine cli update` on <peer>" in the reason of the pending command.
 
 SLOT BINDING: any machine that holds a pending command may propose it: slot value `{ index, prev, at, command }`; `at` (D-LOG-5) is set by the PROPOSER, not signed by the origin, and checked at first accept: `|at - voter clock| <= log.skewBoundSeconds` (setting, default proposed 120 s, `distributed-mode.md:161` [V]) and `at >=` the `at` of the previous decided slot. Appliers see `at` as proposer time bounded by every accepting voter and monotone in log order, NOT a certified clock; a lease may rely on it only with that tolerance. Appliers use no clock, no random, no file read. `prev` = hash of the decided slot value at index-1; slot 1 uses the hash of the genesis anchor (section 7), which contains the network id. The decision certificate proves the binding. The origin is only needed to sign and hand the command to one other machine (carriers, kind `app-message`, `wrapper-contract.md` section 8).
-Network id: not found in the code (grep `networkId` in `machine-core/src`: no match). Candidate: the `adminKeyId` carried by every registration (`registration.ts:54` [V]); UNVERIFIED that it identifies one network and survives an admin key change. Size: command at most `log.maxEntryBytes`, default 16 KiB (`appMessage.ts:17` [V]); larger by reference UNDESIGNED (O-5).
+Network id: not found in the code (grep `networkId` in `machine-core/src`: no match). Candidate: the `adminKeyId` carried by every registration (`registration.ts:54` [V]); UNVERIFIED that it identifies one network and survives an admin key change. Size: command at most `log.maxCommandBytes` (default 136 KiB of JSON, MACH-335, threat T-172); larger by reference UNDESIGNED (O-5).
 
 Decision certificate of slot i: the PROPOSAL (ballot, with the signed reached set R, section 5) plus signatures of more than half of R over `(i, ballot, R, hash(slot value))`. A verifier checks that every signer is in R and enrolled and not revoked in its admin documents (how "at that time" is established is UNVERIFIED: revocation entries carry no date, `revocation.ts:12` [V]) and that the count exceeds half of R. About N x (UUID + signature); signature size UNVERIFIED; at N=5 and 64-byte signatures about 0.5 KiB.
 
@@ -141,7 +141,7 @@ Agreement-affecting settings are identical on every voter: an admin-signed netwo
 
 | Setting (INVENTED names) | Default | Where |
 |---|---|---|
-| `log.maxEntryBytes` | 16 KiB (`appMessage.ts:17` [V]) | network |
+| `log.maxCommandBytes` | 136 KiB, at most 224 KiB (log message payload cap 256 KiB, `appMessage.ts`) | machine |
 | `log.quorumWarnAfter` | proposed 10 min | local |
 | `log.probeTimeoutMs` | proposed 2000 | local |
 | `log.reachWaitMs` | proposed 3000 | local |
@@ -204,7 +204,7 @@ Hard rules: 3, 4, 8 (audit: index, topic, alias name, origin, proposalId, outcom
 | O-2 | Remove the claim key family from built code; the task wrapper's claim and lease spec | task-owner |
 | O-3 | Anchors at revocation; revocation floor in the log; registration expiry by time; that a machine keeps every registration and revocation it held | UNVERIFIED |
 | O-4 | Snapshot content, bootstrap of a new machine, whether revoked registrations are kept | UNDESIGNED |
-| O-5 | Commands and attachments over 16 KiB: by reference (id and hash in the command, bytes outside the log). Out of scope of this spec; flow's `dispatch.claim` carries its request payload (UNVERIFIED) and must fit 16 KiB until then | UNDESIGNED |
+| O-5 | Commands and attachments over `log.maxCommandBytes`: by reference (id and hash in the command, bytes outside the log). Out of scope of this spec | UNDESIGNED |
 | O-6 | Multi-entry atomicity: other commands can interleave between i and i+1 | open |
 | O-7 | Distribution of the manifest and alias table as admin documents (block D) | open, blocks shipping |
 | O-8 | Real values of the settings | open |

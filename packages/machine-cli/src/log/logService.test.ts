@@ -89,7 +89,7 @@ describe('ordered log service, in-process cluster over a fake network', () => {
   it('refuses a command that is too large or a topic that is not valid, naming the fix', async () => {
     const c = makeTestCluster(1);
     await expect(c.m('m1').node.submit({ topic: 'Bad Topic', args: {} })).rejects.toThrow(/must match/);
-    await expect(c.m('m1').node.submit({ topic: 'demo', args: 'x'.repeat(7000) })).rejects.toThrow(/log\.maxCommandBytes/);
+    await expect(c.m('m1').node.submit({ topic: 'demo', args: 'x'.repeat(140 * 1024) })).rejects.toThrow(/log\.maxCommandBytes/);
   });
 
   it('result of an unknown id is failed with the fix; a command with no applier here is failed on that machine', async () => {

@@ -58,7 +58,8 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 | Idempotence | CMD-6 on `id`: exit or deadline before `done` redelivers |
 | Failure | `failed` or too many attempts blocks the queue: `machine distribute status`, then `retry` or `skip <actor> <id>` |
 | Settings | unsigned, `<configDir>/actor-settings.json`: `maxAttempts` 3, `deadlineMs` 600000, `maxLineBytes` 65536, `exitGraceMs` 5000, `keepAliveMs` 0, per actor under `actors.<name>` |
-| Rollout | update every machine first: an older one records an actor entry as failed, and refuses a policy that holds `actors` |
+| Payload size | 64 KiB of stdin: the allow entry's input `maxBytes` (default 64 KiB), `cmdMaxInputBytes` (65536) on each target, `log.maxCommandBytes` (139264, counted as JSON `{text,stdin,actor}`) on the sender. The stdin line a child reads can reach about 135 KiB (JSON escaping); `maxLineBytes` bounds only what the child writes |
+| Rollout | update every machine first: an older one records an actor entry as failed, and refuses a policy that holds `actors`. It also cannot read a log message above 32 KiB: with 2 machines such a command fails (no quorum, the reason names the update); with a newer majority it is decided and the older machine applies nothing from that entry on until `machine cli update` |
 
 ## Applier contract (summary)
 

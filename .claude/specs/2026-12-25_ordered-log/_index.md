@@ -28,7 +28,7 @@ Not user-decided (mine, reversible): the per-slot protocol (ballots and adoption
 | Time (D-LOG-5) | `at` set by the proposer, checked by every accepting node against a skew-bound setting and monotone; not a certified clock; appliers use no clock, random or file read |
 | Numbers and ids | numbers assigned by the applier from state (`counter + 1`); ids derived from `proposalId`; duplicate id = `skipped(duplicate id)` |
 | Side effects | `machine` fires none; the handler gets `{proposalId, origin, self, targets, at}`; per-node effects are the tool's choice, idempotent on `proposalId`, reported as outcome |
-| Attachments | commands at most 16 KiB; larger by reference, UNDESIGNED (O-5) |
+| Attachments | commands at most `log.maxCommandBytes` (136 KiB of JSON); larger by reference, UNDESIGNED (O-5) |
 | Resume | opaque `position()` token stored atomically with the effect; `caught up` / `catching up` |
 | Replication | `submit` only; no unordered send-to-all, no per-peer `send` loops |
 

@@ -1,7 +1,7 @@
 import {
   APP_MESSAGE_ANSWER_TYPE,
   APP_MESSAGE_FRAME_TYPE,
-  APP_MESSAGE_MAX_BYTES,
+  appMessageMaxBytes,
   MAX_APP_MESSAGES_PER_MINUTE,
   rightFor,
   impliedByEnrolment,
@@ -697,8 +697,9 @@ class PeerService {
     } catch {
       return this.refuse(session, id, 'bad-app-message', 'the frame cannot be read: the peer runs an incompatible version');
     }
-    if (size > APP_MESSAGE_MAX_BYTES + 1024) {
-      return this.refuse(session, id, 'app-message-too-large', `the frame is ${size} bytes, this machine reads at most ${APP_MESSAGE_MAX_BYTES} bytes of message: send a reference (an id) instead of the data`);
+    const limit = appMessageMaxBytes(claimed?.topic);
+    if (size > limit + 1024) {
+      return this.refuse(session, id, 'app-message-too-large', `the frame is ${size} bytes, this machine reads at most ${limit} bytes of message: send a reference (an id) instead of the data`);
     }
     const extra = Object.keys(message as object).filter((key) => key !== 'type' && key !== 'message');
     if (extra.length > 0) {

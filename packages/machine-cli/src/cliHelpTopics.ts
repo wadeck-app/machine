@@ -214,7 +214,7 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      (machine admin allow <machine> -- <text>).
                                      --stdin: the standard input (UTF-8 text) is the body, given to the command only
                                      when its entry declares an input. Text 1 to 2048 printable ASCII characters,
-                                     text + body at most log.maxCommandBytes (log-settings.json, default 6000).
+                                     text + body, as JSON, at most log.maxCommandBytes (log-settings.json, default 139264).
                                      The command goes to the local daemon (it must run: machine daemon); the wait is
                                      waitSeconds of <configDir>/distribute-settings.json
                                      ({"v":1,"waitSeconds":20}, default 20 s, 0 to 600).

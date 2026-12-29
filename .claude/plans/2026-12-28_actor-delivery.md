@@ -64,7 +64,7 @@ Built: `distribute(..., { actor })`, `actorQueues()`, per-machine `blocked` / `u
 
 ## Limits
 
-- A log command is bounded by `maxCommandBytes` (default 6000 bytes); task needs 64 KiB. To check: log frames and batched catch-up at that size.
+- 64 KiB of stdin works (MACH-335): sizes and mixed-version behaviour in `docs/tool-integration-rules.md` "Actors", bounds in threat T-172. Catch-up sends a large entry alone on its page (`log.pageBytes` 12000).
 - Manifest: 50 entries, 512 printable ASCII characters per entry, no free-text type: free text goes in the stdin payload. A field list needs its own manifest key.
 - Payloads refuse raw tabs and carriage returns; inside JSON strings they travel escaped.
 - A machine without this version records an actor entry as failed and never applies it: update all machines first.

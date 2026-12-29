@@ -42,6 +42,25 @@ describe('log wire over the real sender', () => {
   });
 });
 
+describe('a log message too large for a machine of an older build', () => {
+  it.each(['app-message-too-large', 'too-large'])('its refusal "%s" names the update to run there', async (reason) => {
+    const dir = mkdtempSync(join(tmpdir(), 'machine-oldpeer-'));
+    try {
+      const deps: AppMessageSenderDeps & { outbox: DroppableOutbox } = {
+        self: { uuid: UA, privateKeyPkcs8: a.privateKeyPkcs8 },
+        outbox: new AppMessageOutboxStore(join(dir, 'outbox.json'), { now: () => T0, audit: { write: () => undefined } }),
+        now: () => T0,
+        peer: (uuid) => (uuid === UB ? { name: 'midgard2', identityPublicKey: b.publicKey } : undefined),
+        connect: async () => ({ send: () => undefined, next: async () => ({ type: 'refused', reason, message: 'too big for me' }), close: () => undefined }),
+      };
+      await expect(neverQueuedWire(() => deps).send(UB, 'log-entries', new Uint8Array(100_000), 120)).rejects.toThrow(/midgard2 runs an older build.*machine cli update` on midgard2/);
+      expect(deps.outbox.list()).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('a warning about a machine whose name cannot be read', () => {
   it('names the uuid and the cause, it never throws from the failure handler of a send', async () => {
     const lines: string[] = [];

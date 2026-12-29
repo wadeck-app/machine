@@ -44,7 +44,10 @@ export function neverQueuedWire(senderDeps: () => AppMessageSenderDeps & { outbo
         return;
       }
       deps.outbox.drop([r.id]);
-      throw new Error(`${r.message.replace(/ The message \S+ stays in the outbox.*$/, '')} Nothing was queued: a machine that missed a log message catches up with log-fetch when it is back`);
+      // a build from before the larger log messages refuses them by size: it stays behind until it is updated
+      const name = deps.peer(to)?.name ?? to;
+      const update = /\((?:app-message-)?too-large\)/.test(r.message) ? ` ${name} runs an older build that cannot read a message of this size, and applies nothing from this entry on: run \`machine cli update\` on ${name}.` : '';
+      throw new Error(`${r.message.replace(/ The message \S+ stays in the outbox.*$/, '')}${update} Nothing was queued: a machine that missed a log message catches up with log-fetch when it is back`);
     },
   };
 }

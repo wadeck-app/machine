@@ -264,8 +264,8 @@ describe('replicated alias command: result mapping', () => {
 });
 
 describe('log-settings.json limits of the alias command', () => {
-  it('defaults: 30 s, 32768 bytes in, 4096 bytes out', () => {
-    expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 32_768, cmdMaxOutputBytes: 4096, cmdSlowPercent: 25 });
+  it('defaults: 30 s, 65536 bytes in, 4096 bytes out', () => {
+    expect(readLogSettings(dir)).toMatchObject({ cmdTimeoutMs: 30_000, cmdMaxInputBytes: 65_536, cmdMaxOutputBytes: 4096, cmdSlowPercent: 25 });
   });
   it('suspend settings: defaults 1000 / 5000, refuse a tick or a gap of 0 or a tick above the timeout, with the fix', () => {
     expect(readLogSettings(dir)).toMatchObject({ cmdSuspendTickMs: 1000, cmdSuspendGapMs: 5000 });

@@ -209,6 +209,16 @@ describe('direct send of an app-message (step 6)', () => {
     expect(existsSync(join(bDir, 'message-rights.json'))).toBe(false);
   });
 
+  it('a log page of 200 KiB crosses the real peer session and is handled (the frame check follows the cap of the topic)', async () => {
+    await mkdirs();
+    const r = await startB();
+    r.handlers.register('log-entries', (m) => void r.seen.push(m));
+    const big = new Uint8Array(200 * 1024).fill(120);
+    const sent = await sendAppMessage(senderFor(() => r.listener.port), { to: UB, topic: 'log-entries', payload: big });
+    expect(sent).toMatchObject({ state: 'acked', status: 'handled' });
+    expect(r.seen[0]!.payload.length).toBe(big.length);
+  });
+
   // D-LOG-OUTCOME-IMPLIED: log-outcome needs no entry anywhere: a manifest that lists only `task` (or none) still lets an enrolled machine report an outcome.
   it('log-outcome from an enrolled machine is handled with a rights document that does not list it, and with none', async () => {
     await mkdirs();

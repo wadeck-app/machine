@@ -7,6 +7,7 @@ import { signDocument } from './signed.js';
 import {
   APP_MESSAGE_DOMAIN,
   APP_MESSAGE_MAX_PAYLOAD_BYTES,
+  LOG_MESSAGE_MAX_PAYLOAD_BYTES,
   appMessageSealContext,
   buildAppMessage,
   newAppMessageId,
@@ -122,6 +123,22 @@ describe('app-message envelope', () => {
     const body = { v: 1, id, origin: ORIGIN, to: ADDRESSEE, topic: 'task.claimed', issuedAt: NOW, notAfter: NOW + 600, payload: { sealed } } as unknown as Json;
     const m = { body, signature: signDocument(APP_MESSAGE_DOMAIN, body, origin.privateKeyPkcs8) } as unknown as SignedAppMessage;
     expect(verifyAppMessage(m, ctx())).toMatchObject({ ok: false, reason: 'too-large' });
+  });
+
+  it('a log topic that carries commands has its own, bounded cap; every other topic keeps 16 KiB', () => {
+    const big = new Uint8Array(LOG_MESSAGE_MAX_PAYLOAD_BYTES);
+    for (const topic of ['log-promise', 'log-accept', 'log-accepted', 'log-decide', 'log-entries']) {
+      expect(verifyAppMessage(build({ topic, payload: big }), ctx())).toMatchObject({ ok: true });
+      expect(() => build({ topic, payload: new Uint8Array(LOG_MESSAGE_MAX_PAYLOAD_BYTES + 1) })).toThrow(/262144/);
+    }
+    for (const topic of ['task.claimed', 'log-prepare', 'log-fetch', 'log-outcome', 'allow-sync']) {
+      expect(() => build({ topic, payload: new Uint8Array(APP_MESSAGE_MAX_PAYLOAD_BYTES + 1) })).toThrow(/16384/);
+    }
+  });
+
+  it('a big payload relabelled to a topic with the small cap is refused before anything else', () => {
+    const m = build({ topic: 'log-entries', payload: new Uint8Array(100_000) });
+    expect(verifyAppMessage({ ...m, body: { ...m.body, topic: 'task.claimed' } }, ctx())).toMatchObject({ ok: false, reason: 'too-large' });
   });
 
   it('topic not allowed: not-allowed, naming the origin, the topic and the way to allow it', () => {

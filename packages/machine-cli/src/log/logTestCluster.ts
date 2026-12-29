@@ -1,4 +1,4 @@
-import { generateSigningKeyPair, MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore, parseJsonObject, type SigningKeyPair } from '@wadeck-app/machine-core';
+import { buildAppMessage, generateSigningKeyPair, MemoryCounterStore, MemoryDecidedStore, MemoryVoterStore, parseJsonObject, type SigningKeyPair, verifyAppMessage } from '@wadeck-app/machine-core';
 import { createLogService, type AppliedCommand, type LogApplier, type LogNode, type LogTopic, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, type LogSettings } from './logSettings.js';
 import { MemoryAppliedStore, MemoryPendingStore } from './logStores.js';
@@ -54,7 +54,7 @@ export interface TestCluster {
   restart: (id: string) => void;
 }
 
-export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier>; reports?: boolean } = {}): TestCluster {
+export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier>; reports?: boolean; envelope?: boolean } = {}): TestCluster {
   const ids = Array.from({ length: n }, (_, i) => `m${i + 1}`);
   const keys = new Map<string, SigningKeyPair>(ids.map((id) => [id, generateSigningKeyPair()]));
   const settings: LogSettings = { ...DEFAULT_LOG_SETTINGS, replyTimeoutMs: 400, backoffMinMs: 1, backoffMaxMs: 15, ...options.settings };
@@ -89,6 +89,16 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
       }
     },
   };
+  // `envelope: true`: every message is built, sealed and verified as a real app-message, so its size caps apply
+  const uuidOf = (id: string): string => `00000000-0000-4000-8000-${String(ids.indexOf(id) + 1).padStart(12, '0')}`;
+  const overTheWire = (from: string, to: string, topic: string, payload: Uint8Array): Uint8Array => {
+    const message = buildAppMessage({ origin: uuidOf(from), originPrivateKeyPkcs8: keys.get(from)!.privateKeyPkcs8, to: uuidOf(to), recipientIdentityPublicKey: keys.get(to)!.publicKey, topic, payload, now: cluster.clock.seconds });
+    const verified = verifyAppMessage(message, { selfUuid: uuidOf(to), identityPrivateKeyPkcs8: keys.get(to)!.privateKeyPkcs8, now: cluster.clock.seconds, resolveOrigin: () => ({ publicKey: keys.get(from)!.publicKey, serial: 1 }), isAllowed: () => true });
+    if (!verified.ok) {
+      throw new Error(`${to} refused the message (${verified.reason}): ${verified.message}`);
+    }
+    return verified.payload;
+  };
   const build = (id: string, i: number, stores: TestMachine['stores']): LogNode => {
     const wire: LogWire = {
       send: async (to, topic, payload) => {
@@ -100,7 +110,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
           return;
         }
         await new Promise((r) => setImmediate(r));
-        await machines.get(to)!.node.handle(topic, id, payload);
+        await machines.get(to)!.node.handle(topic, id, options.envelope === true ? overTheWire(id, to, topic, payload) : payload);
       },
     };
     const applied = machines.get(id)?.applied ?? [];

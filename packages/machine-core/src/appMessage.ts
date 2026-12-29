@@ -4,6 +4,7 @@ import { DOCUMENT_RETENTION_SECONDS, DOCUMENT_SKEW_SECONDS, UUID_V4 } from './do
 import { NOT_YET_VALID_LEEWAY_SECONDS } from './clockSkew.js';
 import { openSealed, sealTo } from './seal.js';
 import { signDocument, verifyDocument as verifySigned } from './signed.js';
+import { LOG_COMMAND_TOPICS } from './messageRights.js';
 
 // The `app-message` envelope (distributed-mode.md 6.1, plan step 1). A message from a tool on one machine to a tool on another. Pure: no I/O, no clock, no store.
 // - Signed by the ORIGIN MACHINE identity key (never the admin key): it proves WHO sent it, nothing more.
@@ -17,6 +18,15 @@ export const APP_MESSAGE_ACK_DOMAIN = 'machine/app-message-ack/v1';
 export const APP_MESSAGE_MAX_PAYLOAD_BYTES = 16 * 1024;
 /** Whole signed message, sealed and encoded: a payload at the cap plus the envelope fits, anything above is refused before it is parsed further. */
 export const APP_MESSAGE_MAX_BYTES = 32 * 1024;
+/**
+ * The cap of the log topics that carry commands (`LOG_COMMAND_TOPICS`), and of their whole signed message. The protocol ceiling: the settings of the log
+ * (log-settings.json) stay under it. Far under the 1 MiB frame of the channel.
+ */
+export const LOG_MESSAGE_MAX_PAYLOAD_BYTES = 256 * 1024;
+export const LOG_MESSAGE_MAX_BYTES = 384 * 1024;
+const carriesCommands = (topic: unknown): boolean => (LOG_COMMAND_TOPICS as readonly unknown[]).includes(topic);
+export const appMessagePayloadCap = (topic: unknown): number => (carriesCommands(topic) ? LOG_MESSAGE_MAX_PAYLOAD_BYTES : APP_MESSAGE_MAX_PAYLOAD_BYTES);
+export const appMessageMaxBytes = (topic: unknown): number => (carriesCommands(topic) ? LOG_MESSAGE_MAX_BYTES : APP_MESSAGE_MAX_BYTES);
 /** Same as documents: nothing travels or is kept longer. */
 export const APP_MESSAGE_MAX_LIFETIME_SECONDS = DOCUMENT_RETENTION_SECONDS;
 export const APP_MESSAGE_DEFAULT_LIFETIME_SECONDS = 24 * 3600;
@@ -75,8 +85,9 @@ export function buildAppMessage(input: BuildAppMessageInput): SignedAppMessage {
   if (!TOPIC_PATTERN.test(input.topic)) {
     throw new Error(`app-message: topic must match ${TOPIC_PATTERN} (lower case letters, digits, '.', '_', '-', at most 64 characters)`);
   }
-  if (input.payload.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
-    throw new Error(`app-message: payload is ${input.payload.length} bytes, the limit is ${APP_MESSAGE_MAX_PAYLOAD_BYTES} bytes (16 KiB): send a reference (an id) and let the receiver read the data, or split it`);
+  const cap = appMessagePayloadCap(input.topic);
+  if (input.payload.length > cap) {
+    throw new Error(`app-message: payload is ${input.payload.length} bytes, the limit is ${cap} bytes (${cap / 1024} KiB): send a reference (an id) and let the receiver read the data, or split it`);
   }
   const lifetime = input.lifetimeSeconds ?? APP_MESSAGE_DEFAULT_LIFETIME_SECONDS;
   if (!Number.isSafeInteger(lifetime) || lifetime <= 0) {
@@ -143,8 +154,10 @@ export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext):
   } catch {
     return fail('malformed', 'app-message refused: it cannot be serialized');
   }
-  if (size > APP_MESSAGE_MAX_BYTES) {
-    return fail('too-large', `app-message refused: ${size} bytes, the limit is ${APP_MESSAGE_MAX_BYTES} bytes. Nothing was read from it`);
+  // the claimed topic picks the bound; the signature below proves that claim
+  const limit = appMessageMaxBytes(signed.body['topic']);
+  if (size > limit) {
+    return fail('too-large', `app-message refused: ${size} bytes, the limit is ${limit} bytes. Nothing was read from it`);
   }
   const b = signed.body;
   const keys = Object.keys(b);
@@ -200,8 +213,9 @@ export function verifyAppMessage(signed: unknown, ctx: AppMessageVerifyContext):
   } catch {
     return fail('cannot-open', `app-message ${body.id} refused: its payload does not open with this machine's key (sealed to another machine, altered, or sealed for another origin, topic or id)`);
   }
-  if (opened.length > APP_MESSAGE_MAX_PAYLOAD_BYTES) {
-    return fail('too-large', `app-message ${body.id} refused: its payload is ${opened.length} bytes, the limit is ${APP_MESSAGE_MAX_PAYLOAD_BYTES} bytes`);
+  const cap = appMessagePayloadCap(body.topic);
+  if (opened.length > cap) {
+    return fail('too-large', `app-message ${body.id} refused: its payload is ${opened.length} bytes, the limit is ${cap} bytes`);
   }
   return { ok: true, id: body.id, origin: body.origin, topic: body.topic, issuedAt: body.issuedAt, notAfter: body.notAfter, payload: opened };
 }

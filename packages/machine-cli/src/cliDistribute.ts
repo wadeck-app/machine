@@ -256,7 +256,7 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   }
   const size = Buffer.byteLength(JSON.stringify(args));
   if (size > max) {
-    return usageFail(ctx, problem(`the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, bounded by the 16 KiB message). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (16 KiB at most) in log-settings.json on every machine'));
+    return usageFail(ctx, problem(`the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, counted as JSON). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (229376 at most) in log-settings.json on this machine'));
   }
   return submitAndWait(ctx, port, args);
 }

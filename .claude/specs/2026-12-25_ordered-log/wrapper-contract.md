@@ -37,7 +37,7 @@ The proposer sets `at` (`MACHINE_LOG_AT`). Every accepting node checks at first 
 
 ## 6. Size and attachments
 
-A command is at most `log.maxCommandBytes` (default 6000) and a payload at most 16 KiB before sealing (`appMessage.ts:17,19` [V]). Larger content travels BY REFERENCE (id and hash in the command): UNDESIGNED, open point O-5 in `ordered-log.md`. A tool whose commands may exceed the limit (flow `dispatch.claim` carries its request) must fit it or wait for O-5.
+A command is at most `log.maxCommandBytes` (default 139264) and a log message payload at most 256 KiB before sealing (`appMessage.ts`). Larger content travels BY REFERENCE (id and hash in the command): UNDESIGNED, open point O-5 in `ordered-log.md`. A tool whose commands may exceed the limit (flow `dispatch.claim` carries its request) must fit it or wait for O-5.
 
 ## 7. Worked examples (alias commands, one path)
 
