@@ -84,6 +84,7 @@ import {
   type RequestsListData,
   authorize,
   INPUT_MAX_BYTES_CEILING,
+  checkAbsentInput,
   checkInputPayload,
   declarationCoverProblem,
   inputDigest,
@@ -168,7 +169,8 @@ function decodeInputFrame(text: string): Uint8Array | undefined {
 /** The refusal that tells the caller why the payload was not accepted: what the entry (the one the caller's command matched) declares, checked in the order of the spec. */
 export function inputRefusal(entry: { input?: InputDeclaration }, payload: Uint8Array | undefined, declared?: InputDeclaration): { reason: string; message: string; detail?: string } | undefined {
   if (payload === undefined) {
-    return undefined;
+    const absent = entry.input === undefined ? undefined : checkAbsentInput(entry.input);
+    return absent === undefined || absent.ok ? undefined : { reason: absent.reason, message: absent.message, detail: absent.message };
   }
   if (entry.input === undefined) {
     return {

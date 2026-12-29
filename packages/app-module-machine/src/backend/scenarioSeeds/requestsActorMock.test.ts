@@ -48,6 +48,10 @@ describe('scenario requests-actor-commands (MACH-329)', () => {
       }
       expect(rule.format).toBe('json');
       expect(fieldProblems(fields, JSON.parse(payload)), r.command).toEqual([]);
+      // The same list as a signed field list: machine itself accepts the sample.
+      const closed = { ...rule, fields } as typeof rule;
+      assertInputDeclaration(closed, r.command);
+      expect(checkInputPayload(new TextEncoder().encode(payload), closed), r.command).toEqual({ ok: true });
     }
     // The two text ones: a note and a CSV.
     expect(open.sort()).toEqual(['json', 'text', 'text']);

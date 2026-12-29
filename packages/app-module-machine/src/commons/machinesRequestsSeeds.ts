@@ -86,7 +86,7 @@ const actorCommands = (): HeldSeed[] => [
   actorHeld('req-actor-02', 'task', 'task status', 22, { key: 'MACH-329', status: 'doing', assignee: '7f3b2c1a-9d4e-4f6a-8b21-5c0d9e7a1f34' }),
   actorHeld('req-actor-03', 'task', 'task import', 25, { tasks: [{ title: 'Migrate the settings page', priority: 'normal', project: 'website' }, { title: 'Remove the old router', priority: 'low', project: 'website' }, { title: 'Update the install guide', priority: 'normal', project: 'docs' }] }),
   actorHeld('req-actor-04', 'task', 'task comment 42', 30, 'Reproduced on the second machine.\nThe fix is ready for review.'),
-  actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '4m12s' }),
+  actorHeld('req-actor-05', 'flow', 'flow report', 35, { run: '9f2c41ab', step: 'build', result: 'passed', duration: '252s' }),
   actorHeld('req-actor-06', 'flow', 'flow status', 40),
   actorHeld('req-actor-07', 'flow', 'flow event r81', 45, { event: 'artifact-published', commit: 'a1b2c3d', artifacts: ['cli.tgz', 'daemon.tgz'] }),
   actorHeld('req-actor-08', 'queue', 'queue push', 50, { queue: 'builds', priority: 2, delay: '30s' }),

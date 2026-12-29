@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { INPUT_CHAR_NAMES, INPUT_DEFAULT_MAX_BYTES, INPUT_MAX_BYTES_CEILING, type InputCharName, type InputDeclaration } from './inputDeclaration.js';
+import { checkFields, fieldProblem, isFieldKey, type FieldCause } from './inputFields.js';
 
 // The payload a caller sends on stdin and what the target accepts of it (stdin-input.md, decision 114). Pure functions on bytes: no I/O.
 // The payload is DATA: it is validated here and then written to the pipe of the spawned process, nowhere else (R1).
@@ -10,7 +11,8 @@ export const INPUT_MAX_JSON_DEPTH = 32;
 export const INPUT_DISPLAY_BYTES = 4096;
 
 export type InputRefusal = 'input-too-large' | 'input-chars' | 'input-format';
-export type InputCheck = { ok: true } | { ok: false; reason: InputRefusal; message: string };
+/** `cause` and `key`: a payload outside the closed field list of its declaration. */
+export type InputCheck = { ok: true } | { ok: false; reason: InputRefusal; message: string; cause?: FieldCause; key?: string };
 
 /** The size and the SHA-256 of the payload (lowercase hex): what the signed request carries (R3) and what the audit log keeps (R4). */
 export function inputDigest(payload: Uint8Array): { bytes: number; sha256: string } {
@@ -99,7 +101,7 @@ function familyFor(ch: string): string {
 const hex4 = (cp: number): string => cp.toString(16).toUpperCase().padStart(4, '0');
 
 /** Nesting, duplicate keys and prototype-pollution keys of a JSON text, found WITHOUT building the value (a bomb never reaches the parser). Lenient on grammar: JSON.parse judges that. */
-function scanJson(text: string): string | undefined {
+function scanJson(text: string): { problem: string; duplicate?: string } | undefined {
   const stack: Array<{ object: boolean; keys: Set<string>; expectKey: boolean }> = [];
   let i = 0;
   while (i < text.length) {
@@ -122,11 +124,11 @@ function scanJson(text: string): string | undefined {
         }
         if (typeof key === 'string') {
           if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-            return `the key ${JSON.stringify(key)} is refused at any depth (prototype pollution of a receiving JavaScript command)`;
+            return { problem: `the key ${JSON.stringify(key)} is refused at any depth (prototype pollution of a receiving JavaScript command)` };
           }
           if (top.keys.has(key)) {
-            // Fixed text: the key is payload content and never goes into a message (R4).
-            return `a key appears twice in one object at depth ${stack.length} (parsers disagree on which one counts)`;
+            // Fixed text: the key is payload content and never goes into a message (R4). `duplicate` is named only with a field list.
+            return { problem: `a key appears twice in one object at depth ${stack.length} (parsers disagree on which one counts)`, duplicate: key };
           }
           top.keys.add(key);
         }
@@ -138,7 +140,7 @@ function scanJson(text: string): string | undefined {
     if (c === '{' || c === '[') {
       stack.push({ object: c === '{', keys: new Set(), expectKey: c === '{' });
       if (stack.length > INPUT_MAX_JSON_DEPTH) {
-        return `the nesting is deeper than ${INPUT_MAX_JSON_DEPTH} levels`;
+        return { problem: `the nesting is deeper than ${INPUT_MAX_JSON_DEPTH} levels` };
       }
     } else if (c === '}' || c === ']') {
       stack.pop();
@@ -195,19 +197,33 @@ export function checkInputPayload(payload: Uint8Array, declaration: InputDeclara
     }
   }
   if (declaration.format === 'json') {
-    const problem = scanJson(text);
-    if (problem !== undefined) {
-      return { ok: false, reason: 'input-format', message: `the input is refused as JSON: ${problem}` };
+    const scanned = scanJson(text);
+    if (scanned !== undefined) {
+      if (scanned.duplicate !== undefined && declaration.fields !== undefined) {
+        return { ok: false, reason: 'input-format', ...fieldProblem('duplicate', isFieldKey(scanned.duplicate) ? scanned.duplicate : undefined) };
+      }
+      return { ok: false, reason: 'input-format', message: `the input is refused as JSON: ${scanned.problem}` };
     }
+    let value: unknown;
     try {
-      JSON.parse(text);
+      value = JSON.parse(text);
     } catch (e) {
       // The message of the parser may quote an excerpt of the payload: only a number taken from it is kept (R4).
       const position = jsonErrorPosition(e, text.length);
       return { ok: false, reason: 'input-format', message: `the input is not valid JSON${position === undefined ? '' : ` (position ${position})`}: fix the syntax (strict JSON: double quotes, no trailing comma, no comment)` };
     }
+    const outside = declaration.fields === undefined ? undefined : checkFields(value, declaration.fields);
+    if (outside !== undefined) {
+      return { ok: false, reason: 'input-format', ...outside };
+    }
   }
   return { ok: true };
+}
+
+/** A call with no payload at all: refused when the field list of the declaration requires a field. */
+export function checkAbsentInput(declaration: InputDeclaration): InputCheck {
+  const required = declaration.fields?.find((f) => f.optional !== true);
+  return required === undefined ? { ok: true } : { ok: false, reason: 'input-format', ...fieldProblem('missing', required.key) };
 }
 
 export interface DisplayedInput {

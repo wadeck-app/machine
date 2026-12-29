@@ -127,6 +127,16 @@ describe('an entry that declares an input', () => {
     expect((w.runs[0]?.stdin as Uint8Array).length).toBe(0);
   });
 
+  it('a closed field list with a required field refuses a request without payload, runs nothing, counts nothing', async () => {
+    const w = await world([entry({ ...JSON_INPUT, fields: [{ key: 'op', type: { kind: 'name' } }] }, COMMAND, { maxCalls: 1 })]);
+    const s = await w.connect();
+    const r = await w.run(s, undefined);
+    expect(r).toMatchObject({ type: 'refused', reason: 'input-format' });
+    expect((r as { message: string }).message).toContain('"op"');
+    expect(w.runs).toHaveLength(0);
+    expect(w.counts.size).toBe(0);
+  });
+
   it('refuses a payload larger than the declaration (input-too-large), runs nothing, counts nothing', async () => {
     const w = await world([entry({ ...JSON_INPUT, maxBytes: 16 }, COMMAND, { maxCalls: 1 })]);
     const s = await w.connect();

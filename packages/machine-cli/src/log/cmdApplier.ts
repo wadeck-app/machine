@@ -1,4 +1,4 @@
-import { authorizeInShells, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { authorizeInShells, isRecord, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
@@ -53,10 +53,10 @@ const refuse = (why: string, fix: string, detail: ApplyDetail): ApplyFailure => 
 
 /** The body of a `cmd` command, or the problem. */
 function readBody(args: unknown): { text: string; stdin?: string } | string {
-  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+  if (!isRecord(args)) {
     return 'it is not an object';
   }
-  const o = args as Record<string, unknown>;
+  const o = args;
   for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin') {
     return `unknown field "${k}"`;
   }
@@ -122,6 +122,12 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const refused = inputRefusal(decision.entry, stdin, undefined);
         if (refused !== undefined) {
           throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`, { code: 'not-allowed-here' });
+        }
+      } else {
+        // No body: still refused when the field list of the entry requires a field.
+        const refused = inputRefusal(decision.entry, undefined);
+        if (refused !== undefined) {
+          throw refuse(`not run here: ${refused.message}`, 'submit the command again with a JSON body that holds the required fields', { code: 'not-allowed-here' });
         }
       }
       const settings = readLogSettings(deps.configDir);

@@ -156,6 +156,12 @@ describe('replicated alias command: stdin', () => {
     await expect(apply(cmd('<@tool> push build.done', {}, 'hello'))).rejects.toThrow(/no payload is accepted/);
     expect(runs).toEqual([]);
   });
+  it('refuses a command without body when its field list has a required field', async () => {
+    current = policy({ peers: { [PROPOSER]: [entry('tool-exe push build.done', { input: { format: 'json', maxBytes: 100, chars: ['letters', 'json'], fields: [{ key: 'op', type: { kind: 'name' } }] } } as Partial<PolicyEntry>)] } });
+    await expect(apply(cmd('<@tool> push build.done'))).rejects.toThrow(/"op" is required/);
+    expect(runs).toEqual([]);
+    expect(recorded).toEqual([]);
+  });
   it('refuses a body above cmdMaxInputBytes of log-settings.json before anything runs', async () => {
     writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, cmdMaxInputBytes: 10 }));
     await expect(apply(cmd('<@tool> push build.done', {}, 'x'.repeat(50)))).rejects.toThrow(/cmdMaxInputBytes.*log-settings\.json/s);

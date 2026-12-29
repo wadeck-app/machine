@@ -1,3 +1,8 @@
+import { InputDeclarationError, assertInputFields, canonicalFields, describeFields, type InputField } from './inputFields.js';
+import { isRecord } from './isRecord.js';
+
+export { InputDeclarationError, type InputField, type InputFieldType } from './inputFields.js';
+
 // The declaration of an allow entry that accepts a payload on stdin (stdin-input.md, decision 114). Pure, no Node import: machine-webcrypto (the browser)
 // imports this file by path.
 
@@ -55,9 +60,9 @@ export interface InputDeclaration {
   maxBytes: number;
   /** A whitelist, as a union of the names above, in canonical order. */
   chars: InputCharName[];
+  /** Format json only: the closed field list of the payload. Absent: any JSON. */
+  fields?: InputField[];
 }
-
-export class InputDeclarationError extends Error {}
 
 const NAMES: readonly string[] = INPUT_CHAR_NAMES;
 const FIX_SIZE = 'give --stdin-max as KiB with a k (64k, at most 512k) or as a number of bytes';
@@ -135,12 +140,12 @@ export function parseInputDeclaration(flags: InputFlags, formatFlag: string = '-
 
 /** Validates the `input` field of a policy entry (the signed form): exact keys, bounds, canonical order. Throws with the list named. */
 export function assertInputDeclaration(value: unknown, where: string): asserts value is InputDeclaration {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     throw new InputDeclarationError(`policy: input of an entry of ${where} must be an object`);
   }
-  const r = value as Record<string, unknown>;
+  const r = value;
   for (const key of Object.keys(r)) {
-    if (key !== 'format' && key !== 'maxBytes' && key !== 'chars') {
+    if (key !== 'format' && key !== 'maxBytes' && key !== 'chars' && key !== 'fields') {
       throw new InputDeclarationError(`policy: unknown field "${key}" in the input of an entry of ${where}`);
     }
   }
@@ -172,6 +177,15 @@ export function assertInputDeclaration(value: unknown, where: string): asserts v
     throw new InputDeclarationError(`policy: input of an entry of ${where} has format text but the json family in chars (it belongs to format json)`);
   }
   checkWholeText(chars, `policy: input.chars of an entry of ${where}`);
+  if ('fields' in r) {
+    if (r.fields === undefined) {
+      throw new InputDeclarationError(`policy: input.fields of an entry of ${where} must be omitted, not undefined`);
+    }
+    if (r.format !== 'json') {
+      throw new InputDeclarationError(`policy: input of an entry of ${where} has fields but format ${String(r.format)}: a field list needs format json`);
+    }
+    assertInputFields(r.fields, `policy: input.fields of an entry of ${where}`);
+  }
 }
 
 /** True when two declarations (or none) authorize the same payloads. */
@@ -179,11 +193,12 @@ export function inputEqual(a: InputDeclaration | undefined, b: InputDeclaration 
   if (a === undefined || b === undefined) {
     return a === b;
   }
-  return a.format === b.format && a.maxBytes === b.maxBytes && a.chars.join('+') === b.chars.join('+');
+  return a.format === b.format && a.maxBytes === b.maxBytes && a.chars.join('+') === b.chars.join('+') && canonicalFields(a.fields) === canonicalFields(b.fields);
 }
 
 /** `stdin: json, letters+digits+space+json, up to 64 KiB`: what every surface shows next to the command (D2). */
 export function describeInput(input: InputDeclaration): string {
   const size = input.maxBytes % 1024 === 0 ? `${input.maxBytes / 1024} KiB` : `${input.maxBytes} bytes`;
-  return `stdin: ${input.format}, ${input.chars.join('+')}, up to ${size}`;
+  const fields = input.fields === undefined ? '' : `, only the fields: ${describeFields(input.fields)}`;
+  return `stdin: ${input.format}, ${input.chars.join('+')}, up to ${size}${fields}`;
 }

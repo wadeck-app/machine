@@ -833,8 +833,11 @@ export {
   type InputDeclaration,
   type InputFlags,
   type InputFormat,
+  type InputField,
+  type InputFieldType,
 } from './inputDeclaration.js';
-export { INPUT_DISPLAY_BYTES, INPUT_MAX_JSON_DEPTH, checkInputPayload, displayInput, inputDigest, declarationCoverProblem, declarationFlags, type DisplayedInput, type InputCheck, type InputRefusal } from './stdinInput.js';
+export { INPUT_MAX_FIELDS, INPUT_MAX_LIST_ITEMS, type FieldCause } from './inputFields.js';
+export { INPUT_DISPLAY_BYTES, INPUT_MAX_JSON_DEPTH, checkAbsentInput, checkInputPayload,displayInput, inputDigest, declarationCoverProblem, declarationFlags, type DisplayedInput, type InputCheck, type InputRefusal } from './stdinInput.js';
 export { RUN_CODES, classifyRunFailure, failureDocument, malformedInputAdvice, refusalDocument, resultDocument, type ErrorDocument, type RefusalDocument, type RefusedAnswer, type ResultAnswer, type ResultDocument, type RunCode, type RunDocument } from './runOutcome.js';
 export {
   CANDIDACY_FRAME_MAX_BYTES,
