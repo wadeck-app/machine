@@ -108,9 +108,11 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'allow',
-        usage: 'allow <machine> [--actor <name>] [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>[,<n>...]]] -- <command...> | allow <machine> --prune-expired [--out <file>] | allow <machine> --max-entries <n> [--out <file>]',
-        text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed',
+        usage: 'allow <machine> [--actor <name>] [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--stdin text|json --stdin-chars <families> [--stdin-max <n>k]] [--out <file>] [--list | --remove [--index <n>[,<n>...]]] -- <command...> | allow <machine> --prune-expired [--out <file>] | allow <machine> --max-entries <n> [--out <file>] | allow <machine> [<machine>...] --manifest <file|-> [--times <n> | --for <duration> | --until <date>] [--shell <s>]',
+        text: 'allow ONE command on a machine (signed policy): exact, or a typed template with <label:type> placeholders; list or withdraw what is allowed; or every entry of a manifest on several machines',
         options: [
+          '--manifest <file|->   every entry of a batch-allow manifest (actor, stdin, field lists, aliases; same validation as `machine batch-allow`) on every machine named, this one included: ONE passphrase, one review of what each machine gains, one y/N; a pending policy of a machine is kept in the new one; a failure ends with one retry command',
+          '--manifest, nothing to sign   when the copies held here already hold every entry, it says so and asks no passphrase (the machines are not read: `machine admin policy refresh <machine>` reads one)',
           '--allow-msys-paths   sign a text that REALLY names the Git for Windows folder (C:/Program Files/Git/...); without it such a text is refused: Git Bash on Windows rewrites an argument "/Users/me/x" into that folder before machine starts (fix: MSYS_NO_PATHCONV=1 before the command, or a doubled leading slash)',
           'base of the change   for another machine the admin passphrase is asked FIRST (once: it signs the read of the policy and the policy), the policy that machine enforces NOW is read from it and verified, and the change is built on it; a machine that cannot be reached (it is woken first if a wake address is configured) or runs an older build is named, and you choose explicitly to sign on the last verified copy (it refuses the document if its policy moved: `machine admin policy refresh <machine>`, then sign again)',
           '--shell   the shell of the command, part of the entry (default: this machine platform when it is the target, else the default of that machine (machine peer connect --shell), else refused: never guessed; cmd or ps on Windows, sh or bash on Linux or macOS)',
@@ -135,6 +137,7 @@ const GROUPS: GroupHelp[] = [
         ],
         examples: [
           'machine admin allow laptop -- "ipconfig /all"',
+          'machine admin allow laptop thinkcentre --manifest task-actor-manifest.json',
           'machine admin allow laptop --shell sh --times 20 -- "orch logs <job:name> --tail <n:int(1,500)>"',
           'machine admin allow laptop --for 2h -- "journalctl -u <u:enum(ssh.service|machine.service)> --lines=<n:int(1,500)> --no-pager"',
           'machine admin allow laptop --shell sh --stdin json --stdin-max 64k --stdin-chars letters+digits+space+punct -- "task remote-call"',
@@ -258,17 +261,6 @@ const GROUPS: GroupHelp[] = [
           'effect   the policy becomes version 5: a machine on a build older than command aliases refuses the whole document and keeps its previous list: run `machine cli update` on it first. An allow-set manifest (machine batch-allow) MAY carry <@name> in an entry text: the target expands it with ITS signed table and refuses an unknown alias at once (nothing stored), machine admin allow-set shows each entry in alias form AND in full, and signs it in alias form in the SAME policy that holds the table; a manifest can PROPOSE a definition for a NEW name (never change an existing one: that is refused, use cmd-alias set), signed with the entries that use it in the same policy. `machine batch-allow <machine> --manifest <file> --status` asks the target and prints `expands to:` under each alias entry (it creates nothing); --check is offline and cannot',
         ],
         examples: ['machine admin cmd-alias set thinkcentre flow "/home/me/.nvm/versions/node/v24.22.2/bin/node /home/me/.nvm/versions/node/v24.22.2/bin/flow"', 'machine admin cmd-alias set thinkcentre sbx "/home/me/.local/bin/sbx"', 'machine admin allow thinkcentre --shell sh -- \'<@flow> show <id:name>\'', 'machine admin cmd-alias list thinkcentre'],
-      },
-      {
-        name: 'actor-test',
-        usage: 'actor-test <machine>... [--remove]',
-        text: 'allow ONE message "test message" for the test actor built into machine ("machine-test", needs no definition, writes nothing) on several machines',
-        options: [
-          '<machine>...   one passphrase, one review, one question; a policy signed earlier and still pending is kept in the new one',
-          '--remove   takes the entry away',
-          'then   machine distribute --actor machine-test -- test message',
-        ],
-        examples: ['machine admin actor-test laptop thinkcentre', 'machine admin actor-test laptop thinkcentre --remove'],
       },
       {
         name: 'resend',
@@ -420,7 +412,7 @@ const GROUPS: GroupHelp[] = [
         usage: 'set <name> -- <program> [args]',
         text: 'define or change an actor: the program is everything after "--", run without a shell. A local, unsigned setting (no passphrase), applied without restart',
         options: [
-          '<name>   a-z, 0-9, "-" and "_" (64 at most); "machine-test" is built in',
+          '<name>   a-z, 0-9, "-" and "_" (64 at most)',
           '<program> [args]   printable ASCII; for a script name the interpreter, then the script',
           'then   the admin allows its messages: machine admin allow <machine> --actor <name> -- <message>',
           'settings   attempts, deadline and keep-alive are in actor-settings.json of the config folder',

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const calls = vi.hoisted(() => [] as string[]);
+// Each entry makes one rename fail with that code.
+const renameFailures = vi.hoisted(() => [] as string[]);
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -18,7 +20,11 @@ vi.mock('node:fs', async (importOriginal) => {
     writeSync: spy('write', actual.writeSync),
     fsyncSync: spy('fsync', actual.fsyncSync),
     closeSync: spy('close', actual.closeSync),
-    renameSync: spy('rename', actual.renameSync),
+    renameSync: spy('rename', (from: string, to: string) => {
+      const code = renameFailures.shift();
+      if (code !== undefined) throw Object.assign(new Error(`${code}: rename`), { code });
+      actual.renameSync(from, to);
+    }),
     writeFileSync: spy('writeFile', actual.writeFileSync),
   };
 });
@@ -29,6 +35,7 @@ let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'machine-fsutil-'));
   calls.length = 0;
+  renameFailures.length = 0;
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -62,6 +69,35 @@ describe('writeFileAtomic', () => {
     expect(() => writeFileAtomic(join(dir, 'missing', '..', 'x', 'a.json'), 'x', 0o600)).not.toThrow();
     expect(() => writeFileAtomic(dir, 'x', 0o600)).toThrow();
     expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('rename held by another process', () => {
+  it.each(['EPERM', 'EACCES', 'EBUSY'])('retries a %s rename and then succeeds', (code) => {
+    renameFailures.push(code, code);
+    writeFileAtomic(join(dir, 'a.json'), 'x', 0o600);
+    expect(readFileSync(join(dir, 'a.json'), 'utf8')).toBe('x');
+    expect(calls.filter((c) => c === 'rename')).toHaveLength(3);
+  });
+
+  it('gives up after a bounded number of attempts, naming the file, the code and the fix, with no code a caller would retry again', () => {
+    renameFailures.push(...Array.from({ length: 50 }, () => 'EPERM'));
+    let error: NodeJS.ErrnoException | undefined;
+    try {
+      writeFileAtomic(join(dir, 'a.json'), 'x', 0o600);
+    } catch (e) {
+      error = e as NodeJS.ErrnoException;
+    }
+    expect(error?.message).toMatch(/a\.json.*EPERM.*run the command again/s);
+    expect(error?.code).toBeUndefined();
+    expect(calls.filter((c) => c === 'rename')).toHaveLength(10);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('does not retry another error', () => {
+    renameFailures.push('ENOSPC');
+    expect(() => writeFileAtomic(join(dir, 'a.json'), 'x', 0o600)).toThrow(/ENOSPC/);
+    expect(calls.filter((c) => c === 'rename')).toHaveLength(1);
   });
 });
 

@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CarryStore, type CarryRestoreReport } from '@wadeck-app/machine-core';
-import { writeFileAtomic } from './fsutil.js';
+import { renameWithRetry, writeFileAtomic } from './fsutil.js';
 
 // Persistence of the carry store (carriers.md WP-6, D-C2, D-C19): `carry.json` holds the sealed, admin-signed documents this machine keeps for other machines, the
 // signed acks and the evicted ids. It holds nothing secret and is re-verified entry by entry at every load, so an edit by a same-user process loses the edited
@@ -27,7 +27,7 @@ export const nodeCarryFs: CarryFileFs = {
   exists: (path) => existsSync(path),
   read: (path) => readFileSync(path, 'utf8'),
   writeAtomic: (path, content, mode) => writeFileAtomic(path, content, mode),
-  rename: (from, to) => renameSync(from, to),
+  rename: (from, to) => renameWithRetry(from, to),
 };
 
 export interface CarryFileTimer {

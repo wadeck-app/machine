@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { assertPolicyBody, isRecord, type Json, POLICY_DOMAIN, type SignedPolicy, verifyDocument } from '@wadeck-app/machine-core';
-import { writeFileAtomic } from './fsutil.js';
+import { renameWithRetry, writeFileAtomic } from './fsutil.js';
 import { auditLinesNewestFirst } from './activityLogs.js';
 
 // What this machine holds about the policy of ANOTHER machine (policy-read-from-target.md, section 3, work package 1). Three files per target in `<configDir>/policies/`:
@@ -168,7 +168,7 @@ function migrateLegacy(configDir: string, uuid: string, signed: SignedPolicy): b
   // Never deleted: pending when nothing newer waits there, else archived.
   const pending = policyPendingFile(configDir, uuid);
   const target = existsSync(pending) ? archivedFile(configDir, uuid, signed.body.version) : pending;
-  renameSync(policyRecordFile(configDir, uuid), target);
+  renameWithRetry(policyRecordFile(configDir, uuid), target);
   if (existsSync(confirmed)) {
     unlinkSync(confirmed);
   }

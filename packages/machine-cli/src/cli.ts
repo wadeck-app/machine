@@ -122,11 +122,11 @@ Commands:
   admin rename <machine> <new-name>  rename a machine without enrolling it again
   admin alias set|rm|list|send       network aliases (box = thinkcentre)
   admin allow <machine> -- <command>   allow one command (typed template, --times/--for/--until)
-  admin allow-set <machine> <set-id>   decide a set of commands a caller asked for
+  admin allow <machine>... --manifest <file>  every entry of a batch-allow manifest, one passphrase
+  admin allow-set<machine> <set-id>   decide a set of commands a caller asked for
   admin allow-set-all [--manifest <file>] [...]   a manifest (and message rights) on several machines, one passphrase
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
-  admin actor-test <machine>...      allow the test message of the built-in test actor
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
   admin policy ops <machine>         what became of the restrictions signed here for a machine
   admin policy reset <machine>       repair a restriction store that cannot be read (drops what it held)

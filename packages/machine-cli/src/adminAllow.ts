@@ -2,7 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
 import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
-import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage, TEST_ACTOR_NAME } from '@wadeck-app/machine-core';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -324,7 +324,7 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
   }
-  if (entry?.actor !== undefined && entry.actor !== TEST_ACTOR_NAME) {
+  if (entry?.actor !== undefined) {
     o.say(`[info] the program of the actor "${entry.actor}" is a local setting of "${target.name}": its messages wait until \`machine actor set ${entry.actor} -- <program> [args]\` was run there\n`);
   }
   if (o.mode === 'allow' && command.includes('<@')) {

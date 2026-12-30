@@ -1,6 +1,7 @@
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyFetchedBase, type SignedPolicy } from '@wadeck-app/machine-core';
+import { renameWithRetry } from './fsutil.js';
 import { recordPeerMode } from './peerModes.js';
 import type { ReadPolicyResult } from './policyReadRemote.js';
 import { pendingNotice, policiesDir, policyPendingFile, policyRecordFile, readPendingPolicy, readPolicyRecord, recordInstalled, takeRecordNotices } from './policyRecord.js';
@@ -49,7 +50,7 @@ function archive(configDir: string, uuid: string, file: string, tag: string): st
   const base = join(policiesDir(configDir), `${uuid}.archived-${tag}`);
   let target = `${base}.json`;
   for (let n = 2; existsSync(target); n++) target = `${base}-${n}.json`;
-  renameSync(file, target);
+  renameWithRetry(file, target);
   return target;
 }
 

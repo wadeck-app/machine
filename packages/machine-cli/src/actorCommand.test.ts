@@ -38,8 +38,7 @@ describe('machine actor', () => {
     expect(r.err).toContain('machine actor list');
   });
 
-  it('refuses the built-in test actor and a bad name, naming the cause', async () => {
-    expect((await run('set', 'machine-test', '--', 'x')).err).toContain('built into machine');
+  it('refuses a bad name, naming the cause', async () => {
     expect((await run('set', 'Bad', '--', 'x')).err).toContain('invalid actor name');
   });
 

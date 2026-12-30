@@ -1,4 +1,4 @@
-import { existsSync, linkSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import {
   DEFAULT_APPLY_WINDOW_SECONDS,
   PASSPHRASE_MIN_LENGTH,
@@ -22,7 +22,6 @@ import {
   resolveMachineRef,
   signPolicy,
   templateExamples,
-  TEST_ACTOR_NAME,
   type AdminKeyEnvelope,
   type BlockedEntryView,
   type CommandAliasView,
@@ -45,7 +44,7 @@ import { readActors } from './log/actorStore.js';
 import { buildAllowEntry, entryLine, expandedText, expansionLines, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
-import { writeFileAtomic } from './fsutil.js';
+import { renameWithRetry, writeFileAtomic } from './fsutil.js';
 import { clockText, relativeText } from './humanTime.js';
 import { exportMachineInfo, installPolicy, loadNetwork, activePolicyState } from './network.js';
 import { existingPolicyFiles, localPolicyKeyFile, modeFileContent, policyModeFile, readPolicyMode } from './policyMode.js';
@@ -256,7 +255,7 @@ export async function runLocalEnable(configDir: string, o: LocalIo & { hint?: st
     // An old local policy document (an interrupted delegate) is not verifiable with the new key: moved aside, said.
     // Both names: the file of a list with blocks too (deny-list.md, Q1).
     for (const staleFile of existingPolicyFiles(configDir, 'local')) {
-      renameSync(staleFile, archived(staleFile, id));
+      renameWithRetry(staleFile, archived(staleFile, id));
       o.say(`[info] an old local policy file was moved to ${archived(staleFile, id)}\n`);
     }
     // The mode file comes last: it is what switches the machine over.
@@ -298,14 +297,14 @@ export async function runDelegate(configDir: string, o: LocalIo): Promise<Delega
   await withPassphraseRetry(() => unlockLocalKey(configDir, mode.localPublicKey, o.prompt), (line) => o.say(`${line}\n`));
 
   // Order: first what makes the admin line empty (the old admin list never comes back by itself), then the mode switch, then the archive.
-  for (const adminFile of existingPolicyFiles(configDir, 'admin')) renameSync(adminFile, archived(adminFile, mode.localKeyId));
+  for (const adminFile of existingPolicyFiles(configDir, 'admin')) renameWithRetry(adminFile, archived(adminFile, mode.localKeyId));
   unlinkSync(policyModeFile(configDir));
   const archivedKey = archived(keyFile, mode.localKeyId);
-  renameSync(keyFile, archivedKey);
+  renameWithRetry(keyFile, archivedKey);
   let archivedPolicy: string | undefined;
   for (const localFile of existingPolicyFiles(configDir, 'local')) {
     const moved = archived(localFile, mode.localKeyId);
-    renameSync(localFile, moved);
+    renameWithRetry(localFile, moved);
     archivedPolicy ??= moved;
   }
   return { archivedKey, archivedPolicy };
@@ -406,7 +405,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
   }
-  if (entry?.actor !== undefined && entry.actor !== TEST_ACTOR_NAME && !readActors(configDir).some((a) => a.name === entry.actor)) {
+  if (entry?.actor !== undefined && !readActors(configDir).some((a) => a.name === entry.actor)) {
     o.warn(`[warn] the actor "${entry.actor}" is not defined on this machine: its messages stay blocked until you run \`machine actor set ${entry.actor} -- <program> [args]\`\n`);
   }
   const edit = nextPolicyBody(

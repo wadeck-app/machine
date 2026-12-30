@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeFileAtomic } from '../fsutil.js';
 
-// Two small records the updater keeps next to update-state.json. Plain fs on purpose: the updater runs from the install it is about to
-// replace and must not import a machine runtime module.
+// Small records the updater keeps next to update-state.json. The updater runs from the install it is about to replace and must not import a
+// machine runtime module: fsutil.js is safe, it imports node builtins only.
 
 /** The update is installed but its post-update (startup job refresh, daemon restart) failed: the next updater run retries it. */
 export const POST_UPDATE_PENDING_FILE = 'post-update-pending.json';
@@ -72,12 +73,7 @@ function readJson<T>(file: string, valid: (value: unknown) => value is T): T | n
   throw new Error(`${file} is not a valid record: delete it, the updater writes it again when needed`);
 }
 
-function write(file: string, value: unknown): void {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-  renameSync(tmp, file);
-}
+const write = (file: string, value: unknown): void => writeFileAtomic(file, `${JSON.stringify(value)}\n`, 0o600);
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isPending = (v: unknown): v is PendingPostUpdate => isObject(v) && typeof v.targetVersion === 'string' && typeof v.error === 'string' && typeof v.timestamp === 'number';

@@ -12,7 +12,7 @@ import { createSteps, trackedSay } from './steps.js';
 import { createAdminKey, runJoinCommand } from './cliJoin.js';
 import { readPolicyRecord, recordInstalled, recordPending, runAllow, ShellChoiceError } from './adminAllow.js';
 import { runAllowSet } from './adminAllowSet.js';
-import { runAllowSetAll } from './adminAllowSetAll.js';
+import { runAllowManifest, runAllowSetAll } from './adminAllowSetAll.js';
 import { enableAfterJoin } from './cliStartup.js';
 import { adminLogin, runApprove } from './adminApprove.js';
 import { adminLoginByConsole, AdminLoginInputError, adminLoginName } from './adminDeviceLogin.js';
@@ -27,7 +27,6 @@ import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
-import { actorTestExit, actorTestSetup } from './adminActorTestSetup.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
@@ -272,6 +271,9 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
     }
     if (sub === 'allow') {
       const usage = 'usage: machine admin allow <machine> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--renew] [--out <file>] -- <command...> | machine admin allow <machine> --remove [--shell <shell>] (-- <command...> | --index <n>[,<n>...]) | machine admin allow <machine> --list | machine admin allow <machine> --prune-expired [--out <file>] | machine admin allow <machine> --max-entries <n> [--out <file>]';
+      if (args.manifest !== undefined) {
+        return await runAllowManifest(ctx, prompt, askLine);
+      }
       if (first === undefined) {
         return bad(problem('`machine admin allow` needs a machine.', 'machine admin allow <machine> -- <command>', usage));
       }
@@ -467,35 +469,6 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
-        }
-        if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(getErrorMessage(e));
-        }
-        throw e;
-      }
-    }
-    if (sub === 'actor-test') {
-      const machines = rest.slice(1);
-      if (machines.length === 0 || args.passthrough.length > 0 || args.out !== undefined) {
-        return bad(problem(machines.length === 0 ? 'a machine is missing.' : '`actor-test` takes machine names and --remove only.', 'machine admin actor-test <machine> [<machine>...] [--remove]', 'usage: machine admin actor-test <machine> [<machine>...] [--remove]'));
-      }
-      try {
-        const r = await actorTestSetup(configDir, {
-          machines,
-          remove: args.remove,
-          prompt,
-          ask: askLine,
-          say: args.json ? io.stderr : io.stdout,
-          warn: io.stderr,
-          detail: ctx.out.detail,
-          now: epochSeconds,
-          sessionFor: (reference) => sessionRunnerFor(ctx, reference),
-        });
-        emit(r, '');
-        return actorTestExit(r);
-      } catch (e) {
-        if (e instanceof UnresolvedReferenceError) {
-          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
           return fail(getErrorMessage(e));

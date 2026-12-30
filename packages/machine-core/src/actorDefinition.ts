@@ -13,10 +13,6 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const ACTOR_MAX_COUNT = 16;
 export const ACTOR_MAX_ARGS = 32;
 export const ACTOR_ARG_MAX = 1024;
-/** The test actor built into machine: it needs no definition. It answers claim and applied, and writes nothing. */
-export const TEST_ACTOR_NAME = 'machine-test';
-/** The start command the daemon resolves for TEST_ACTOR_NAME: it starts it with its own node. */
-export const TEST_ACTOR_COMMAND = 'machine:test-actor';
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 
 export function actorNameProblem(name: unknown): string | undefined {
@@ -30,15 +26,11 @@ export function actorCommandProblem(command: unknown): string | undefined {
 
 /** What an entry with `actor` does, as the screens that show it before and after a signature say it (the web page and the signing window). */
 export function actorEntryText(actor: string): string {
-  const program = actor === TEST_ACTOR_NAME ? 'the test actor built into machine' : 'its program is set locally on the target machine (machine actor set)';
-  return `message to actor "${actor}" (not run in a shell), ${program}`;
+  return `message to actor "${actor}" (not run in a shell), its program is set locally on the target machine (machine actor set)`;
 }
 
 /** Why a definition is refused, or undefined. */
 function definitionProblem(name: unknown, command: unknown): string | undefined {
-  if (name === TEST_ACTOR_NAME) {
-    return `the actor "${TEST_ACTOR_NAME}" is built into machine and cannot be defined`;
-  }
   return actorNameProblem(name) ?? actorCommandProblem(command);
 }
 

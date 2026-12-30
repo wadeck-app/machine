@@ -22,12 +22,38 @@ export function writeFileAtomic(file: string, content: string, mode: number): vo
   }
   closeSync(fd);
   try {
-    renameSync(temp, file);
+    renameWithRetry(temp, file);
   } catch (e) {
     removeQuietly(temp);
     throw e;
   }
   syncDirectory(dirname(file));
+}
+
+// Windows refuses a rename while another process holds the file (a scanner, an editor, a reader): these answers can pass.
+const TRANSIENT_RENAME_CODES: ReadonlySet<string> = new Set(['EPERM', 'EACCES', 'EBUSY']);
+// 10 attempts, pauses of 20 ms doubling up to 200 ms: about 1.3 s in total.
+const RENAME_ATTEMPTS = 10;
+
+/** `rename` that waits out a file held for a moment. After the last attempt the error names the file and the fix; it has no `code`, so that a caller with its own retry does not repeat this one. */
+export function renameWithRetry(from: string, to: string): void {
+  let delay = 20;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code === undefined || !TRANSIENT_RENAME_CODES.has(code)) {
+        throw e;
+      }
+      if (attempt >= RENAME_ATTEMPTS) {
+        throw new Error(`cannot replace ${to}: rename still failing with ${code} after ${attempt} attempts (${message}): check the permissions of the file and its folder, close any program that holds it (editor, virus scanner, backup tool), then run the command again`, { cause: e });
+      }
+      sleep(delay);
+      delay = Math.min(200, delay * 2);
+    }
+  }
 }
 
 function removeQuietly(path: string): void {

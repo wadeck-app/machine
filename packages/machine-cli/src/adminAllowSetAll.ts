@@ -2,7 +2,11 @@ import {
   adminTargetModeVerdict,
   aliasProgramProblem,
   type AliasRewriteResult,
+  assertPolicyBody,
   checkPolicySize,
+  DEFAULT_APPLY_WINDOW_SECONDS,
+  SHELLS,
+  type Shell,
   formatManifestError,
   getErrorMessage,
   isRecord,
@@ -23,7 +27,10 @@ import {
   signPolicy,
 } from '@wadeck-app/machine-core';
 import { msysGuard } from './msysGuard.js';
-import { readPolicyRecord } from './policyRecord.js';
+import { readPendingPolicy, readPolicyRecord } from './policyRecord.js';
+import { listOps } from './opOutbox.js';
+import { clockText } from './humanTime.js';
+import { policyDiffLines } from './policyDiffLines.js';
 import { adminEditBase, chooseTargetShell, policyPendingFile, ShellChoiceError, type AdminEditBase } from './adminAllow.js';
 import { readManifest } from './batchAllow.js';
 import { readVerifiedBase, type SessionRunner } from './editBase.js';
@@ -44,12 +51,15 @@ import { readPeerMode } from './peerModes.js';
 import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { PromptTimeoutError } from './prompt.js';
-import { arityProblem, problem, usageFail } from './usageFail.js';
+import { arityProblem, problem, unknownShellProblem, usageFail } from './usageFail.js';
 
 // `machine admin allow-set-all --manifest <file|-> [--machines a,b] [--for <duration>] [--check]` (MACH-282, option B of 2026-12-25_network-allow-design.md): the manifest of a
 // tool is allowed on several machines with ONE unlock of the admin key, ONE review that names every machine and what changes on it, and then one policy per machine, each signed on
 // its own base and sent as `machine admin allow-set` sends it (the same entries in the `defaults` list and the same alias table, each with its own compare-and-set). Nothing is
 // widened without the admin signature (hard rule 4); a machine in mode local, or that cannot be read, is listed and skipped with the fix, never signed on a guess.
+//
+// `machine admin allow <machine>... --manifest <file|->` (decision 208) is the same engine with `allow` set: it also builds on the pending signed policy of a machine,
+// asks no passphrase when the copies held here already hold every entry, and ends a partial failure with ONE retry command.
 
 const DETAIL = 'usage: machine admin allow-set-all [--manifest <file|->] [--machines <a,b,...>] [--alias-defs <file|->] [--replace-alias <name>]... [--drop-alias <name>]... [--message-right <topic>:<origin>:<receiver>]... [--times <n> | --for <duration> | --until <date>] [--check]';
 const RERUN = (name: string): string => `machine admin allow-set-all --manifest <file|-> --machines ${name}`;
@@ -68,6 +78,10 @@ export interface AllowSetAllOptions {
   /** `--drop-alias <name>` (repeatable): that alias AND every entry that uses it are removed on every machine that has it. */
   dropAlias?: string[] | undefined;
   lifetime: LifetimeInput;
+  /** Set by `machine admin allow --manifest` (the file as typed, repeated in the retry command). */
+  allow?: { manifestFile: string };
+  /** `--shell` of `machine admin allow --manifest`: for a machine whose platform is not known here. */
+  shell?: Shell | undefined;
   /** Validate and show the plan from the copies held here: no unlock, no connection, nothing signed. */
   check: boolean;
   allowMsysPaths?: boolean;
@@ -123,7 +137,17 @@ export interface AllowSetAllResult {
 type Verdict =
   | { kind: 'skip'; cause: string; fix: string; byDesign?: true }
   | { kind: 'unchanged' }
-  | { kind: 'change'; current: PolicyBody | undefined; edit: Extract<PolicyEditMany, { changed: true }>; aliases: PolicyBody['aliases']; entries: PolicyEntry[]; refused: SetEntryPlan[]; rewrite: AliasRewriteResult; warnings: string[]; unreplaced: string[] };
+  | { kind: 'change'; current: PolicyBody | undefined; edit: Extract<PolicyEditMany, { changed: true }>; aliases: PolicyBody['aliases']; entries: PolicyEntry[]; already: string[]; refused: SetEntryPlan[]; rewrite: AliasRewriteResult; warnings: string[]; unreplaced: string[]; carried?: { version: number; issuedAt: number; lines: string[] } };
+
+/** The `machine admin allow --manifest` command for `names`, with the flags that change what is signed. */
+function allowCommand(o: AllowSetAllOptions, names: string): string {
+  const file = o.allow?.manifestFile as string;
+  const flags = [['--shell', o.shell], ['--times', o.lifetime.times], ['--for', o.lifetime.for], ['--until', o.lifetime.until]].filter(([, v]) => v !== undefined).map(([flag, v]) => ` ${flag} ${v}`).join('');
+  return `machine admin allow ${names} --manifest ${/\s/.test(file) ? `"${file}"` : file}${flags}${o.allowMsysPaths === true ? ' --allow-msys-paths' : ''}`;
+}
+
+/** The command that does `name` again. */
+const rerunOf = (o: AllowSetAllOptions) => (name: string): string => (o.allow === undefined ? RERUN(name) : allowCommand(o, name));
 
 interface Row {
   ref: string;
@@ -140,14 +164,15 @@ const skip = (cause: string, fix: string, byDesign = false): Verdict => ({ kind:
 const localFix = (name: string): string => `run \`machine batch-allow ${name} --manifest <file|->\` to send the manifest to it as a set, then decide it ON ${name}: \`machine requests\` there lists it, \`machine policy allow-set <set-id> --all-entries\` signs it (or \`machine policy delegate\` there gives the list back to the admin first)`;
 
 /** What the policy of `row` becomes: the entries of the manifest that are new, renewed or different, in the DEFAULT list, with the aliases they use (the same plan as `admin allow-set --all-entries`). */
-function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<AllowSetAllOptions, 'replaceAlias' | 'dropAlias'>): Verdict {
+function planOf(row: Row, current: PolicyBody | undefined, now: number, o: AllowSetAllOptions): Verdict {
   const { base, manifest, lifetimes } = row as Required<Row>;
+  const rerun = rerunOf(o);
   const ctx = { target: base.target.uuid, adminKeyId: base.pin.adminKeyId, now, machineName: base.target.name };
   const name = base.target.name;
   const using = new Set(manifest.entries.flatMap((e) => e.aliases ?? []));
   const contradicted = (o.dropAlias ?? []).filter((n) => using.has(n));
   if (contradicted.length > 0) {
-    return skip(`the entries of the manifest use ${contradicted.map((n) => `<@${n}>`).join(', ')} and --drop-alias removes it (with every entry that uses it): the manifest and the flag contradict each other`, `send a manifest without those entries, or do not drop the alias, then \`${RERUN(name)}\``);
+    return skip(`the entries of the manifest use ${contradicted.map((n) => `<@${n}>`).join(', ')} and --drop-alias removes it (with every entry that uses it): the manifest and the flag contradict each other`, `send a manifest without those entries, or do not drop the alias, then \`${rerun(name)}\``);
   }
   // The signed aliases are changed FIRST (the same editor as `cmd-alias set | rm`): the entries are then planned against the table the machine will have, at the version the policy starts from.
   const rewrite = rewriteAliases(current, ctx, { replace: (manifest.aliases ?? []).filter((d) => o.replaceAlias?.includes(d.name) === true), drop: o.dropAlias ?? [] });
@@ -167,7 +192,7 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<
   // A definition an entry uses and the machine lacks is signed even when the entry, once expanded, is already allowed: the entry is stored in alias form, the machine must hold the alias.
   const wanted = planSetAliases(manifest.entries, manifest.aliases, start).filter((r) => r.status === 'new' && r.usedBy.length > 0).map((r) => r.name);
   if (!picked.ok && wanted.length === 0 && !rewritten) {
-    return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them)${flagHint}, then \`${RERUN(name)}\``);
+    return plan.every((p) => p.status === 'already-allowed') ? { kind: 'unchanged' } : skip(picked.message, `the refusals above say what to change (or ask the tool for a manifest without them)${flagHint}, then \`${rerun(name)}\``);
   }
   const indices = picked.ok ? picked.indices : [];
   const { defined, aliases, entries } = buildSetEntries({ plan, indices, proposals: manifest.aliases, explicit: wanted, held: start?.aliases, lifetimes: indices.map((i) => (lifetimes[i - 1] as { input: LifetimeInput }).input), stdinOf: (p) => manifest.entries[p.index - 1]?.stdin, now });
@@ -179,9 +204,53 @@ function planOf(row: Row, current: PolicyBody | undefined, now: number, o: Pick<
   }
   const size = checkPolicySize(edit.body, name);
   if (size.over) {
-    return skip(size.error as string, `allow fewer entries per manifest, then \`${RERUN(name)}\``);
+    return skip(size.error as string, `allow fewer entries per manifest, then \`${rerun(name)}\``);
   }
-  return { kind: 'change', current, edit, aliases, entries, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed'), rewrite, warnings: checks.flatMap((c) => c.warnings), unreplaced };
+  const already = plan.filter((p) => p.status === 'already-allowed').map((p) => p.id);
+  return { kind: 'change', current, edit, aliases, entries, already, refused: plan.filter((p) => !p.pickable && p.status !== 'already-allowed'), rewrite, warnings: checks.flatMap((c) => c.warnings), unreplaced };
+}
+
+/**
+ * The plan of a machine that has a signed policy never confirmed: its content is kept, on top of the version the machine really holds, so that one document is enough
+ * (whichever of the two arrives first, the other is refused, and running the command again converges). Signed again even when the manifest adds nothing to it.
+ */
+function planOnPending(row: Row, installed: PolicyBody | undefined, pending: PolicyBody, now: number, o: AllowSetAllOptions & { configDir: string }): Verdict {
+  const { target, pin, nameOf } = row.base;
+  if ('resets' in pending) {
+    return skip(`the pending v${pending.version} of ${target.name} repairs its policy store and cannot be built on`, `send it first with \`machine admin resend --policy ${policyPendingFile(o.configDir, target.uuid)}\`, then \`${rerunOf(o)(target.name)}\``);
+  }
+  const version = installed?.version ?? 0;
+  const start: PolicyBody = { ...pending, version, baseVersion: Math.max(version - 1, 0) };
+  const planned = planOf(row, start, now, o);
+  if (planned.kind === 'skip') {
+    return planned;
+  }
+  const body: PolicyBody = { ...(planned.kind === 'change' ? planned.edit.body : start), version: version + 1, baseVersion: version, adminKeyId: pin.adminKeyId, issuedAt: now, notBefore: now, notAfter: now + DEFAULT_APPLY_WINDOW_SECONDS };
+  assertPolicyBody(body);
+  const size = checkPolicySize(body, target.name);
+  if (size.over) {
+    return skip(size.error as string, `allow fewer entries per manifest, then \`${rerunOf(o)(target.name)}\``);
+  }
+  const change: Extract<Verdict, { kind: 'change' }> = planned.kind === 'change'
+    ? planned
+    : { kind: 'change', current: installed, edit: { changed: true, body, added: [], renewed: [], skipped: [], addedAliases: [], peersWithOwnList: Object.keys(body.peers), prunedExpired: 0, prunedEntries: [] }, aliases: body.aliases, entries: [], already: row.manifest?.entries.map((e) => e.id) ?? [], refused: [], rewrite: row.rewrite as AliasRewriteResult, warnings: [], unreplaced: [] };
+  return { ...change, current: installed, edit: { ...change.edit, body }, carried: { version: pending.version, issuedAt: pending.issuedAt, lines: policyDiffLines(installed, start, nameOf, now) } };
+}
+
+/**
+ * True when the copy held here is enough to say that `row` needs nothing: reading a machine needs the admin passphrase, which a command with nothing to sign does not ask.
+ * Not enough (the machine is read) without a copy, with a pending policy, or after an increment (`listOps`) signed since that copy.
+ */
+function coveredByCopy(configDir: string, row: Row, now: number, o: AllowSetAllOptions): boolean {
+  const { base } = row;
+  if (base.toSelf) {
+    return base.network.policyMode !== 'local' && planOf(row, base.current, now, o).kind === 'unchanged';
+  }
+  const held = readPolicyRecord(configDir, base.target.uuid, base.pin.adminPublicKey)?.body;
+  return held !== undefined
+    && readPendingPolicy(configDir, base.target.uuid, base.pin.adminPublicKey) === undefined
+    && !listOps(configDir, base.target.uuid).some((op) => op.body.issuedAt >= held.issuedAt)
+    && planOf(row, held, now, o).kind === 'unchanged';
 }
 
 /** `--alias-defs`: `{ "<machine>": [{ name, text }] }`; a name that is not a trusted machine (or this one) is refused (a typo would silently leave a machine without its definition). */
@@ -223,7 +292,7 @@ function prepareRow(configDir: string, ref: string, base: AdminEditBase, defs: R
   const row: Row = { ref, base };
   let shell;
   try {
-    shell = chooseTargetShell(configDir, { verb: 'allow', reference: ref, say: o.detail ?? (() => undefined), warn: o.warn }, base.target, base.toSelf);
+    shell = chooseTargetShell(configDir, { verb: 'allow', reference: ref, shell: o.shell, say: o.detail ?? (() => undefined), warn: o.warn }, base.target, base.toSelf);
   } catch (e) {
     if (!(e instanceof ShellChoiceError)) {
       throw e;
@@ -288,6 +357,10 @@ function reviewLines(row: Row, now: number): string[] {
     return [`${name}  nothing to sign: every entry is already allowed`];
   }
   const { body, added, renewed, addedAliases, peersWithOwnList } = v.edit;
+  const actors = [...new Set(added.flatMap((e) => (e.actor === undefined ? [] : [e.actor])))];
+  const carried = v.carried === undefined
+    ? []
+    : [`  [warn] also holds what was signed earlier as v${v.carried.version} and never confirmed by ${name} (signed ${clockText(v.carried.issuedAt, now)}); this signature replaces it:`, ...(v.carried.lines.length === 0 ? ['    (no difference with what the machine holds)'] : v.carried.lines.map((l) => `    ${l}`)), '  added by this command:'];
   const { replaced, dropped } = v.rewrite;
   const droppedEntries = dropped.reduce((n, d) => n + d.uses.length, 0);
   const size = checkPolicySize(body, name);
@@ -297,10 +370,13 @@ function reviewLines(row: Row, now: number): string[] {
     // The same review as `machine admin cmd-alias set`: old and new text in full and EVERY entry that uses the alias, before and after.
     ...replaced.flatMap((r) => aliasChangeLines(r, name, nameOf).map((l) => `  ${l}`)),
     ...v.warnings.map((w) => `  [warn] ${w.trimEnd()}`),
+    ...carried,
     ...dropped.flatMap((d) => [`  - alias <@${d.name}> = ${d.text}`, ...d.uses.flatMap((u) => [`    - entry ${useHead(u, nameOf)}`, `        was: ${u.before}`]), ...d.emptiedPeerLists.map((p) => `  [warn] ${nameOf(p)} has no entry left in its own list: the default list does not apply to it, so it may run nothing`)]),
     ...added.flatMap((e) => [`  + ${entryLine(e, now)}`, ...expansionLines(e, v.aliases, '      ')]),
     ...renewalLines(renewed, now),
     ...addedAliases.map((a) => `  + alias <@${a.name}> = ${a.text}`),
+    ...(v.already.length > 0 ? [`  [info] already allowed, not repeated: ${v.already.join(', ')}`] : []),
+    ...actors.map((actor) => `  [info] the program of the actor "${actor}" is a local setting of ${name}: its messages wait until \`machine actor set ${actor} -- <program> [args]\` was run there`),
     ...(v.unreplaced.length > 0 ? [`  [info] ${v.unreplaced.map((n) => `<@${n}>`).join(', ')} is signed here with another text than the manifest gives and is NOT changed: add ${v.unreplaced.map((n) => `--replace-alias ${n}`).join(' ')} to replace it`] : []),
     ...v.refused.map((p) => `  [warn] entry ${p.index} (${p.id}) is not signed: ${p.note ?? p.status}`),
     ...v.entries.flatMap((e) => unsafeTypedWarnings(e, v.aliases).map((w) => w.trimEnd())),
@@ -349,6 +425,11 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
   }
   const needsRead = !o.check && rows.some((r) => r.verdict === undefined && !r.base.toSelf);
 
+  if (o.allow !== undefined && rows.every((r) => r.verdict === undefined && coveredByCopy(configDir, r, now, o))) {
+    o.say(`[ok] nothing to sign: every entry of the manifest is already allowed on ${rows.map((r) => r.base.target.name).join(', ')}. The machines were not read (no passphrase asked): this is what the copies held here say; \`machine admin policy refresh <machine>\` reads one.\n`);
+    return { kind: 'allow-set-all', checked: false, machines: rows.map((r) => ({ name: r.base.target.name, uuid: r.base.target.uuid, state: 'unchanged' as const })) };
+  }
+
   // Phase 2: ONE unlock (it signs every read and every policy), then the base of every machine and its plan.
   if (needsRead) {
     o.warn(`Reading the policy of ${count(rows.filter((r) => r.verdict === undefined && !r.base.toSelf).length, 'machine', 'machines')} (nothing is run or changed): the admin passphrase also signs the policies below.\n`);
@@ -378,9 +459,10 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       o.say(`[info] reading ${name}... (a sleeping machine is woken first, this can take a while)\n`);
       const fetched = await readVerifiedBase(configDir, { pin: base.pin, target: base.target }, { withSession: o.sessionFor(row.ref), key: (pair as NonNullable<typeof pair>).privateKeyPkcs8, now: o.now });
       if (!fetched.ok) {
+        const held = o.allow === undefined ? undefined : readPendingPolicy(configDir, base.target.uuid, base.pin.adminPublicKey);
         row.verdict = skip(
-          fetched.reason === 'unreachable' ? `${name} cannot be reached (${fetched.fix})` : fetched.cause,
-          fetched.reason === 'mode-local' ? localFix(name) : fetched.reason === 'unreachable' ? `start ${name} (\`machine wake ${name}\` wakes it when a wake address is configured), then \`${RERUN(name)}\`` : fetched.fix,
+          `${fetched.reason === 'unreachable' ? `${name} cannot be reached (${fetched.fix})` : fetched.cause}${held === undefined ? '' : `; its pending v${held.body.version} is untouched`}`,
+          fetched.reason === 'mode-local' ? localFix(name) : fetched.reason === 'unreachable' ? `start ${name} (\`machine wake ${name}\` wakes it when a wake address is configured), then \`${rerunOf(o)(name)}\`` : fetched.fix,
           fetched.reason === 'mode-local',
         );
         continue;
@@ -389,9 +471,11 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       for (const w of fetched.warnings) o.say(`${w}\n`);
     }
     try {
-      row.verdict = planOf(row, current, o.now(), o);
+      // Read AFTER the machine: what it already covers is cleared by the read, what is left is newer than what it holds.
+      const pending = o.allow === undefined || base.toSelf ? undefined : readPendingPolicy(configDir, base.target.uuid, base.pin.adminPublicKey)?.body;
+      row.verdict = pending === undefined ? planOf(row, current, o.now(), o) : planOnPending(row, current, pending, o.now(), { ...o, configDir });
     } catch (e) {
-      row.verdict = skip((e as Error).message, `fix the cause, then \`${RERUN(name)}\``);
+      row.verdict = skip((e as Error).message, `fix the cause, then \`${rerunOf(o)(name)}\``);
     }
   }
   // --drop-alias of a name that no machine holds is a typo, not a no-op: nothing is reviewed or signed.
@@ -426,7 +510,14 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
     o.say('[ok] message rights: every right is already signed, nothing to sign\n');
   }
   const unchangedRights = rights === undefined || rightsToSign !== undefined ? {} : { messageRights: { state: 'unchanged' as const, signed: false, rows: rights.rows } };
+  const sayRetry = (machines: AllowSetAllMachine[]): void => {
+    const names = machines.filter((m) => m.state === 'failed' || (m.state === 'skipped' && m.byDesign !== true)).map((m) => m.name);
+    if (o.allow !== undefined && names.length > 0) {
+      o.warn(`Retry, once ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} fixed or awake: ${allowCommand(o, names.join(' '))}\n`);
+    }
+  };
   if (changes.length === 0 && rightsToSign === undefined) {
+    sayRetry(done as AllowSetAllMachine[]);
     return { kind: 'allow-set-all', checked: false, machines: done as AllowSetAllMachine[], ...unchangedRights };
   }
 
@@ -440,7 +531,7 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
     if (e instanceof PromptTimeoutError || e instanceof ConfirmRefusedError) {
       throw e;
     }
-    throw new Error('no terminal to confirm the policies: run `machine admin allow-set-all ...` in a terminal window. Nothing was signed');
+    throw new Error(`no terminal to confirm the policies: run \`${o.allow === undefined ? 'machine admin allow-set-all ...' : allowCommand(o, refs.join(' '))}\` in a terminal window. Nothing was signed`);
   }
   if (!confirmed) {
     o.say('[info] cancelled: nothing was signed or sent\n');
@@ -480,7 +571,7 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
       const state: AllowSetAllState = sent.failed || sent.delivery === 'file' ? 'failed' : sent.delivery === 'inbox' || sent.delivery === 'offline' ? 'queued' : 'installed';
       results[i] = machine(row, state, state === 'failed' ? { cause: sent.err.trim() || 'the policy was written to a file only, nothing was sent', fix: `\`machine admin resend --policy ${policyPendingFile(configDir, target.uuid)}\` sends the signed policy again` } : {});
     } catch (e) {
-      results[i] = machine(row, 'failed', { cause: (e as Error).message, fix: `\`${RERUN(target.name)}\` (nothing else was changed on ${target.name})` });
+      results[i] = machine(row, 'failed', { cause: (e as Error).message, fix: `\`${rerunOf(o)(target.name)}\` (nothing else was changed on ${target.name})` });
     }
   }
   const machines = results as AllowSetAllMachine[];
@@ -496,7 +587,60 @@ export async function allowSetAll(configDir: string, o: AllowSetAllOptions): Pro
     const notSigned = [...failedPolicies.map((n) => `the policy of ${n}`), ...(signedRights.signed ? [] : ['the message rights'])];
     o.warn(`Signed: ${signedNames.join(', ') || 'nothing'}. Not signed or not delivered: ${notSigned.join(', ') || 'nothing (a machine still has to be told, see above)'}.\n`);
   }
+  sayRetry(machines);
   return { kind: 'allow-set-all', checked: false, machines, ...(signedRights === undefined ? unchangedRights : { messageRights: signedRights }) };
+}
+
+const ALLOW_DETAIL = 'usage: machine admin allow <machine> [<machine>...] --manifest <file|-> [--shell cmd|ps|bash|sh] [--times <n> | --for <duration> | --until <date>] [--allow-msys-paths]';
+
+/** `machine admin allow <machine>... --manifest <file|->`: the CLI front of `allowSetAll` with `allow` set. */
+export async function runAllowManifest(ctx: CommandContext, prompt: Prompt, ask: (label: string) => Promise<string>): Promise<number> {
+  const { args, rest, io, configDir, fail, emit } = ctx;
+  const machines = rest.slice(1);
+  const file = args.manifest as string;
+  const example = `machine admin allow laptop server --manifest ${file}`;
+  if (machines.length === 0) {
+    return usageFail(ctx, problem('`machine admin allow --manifest` needs a machine.', example, ALLOW_DETAIL));
+  }
+  const stray = ([['-- <command>', args.passthrough.length > 0], ['--remove', args.remove], ['--list', args.list], ['--prune-expired', args.pruneExpired === true], ['--max-entries', args.maxEntries !== undefined], ['--index', args.index !== undefined], ['--actor', args.actor !== undefined], ['--renew', args.renew === true], ['--stdin', args.stdin !== undefined], ['--out', args.out !== undefined], ['--check', args.check === true]] as const).filter(([, used]) => used).map(([flag]) => flag);
+  if (stray.length > 0) {
+    return usageFail(ctx, problem(`--manifest cannot be combined with ${stray.join(', ')}: the manifest gives the entries (command, actor, stdin).`, example, ALLOW_DETAIL));
+  }
+  if (args.shell !== undefined && !(SHELLS as readonly string[]).includes(args.shell)) {
+    return usageFail(ctx, unknownShellProblem(args.shell, example));
+  }
+  const read = await readManifest(file, io);
+  if (!read.ok) {
+    if (read.kind === 'usage') {
+      return usageFail(ctx, problem(read.message, read.fix.replace('batch-allow <machine>', 'admin allow <machine>'), read.detail));
+    }
+    return fail(`manifest not valid: ${(read.errors ?? []).map((e) => formatManifestError(e)).join('; ') || read.message}. Nothing was signed`);
+  }
+  try {
+    const result = await allowSetAll(configDir, {
+      manifest: read.text,
+      allow: { manifestFile: file },
+      machines,
+      shell: args.shell as Shell | undefined,
+      lifetime: { ...(args.times !== undefined ? { times: args.times } : {}), ...(args.for !== undefined ? { for: args.for } : {}), ...(args.until !== undefined ? { until: args.until } : {}) },
+      check: false,
+      allowMsysPaths: args.allowMsysPaths === true,
+      prompt,
+      ask,
+      say: args.json ? io.stderr : io.stdout,
+      warn: io.stderr,
+      detail: ctx.out.detail,
+      now: () => Math.floor((io.now?.() ?? new Date()).getTime() / 1000),
+      sessionFor: (reference) => sessionRunnerFor(ctx, reference),
+    });
+    emit(result, '');
+    return allowSetAllExit(result);
+  } catch (e) {
+    if (e instanceof UnresolvedReferenceError) {
+      return fail(getErrorMessage(e), EXIT.reference);
+    }
+    throw e;
+  }
 }
 
 /** The review block of the rights to add: one row each, new or already signed. */

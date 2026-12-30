@@ -556,7 +556,31 @@ function readPolicyState(configDir: string, mode: PolicyMode): PolicyState {
   if (raw.v !== 1 || !Number.isSafeInteger(raw.version) || !Number.isSafeInteger(raw.highestSeen)) {
     throw new Error(`${file} is corrupt or invalid (unexpected shape): it protects against installing an older policy`);
   }
-  return { version: raw.version as number, highestSeen: raw.highestSeen as number };
+  const state = { version: raw.version as number, highestSeen: raw.highestSeen as number };
+  return interruptedInstall(configDir, mode, state) ? { ...state, version: state.highestSeen } : state;
+}
+
+/**
+ * True when an install stopped after the policy file and before the version was recorded: a file of this line holds version `highestSeen`, signed for this machine. That
+ * policy is the one enforced (loadPolicy), so its version is the applied one; the next install writes it to the state file.
+ */
+function interruptedInstall(configDir: string, mode: PolicyMode, state: PolicyState): boolean {
+  if (state.highestSeen <= state.version) {
+    return false;
+  }
+  try {
+    const info = readPolicyMode(configDir);
+    const adminPublicKey = mode === 'admin' ? readAdminPin(configDir).adminPublicKey : '';
+    const self = readMachine(configDir).uuid;
+    const files = policyFiles(configDir, mode);
+    return info.mode === mode && [files.denyPolicy, files.policy].some((file) => {
+      const body = loadPolicyFile(file, info, adminPublicKey, []).body;
+      return body !== undefined && body.version === state.highestSeen && body.target === self;
+    });
+  } catch {
+    // Nothing can be proven (unreadable file, pin or identity): the recorded version stands, and the loader reports the damaged file.
+    return false;
+  }
 }
 
 /** The version counters of the policy line of the current mode (0 and 0 when none was ever installed): the base of the next local edit. */
@@ -604,9 +628,27 @@ export function installPolicy(configDir: string, signed: SignedPolicy, options: 
   // everything, instead of enforcing the allow list and ignoring the blocks. The new file is written first, so this build never sees a moment without a policy.
   const files = policyFiles(configDir, info.mode);
   const withBlocks = (applied.body.deny?.length ?? 0) > 0;
-  writeFileAtomic(withBlocks ? files.denyPolicy : files.policy, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
-  removeStalePolicyFile(withBlocks ? files.policy : files.denyPolicy, withBlocks ? files.denyPolicy : files.policy);
-  writeFileAtomic(stateFile, `${JSON.stringify({ v: 1, version: applied.body.version, highestSeen }, null, 2)}\n`, 0o644);
+  const policyFile = withBlocks ? files.denyPolicy : files.policy;
+  try {
+    writeFileAtomic(policyFile, `${JSON.stringify(signed, null, 2)}\n`, 0o644);
+  } catch (e) {
+    const notInstalled = `policy version ${applied.body.version} is NOT installed, version ${state.version} stays in force: ${(e as Error).message}`;
+    // Nothing was applied: give the version back, so that the same document can be installed again.
+    try {
+      writeFileAtomic(stateFile, `${JSON.stringify({ v: 1, ...state }, null, 2)}\n`, 0o644);
+    } catch (restore) {
+      throw new Error(`${notInstalled}. Also, ${stateFile} could not be restored (${(restore as Error).message}): version ${applied.body.version} is now refused here, sign version ${applied.body.version + 1} on base version ${state.version} (\`machine admin sign-policy\`)`, { cause: e });
+    }
+    throw new Error(notInstalled, { cause: e });
+  }
+  // The new policy is in force from here on: a failure below must not say it is not installed.
+  try {
+    writeFileAtomic(stateFile, `${JSON.stringify({ v: 1, version: applied.body.version, highestSeen }, null, 2)}\n`, 0o644);
+  } catch (e) {
+    const warn = options.onWarning ?? ((w: string) => process.stderr.write(`[warn] ${w}\n`));
+    warn(`policy version ${applied.body.version} is in force, but the version could not be recorded: ${(e as Error).message}. Nothing to do: it is read from the signed policy file and recorded at the next install`);
+  }
+  removeStalePolicyFile(withBlocks ? files.policy : files.denyPolicy, policyFile);
   return applied.body;
 }
 

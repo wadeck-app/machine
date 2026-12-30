@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -16,7 +16,7 @@ import {
   type MigrationPiece,
   type PruneCandidate,
 } from '@wadeck-app/machine-core';
-import { writeFileAtomic } from './fsutil.js';
+import { renameWithRetry, writeFileAtomic } from './fsutil.js';
 
 // The files of the audit log rotation (audit-rotation.md): where the segments live, how a rotation and a migration are written so that a crash
 // never loses or duplicates an entry, and the whole-set verification behind `machine audit verify`. The rules (names, cut, seals, junctions) are
@@ -290,10 +290,10 @@ export function rotateFiles(layout: AuditLayout, lines: readonly string[], optio
   hook(3);
   writeFileAtomic(`${layout.file}.next`, linesText(plan.kept), 0o600);
   hook(4);
-  renameSync(`${final}.part`, final);
-  renameSync(`${sidecarFinal}.part`, sidecarFinal);
+  renameWithRetry(`${final}.part`, final);
+  renameWithRetry(`${sidecarFinal}.part`, sidecarFinal);
   hook(5);
-  renameSync(`${layout.file}.next`, layout.file);
+  renameWithRetry(`${layout.file}.next`, layout.file);
   return { archiveName: plan.archiveName, firstSeq: plan.archiveFirstSeq, lastSeq: plan.archiveLastSeq, lastHash: plan.archiveLastHash, entries: plan.archiveEntries, bytes: plan.archiveBytes };
 }
 
@@ -380,12 +380,12 @@ export function migrateFiles(layout: AuditLayout, plan: MigrationPlanSummary, no
   writeMigrationRecord(layout, record);
   hook(4);
   for (const piece of plan.pieces) {
-    renameSync(join(layout.archiveDir, `${piece.name}.part`), join(layout.archiveDir, piece.name));
+    renameWithRetry(join(layout.archiveDir, `${piece.name}.part`), join(layout.archiveDir, piece.name));
     const side = archiveSidecarName(piece.firstSeq, piece.lastSeq, layout.prefix);
-    renameSync(join(layout.archiveDir, `${side}.part`), join(layout.archiveDir, side));
+    renameWithRetry(join(layout.archiveDir, `${side}.part`), join(layout.archiveDir, side));
   }
   hook(5);
-  renameSync(`${layout.file}.next`, layout.file);
+  renameWithRetry(`${layout.file}.next`, layout.file);
   return record;
 }
 

@@ -50,9 +50,9 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 
 | Item | Rule |
 |---|---|
-| Define | on the receiving machine: `machine actor set <name> -- <program> [args]` (also `remove`, `list`). Unsigned, no passphrase, `<configDir>/actors.json`; the daemon applies a change without restart. Use absolute paths. `machine-test` is built in (decision 207) |
-| Test | `machine admin actor-test <machine>... [--remove]` signs the `test message` entry, then `machine distribute --actor machine-test -- test message` |
+| Define | on the receiving machine: `machine actor set <name> -- <program> [args]` (also `remove`, `list`). Unsigned, no passphrase, `<configDir>/actors.json`; the daemon applies a change without restart. Use absolute paths (decision 207) |
 | Allow | `machine admin allow <machine> --actor <name> -- <command>`, or `actor` on a `batch-allow` manifest entry. An actor entry never allows a shell run, nor the reverse |
+| Allow a manifest | `machine admin allow <machine>... --manifest <file>`: every entry on every named machine, this one included, one passphrase (decision 208) |
 | Send | `machine distribute --actor <name> -- <command>`. A target that does not allow it yet: warning, sent, queued there until signed (`machine batch-allow`) |
 | Queue | one per actor per machine, serial; a slow actor never delays the log |
 | Child protocol | one JSON per line. In: `{v,id,index,actor,command,stdin?,at,author,attempt,redelivery,catchup}` (`index`: unique, increasing, orders the messages; `at`: seconds, not unique). Out: `{v:1,claim:id}`, then `{v:1,done:id,result,reason?}` with `result` = `applied`, `refused`, `failed`, `unavailable` or `ignored`. stdout is the protocol only, logs go to stderr |

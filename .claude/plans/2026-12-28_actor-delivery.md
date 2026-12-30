@@ -56,8 +56,7 @@ Per-machine states added: `blocked` (failed id and reason, not final) and `ignor
 Built (CLI, daemon, web signer). The page and the extension window show the actor before signing and say its program is set on the target; actor set entries are tickable.
 
 - Actor definitions: `machine actor set|remove|list` on the receiving machine; no passphrase.
-- Real-run check: `machine admin actor-test <machine>... [--remove]` allows `test message` for the built-in actor `machine-test`, one passphrase for all machines.
-- That command builds on a pending policy (new version = installed + 1 with the pending content). A machine it cannot read is not signed.
+- Allow entries on several machines: `machine admin allow <machine>... --manifest <file>` (decision 208). No test-only command or built-in actor.
 
 ## P3 state (MACH-334)
 

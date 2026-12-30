@@ -117,13 +117,6 @@ describe('actors.json', () => {
     expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', reason: expect.stringContaining('actors.json cannot be used') }]);
   });
 
-  it('the built-in test actor needs no definition', async () => {
-    policy = body({ defaults: [{ shell: SHELL, command: 'test message', actor: 'machine-test' }] });
-    await applier().apply({ ...cmd, args: { text: 'test message', actor: 'machine-test' } });
-    await until(() => settled.some(([, o]) => o.state === 'done'));
-    expect(settled.at(-1)).toEqual(['pid-1', { state: 'done', code: 'ok' }]);
-  });
-
   it('a change of the file is noticed, also when the file did not exist', async () => {
     let changes = 0;
     const stop = watchActors(dir, () => void changes++, 20);

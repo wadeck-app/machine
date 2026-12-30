@@ -41,7 +41,7 @@ describe('the definitions of actors.json', () => {
     expect(() => parseActors({ v: 1, actors: [{ name: 'task', command: [] }] })).toThrow(/start command/);
     expect(() => parseActors({ v: 1, actors: [TASK, TASK] })).toThrow(/defined twice/);
     expect(() => parseActors({ v: 1, actors: [{ ...TASK, env: 'x' }] })).toThrow(/unknown field "env"/);
-    expect(() => parseActors({ v: 1, actors: [{ name: 'machine-test', command: ['x'] }] })).toThrow(/built into machine/);
+    expect(parseActors({ v: 1, actors: [{ name: 'machine-test', command: ['x'] }] })).toHaveLength(1);
   });
   it('defines, changes (sorted) and removes one', () => {
     const flow = { name: 'flow', command: ['flow'] };
@@ -50,14 +50,12 @@ describe('the definitions of actors.json', () => {
     expect(withActor([flow, TASK], 'flow', undefined)).toEqual([TASK]);
     expect(() => withActor([], 'Bad', ['x'])).toThrow(/actor name/);
     expect(() => withActor([], 'task', [])).toThrow(/start command/);
-    expect(() => withActor([], 'machine-test', ['x'])).toThrow(/built into machine/);
   });
 });
 
 describe('the text of an actor entry on an approval screen', () => {
-  it('says the program is set on the target, or that the test actor is built in', () => {
+  it('says the program is set on the target', () => {
     expect(actorEntryText('task')).toBe('message to actor "task" (not run in a shell), its program is set locally on the target machine (machine actor set)');
-    expect(actorEntryText('machine-test')).toBe('message to actor "machine-test" (not run in a shell), the test actor built into machine');
   });
 });
 

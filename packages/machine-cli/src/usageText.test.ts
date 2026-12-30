@@ -64,7 +64,7 @@ const CASES: Array<[string[], string, string]> = [
   [['list', '--replace-alias', 'flow'], '--replace-alias only applies to `machine admin allow-set-all`.', 'machine admin allow-set-all --manifest <file|-> --replace-alias flow --check'],
   [['list', '--message-right', 'flow-request:yoga6:mac-m2'], '--message-right only applies to `machine admin allow-set-all`.', 'machine admin allow-set-all --message-right flow-request:yoga6:mac-m2 --check'],
   [['list', '--drop-alias', 'flow'], '--drop-alias only applies to `machine admin allow-set-all`.', 'machine admin allow-set-all --manifest <file|-> --drop-alias flow --check'],
-  [['list', '--manifest', 'm.json'], '--manifest only applies to `machine batch-allow` and `machine admin allow-set-all`.', 'machine batch-allow <machine> --manifest m.json --check'],
+  [['list', '--manifest', 'm.json'], '--manifest only applies to `machine batch-allow`, `machine admin allow` and `machine admin allow-set-all`.', 'machine batch-allow <machine> --manifest m.json --check'],
   [['list', '--status'], '--status only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest <file> --status'],
   [['list', '--withdraw', 'ab12cd34'], '--withdraw only applies to `machine batch-allow`.', 'machine batch-allow <machine> --withdraw ab12cd34'],
   [['list', '--ttl', '1h'], '--ttl only applies to `machine batch-allow`.', 'machine batch-allow <machine> --manifest <file> --ttl 1h'],
