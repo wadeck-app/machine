@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { isRecord } from '@wadeck-app/machine-core';
+import { isRecord, retryRename } from '@wadeck-app/machine-core';
 
 // The security code of each approval made from the page, kept so that it can be read again after the dialog is closed (admin-ui.md, "Approve from the page"). The
 // relay purges the candidacy random once approved, so the code cannot be recomputed later: the page hands it over right after the approval. It is a PUBLIC value
@@ -110,6 +110,6 @@ export function recordApprovalCode(configDir: string, entry: ApprovalCode, now: 
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ v: 1, approvals }, null, 2)}\n`);
-  renameSync(temp, file);
+  retryRename(renameSync, temp, file);
   return recorded;
 }

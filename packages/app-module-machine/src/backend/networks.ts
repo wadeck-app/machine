@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { connectionsFileName, DEFAULT_NETWORK, knownNetworks, networkNameProblem, parseConnections, unknownNetworkMessage, type AddressEntry } from '@wadeck-app/machine-core';
+import { connectionsFileName, DEFAULT_NETWORK, knownNetworks, networkNameProblem, parseConnections, retryRename, unknownNetworkMessage, type AddressEntry } from '@wadeck-app/machine-core';
 
 // The named networks of this machine (MACH-163, MACH-197): ONE connections file per network (`connections.json` = "default", else `connections-<name>.json`) and ONE
 // local parameter, `active-network.json`, saying which one every command and the daemon read (at each use: no restart). This file reads them for the Networks page and
@@ -146,7 +146,7 @@ export function switchNetwork(configDir: string, network: string, from: string):
   const temp = `${file}.${process.pid}.tmp`;
   try {
     writeFileSync(temp, `${JSON.stringify({ v: 1, network }, null, 2)}\n`, { mode: 0o644 });
-    renameSync(temp, file);
+    retryRename(renameSync, temp, file);
   } catch (e) {
     throw new NetworksError(500, 'write_failed', `cannot write ${basename(file)} in ${configDir} (${(e as Error).message}): check that the folder is writable, or switch with \`machine network use ${network}\``);
   }

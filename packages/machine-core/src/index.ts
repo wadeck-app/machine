@@ -1,4 +1,5 @@
 export { canonicalize, signingInput, type Json } from './canonical.js';
+export { retryRename } from './renameRetry.js';
 export { INVALID_ADMIN_KEY_MESSAGE, decodeBase64urlStrict, generateSigningKeyPair, keyId, signBytes, tryKeyId, verifyBytes, type SigningKeyPair } from './keys.js';
 export { signDocument, verifyDocument } from './signed.js';
 export {
