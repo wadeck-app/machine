@@ -11,7 +11,8 @@ export interface ExtensionMockState {
   canRefresh: boolean;
 }
 
-const FOLDER = 'C:\\Users\\scenario\\.config\\machine\\signer-extension';
+// violations-suppress: shared/no-out-of-repo-path fake folder shown by the mocked page, nothing reads or writes it
+const FOLDER ='C:\\Users\\scenario\\.config\\machine\\signer-extension';
 const NO_BUILD = 'this install ships no prebuilt extension and no machine repository is next to the module, so the extension folder cannot be rebuilt from here. Fix: update machine (run `machine cli update`, then reload this page); if it keeps happening, reinstall machine';
 
 export function extensionInstallRoutes(seed: ExtensionMockState): MockRoutes {

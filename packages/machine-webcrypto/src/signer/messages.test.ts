@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, PUBLIC_KEY, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '#test-support/signerBodies.js';
 import { SIGNER_DOMAINS, isSignerDomain } from './domains.js';
 import { MAX_BODY_BYTES, parsePageMessage } from './messages.js';
 

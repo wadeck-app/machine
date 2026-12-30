@@ -1,6 +1,6 @@
 import type { PolicyBody } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { FLOW_TEXT, NOW, policyBodyWithAliases } from '../../test-support/signerBodies.js';
+import { FLOW_TEXT, NOW, policyBodyWithAliases } from '#test-support/signerBodies.js';
 import { POLICY_DOMAIN } from '../documents.js';
 import { summarize } from './summary.js';
 

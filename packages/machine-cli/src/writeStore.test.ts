@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { StoreError } from '@wadeck-app/machine-core';
-import { FakeStoreFs, SimulatedCrash, fakeEnv } from '../../machine-core/src/storeFsFake.js';
+import { FakeStoreFs, SimulatedCrash, fakeEnv } from '@wadeck-app/machine-core/src/storeFsFake.js';
 import {
   RETENTION_SECONDS,
   WRITE_STORE_MAX_BYTES,

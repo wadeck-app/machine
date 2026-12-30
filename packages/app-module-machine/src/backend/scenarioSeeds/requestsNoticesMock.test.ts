@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsNoticesSeed } from '../../commons/machinesRequestsNoticesSeed.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsNoticesSeed } from '#commons/machinesRequestsNoticesSeed.js';
 
 // The scenario `requests-notices` exists to see the rows other machines REPORTED (held and refused notices) without unlocking the key: the layout check of the tables
 // (scripts/check-layout.mjs) needs a page that shows the note of a notice row.

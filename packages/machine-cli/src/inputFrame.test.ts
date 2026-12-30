@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { INPUT_MAX_BYTES_CEILING, applyPolicy, generateSigningKeyPair, keyId, signPolicy, type PolicyBody } from '@wadeck-app/machine-core';
-import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { DEFAULT_MAX_FRAME_BYTES, connectToPeer } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runOnPeer, startPeerListener } from './peerService.js';

@@ -57,6 +57,8 @@ Built (CLI, daemon, web signer). The page and the extension window show the acto
 
 - Actor definitions are created and changed with the CLI only (`machine admin actor set`); the page keeps and shows them.
 - A signer extension older than this refuses a policy that holds them: update it.
+- Real-run check: `machine admin actor test-setup <machine>... [--remove]` defines actor `machine-test` and allows `test message`, one passphrase for all machines. Its start command `machine:test-actor` is reserved: the daemon runs the built-in test actor with its own node.
+- That command builds on a pending policy (new version = installed + 1 with the pending content). A machine it cannot read is not signed.
 
 ## P3 state (MACH-334)
 

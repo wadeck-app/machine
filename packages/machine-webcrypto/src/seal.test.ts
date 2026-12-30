@@ -1,6 +1,6 @@
 import { openSealed, sealTo as coreSealTo } from '@wadeck-app/machine-core';
 // Not exported by the machine-core index: imported from its source for the comparison only.
-import { ed25519PublicToX25519 as coreToX25519 } from '../../machine-core/src/seal.js';
+import { ed25519PublicToX25519 as coreToX25519 } from '@wadeck-app/machine-core/src/seal.js';
 import { describe, expect, it } from 'vitest';
 import { b64u, bytes, newPair, prng } from '../test-support/kit.js';
 import { ed25519PublicToX25519, sealTo } from './seal.js';

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { localModeSetNotice } from '@wadeck-app/machine-core';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsSetsSeed } from '../../commons/machinesRequestsSetsSeed.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsSetsSeed } from '#commons/machinesRequestsSetsSeed.js';
 
 // The scenarios of a machine in policy mode LOCAL (MACH-161): the mock answers what the real routes answer for such a machine (policyMode, the capability note, the wording of each row).
 

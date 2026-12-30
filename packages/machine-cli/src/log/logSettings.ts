@@ -76,7 +76,8 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   skewBoundSeconds: 120,
   maxAttempts: 30,
   requestLifetimeSeconds: 120,
-  catchUpMinIntervalMs: 15_000,
+  // decisions are pushed and a gap is fetched at once: this periodic check only covers a lost last message
+  catchUpMinIntervalMs: 5 * 60_000,
   pageBytes: 12_000,
   // 64 KiB of stdin with every byte escaped in JSON, plus the text and the actor
   maxCommandBytes: 136 * 1024,

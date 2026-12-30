@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { createMachineLibEntries } from '../../../dsl-lib-machine/src/index.js';
+import { createMachineLibEntries } from '@wadeck-app/dsl-lib-machine';
 
 // "Add a machine" is on the Candidacies page, once, above the table of candidacies, and the library registers it under the name the view uses. The PIN never goes through a source
 // of the page: the component holds it, so the view names no introduction URL.

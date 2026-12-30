@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SOURCE_ROUTES, SOURCE_SUBJECTS } from '../../../dsl-lib-machine/src/lib/loadFailure.js';
+import { SOURCE_ROUTES, SOURCE_SUBJECTS } from '@wadeck-app/dsl-lib-machine/lib/loadFailure.js';
 
 // A failed `$sources` load raises a generic shell toast ("The action failed (HTTP 503): Could not load the data: ...", whole message, never dismissed by itself), unless
 // the page reads `$ctx.$sourceErrors.<source>` (app-core: the shell then leaves the failure to the page). So EVERY source of EVERY view must be read through

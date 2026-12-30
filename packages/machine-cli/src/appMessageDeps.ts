@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import type { MessageRightsBody } from '@wadeck-app/machine-core';
 import { AppMessageDedupeStore } from './appMessageDedupe.js';
 import type { AppMessageHandlers } from './appMessageHandlers.js';
+import { readAppMessageSettings } from './appMessageSettings.js';
 import { readMessageRights } from './messageRightsStore.js';
 
 // What the peer service needs to receive `app-message` frames (distributed-mode.md plan step 6): the persistent dedupe, the admin-signed rights, the keys of the
@@ -33,7 +34,13 @@ export const appMessageHandledFile = (configDir: string): string => join(configD
 
 /** Throws (naming the file and the fix) when the handled-id store is corrupt: the daemon does not start with an empty one. */
 export function makeAppMessageDeps(options: MakeAppMessageDepsOptions): AppMessageDeps {
-  const dedupe = new AppMessageDedupeStore(appMessageHandledFile(options.configDir), { now: options.now });
+  const dedupe = new AppMessageDedupeStore(appMessageHandledFile(options.configDir), {
+    now: options.now,
+    // read per use: a changed setting applies without a restart
+    get cap(): number {
+      return readAppMessageSettings(options.configDir).maxHandledMessageIds;
+    },
+  });
   return {
     dedupe,
     rights: () => readMessageRights(options.configDir, options.adminPublicKey())?.body,

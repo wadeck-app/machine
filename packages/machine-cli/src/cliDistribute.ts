@@ -31,6 +31,7 @@ function detailText(r: LogResult): string {
   return parts.length === 0 ? '' : `${parts.join(', ')}\n`;
 }
 
+// violations-suppress: shared/no-out-of-repo-path example Windows command line in a comment, no path is used
 // a long quoted command line becomes its script and verb ("C:\x y\node.exe C:\t\cmd.js apply --stdin ..." -> "cmd.js apply")
 function shortCommand(quoted: string): string {
   const words = quoted.split(' ');

@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseAdminLogin } from '../../../../dsl-lib-machine/src/lib/adminLoginFlow.js';
-import type { CandidaciesState, RelayCandidacy } from '../../commons/candidaciesState.js';
-import { candidaciesRoutes } from '../../commons/candidaciesMock.js';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
-import type { ApproveAnswer, ApproveContextAnswer, ApproveRequest, CandidaciesAnswer, DistributeAnswer, ErrorBody } from '../../commons/routeContracts.js';
+import { parseAdminLogin } from '@wadeck-app/dsl-lib-machine/lib/adminLoginFlow.js';
+import type { CandidaciesState, RelayCandidacy } from '#commons/candidaciesState.js';
+import { candidaciesRoutes } from '#commons/candidaciesMock.js';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
+import type { ApproveAnswer, ApproveContextAnswer, ApproveRequest, CandidaciesAnswer, DistributeAnswer, ErrorBody } from '#commons/routeContracts.js';
 
 // The routes of the Candidacies page on mock data (what the dev-only scenarios serve): the pure state machine behind seven routes, with the state kept in the closure.
 // The state machine itself is proved against the REAL routes in seeds.test.ts; here: every route is answered, and what the user does changes what the next GET returns.

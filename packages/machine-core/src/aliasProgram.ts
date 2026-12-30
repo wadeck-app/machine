@@ -12,6 +12,7 @@ export function aliasProgramProblem(text: string): string | undefined {
   const first = words[0] as string;
   let program = first;
   let why: string | undefined;
+  // violations-suppress: shared/no-out-of-repo-path example Windows path in a comment, no path is used
   // A Windows program always has an extension: a drive path whose last word has none, followed by a path-like word, is a path cut at a space (`C:/Program Files/...`).
   if (DRIVE_PATH.test(first) && !lastSegment(first).includes('.')) {
     const end = words.findIndex((w, i) => i > 0 && lastSegment(w).includes('.'));
@@ -31,6 +32,7 @@ export function aliasProgramProblem(text: string): string | undefined {
   const dir = slash.slice(0, slash.lastIndexOf('/'));
   const file = slash.slice(slash.lastIndexOf('/') + 1);
   const label = lastSegment(dir).toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'tool';
+  // violations-suppress: shared/no-out-of-repo-path link location suggested to the user in the advice text, never opened here
   const link = windows ? `C:/ProgramData/machine/${label}` : `/opt/machine/${label}`;
   const command = windows
     ? `mklink /J ${link.replace(/\//g, '\\')} "${dir.replace(/\//g, '\\')}"`

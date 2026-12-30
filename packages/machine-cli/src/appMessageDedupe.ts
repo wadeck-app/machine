@@ -56,7 +56,7 @@ export class AppMessageDedupeStore {
     const begin = beginConsume(this.state, id, notAfter, this.options.now(), { cap: this.options.cap, skewSeconds: this.options.skewSeconds });
     if (begin.decision === 'full') {
       throw new Error(
-        `the handled-id store ${this.file} is full (${begin.live} live ids, limit ${this.options.cap ?? DEDUPE_MAX_ENTRIES}): message ${id} was NOT handled and is not acknowledged, its sender keeps it. Ids leave the store 7 days after handling (or 2 skews after the message expiry); a sender that floods one origin must be revoked or its right removed`,
+        `the handled-id store ${this.file} is full (${begin.live} live ids, limit ${this.options.cap ?? DEDUPE_MAX_ENTRIES}): message ${id} was NOT handled and is not acknowledged, its sender keeps it. Raise "maxHandledMessageIds" in app-message-settings.json.Ids leave the store when their message expires;a sender that floods one origin must be revoked or its right removed`,
       );
     }
     if (begin.decision !== 'run') {

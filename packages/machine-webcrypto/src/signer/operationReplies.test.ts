@@ -1,6 +1,6 @@
 import { generateSigningKeyPair, keyId, signRegistration as coreSignRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { newPair, uuid, webKeyFrom } from '../../test-support/kit.js';
+import { newPair, uuid, webKeyFrom } from '#test-support/kit.js';
 import { buildApproval } from '../approvalBuilder.js';
 import { buildDistribution } from '../distributionBuilder.js';
 import { approveWith, distributeWith, NO_OPERATIONS_MESSAGE, type SignerOperations } from '../operationSigner.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { REQUESTS_SETS_SEED_NAMES, requestsSetsSeed } from '../../commons/machinesRequestsSetsSeed.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { REQUESTS_SETS_SEED_NAMES, requestsSetsSeed } from '#commons/machinesRequestsSetsSeed.js';
 import { setRows } from '../allowSets.js';
 import { NOW, policyOf, setView } from '../setSeed.testUtil.js';
 

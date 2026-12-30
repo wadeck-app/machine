@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { generationName, type GenerationRecord, type SignedPolicy, type SignedPolicyOp } from '@wadeck-app/machine-core';
-import { FakeStoreFs, SimulatedCrash, fakeEnv } from '../../machine-core/src/storeFsFake.js';
+import { FakeStoreFs, SimulatedCrash, fakeEnv } from '@wadeck-app/machine-core/src/storeFsFake.js';
 import { RESET_FILE_NAME, admitOpToStore, installPolicyInStore, issueResetToken, readStoreLine, reconcileStore, type StoreCtx } from './policyStore.js';
 import { NOW, block, entry, makeStoreFixture, rm, type StoreFixture } from './policyStoreFixture.js';
 

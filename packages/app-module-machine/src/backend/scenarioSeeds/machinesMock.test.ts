@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { readAdminKeyHint } from '../../../../dsl-lib-machine/src/lib/allowFlow.js';
-import { describeOutcome } from '../../../../dsl-lib-machine/src/lib/deliveryOutcome.js';
-import { loadRevokeContext } from '../../../../dsl-lib-machine/src/lib/revokeFlow.js';
-import { PEERS_NOT_REPORTED } from '../../commons/allowListText.js';
-import { machinesRoutes } from '../../commons/machinesMock.js';
-import { MACHINES_SEED_NAMES, machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
-import type { MachineRow, MachinesAnswer, RevokeApplyAnswer, RevokeContextAnswer } from '../../commons/machinesState.js';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
-import type { ErrorBody } from '../../commons/routeContracts.js';
+import { readAdminKeyHint } from '@wadeck-app/dsl-lib-machine/lib/allowFlow.js';
+import { describeOutcome } from '@wadeck-app/dsl-lib-machine/lib/deliveryOutcome.js';
+import { loadRevokeContext } from '@wadeck-app/dsl-lib-machine/lib/revokeFlow.js';
+import { PEERS_NOT_REPORTED } from '#commons/allowListText.js';
+import { machinesRoutes } from '#commons/machinesMock.js';
+import { MACHINES_SEED_NAMES, machinesSeed, type MachinesSeedName } from '#commons/machinesSeeds.js';
+import type { MachineRow, MachinesAnswer, RevokeApplyAnswer, RevokeContextAnswer } from '#commons/machinesState.js';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
+import type { ErrorBody } from '#commons/routeContracts.js';
 
 // The routes of the Machines page on mock data (the dev-only scenarios): the pure state machine of src/commons/machinesState.ts behind four routes. The page's own code
 // (loadRevokeContext, readAdminKeyHint, describeDelivery) is run on the answers, so a drift between the mock and the page fails here.

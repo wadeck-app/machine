@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
-import { revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { revocationBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { CLOSE_AFTER_MS, createPopup, type PopupActions } from './popupView.js';
 import type { CallResult, PopupView } from './signerCore.js';
 

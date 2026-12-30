@@ -2,7 +2,7 @@ import React from 'react';
 import { Badge, ButtonAction, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { outcomeOf } from '../lib/deliveryOutcome.js';
-import { OutcomeView } from './OutcomeDialog.js';
+import { OutcomeView } from './OutcomeView.js';
 import { useOfflineRetry } from './useOfflineRetry.js';
 
 // "Retry delivery" of a policy Allow whose target was offline (#279): the daemon retained the signed policy in memory. ONE notice says the fact and the fix (what is wrong,

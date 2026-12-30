@@ -1,6 +1,6 @@
 import { generateSigningKeyPair, keyId, signAliases as coreSignAliases, signNoticeRecipients as coreSignNoticeRecipients, signRegistration as coreSignRegistration, type RegistrationBody, type SignedRegistration } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { newPair, uuid, webKeyFrom } from '../../test-support/kit.js';
+import { newPair, uuid, webKeyFrom } from '#test-support/kit.js';
 import { canonicalize, type Json } from '../canonical.js';
 import { finalCode as webFinalCode } from '../sas.js';
 import { verifyBody } from '../signed.js';

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { signNoticeRecipients, type SignedPolicy } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin, unlockAdminKey } from './admin.js';

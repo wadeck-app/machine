@@ -11,7 +11,7 @@ import {
   type PolicyEntry,
 } from '@wadeck-app/machine-core';
 import { connectToPeer } from '@wadeck-app/machine-transport';
-import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
+import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MAX_RUNS_PER_PEER_PER_MINUTE, runOnPeer, startPeerListener, type PeerServiceDeps } from './peerService.js';
 

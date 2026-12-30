@@ -4,7 +4,7 @@ import { aliasDefineCommand } from '../lib/setTickState.js';
 import { provenanceNote } from '../lib/setProvenance.js';
 import type { AllowSetItem } from './requestRows.js';
 import { AllowSetEntries } from './AllowSetEntries.js';
-import { BlockedSetNote } from './BlockedAllowNote.js';
+import { BlockedSetNote } from './BlockedSetNote.js';
 import type { SetTicks } from './useSetTicks.js';
 
 // The open row of a set (D-set-actions-in-bar): the entries and the aliases to READ and TICK, nothing else. Allow and Deny of the set are the icons of its row and the batch bar under the table (one

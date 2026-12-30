@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NOW, policyBody, policyBodyWithAliases, policyCapBody, policyReadsBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NOW, policyBody, policyBodyWithAliases, policyCapBody, policyReadsBody } from '#test-support/signerBodies.js';
 import { POLICY_MAX_VERSION } from '../documents.js';
 import { assertBodyForDomain } from './bodies.js';
 import { parsePageMessage, type SignPageMessage } from './messages.js';

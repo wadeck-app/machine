@@ -116,6 +116,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
       if (blockIndex.index !== undefined && blockWords.length > 0) {
         return bad(problem('--index replaces the command: give one or the other.', `machine policy block --remove --index ${blockIndex.index}`, blockUsage));
       }
+      // violations-suppress: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
       // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
       if (blockIndex.index === undefined && blockWords.length > 0) {
         const msys = msysGuard(blockWords.join(' '), { verb: 'policy-block', reference: '', acknowledged: args.allowMsysPaths === true });
@@ -207,6 +208,7 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
     if (index !== undefined && words.length > 0) {
       return bad(problem('--index replaces the command: give one or the other.', `machine policy allow --remove --index ${index}`, usage));
     }
+    // violations-suppress: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
     // A text that Git Bash rewrote ("/path" into "C:/Program Files/Git/path") is refused before anything is read or signed (and before the quoting check), unless acknowledged.
     if (index === undefined && words.length > 0) {
       const msys = msysGuard(words.join(' '), { verb: 'policy-allow', reference: '', acknowledged: args.allowMsysPaths === true });

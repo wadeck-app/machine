@@ -1,5 +1,6 @@
 import { findMsysRewrites, msysRewriteLines } from '@wadeck-app/machine-core';
 
+// violations-suppress: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
 // Git Bash on Windows (MSYS) rewrites "/Users/me/x" into "C:/Program Files/Git/Users/me/x" before machine starts: the rewritten text would be
 // sent (run) or SIGNED / RECORDED (every verb that writes a command into a policy, a block list or a set). Detection is the pure function of
 // machine-core; this decides what the CLI does with it.

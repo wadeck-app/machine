@@ -1,7 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DEDUPE_MIN_TTL_SECONDS } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AppMessageDedupeStore } from './appMessageDedupe.js';
 
@@ -66,19 +65,18 @@ describe('AppMessageDedupeStore', () => {
     expect(runs).toBe(0);
   });
 
-  it('keeps an id at least 7 days, and until notAfter + 2 skews when the message lives longer (a late retry of a 30 day message is still a duplicate)', async () => {
+  it('keeps an id until its message expires (+ 2 skews), so a late retry of a 30 day message is still a duplicate', async () => {
     await open().consume(id(5), now + 30 * DAY, () => undefined);
     await open().consume(id(6), now + 600, () => undefined);
-    now += 7 * DAY - 1;
+    now += 600;
     expect((await open().consume(id(6), now + 600, () => undefined)).outcome).toBe('duplicate');
-    now += 2;
-    // id 6 is forgotten after its TTL (it would be refused as expired by the envelope check anyway)
+    now += DAY;
+    // id 6 is forgotten: the envelope check refuses its message as expired
     expect((await open().consume(id(6), now + 600, () => undefined)).outcome).toBe('handled');
-    now += 20 * DAY;
+    now += 28 * DAY;
     expect((await open().consume(id(5), now + 600, () => undefined)).outcome).toBe('duplicate');
-    now += 3 * DAY + 61;
+    now += 2 * DAY;
     expect((await open().consume(id(5), now + 600, () => undefined)).outcome).toBe('handled');
-    expect(DEDUPE_MIN_TTL_SECONDS).toBe(7 * DAY);
   });
 
   it('is bounded: a full store of live ids refuses a NEW id loudly (never forgets a live one), and takes it again once an entry expires', async () => {

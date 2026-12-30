@@ -13,6 +13,8 @@ const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const ACTOR_MAX_COUNT = 16;
 export const ACTOR_MAX_ARGS = 32;
 export const ACTOR_ARG_MAX = 1024;
+/** Reserved start command (alone in the list): the test actor built into machine. It answers claim and applied, and writes nothing. The daemon starts it with its own node. */
+export const TEST_ACTOR_COMMAND = 'machine:test-actor';
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 
 export function actorNameProblem(name: unknown): string | undefined {

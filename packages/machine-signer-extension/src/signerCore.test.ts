@@ -1,6 +1,6 @@
 import { SIGNER_DOMAINS, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { aliasesBody, policyBody, requestsListBody, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { aliasesBody, policyBody, requestsListBody, revocationBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { PASSPHRASE, WRONG_PASSPHRASE, fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
 import { createSignerCore, ENABLE_DELAY_MS, PENDING_TIMEOUT_MS } from './signerCore.js';
 import { EMPTY_STATE, type StoredState } from './storedState.js';

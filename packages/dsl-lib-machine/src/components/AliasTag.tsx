@@ -1,7 +1,5 @@
 import React from 'react';
 import { Badge, Text, Tooltip, VerticalStack } from '@wadeck-app/dsl-ui';
-import { splitAliasUse } from '../lib/aliasUse.js';
-import { PatternText } from './PatternText.js';
 
 // The tag of a command alias an entry uses, in place of its `<@name>` token (chosen over four other looks, 2026-12-20). Orange, so never the blue of the pattern chips <id:name>; the name is in the label.
 
@@ -23,15 +21,5 @@ export function AliasTag({ name, expanded }: AliasTagProps) {
     <Tooltip content={tip}>
       <Badge data={{ testid: 'alias-tag' }} focusable label={`<@${name}>`} hue="orange" />
     </Tooltip>
-  );
-}
-
-/** The text of an entry: the command with each `<@name>` token replaced by its tag. The other parts keep the typed-placeholder chips. */
-export function AliasUseText({ text, expanded }: { text: string; expanded?: string | undefined }) {
-  const parts = splitAliasUse(text);
-  return (
-    <>
-      {parts.map((p, i) => (p.kind === 'alias' ? <AliasTag key={i} name={p.name} expanded={expanded} /> : <PatternText key={i} size="sm" text={p.text} />))}
-    </>
   );
 }

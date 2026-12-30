@@ -1,6 +1,6 @@
 import type { PolicyBody } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { U1, policyBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { U1, policyBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { EMPTY_STATE, MAX_BASELINES, StoredStateError, parseStoredState, type StoredState } from './storedState.js';
 import { isRecord, parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 

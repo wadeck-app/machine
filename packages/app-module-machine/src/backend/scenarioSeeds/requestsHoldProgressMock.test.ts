@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsSeed } from '../../commons/machinesRequestsSeeds.js';
-import { MODULE_PREFIX } from '../../commons/mockRoutes.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsSeed } from '#commons/machinesRequestsSeeds.js';
+import { MODULE_PREFIX } from '#commons/mockRoutes.js';
 
 // `GET /hold-progress/:machine/:id` in the scenarios: without it an Allow of a scenario never reaches Released (the page asks the real daemon, which does not know the
 // request) and the success state of the card cannot be seen. The first question of an id starts a 6 s hold, then it ends allowed (denied for the command the target is said to refuse).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { NETWORKS_SEED_NAMES, networksRoutes, type NetworksSeedName } from '../../commons/networksMock.js';
-import { SCENARIOS } from '../../commons/scenarioList.js';
-import type { ErrorBody, NetworksAnswer, SwitchNetworkAnswer } from '../../commons/routeContracts.js';
+import { NETWORKS_SEED_NAMES, networksRoutes, type NetworksSeedName } from '#commons/networksMock.js';
+import { SCENARIOS } from '#commons/scenarioList.js';
+import type { ErrorBody, NetworksAnswer, SwitchNetworkAnswer } from '#commons/routeContracts.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 
 // The scenarios of the Networks page (MACH-197): two networks (one active), only `default`, a network with no pin, a damaged file and a daemon that is down.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { NOW, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '#test-support/signerBodies.js';
 import { OPERATION_KINDS, SIGNER_DOMAINS, type SignerDomain } from './domains.js';
 import { DOMAIN_RULES, decide, decideKeepChange } from './decide.js';
 import { summarize } from './summary.js';

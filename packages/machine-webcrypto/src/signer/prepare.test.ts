@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NOW, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NOW, U1, aliasesBody, documentBody, noticeRecipientsBody, policyBody, policyOpBody, policyReadBody, registrationBody, requestsListBody, revocationBody } from '#test-support/signerBodies.js';
 import { canonicalize, signingInput, type Json } from '../canonical.js';
 import { hex, sha256 } from '../keys.js';
 import { SIGNER_DOMAINS, type SignerDomain } from './domains.js';

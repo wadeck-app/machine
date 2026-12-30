@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aliasesBody, documentBody, NOW, policyBody, policyOpBody, policyReadBody, requestsListBody, revocationBody, noticeRecipientsBody, U1 } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { aliasesBody, documentBody, NOW, policyBody, policyOpBody, policyReadBody, requestsListBody, revocationBody, noticeRecipientsBody, U1 } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
 import { CLOCK_BOUND_DOMAINS } from '@wadeck-app/machine-webcrypto';
 import { BOUNDED_DOMAIN_NAMES, MAX_ISSUED_AT_AHEAD_SECONDS, MAX_ISSUED_AT_BEHIND_SECONDS } from './clockBound.js';

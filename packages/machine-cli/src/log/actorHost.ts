@@ -12,7 +12,8 @@ import {
   type ActorQueueState,
   type ActorQueueStep,
 } from '@wadeck-app/machine-core';
-import { killTree, scrubEnv } from '@wadeck-app/machine-exec';
+import { scrubEnv } from '@wadeck-app/machine-exec/src/launch.js';
+import { killTree } from '@wadeck-app/machine-exec/src/run.js';
 import { listActors, readActorState, writeActorState } from './actorStore.js';
 
 // The daemon side of actor delivery: the I/O around the queue of machine-core (actorQueue.ts). One serial queue and at most one child per actor.

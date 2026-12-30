@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseIntroductionOpened, parseIntroductionStatus } from '../../../../dsl-lib-machine/src/lib/introductionFlow.js';
-import { introductionRoutes, INTRODUCTION_SEED_NAMES, type IntroductionSeedName } from '../../commons/candidaciesIntroductionMock.js';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
+import { parseIntroductionOpened, parseIntroductionStatus } from '@wadeck-app/dsl-lib-machine/lib/introductionFlow.js';
+import { introductionRoutes, INTRODUCTION_SEED_NAMES, type IntroductionSeedName } from '#commons/candidaciesIntroductionMock.js';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
 
 // The routes of "Add a machine" on mock data (what the dev-only scenarios serve): the acceptance window of the daemon, kept in a closure and moved on by the clock of the browser.
 // They answer what the real routes answer (introductionRoutes.test.ts in this folder proves those): the page parses both with the same functions. The PIN is in the answer of the

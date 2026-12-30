@@ -4,8 +4,9 @@ import { ActivityLogEntry, AddMachineEntry, AdminKeyChipEntry, ExtensionStatusEn
 
 export { ActivityLog } from './components/ActivityLog.js'; // run-log
 export type { ActivityLogProps, ActivityPageData, ActivityRowData } from './components/ActivityLog.js'; // run-log
-export { AddMachine, AddMachinePanel } from './components/AddMachinePanel.js';
-export type { AddMachinePanelProps } from './components/AddMachinePanel.js';
+export { AddMachine } from './components/AddMachinePanel.js';
+export { AddMachinePanel } from './components/AddMachineFlow.js';
+export type { AddMachinePanelProps } from './components/AddMachineFlow.js';
 export { AdminKeyChip } from './components/AdminKeyChip.js';
 export { ExtensionStatus } from './components/ExtensionStatus.js';
 export { PageInfoTip } from './components/PageInfoTip.js';

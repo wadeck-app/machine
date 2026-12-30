@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { adminActionFailedAnswer } from '../../commons/adminActionFailedMock.js';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsSeed } from '../../commons/machinesRequestsSeeds.js';
-import { MODULE_PREFIX } from '../../commons/mockRoutes.js';
+import { adminActionFailedAnswer } from '#commons/adminActionFailedMock.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsSeed } from '#commons/machinesRequestsSeeds.js';
+import { MODULE_PREFIX } from '#commons/mockRoutes.js';
 
 // `POST /admin-action-failed` in the scenarios (decision 125): the same shape as the real route, so a page that sends something else fails here too.
 

@@ -2,12 +2,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { NOTICE_RECIPIENTS_SUBJECT_UUID as CORE_SUBJECT, verifyNoticeRecipients } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { machinesRoutes } from '../../commons/machinesMock.js';
-import { machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
-import { NOTICE_RECIPIENTS_SUBJECT_UUID, type NoticeRecipientsApplyAnswer, type NoticeRecipientsContextAnswer } from '../../commons/noticeRecipientsState.js';
-import type { MachinesAnswer } from '../../commons/machinesState.js';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
-import type { ErrorBody } from '../../commons/routeContracts.js';
+import { machinesRoutes } from '#commons/machinesMock.js';
+import { machinesSeed, type MachinesSeedName } from '#commons/machinesSeeds.js';
+import { NOTICE_RECIPIENTS_SUBJECT_UUID, type NoticeRecipientsApplyAnswer, type NoticeRecipientsContextAnswer } from '#commons/noticeRecipientsState.js';
+import type { MachinesAnswer } from '#commons/machinesState.js';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
+import type { ErrorBody } from '#commons/routeContracts.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 import { ALLOWED_SCENARIO_KEY_STRINGS, KEYS, buildMachinesNotices } from './seedBuilders.testUtil.js';
 

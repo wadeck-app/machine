@@ -1,22 +1,22 @@
 import { decryptAdminKey, type AdminKeyEnvelope } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
 import { adminKeyHint, buildNoticeRecipients, unlockAdminKey } from '@wadeck-app/machine-webcrypto';
-import type { NoticeRecipientsApplyAnswer, NoticeRecipientsContextAnswer } from '../../commons/noticeRecipientsState.js';
-import { readAdminKeyHint } from '../../../../dsl-lib-machine/src/lib/allowFlow.js';
-import { checkApprovable, loadApproveContext, signAndApprove, type ApproveRow } from '../../../../dsl-lib-machine/src/lib/approveFlow.js';
-import { loadAliasesContext, previewAliasChange, signAndChangeAlias } from '../../../../dsl-lib-machine/src/lib/aliasesFlow.js';
-import { loadRenameContext, signAndRename } from '../../../../dsl-lib-machine/src/lib/renameFlow.js';
-import { loadRevokeContext, signAndRevoke } from '../../../../dsl-lib-machine/src/lib/revokeFlow.js';
+import type { NoticeRecipientsApplyAnswer, NoticeRecipientsContextAnswer } from '#commons/noticeRecipientsState.js';
+import { readAdminKeyHint } from '@wadeck-app/dsl-lib-machine/lib/allowFlow.js';
+import { checkApprovable, loadApproveContext, signAndApprove, type ApproveRow } from '@wadeck-app/dsl-lib-machine/lib/approveFlow.js';
+import { loadAliasesContext, previewAliasChange, signAndChangeAlias } from '@wadeck-app/dsl-lib-machine/lib/aliasesFlow.js';
+import { loadRenameContext, signAndRename } from '@wadeck-app/dsl-lib-machine/lib/renameFlow.js';
+import { loadRevokeContext, signAndRevoke } from '@wadeck-app/dsl-lib-machine/lib/revokeFlow.js';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { candidaciesRoutes } from '../../commons/candidaciesMock.js';
-import type { CandidaciesState } from '../../commons/candidaciesState.js';
-import { machinesRoutes } from '../../commons/machinesMock.js';
-import { machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
-import type { MachinesAnswer } from '../../commons/machinesState.js';
-import { MODULE_PREFIX, type MockRoutes } from '../../commons/mockRoutes.js';
-import type { CandidaciesAnswer } from '../../commons/routeContracts.js';
-import { SCENARIO_PASSPHRASE, SCENARIOS } from '../../commons/scenarioList.js';
+import { candidaciesRoutes } from '#commons/candidaciesMock.js';
+import type { CandidaciesState } from '#commons/candidaciesState.js';
+import { machinesRoutes } from '#commons/machinesMock.js';
+import { machinesSeed, type MachinesSeedName } from '#commons/machinesSeeds.js';
+import type { MachinesAnswer } from '#commons/machinesState.js';
+import { MODULE_PREFIX, type MockRoutes } from '#commons/mockRoutes.js';
+import type { CandidaciesAnswer } from '#commons/routeContracts.js';
+import { SCENARIO_PASSPHRASE, SCENARIOS } from '#commons/scenarioList.js';
 import { KEYS, NOW } from './seedBuilders.testUtil.js';
 
 // The scenarios where something can be signed run the REAL code of the page (unlock, assertPinnedKey, buildApproval / buildDistribution / buildRevocation, the

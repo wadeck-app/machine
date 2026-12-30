@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { decryptAdminKey, verifyAliases, verifyRegistration, type AdminKeyEnvelope, type SignedAliases } from '@wadeck-app/machine-core';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { checkApprovable, loadApproveContext } from '../../../../dsl-lib-machine/src/lib/approveFlow.js';
-import { describeOutcome } from '../../../../dsl-lib-machine/src/lib/deliveryOutcome.js';
+import { checkApprovable, loadApproveContext } from '@wadeck-app/dsl-lib-machine/lib/approveFlow.js';
+import { describeOutcome } from '@wadeck-app/dsl-lib-machine/lib/deliveryOutcome.js';
 import {
   adminKey,
   approveCandidacy,
@@ -13,10 +13,10 @@ import {
   rejectCandidacy,
   type CandidaciesState,
   type RelayCandidacy,
-} from '../../commons/candidaciesState.js';
-import type { ApproveContextAnswer, ApproveRequest, CandidaciesAnswer, DistributeAnswer } from '../../commons/routeContracts.js';
+} from '#commons/candidaciesState.js';
+import type { ApproveContextAnswer, ApproveRequest, CandidaciesAnswer, DistributeAnswer } from '#commons/routeContracts.js';
 import { errorBody } from '../errorBody.js';
-import { loadFailureView } from '../../../../dsl-lib-machine/src/lib/loadFailure.js';
+import { loadFailureView } from '@wadeck-app/dsl-lib-machine/lib/loadFailure.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 import { ALLOWED_PUBLIC_KEYS, ALLOWED_RANDOMS, ALLOWED_SCENARIO_KEY_STRINGS, buildSeeds, KEYS, FAKE_DAEMON_IMPORT, NOW, rawOf, startReal, type Real, type RealOptions } from './seedBuilders.testUtil.js';
 

@@ -1,7 +1,7 @@
 import { verifyBody } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { newPair } from '../../machine-webcrypto/test-support/kit.js';
-import { U1, noticeRecipientsBody, policyBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { newPair } from '@wadeck-app/machine-webcrypto/test-support/kit.js';
+import { U1, noticeRecipientsBody, policyBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { PASSPHRASE, WRONG_PASSPHRASE, fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
 import { ENABLE_DELAY_MS, PENDING_TIMEOUT_MS, createSignerCore, type PopupView, type SignManyPendingView } from './signerCore.js';
 import { EMPTY_STATE, type StoredState } from './storedState.js';

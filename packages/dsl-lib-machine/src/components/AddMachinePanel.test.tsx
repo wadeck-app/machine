@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { AllowApi } from '../lib/allowFlow.js';
-import { AddMachinePanel } from './AddMachinePanel.js';
+import { AddMachinePanel } from './AddMachineFlow.js';
 
 // "Add a machine" on the Candidacies page (decision 179, relay-free.md 3.5, app-module-parity P2.10): the person opens an acceptance window on this machine, reads the PIN ONCE,
 // types it on the new machine with `machine join --via <address>`, sees the machine that joined, and closes the window. The PIN lives in the state of this component only:

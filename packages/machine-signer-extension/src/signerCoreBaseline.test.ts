@@ -1,6 +1,6 @@
 import type { PolicyBody } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { U1, U2, policyBody, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { U1, U2, policyBody, revocationBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { PASSPHRASE, fakeKeyKit, manualClock, memoryStorage } from '../test-support/fakes.js';
 import { ENABLE_DELAY_MS, createSignerCore, type PopupView, type SignPendingView } from './signerCore.js';
 import { EMPTY_STATE, MAX_BASELINES, type StoredState } from './storedState.js';

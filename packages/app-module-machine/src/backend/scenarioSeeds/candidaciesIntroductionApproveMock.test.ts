@@ -1,10 +1,10 @@
 import { isRecord } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { readIntroductionCandidates } from '../../../../dsl-lib-machine/src/lib/introductionFlow.js';
-import { INTRODUCTION_SEED_NAMES, introductionRoutes, type IntroductionSeedName } from '../../commons/candidaciesIntroductionMock.js';
-import type { CandidaciesState } from '../../commons/candidaciesState.js';
-import approveResultDelivered from '../../commons/scenarioSeeds/approve-result-delivered.json';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
+import { readIntroductionCandidates } from '@wadeck-app/dsl-lib-machine/lib/introductionFlow.js';
+import { INTRODUCTION_SEED_NAMES, introductionRoutes, type IntroductionSeedName } from '#commons/candidaciesIntroductionMock.js';
+import type { CandidaciesState } from '#commons/candidaciesState.js';
+import approveResultDelivered from '#commons/scenarioSeeds/approve-result-delivered.json';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
 
 // "Add a machine": approving or rejecting the machine that joined, on mock data (the dev-only scenarios). The routes answer what the real ones answer (introductionCandidatesRoutes.test.ts
 // proves those): the page reads both with the same functions. The window closes at the first decision, like the daemon; the decision of an approval is followed by the delivery the scenario plans.

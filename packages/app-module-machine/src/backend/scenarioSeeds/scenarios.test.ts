@@ -3,12 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { compileRoutes, defineScenarios, matchScenarioRoute, type ScenarioDefinition } from '@wadeck-app/app-core-sdk/scenarios';
 import { unlockAdminKey } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { INTRODUCTION_SEED_NAMES } from '../../commons/candidaciesIntroductionMock.js';
-import { ALLOWED_SEED_NAMES, REQUESTS_SEED_NAMES } from '../../commons/machinesRequestsSeeds.js';
-import { REQUESTS_SETS_SEED_NAMES } from '../../commons/machinesRequestsSetsSeed.js';
-import { MACHINES_SEED_NAMES } from '../../commons/machinesSeeds.js';
-import { NETWORKS_SEED_NAMES } from '../../commons/networksMock.js';
-import { SCENARIOS as scenarios, SCENARIO_PASSPHRASE } from '../../commons/scenarioList.js';
+import { INTRODUCTION_SEED_NAMES } from '#commons/candidaciesIntroductionMock.js';
+import { ALLOWED_SEED_NAMES, REQUESTS_SEED_NAMES } from '#commons/machinesRequestsSeeds.js';
+import { REQUESTS_SETS_SEED_NAMES } from '#commons/machinesRequestsSetsSeed.js';
+import { MACHINES_SEED_NAMES } from '#commons/machinesSeeds.js';
+import { NETWORKS_SEED_NAMES } from '#commons/networksMock.js';
+import { SCENARIOS as scenarios, SCENARIO_PASSPHRASE } from '#commons/scenarioList.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 import { KEYS } from './seedBuilders.testUtil.js';
 

@@ -1,0 +1,101 @@
+import React, { useRef, useState } from 'react';
+import { Badge, ButtonAction, CodeBlock, Collapsible, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
+import { LabelledStack } from './forks/LabelledStack.js';
+import type { OutcomeDialogProps } from './OutcomeDialog.js';
+
+export interface OutcomeViewProps extends Omit<OutcomeDialogProps, 'title'> {
+  /** Puts the content and the buttons in their frame (a Dialog, a panel). */
+  frame: (content: React.ReactNode, actions: React.ReactNode) => React.ReactNode;
+}
+
+export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry, onClose, children, frame }: OutcomeViewProps) {
+  const [retrying, setRetrying] = useState(false);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
+  // A second click while the first retry runs must not send twice (the button is disabled, this covers the render before it).
+  const running = useRef(false);
+
+  const retry = async (): Promise<void> => {
+    if (onRetry === undefined || running.current) {
+      return;
+    }
+    running.current = true;
+    setRetrying(true);
+    setProblem(undefined);
+    try {
+      await onRetry();
+    } catch (e) {
+      setProblem(getErrorMessage(e));
+    } finally {
+      running.current = false;
+      setRetrying(false);
+    }
+  };
+
+  const copy = async (command: string): Promise<void> => {
+    try {
+      if (navigator.clipboard === undefined) {
+        throw new Error('this browser gives the page no clipboard');
+      }
+      await navigator.clipboard.writeText(command);
+      setCopyNote({ ok: true, text: 'Command copied.' });
+    } catch (e) {
+      setCopyNote({ ok: false, text: `Could not copy (${getErrorMessage(e)}): select the command and copy it by hand.` });
+    }
+  };
+
+  const command = retryCommand !== undefined && retryCommand !== '' ? retryCommand : undefined;
+  // Without a page retry the fix of the list IS the terminal command: the footer offers to copy it.
+  const copyable = onRetry === undefined && outcome.showDetails ? outcome.attention.find((a) => a.command !== undefined)?.command : undefined;
+
+  const actions = (
+    <>
+      <ButtonAction label="Close" variant="secondary" onClick={onClose} autoFocus />
+      {copyable !== undefined && <ButtonAction label="Copy command" variant="neutral" onClick={() => void copy(copyable)} />}
+      {onRetry !== undefined && <ButtonAction label="Retry delivery" variant="primary" loading={retrying} disabled={retrying} onClick={() => void retry()} />}
+    </>
+  );
+
+  return <>{frame(
+      <VerticalStack gap="gap-3">
+        {outcome.tone === 'plain' ? <Text text={outcome.sentence} /> : <Notice variant={outcome.tone} label={outcome.sentence} />}
+        {outcome.attention.length > 0 && (
+          <VerticalStack as="ul" ariaLabel="Machines that need attention" gap="gap-1">
+            {outcome.attention.map((a) => (
+              <VerticalStack as="li" key={`${a.machine}:${a.what}`} gap="gap-0">
+                <Text block size="sm" wrap="words" text="">
+                  {a.state === 'offline' && <Badge label="Offline" variant="warning" tone="subtle" size="sm" />}{a.state === 'offline' && ' '}
+                  <Text mono size="sm" text={a.machine} /> {a.what}. <Text inlineCode size="sm" text={a.fix} />
+                </Text>
+              </VerticalStack>
+            ))}
+          </VerticalStack>
+        )}
+        {problem !== undefined && <Notice variant="danger" label={problem} />}
+        {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
+        {children}
+        {outcome.showDetails && (
+          <Collapsible title="Details">
+            <VerticalStack gap="gap-2">
+              <CodeBlock wrap copyable={false} ariaLabel="Raw report" text={text} />
+              {onRetry !== undefined && command !== undefined && (
+                <VerticalStack gap="gap-2">
+                  <Text size="sm" text="If Retry delivery says the daemon holds nothing to send (it restarted), run this on this machine, in a terminal. It asks the admin passphrase and is safe to run again:" />
+                  {/* `break-words`: the command breaks only when it is longer than the line (a long uuid), never because it could. */}
+                  <Text mono size="sm" block wrap="words" text={command} />
+                  {commandNote !== undefined && commandNote !== '' && (
+                    <Text inlineCode size="sm" block wrap="words" text={commandNote} />
+                  )}
+                  <LabelledStack direction="block">
+                    <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={() => void copy(command)} />
+                  </LabelledStack>
+                </VerticalStack>
+              )}
+            </VerticalStack>
+          </Collapsible>
+        )}
+      </VerticalStack>,
+    actions,
+  )}</>;
+}

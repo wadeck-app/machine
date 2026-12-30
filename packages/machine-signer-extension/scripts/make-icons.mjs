@@ -16,6 +16,7 @@ const SIZES = [16, 32, 48, 128];
 const PORT = 9341;
 
 const argIdx = process.argv.indexOf('--chrome');
+// violations-suppress: shared/no-out-of-repo-path default Chrome location of the dev machine, --chrome overrides and the failure says so
 const chromePath = argIdx > 0 ? process.argv[argIdx + 1] : 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 if (chromePath === undefined) throw new Error('--chrome needs a path');
 

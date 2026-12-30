@@ -1,8 +1,8 @@
 import { keyId as coreKeyId } from '@wadeck-app/machine-core';
 import type { UnlockedAdminKey } from '@wadeck-app/machine-webcrypto';
 import type { HolderClock } from '@wadeck-app/machine-webcrypto';
-import { markLocked, isKeyLocked } from '../../machine-webcrypto/src/signed.js';
-import { newPair, webKeyFrom } from '../../machine-webcrypto/test-support/kit.js';
+import { markLocked, isKeyLocked } from '@wadeck-app/machine-webcrypto/src/signed.js';
+import { newPair, webKeyFrom } from '@wadeck-app/machine-webcrypto/test-support/kit.js';
 import type { StoredState } from '../src/storedState.js';
 
 // Test doubles for the signer core: a clock that moves only when told, a storage in memory, and a "key file" whose unlock is instant (the real PBKDF2 of

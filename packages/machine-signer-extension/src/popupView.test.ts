@@ -2,7 +2,7 @@
 import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { describe, expect, it } from 'vitest';
 import { keepChoices, summarize } from '@wadeck-app/machine-webcrypto';
-import { policyBody, policyBodyWithAliases, revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { policyBody, policyBodyWithAliases, revocationBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { createPopup, type PopupActions } from './popupView.js';
 import type { CallResult, PopupView } from './signerCore.js';
 

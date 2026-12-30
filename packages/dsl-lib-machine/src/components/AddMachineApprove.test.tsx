@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { ApproveContext } from '../lib/approveFlow.js';
 import { recordAuditReport } from '../lib/auditReports.testUtil.js';
-import { AddMachinePanel } from './AddMachinePanel.js';
+import { AddMachinePanel } from './AddMachineFlow.js';
 
 // "Add a machine": approving or rejecting from the page the machine that joined through the acceptance window (relay-free.md section 3.1 steps 5 and 6; decision D-add-machine-approve).
 // The approval is the one of a relay candidacy (ApproveCandidacyPanel: the passphrase is asked at every approval, the signature is made in the page, real crypto here), posted to the routes of the

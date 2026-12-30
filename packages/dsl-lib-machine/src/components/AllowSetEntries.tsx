@@ -1,6 +1,6 @@
 import React from 'react';
 import { Badge, type BadgeVariant, CodeBlock, InfoTip, Text, VerticalStack } from '@wadeck-app/dsl-ui';
-import { AliasUseText } from './AliasTag.js';
+import { AliasUseText } from './AliasUseText.js';
 import { aliasNamesOf } from '../lib/aliasUse.js';
 import { AllowSetRow } from './AllowSetRow.js';
 import { entriesLeft, type AliasTicks, type AllowSetEntry, type ProposedAlias } from '../lib/allowSetFlow.js';

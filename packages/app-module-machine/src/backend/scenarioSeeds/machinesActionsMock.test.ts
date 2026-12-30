@@ -2,12 +2,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { verifyAliases, NETWORK_ALIASES_SUBJECT_UUID } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { machinesRoutes } from '../../commons/machinesMock.js';
-import { machinesSeed, type MachinesSeedName } from '../../commons/machinesSeeds.js';
-import { ALIASES_SUBJECT_UUID, type AliasesApplyAnswer, type AliasesContextAnswer, type RenameApplyAnswer, type RenameContextAnswer } from '../../commons/machinesActionsState.js';
-import type { MachinesAnswer } from '../../commons/machinesState.js';
-import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '../../commons/mockRoutes.js';
-import type { ErrorBody } from '../../commons/routeContracts.js';
+import { machinesRoutes } from '#commons/machinesMock.js';
+import { machinesSeed, type MachinesSeedName } from '#commons/machinesSeeds.js';
+import { ALIASES_SUBJECT_UUID, type AliasesApplyAnswer, type AliasesContextAnswer, type RenameApplyAnswer, type RenameContextAnswer } from '#commons/machinesActionsState.js';
+import type { MachinesAnswer } from '#commons/machinesState.js';
+import { MODULE_PREFIX, type MockResponse, type MockRoutes } from '#commons/mockRoutes.js';
+import type { ErrorBody } from '#commons/routeContracts.js';
 import { expectNoRealData } from './privacyScan.testUtil.js';
 import { ALLOWED_SCENARIO_KEY_STRINGS, KEYS, buildMachinesAliases } from './seedBuilders.testUtil.js';
 

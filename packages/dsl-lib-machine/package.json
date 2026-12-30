@@ -4,7 +4,8 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./lib/*.js": "./src/lib/*.ts"
   },
   "description": "dsl components of the machine admin pages (generic vertical timeline, passphrase and signing, final code display). Loaded in the app-core shell, same origin.",
   "scripts": {
@@ -32,6 +33,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.0.0",
+    "@wadeck-app/app-module-machine": "*",
     "@wadeck-app/machine-core": "*",
     "autoprefixer": "^10.6.2",
     "jsdom": "*",

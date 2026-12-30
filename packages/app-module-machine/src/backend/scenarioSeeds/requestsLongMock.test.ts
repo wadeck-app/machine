@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsLongSeed } from '../../commons/machinesRequestsLongSeed.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsLongSeed } from '#commons/machinesRequestsLongSeed.js';
 
 // The scenario `requests-long-command` exists to see the Allow forms with a command that does not fit a line (decision 124): one held request of this machine and one
 // of a peer are longer than 80 characters.

@@ -4,6 +4,10 @@
   "private": true,
   "description": "app-core module of machine: admin pages (machines, candidacies). Backend routes read the local daemon and the relay; signing never happens here (decision D25).",
   "type": "module",
+  "imports": {
+    "#commons/*.js": "./src/commons/*.ts",
+    "#commons/*.json": "./src/commons/*.json"
+  },
   "files": [
     "dist-module"
   ],
@@ -25,6 +29,7 @@
   },
   "devDependencies": {
     "@wadeck-app/app-core-cli": "latest",
-    "@wadeck-app/app-core-sdk": "latest"
+    "@wadeck-app/app-core-sdk": "latest",
+    "machine-cli": "*"
   }
 }

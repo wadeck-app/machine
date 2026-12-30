@@ -5,6 +5,7 @@ import { noPolicyMessage } from '../noPolicy.js';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { ActorHost, type ActorStatus } from './actorHost.js';
 import type { LogNode } from './logService.js';
+import { resolveActorCommand } from './testActor.js';
 
 // The actor host as the daemon wires it: definitions and allow checks from the signed policy of THIS machine, settings from actor-settings.json, ends told to the log.
 
@@ -94,7 +95,7 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
 
   return new ActorHost({
     configDir: deps.configDir,
-    definition: (actor) => deps.policy()?.actors?.find((a) => a.name === actor)?.command,
+    definition: (actor) => resolveActorCommand(deps.policy()?.actors?.find((a) => a.name === actor)?.command),
     settings: (actor) => readActorSettings(deps.configDir)(actor),
     log: deps.log,
     onStep,

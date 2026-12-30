@@ -1,8 +1,8 @@
 import { offlineKindOf, parseDeliveryFailure } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { allowedRoutes } from '../../commons/machinesAllowedMock.js';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { allowedSeed, REQUESTS_SEED_NAMES, requestsSeed } from '../../commons/machinesRequestsSeeds.js';
+import { allowedRoutes } from '#commons/machinesAllowedMock.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { allowedSeed, REQUESTS_SEED_NAMES, requestsSeed } from '#commons/machinesRequestsSeeds.js';
 
 // The Requests scenarios answer what the real routes answer (the shapes the page parses: remoteRequestsPage, requestsPage, AllowContext, AllowResult).
 

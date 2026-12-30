@@ -80,6 +80,7 @@ function defaultConfigDir(): string {
     return fromEnv;
   }
   const xdg = process.env['XDG_CONFIG_HOME'];
+  // violations-suppress: shared/no-out-of-repo-path the daemon's config folder lives in the user's home by design (MACHINE_CONFIG_DIR overrides)
   return path.join(xdg !== undefined && xdg !== '' ? xdg : path.join(os.homedir(), '.config'), 'machine');
 }
 

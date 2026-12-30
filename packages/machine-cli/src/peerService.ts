@@ -104,7 +104,7 @@ import {
   type Shell,
   type SigningKeyPair, getErrorMessage,
 } from '@wadeck-app/machine-core';
-import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
+import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import type { PeerRecord } from './directory.js';
 import { safe, type ApplyResult } from './documentApply.js';

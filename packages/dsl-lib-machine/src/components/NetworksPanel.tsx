@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, ButtonAction, Card, CodeBlock, HorizontalStack, Notice, RefreshButton, Text, usePollTick, VerticalStack, type BadgeVariant } from '@wadeck-app/dsl-ui';
+import { Badge, Card, CodeBlock, HorizontalStack, Notice, RefreshButton, Text, usePollTick, VerticalStack } from '@wadeck-app/dsl-ui';
 import { shellAllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
-import { effectLines, emptyNetworkLines, notOnNetwork, resultSummary, type NetworkData, type NetworksData, type ResultRow, type SwitchData } from '../lib/networksFlow.js';
+import { resultSummary, type NetworksData, type SwitchData } from '../lib/networksFlow.js';
+import { NetworkCard } from './NetworkCard.js';
+import { NetworkResultRows } from './NetworkResultRows.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
@@ -21,77 +23,6 @@ const errorOf = (e: unknown): SourceError => {
   const message = getErrorMessage(e);
   return typeof status === 'number' ? { message, status } : { message };
 };
-
-const STATE_VARIANT: Record<string, BadgeVariant> = { direct: 'success', 'not-direct': 'warning', pending: 'default' };
-
-function PeerLine({ name, addresses }: { name: string; addresses: string[] }) {
-  return <Text size="sm" text={`${name}: ${addresses.join(', ')}`} />;
-}
-
-function NetworkCard({ data, network, switching, onSwitch }: { data: NetworksData; network: NetworkData; switching: string | undefined; onSwitch: (name: string) => void }) {
-  const canSwitch = !network.active && network.problem === undefined;
-  return (
-    <Card padding="sm" border>
-      <VerticalStack gap="gap-2" ariaLabel={`Network ${network.name}`}>
-        <HorizontalStack wrap align="items-center" gap="gap-2">
-          <Text weight="semibold" text={network.name} />
-          {network.active ? <Badge variant="success" label="Active" /> : null}
-          <Text size="xs" tone="muted" text={network.exists ? network.file : `${network.file} (no file yet)`} />
-        </HorizontalStack>
-        {network.problem !== undefined ? <Notice variant={network.active ? 'danger' : 'warning'} label={network.problem} /> : null}
-        {network.problem === undefined && network.peers.length > 0 ? (
-          <VerticalStack gap="gap-1">
-            {network.peers.map((p) => (
-              <PeerLine key={p.uuid} name={p.name} addresses={p.addresses} />
-            ))}
-          </VerticalStack>
-        ) : null}
-        {network.problem === undefined && network.peers.length === 0 ? (
-          <VerticalStack gap="gap-1">
-            {emptyNetworkLines(network, data.commands).map((line) => (line.includes('`') ? <CodeBlock key={line} text={line.slice(line.indexOf('`') + 1, line.lastIndexOf('`'))} wrap copyPlacement="end" copyLabel={`Copy the command that pins a peer in ${network.name}`} /> : <Text key={line} size="sm" tone="muted" text={line} />))}
-          </VerticalStack>
-        ) : null}
-        {/* Machines this one knows that are pinned only in another network: elsewhere, not offline (MACH-197). */}
-        {network.active
-          ? notOnNetwork(data).map((o) => (
-              <VerticalStack key={o.uuid} gap="gap-1" ariaLabel={`${o.name} is not on this network`}>
-                <Text size="sm" text={`${o.name}: ${o.text}`} />
-                <Text size="sm" tone="muted" text={o.fix} />
-                <CodeBlock text={o.command} wrap copyPlacement="end" copyLabel={`Copy the command that pins ${o.name} here`} />
-              </VerticalStack>
-            ))
-          : null}
-        {/* The effect is said before the click; a network that cannot be used gets the sentence that says to fix it, and no button. */}
-        {!network.active ? (
-          <VerticalStack gap="gap-1">
-            {effectLines(data, network).map((line) => (
-              <Text key={line} size="sm" tone="muted" text={line} />
-            ))}
-          </VerticalStack>
-        ) : null}
-        {canSwitch ? (
-          <HorizontalStack>
-            <ButtonAction label={switching === network.name ? 'Switching...' : `Switch to ${network.name}`} ariaLabel={`Switch to the network ${network.name}`} variant="primary" size="sm" disabled={switching !== undefined} onClick={() => onSwitch(network.name)} />
-          </HorizontalStack>
-        ) : null}
-      </VerticalStack>
-    </Card>
-  );
-}
-
-function ResultRows({ rows }: { rows: ResultRow[] }) {
-  return (
-    <VerticalStack gap="gap-1" role="list" ariaLabel="Reachability after the switch">
-      {rows.map((r) => (
-        <HorizontalStack key={r.uuid} wrap align="items-center" gap="gap-2" role="listitem">
-          <Text size="sm" weight="semibold" text={r.name} />
-          <Badge variant={STATE_VARIANT[r.state] ?? 'default'} label={r.state === 'pending' ? 'Checking' : r.state === 'direct' ? 'Reachable' : 'Not reachable'} />
-          <Text size="sm" tone="muted" text={`via ${r.via}: ${r.text}`} />
-        </HorizontalStack>
-      ))}
-    </VerticalStack>
-  );
-}
 
 /**
  * The named networks of this machine (`machine network list|use|copy`): the active one, every network with its pinned peers and addresses, and a Switch on every
@@ -189,7 +120,7 @@ export function NetworksPanel(_props: NetworksPanelProps) {
           <VerticalStack gap="gap-2" ariaLabel="Result of the switch">
             <Notice variant="success" label={switched.changed ? `${result.title} (was ${switched.was}).` : `${result.title} (it already was).`} />
             {result.note !== undefined ? <Notice variant="default" label={result.note} /> : null}
-            {result.rows.length > 0 ? <ResultRows rows={result.rows} /> : null}
+            {result.rows.length > 0 ? <NetworkResultRows rows={result.rows} /> : null}
             {result.pending ? <Text size="sm" tone="muted" text="Machines marked Checking are measured again by the daemon (every 30 s while this page is open): this page follows." /> : null}
           </VerticalStack>
         </Card>

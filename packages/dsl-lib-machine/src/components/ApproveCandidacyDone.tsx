@@ -4,7 +4,7 @@ import type { ApproveResult, ApproveRow } from '../lib/approveFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { ApproveFrame } from './ApproveFrame.js';
 import { SecurityCodeCompare } from './forks/SecurityCodeCompare.js';
-import { OutcomeView } from './OutcomeDialog.js';
+import { OutcomeView } from './OutcomeView.js';
 
 /** Why the security code is shown but not to be compared yet while the documents are missing. */
 const HELD_BACK = 'Comparing the codes waits until every machine has its documents.';

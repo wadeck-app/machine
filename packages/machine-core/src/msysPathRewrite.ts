@@ -1,6 +1,8 @@
+// violations-suppress-start: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
 // Git Bash (MSYS) on Windows rewrites an argument that looks like a POSIX path ("/Users/me/x") into the install folder of Git
 // ("C:/Program Files/Git/Users/me/x") before the program starts. A command text typed that way is NOT what the user meant, and signing
 // or sending it is a mistake that stays silent. Pure detection (no I/O): the front-ends decide to warn or to refuse.
+// violations-suppress-end: shared/no-out-of-repo-path
 
 export interface MsysRewrite {
   /** The rewritten argument as it appears in the text. */

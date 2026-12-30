@@ -212,9 +212,9 @@
       "CodeBlock",
       "HorizontalStack",
       "NetworkCard",
+      "NetworkResultRows",
       "Notice",
       "RefreshButton",
-      "ResultRows",
       "SourceFailureNotice",
       "Text",
       "VerticalStack"

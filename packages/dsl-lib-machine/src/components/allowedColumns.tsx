@@ -1,7 +1,8 @@
 import { Badge, HorizontalStack, Icon, IconButton, type TableColumn, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { EditAction } from '../lib/allowedEdit.js';
 import { allowedActionTips } from '../lib/allowedDetail.js';
-import { SummaryLine, WhoBadge } from './AllowedDetailVariants.js';
+import { SummaryLine } from './SummaryLine.js';
+import { WhoBadge } from './WhoBadge.js';
 import type { AllowedDetailVariant } from './allowedDetailVariant.js';
 import type { AllowedEntryData } from './AllowedList.js';
 import { PatternText } from './PatternText.js';

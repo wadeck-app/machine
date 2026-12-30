@@ -67,7 +67,8 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key') && !(policyOps && args.to === undefined)) {
     return p(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`${args.to === undefined ? ' and `machine admin policy ops`' : ''}.`, `machine admin share-key --to <machine>${args.to === undefined ? ' --resend' : ''}`);
   }
-  if ((args.list || args.remove) && !(command === 'admin' && (rest[0] === 'allow' || ((rest[0] === 'notify-to' || rest[0] === 'message-rights') && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
+  const actorTestRemove = command === 'admin' && rest[0] === 'actor' && rest[1] === 'test-setup' && args.remove && !args.list;
+  if ((args.list || args.remove) && !actorTestRemove && !(command === 'admin' && (rest[0] === 'allow' || ((rest[0] === 'notify-to' || rest[0] === 'message-rights') && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
     const flag = args.list ? '--list' : '--remove';
     return p(`${flag} does not apply to \`machine ${command}\`.`, args.list ? 'machine admin allow <machine> --list' : 'machine admin allow <machine> --remove -- <command>', '--list and --remove apply to `machine admin allow`, `machine policy allow`, the block commands (--remove) and `machine peer connect <machine> --remove`');
   }

@@ -4,10 +4,8 @@ import { DOCUMENT_SKEW_SECONDS } from './document.js';
 // Exactly-once is at-least-once on the wire plus this set, checked BEFORE the handler. A crash between "started" and "done" cannot be told from a
 // handler that never ran: it is reported as `in-doubt` and the handler is NOT run again (at most once), the person or the tool decides.
 
-/** Handled ids are kept at least this long (seconds). */
-export const DEDUPE_MIN_TTL_SECONDS = 7 * 86_400;
 /** Live ids kept at most. A full store refuses a NEW id loudly: forgetting a live id would run its handler twice. */
-export const DEDUPE_MAX_ENTRIES = 4096;
+export const DEDUPE_MAX_ENTRIES = 16_384;
 
 export interface DedupeEntry {
   state: 'started' | 'done';
@@ -22,9 +20,9 @@ export interface DedupeState {
 
 export const emptyDedupe = (): DedupeState => ({ v: 1, entries: {} });
 
-/** The later of `handledAt + 7 days` and `notAfter + 2 skews`: a message that lives 30 days must still be a duplicate when its retry arrives on day 29 (the ack may have been lost). */
-export function dedupeKeepUntil(handledAt: number, notAfter: number, skewSeconds: number = DOCUMENT_SKEW_SECONDS): number {
-  return Math.max(handledAt + DEDUPE_MIN_TTL_SECONDS, notAfter + 2 * skewSeconds);
+/** `notAfter + 2 skews`: a later arrival is refused as expired by the envelope check, so the id is no longer needed. */
+export function dedupeKeepUntil(notAfter: number, skewSeconds: number = DOCUMENT_SKEW_SECONDS): number {
+  return notAfter + 2 * skewSeconds;
 }
 
 export function pruneDedupe(state: DedupeState, now: number): DedupeState {
@@ -51,7 +49,7 @@ export function beginConsume(state: DedupeState, id: string, notAfter: number, n
   if (live >= (options.cap ?? DEDUPE_MAX_ENTRIES)) {
     return { decision: 'full', state: pruned, live };
   }
-  return { decision: 'run', state: { v: 1, entries: { ...pruned.entries, [id]: { state: 'started', keepUntil: dedupeKeepUntil(now, notAfter, options.skewSeconds) } } } };
+  return { decision: 'run', state: { v: 1, entries: { ...pruned.entries, [id]: { state: 'started', keepUntil: dedupeKeepUntil(notAfter, options.skewSeconds) } } } };
 }
 
 export function finishConsume(state: DedupeState, id: string): DedupeState {

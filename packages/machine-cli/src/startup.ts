@@ -93,11 +93,13 @@ export interface StartupContext {
 const START_WAIT_MS = 15_000;
 const START_POLL_MS = 200;
 
+// violations-suppress-start: shared/no-out-of-repo-path quoting example in the doc comment, no path is used
 /**
  * Windows: double quotes (cmd.exe), the backslashes that end the value doubled (`"D:\"` would escape its closing quote). Elsewhere: single quotes,
  * where `$`, a backtick, `&`, `;` and a backslash are literal. Refused with the fix: a control character (line break...), `"` and `%` on Windows,
  * a single quote elsewhere (orch carries no quote inside a single-quoted path, packaging.md section 8).
  */
+// violations-suppress-end: shared/no-out-of-repo-path
 export function quoteArg(value: string, platform: NodeJS.Platform): string {
   // eslint-disable-next-line no-control-regex
   if (/[\x00-\x1f\x7f]/.test(value)) {
@@ -692,6 +694,7 @@ export async function startupStatus(ctx: StartupContext): Promise<StatusResult> 
   return { exists: true, ...base, conflicts: await portFileConflicts(ctx, id), command, upToDate, registeredForm: form, ...(storedNode === undefined ? {} : { storedNode }) };
 }
 
+// violations-suppress: shared/no-out-of-repo-path example command in a doc comment, no path is used
 /** The first program of a stored command, unquoted (`"C:\x\node.exe" ...` or `PATH=... '/x/node' ...`). */
 function storedProgram(command: string): string | undefined {
   return leadingQuoted(withoutEnvPrefixes(command))?.value;

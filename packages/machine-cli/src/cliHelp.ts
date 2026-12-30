@@ -261,12 +261,14 @@ const GROUPS: GroupHelp[] = [
       },
       {
         name: 'actor',
-        usage: 'actor set <machine> <name> -- <program> [args] | rm <machine> <name> | list <machine> [--out <file>]',
+        usage: 'actor set <machine> <name> -- <program> [args] | rm <machine> <name> | list <machine> [--out <file>] | test-setup <machine>... [--remove]',
         text: 'actors of a machine (signed policy): a name and the program that receives the messages sent to it. The program runs on that machine, without a shell',
         options: [
           'set <machine> <name> -- <program> [args]   defines or CHANGES one; the start command is everything after "--" (printable ASCII)',
           'rm <machine> <name>   removes one: the messages waiting for it stay blocked until it is defined again',
           'list <machine>   the definitions (no passphrase, nothing sent)',
+          'test-setup <machine>...   the test actor built into machine ("machine-test", writes nothing) and ONE message "test message" on several machines: one passphrase, one review, one question; a policy signed earlier and still pending is kept in the new one',
+          'test-setup <machine>... --remove   takes both away',
           'then   machine admin allow <machine> --actor <name> -- <message> allows a message; machine distribute --actor <name> -- <message> sends it',
           'settings   attempts, deadline and keep-alive are unsigned, per machine, in actor-settings.json of its config folder',
         ],

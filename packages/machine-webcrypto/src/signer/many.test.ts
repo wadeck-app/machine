@@ -1,8 +1,8 @@
 import { signNoticeRecipients as coreSignNoticeRecipients, verifyInboxDocument as coreVerifyDocument } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { NOW, U1, U2, noticeRecipientsBody, policyBody, revocationBody } from '../../test-support/signerBodies.js';
+import { NOW, U1, U2, noticeRecipientsBody, policyBody, revocationBody } from '#test-support/signerBodies.js';
 import { keyId } from '@wadeck-app/machine-core';
-import { newPair, webKeyFrom } from '../../test-support/kit.js';
+import { newPair, webKeyFrom } from '#test-support/kit.js';
 import { DOCUMENT_DOMAIN_V2, POLICY_DOMAIN } from '../documents.js';
 import { NOTICE_RECIPIENTS_DOMAIN } from '../noticeRecipients.js';
 import { canonicalize, type Json } from '../canonical.js';

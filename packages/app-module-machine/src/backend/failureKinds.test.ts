@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadFailureView, type FailureKind } from '../../../dsl-lib-machine/src/lib/loadFailure.js';
+import { loadFailureView, type FailureKind } from '@wadeck-app/dsl-lib-machine/lib/loadFailure.js';
 import register from './index.js';
 import { makeTempDir, removeTempDir } from './tempDir.testUtil.js';
 

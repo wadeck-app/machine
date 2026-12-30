@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { HoldTable, applyPolicy, generateSigningKeyPair, keyId, newRequest, policyBodyVersion, signPolicy, signRequest, type DenyEntry, type Json, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
-import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runOnPeer, startPeerListener, type PeerAnswer, type PeerServiceDeps } from './peerService.js';

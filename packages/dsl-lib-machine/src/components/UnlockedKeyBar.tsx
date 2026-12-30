@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ButtonAction, HeaderActions, HorizontalStack, Notice, Tooltip, useTickingClock, VerticalStack } from '@wadeck-app/dsl-ui';
-import { adminKeyHolder, formatCountdown, type KeepChoice } from '../lib/adminKeyHolder.js';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ButtonAction, HorizontalStack, Notice, useTickingClock, VerticalStack } from '@wadeck-app/dsl-ui';
+import { adminKeyHolder, formatCountdown } from '../lib/adminKeyHolder.js';
 import { LabelledStack } from './forks/LabelledStack.js';
-import { KeyChipMenu } from './KeyChipMenu.js';
-import { KeyChipTrigger } from './KeyChipTriggers.js';
-import { msUntilNextChange, spokenCountdown } from '../lib/keyChipTime.js';
+import { UnlockedKeyChip } from './UnlockedKeyChip.js';
+import { useAdminKey } from './useAdminKey.js';
+
 // The indicator exists once per page: while a pill is mounted, a bar (the dialogs and inline prompts) only says that no passphrase is needed.
 // The chips mounted in the page, in mount order: only the first one is drawn (a page that writes two shows one).
 const pills: symbol[] = [];
@@ -16,9 +16,6 @@ const subscribePills = (l: () => void) => {
 };
 const hasPill = () => pills.length > 0;
 const firstPill = (): symbol | undefined => pills[0];
-
-const PILL_TIP = 'The admin key stays in this page only; it locks when the time runs out, on Lock, or on reload';
-import { useAdminKey } from './useAdminKey.js';
 
 // The badge of the held admin key (decision 92): "Admin key unlocked, locks in 4:32" and Lock now. Nothing at all while the key is locked. It reads the
 // holder only; unmounting it (another page of the module) never locks the key.
@@ -32,7 +29,7 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   const { unlocked, expiresAt, keep } = useAdminKey();
   const pageHasPill = useSyncExternalStore(subscribePills, hasPill);
   const isPill = variant === 'chip';
-  // The bar (dialogs and inline prompts) ticks once per second while a key is held. The chip owns its clock (useKeyClock), stepped every 5 minutes.
+  // The bar (dialogs and inline prompts) ticks once per second while a key is held. The chip owns its clock (UnlockedKeyChip), stepped every 5 minutes.
   const now = useTickingClock({ active: unlocked && !isPill, intervalMs: 1000 });
   const me = useRef(Symbol('key chip')).current;
   const drawsChip = useSyncExternalStore(subscribePills, firstPill) === me;
@@ -73,7 +70,7 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
   }
   if (variant === 'chip') {
     // The pill lives in the header actions slot of the host (the breadcrumb row of app-core): no measuring, no fixed offset.
-    return <KeyChip expiresAt={expiresAt} keep={keep} drawn={drawsChip} />;
+    return <UnlockedKeyChip expiresAt={expiresAt} keep={keep} drawn={drawsChip} />;
   }
   if (pageHasPill) {
     return <Notice variant="default" label="No passphrase needed: the admin key is unlocked in this page." />;
@@ -85,54 +82,5 @@ export function UnlockedKeyBar({ variant = 'bar' }: UnlockedKeyBarProps) {
         <ButtonAction label="Lock now" variant="secondary" size="sm" onClick={() => adminKeyHolder.lock()} />
       </HorizontalStack>
     </VerticalStack>
-  );
-}
-
-// The clock of the chip: drawn again at the next step boundary of the time (msUntilNextChange: every 5 minutes, then at the last minute), never per second. The
-// time is read at each draw, so a draw for another reason (the menu opens) is never stale. `read` forces a draw (focus, pointer): the accessible name then holds the exact time.
-function useKeyClock(expiresAt: number, active: boolean): { now: number; read: () => void } {
-  const [tick, setTick] = useState(0);
-  const read = useCallback(() => setTick((t) => t + 1), []);
-  useEffect(() => {
-    if (!active) {
-      return undefined;
-    }
-    const delay = msUntilNextChange(expiresAt - Date.now());
-    if (delay === null) {
-      return undefined;
-    }
-    const id = setTimeout(read, delay);
-    return () => clearTimeout(id);
-  }, [active, expiresAt, tick, read]);
-  return { now: Date.now(), read };
-}
-
-// The tooltip of the chip: the EXACT time left (read again when the pointer enters, see useKeyClock), the clock time of the lock, then what the key is.
-export function chipTip(expiresAt: number, now: number): string {
-  const at = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(expiresAt));
-  return `Locks in ${spokenCountdown(expiresAt - now)} (at ${at}). ${PILL_TIP}`;
-}
-
-function KeyChip({ expiresAt, keep, drawn }: { expiresAt: number; keep: KeepChoice; drawn: boolean }) {
-  const { now, read } = useKeyClock(expiresAt, drawn);
-  if (!drawn) {
-    return null;
-  }
-  return (
-    <HeaderActions>
-      {/* Pushed to the end of the row of the shell, never squeezed by a long page subtitle. */}
-      <LabelledStack direction="block" testId="unlocked-key-chip" pushEnd noShrink>
-        {/* The tooltip wraps the TRIGGER only: the menu is portaled but still a React child, so a focus inside it (the first item) would reopen the card over the menu.
-            The exact time left is read at each draw, and `read` draws again when the pointer or the focus enters the trigger, before the card opens. */}
-        <KeyChipMenu
-          keep={keep}
-          trigger={
-            <Tooltip content={chipTip(expiresAt, now)} maxWidth="md" side="bottom" align="end">
-              <KeyChipTrigger expiresAt={expiresAt} now={now} onRead={read} />
-            </Tooltip>
-          }
-        />
-      </LabelledStack>
-    </HeaderActions>
   );
 }

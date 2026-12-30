@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPolicyOp, generateSigningKeyPair, keyId, signPolicyOp, type OpItem, type PolicyOpBody, type SignedPolicyOp } from '@wadeck-app/machine-core';
-import { FakeStoreFs, fakeEnv } from '../../machine-core/src/storeFsFake.js';
+import { FakeStoreFs, fakeEnv } from '@wadeck-app/machine-core/src/storeFsFake.js';
 import { admitWriteOp, readWriteOpRows, readWriteOps, writeOpState, type WriteAdmitCtx } from './writeAdmit.js';
 
 // MACH-239 step 1, store part: ONE op through the convergent fold and the per-key store, with typed outcomes. FakeStoreFs: no disk.

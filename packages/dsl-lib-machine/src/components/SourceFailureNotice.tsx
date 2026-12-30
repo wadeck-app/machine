@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ButtonAction, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
-import { loadFailureView, SOURCE_SUBJECTS, type FailureView, type SourceError } from '../lib/loadFailure.js';
+import { loadFailureView, SOURCE_SUBJECTS, type SourceError } from '../lib/loadFailure.js';
 import { AdminLoginPanel } from './AdminLoginPanel.js';
 import { CommandNotice } from './CommandNotice.js';
 import { DaemonStartPanel } from './DaemonStartPanel.js';
+import { SourceFailureDetails } from './SourceFailureDetails.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
 // A failed source of a page, told by what it is (lib/loadFailure.ts, admin-ui.md "A failed source: three cases"): an internal error says so and copies its details; a
@@ -87,21 +88,7 @@ export function SourceFailureNotice({ source, subject, error, onRefresh, api, po
       {checked !== undefined && !retrying && <Text tone="muted" size="sm" text={`Checked again at ${checked}, still failing.`} />}
       {retryProblem !== undefined && <Notice variant="danger" label={retryProblem} />}
       {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
-      <Details view={view} onCopyCommand={view.canLogin && view.command !== undefined ? () => void copy(view.command as string, 'Command copied.') : undefined} />
+      <SourceFailureDetails view={view} onCopyCommand={view.canLogin && view.command !== undefined ? () => void copy(view.command as string, 'Command copied.') : undefined} />
     </VerticalStack>
-  );
-}
-
-function Details({ view, onCopyCommand }: { view: FailureView; onCopyCommand: (() => void) | undefined }) {
-  return (
-    <Collapsible title="Details">
-      <VerticalStack gap="gap-2">
-        {view.command !== undefined && (
-          <Text mono size="xs" block wrap="anywhere" text={view.command} />
-        )}
-        {onCopyCommand !== undefined && <ButtonAction label="Copy command" variant="neutral" size="xs" onClick={onCopyCommand} />}
-        <Text mono size="xs" block wrap="words" text={view.details} />
-      </VerticalStack>
-    </Collapsible>
   );
 }

@@ -2,8 +2,8 @@ import React, { useRef, useState } from 'react';
 import { Badge, type BadgeVariant, ButtonAction, DataTable, HorizontalStack, Markdown, type TableColumn, Text, Tooltip } from '@wadeck-app/dsl-ui';
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import type { SourceError } from '../lib/loadFailure.js';
-import { aliasesSummary } from '../lib/aliasesSummary.js';
 import { splitHeadline } from '../lib/statusHeadline.js';
+import { AliasesCell } from './AliasesCell.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { AliasesDialog } from './AliasesDialog.js';
 import { RenameMachineDialog } from './RenameMachineDialog.js';
@@ -51,18 +51,6 @@ export interface MachinesTableProps {
 // room of the actions), and the Reachable headline (it wrapped into three lines when the table was squeezed). The UUID (36 characters), "Receives notices" and "Notice list held"
 // are in the row details: as columns they made the table scroll sideways.
 const EXPANSION = { $type: 'MachineDetails' };
-
-function AliasesCell({ text }: { text: string }) {
-  const { first, more } = aliasesSummary(text);
-  return (
-    <Tooltip content={text === '' ? undefined : text} maxWidth="md" describe={false}>
-      <HorizontalStack gap="gap-1" align="items-center" itemSizes={[undefined, 'auto']}>
-        <Text text={first} truncate maxWidth="4xs" />
-        {more > 0 && <Text size="xs" tone="muted" text={`+${more}`} />}
-      </HorizontalStack>
-    </Tooltip>
-  );
-}
 
 const ALLOW_LIST_VARIANT: Record<string, BadgeVariant> = { admin: 'info', local: 'default', 'not reported': 'warning' };
 const REACHABLE_VARIANT: Record<string, BadgeVariant> = { direct: 'success', 'not-direct': 'warning', unknown: 'default', self: 'default' };

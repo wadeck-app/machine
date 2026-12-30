@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseManifest, type InputDeclaration } from '@wadeck-app/machine-core';
-import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAllowSets } from './allowSetsStore.js';
 import { startMachineDaemon } from './daemonEntry.js';

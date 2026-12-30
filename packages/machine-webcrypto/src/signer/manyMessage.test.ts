@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, PUBLIC_KEY, U1, U2, noticeRecipientsBody, policyBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, PUBLIC_KEY, U1, U2, noticeRecipientsBody, policyBody, revocationBody } from '#test-support/signerBodies.js';
 import { MAX_MANY_ITEMS, MESSAGE_TYPES, SIGNER_PROTOCOL_VERSION_MANY, parsePageMessage } from './messages.js';
 
 const many = (items: unknown, extra: Record<string, unknown> = {}) => ({ v: 2, type: 'sign-many', adminKeyId: ADMIN_ID, items, ...extra });

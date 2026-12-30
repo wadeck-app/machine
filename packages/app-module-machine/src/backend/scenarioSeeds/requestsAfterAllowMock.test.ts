@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsSetsSeed } from '../../commons/machinesRequestsSetsSeed.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsSetsSeed } from '#commons/machinesRequestsSetsSeed.js';
 
 // The scenario `requests-after-allow` exists to reproduce, in the layout check, the state of the Requests page (one table) in which the table was wider than its container after an Allow
 // (#316): a long single command with an env prefix, a refused command to Allow (the green banner), a set of 18 commands to Allow (its answered row with the Installed card open) and a

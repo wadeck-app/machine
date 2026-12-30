@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { SCENARIOS } from '../../commons/scenarioList.js';
-import { activitySeveralSeed } from '../../commons/activitySeveralSeed.js';
+import { SCENARIOS } from '#commons/scenarioList.js';
+import { activitySeveralSeed } from '#commons/activitySeveralSeed.js';
 
 // The scenario `activity-several` exists so that the layout check of the tables (scripts/check-layout.mjs) has an Activity page with every outcome and long texts.
 

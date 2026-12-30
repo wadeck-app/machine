@@ -1,8 +1,8 @@
 import { encryptAdminKey, keyId as coreKeyId } from '@wadeck-app/machine-core';
 import { unlockAdminKey, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { describe, expect, it } from 'vitest';
-import { STRONG, newPair } from '../../machine-webcrypto/test-support/kit.js';
-import { revocationBody } from '../../machine-webcrypto/test-support/signerBodies.js';
+import { STRONG, newPair } from '@wadeck-app/machine-webcrypto/test-support/kit.js';
+import { revocationBody } from '@wadeck-app/machine-webcrypto/test-support/signerBodies.js';
 import { manualClock, memoryStorage } from '../test-support/fakes.js';
 import { ENABLE_DELAY_MS, createSignerCore } from './signerCore.js';
 

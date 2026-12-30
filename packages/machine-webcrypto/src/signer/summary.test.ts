@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, OP_ID, policyBody, policyOpBody, policyReadBody, policyReadsBody, policyResetsBody, registrationBody, requestsListBody, revocationBody } from '../../test-support/signerBodies.js';
+import { ADMIN_ID, NONCE, NOW, PUBLIC_KEY, U1, U2, U3, aliasesBody, documentBody, noticeRecipientsBody, OP_ID, policyBody, policyOpBody, policyReadBody, policyReadsBody, policyResetsBody, registrationBody, requestsListBody, revocationBody } from '#test-support/signerBodies.js';
 import { describePlaceholder, splitTypedText } from '@wadeck-app/machine-core/src/placeholderText.js';
 import { REGISTRATION_DOMAIN, POLICY_DOMAIN, REVOCATION_DOMAIN } from '../documents.js';
 import { ALIASES_DOMAIN } from '../aliases.js';

@@ -1,8 +1,8 @@
 import { explainHistory } from '@wadeck-app/machine-core';
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { requestsHistorySeed } from '../../commons/machinesRequestsHistorySeed.js';
-import { historyTextTitle, shortHistorySentence } from '../../commons/historySentence.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { requestsHistorySeed } from '#commons/machinesRequestsHistorySeed.js';
+import { historyTextTitle, shortHistorySentence } from '#commons/historySentence.js';
 
 // The scenario `requests-history` exists to see "Clear history" on a page with a history (scripts/check-layout.mjs presses it).
 

@@ -1,10 +1,10 @@
 import { assertInputDeclaration } from '@wadeck-app/machine-core/src/inputDeclaration.js';
 import { checkInputPayload } from '@wadeck-app/machine-core/src/stdinInput.js';
 import { describe, expect, it } from 'vitest';
-import { requestsRoutes } from '../../commons/machinesRequestsMock.js';
-import { REQUESTS_SEED_NAMES, requestsSeed, type RequestsSeedName } from '../../commons/machinesRequestsSeeds.js';
-import { MODULE_PREFIX } from '../../commons/mockRoutes.js';
-import { SCENARIOS } from '../../commons/scenarioList.js';
+import { requestsRoutes } from '#commons/machinesRequestsMock.js';
+import { REQUESTS_SEED_NAMES, requestsSeed, type RequestsSeedName } from '#commons/machinesRequestsSeeds.js';
+import { MODULE_PREFIX } from '#commons/mockRoutes.js';
+import { SCENARIOS } from '#commons/scenarioList.js';
 
 interface Waiting {
   command: string;

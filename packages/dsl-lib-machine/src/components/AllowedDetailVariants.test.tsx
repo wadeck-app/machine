@@ -1,7 +1,11 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { DecideDetails, DetailPanel, FactLines, SummaryLine, WhoBadge } from './AllowedDetailVariants.js';
+import { DecideDetails } from './DecideDetails.js';
+import { DetailPanel } from './DetailPanel.js';
+import { FactLines } from './FactLines.js';
+import { SummaryLine } from './SummaryLine.js';
+import { WhoBadge } from './WhoBadge.js';
 import type { AllowedEntryData } from './AllowedList.js';
 import { describedTip } from '../testTooltip.js';
 

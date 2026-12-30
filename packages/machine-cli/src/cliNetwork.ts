@@ -27,7 +27,8 @@ import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
-import { actorWords, runAdminActor } from './adminActor.js';
+import { actorUsage, actorWords, runAdminActor } from './adminActor.js';
+import { actorTestExit, actorTestSetup } from './adminActorTestSetup.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
 import { runRevoke, UnresolvedReferenceError } from './adminRevoke.js';
@@ -314,6 +315,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
           return bad(problem('--max-entries takes no command.', fix, usage));
         }
       }
+      // violations-suppress: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
       // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": signing it is refused before anything is read (and before the quoting check, whose
       // message would hide the cause), unless acknowledged.
       if (!args.list && args.pruneExpired !== true && args.index === undefined && words.length > 0) {
@@ -466,6 +468,35 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         }
         if (e instanceof ShellChoiceError) {
           return ctx.out.fail(e.cause, e.fix, EXIT.usage);
+        }
+        if (e instanceof RelayError || e instanceof NotInitializedError) {
+          return fail(getErrorMessage(e));
+        }
+        throw e;
+      }
+    }
+    if (sub === 'actor' && rest[1] === 'test-setup') {
+      const machines = rest.slice(2);
+      if (machines.length === 0 || args.passthrough.length > 0 || args.out !== undefined) {
+        return bad(problem(machines.length === 0 ? 'a machine is missing.' : '`test-setup` takes machine names and --remove only.', 'machine admin actor test-setup <machine> [<machine>...] [--remove]', actorUsage('machine admin')));
+      }
+      try {
+        const r = await actorTestSetup(configDir, {
+          machines,
+          remove: args.remove,
+          prompt,
+          ask: askLine,
+          say: args.json ? io.stderr : io.stdout,
+          warn: io.stderr,
+          detail: ctx.out.detail,
+          now: epochSeconds,
+          sessionFor: (reference) => sessionRunnerFor(ctx, reference),
+        });
+        emit(r, '');
+        return actorTestExit(r);
+      } catch (e) {
+        if (e instanceof UnresolvedReferenceError) {
+          return fail(getErrorMessage(e), EXIT.reference);
         }
         if (e instanceof RelayError || e instanceof NotInitializedError) {
           return fail(getErrorMessage(e));
@@ -1200,6 +1231,7 @@ async function runRemote(ctx: CommandContext, recorder: RunRecorder, reporter: R
   }
   // The command is sent byte for byte. Several words are joined with single spaces, which is only faithful when no word
   // holds spaces or quotes: otherwise the user must quote the whole command as one argument.
+  // violations-suppress: shared/no-out-of-repo-path example of an MSYS rewrite in a comment, no path is used
   // Git Bash rewrote a "/path" argument into "C:/Program Files/Git/path": said loudly BEFORE the quoting check (its message would hide the cause); the command is still sent (it may be meant).
   const msys = msysGuard(args.passthrough.join(' '), { verb: 'run', reference: ref, acknowledged: false });
   if (msys.kind === 'warn') {

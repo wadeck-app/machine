@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
+import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';

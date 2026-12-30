@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeKeepUntil, DEDUPE_MIN_TTL_SECONDS } from './appMessageDedupe.js';
+import { dedupeKeepUntil } from './appMessageDedupe.js';
 import { OUTBOX_RETRY_BASE_SECONDS, OUTBOX_RETRY_MAX_SECONDS, retryDelaySeconds, scheduleOutbox, type OutboxEntry } from './appMessageOutbox.js';
 
 const entry = (over: Partial<OutboxEntry> = {}): OutboxEntry => ({ id: 'x', to: 'y', topic: 't', notAfter: 10_000, size: 1, enqueuedAt: 0, attempts: 0, lastAttemptAt: null, message: {} as never, ...over });
@@ -23,8 +23,8 @@ describe('scheduleOutbox (pure)', () => {
 });
 
 describe('dedupeKeepUntil', () => {
-  it('is the later of handledAt + 7 days and notAfter + 2 skews', () => {
-    expect(dedupeKeepUntil(0, 100, 30)).toBe(DEDUPE_MIN_TTL_SECONDS);
-    expect(dedupeKeepUntil(0, 30 * 86_400, 30)).toBe(30 * 86_400 + 60);
+  it('is notAfter + 2 skews: after it the message is refused as expired, so the id is not needed', () => {
+    expect(dedupeKeepUntil(100, 30)).toBe(160);
+    expect(dedupeKeepUntil(30 * 86_400, 30)).toBe(30 * 86_400 + 60);
   });
 });

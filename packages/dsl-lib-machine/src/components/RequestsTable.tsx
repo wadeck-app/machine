@@ -9,7 +9,8 @@ import { refusedKey, type Capability, type RefusedGroup, NOT_SELECTABLE_REASON, 
 import type { AllowSetItem } from './requestRows.js';
 import type { HeldRequestRow } from './requestRows.js';
 import type { PendingRequestRow } from './requestRows.js';
-import { ActorAllow, ActorDetails } from './ActorSampleCells.js';
+import { ActorAllow } from './ActorAllow.js';
+import { ActorDetails } from './ActorDetails.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { RequestRowDetails } from './RequestRowDetails.js';
 import { RequestsAllowDialogs } from './RequestsAllowDialogs.js';

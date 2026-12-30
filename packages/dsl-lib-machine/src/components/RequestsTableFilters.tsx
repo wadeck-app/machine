@@ -1,6 +1,7 @@
-import React, { useEffect } from 'react';
-import { ButtonAction, FilterChips, SearchBar, useDataTableSelection, HorizontalStack } from '@wadeck-app/dsl-ui';
+import React from 'react';
+import { ButtonAction, FilterChips, SearchBar, HorizontalStack } from '@wadeck-app/dsl-ui';
 import type { StateFilter } from '../lib/requestsTable.js';
+import { SelectionHandle } from './SelectionHandle.js';
 import { SetTickSync } from './SetTickSync.js';
 import { AllowLifetimeSelect } from './AllowLifetimeSelect.js';
 import type { RequestsTableController } from './useRequestsTable.js';
@@ -12,18 +13,6 @@ const STATE_OPTIONS = [
   { value: 'waiting', label: 'Waiting' },
   { value: 'refused', label: 'Refused' },
 ];
-
-// Gives the page the way to clear the selection of the table (the batch Allow clears it once signed): only the table's own context knows it.
-function SelectionHandle({ onReady }: { onReady: (clear: () => void) => void }) {
-  const selection = useDataTableSelection();
-  const clear = selection?.clearSelection;
-  useEffect(() => {
-    if (clear !== undefined) {
-      onReady(clear);
-    }
-  }, [clear, onReady]);
-  return null;
-}
 
 /** The row of filters above the table: the machine filter of the page, the state chips, the search, Show hidden, and the lifetime "Allow for". */
 export function RequestsTableFilters({ c, machineFilter }: { c: RequestsTableController; machineFilter: React.ReactNode }) {

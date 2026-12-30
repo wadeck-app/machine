@@ -1,6 +1,6 @@
 import { actorNameProblem, authorizeInShells, isRecord, type ActorMessage, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import type { Json } from '@wadeck-app/machine-core';
-import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec';
+import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { noPolicyMessage } from '../noPolicy.js';
 import { ApplyFailure, CMD_TOPIC, type AppliedCommand, type ApplyDetail, type ApplyHint, type LogApplier, type LogService } from './logService.js';

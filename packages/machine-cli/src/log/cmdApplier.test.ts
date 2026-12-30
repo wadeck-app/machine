@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PolicyBody, PolicyEntry, Shell } from '@wadeck-app/machine-core';
-import type { RunOptions, RunResult } from '@wadeck-app/machine-exec';
+import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import type { AppliedCommand } from '../distributeTypes.js';
 import { cmdApplier, type CmdApplierDeps } from './cmdApplier.js';
 import type { ApplyFailure } from './logService.js';
