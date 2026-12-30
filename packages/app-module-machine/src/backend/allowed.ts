@@ -29,7 +29,7 @@ export interface AllowedEntryRow {
   text: string;
   /** What the command runs when it uses a command alias (command-aliases.md); empty for a command without one. */
   expanded: string;
-  /** For an entry that allows messages to an actor: its name and start command, as the daemon says it (absent: a command). */
+  /** For an entry that allows messages to an actor: the line naming it, as the daemon says it (absent: a command). */
   actorLine?: string;
   typed: boolean;
   lifetimeText: string;

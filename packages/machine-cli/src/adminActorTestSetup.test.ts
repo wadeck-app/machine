@@ -11,7 +11,7 @@ import { readMachine } from './identity.js';
 import { policyPendingFile, readPendingPolicy, recordInstalled, recordPending } from './policyRecord.js';
 import { cli, ok, provision, targetHoldingCache } from './testing.js';
 
-// `machine admin actor test-setup` (MACH-331): the test actor and one test message on several machines, one passphrase. Fakes only: the targets answer the policy read from
+// `machine admin actor-test` (MACH-331): the one test message of the built-in test actor on several machines, one passphrase. Fakes only: the targets answer the policy read from
 // the copy held by the admin folder and the delivery is injected (no relay, no daemon, no terminal).
 
 let root: string;
@@ -114,8 +114,8 @@ async function installedOn(dir: string): Promise<SignedPolicy> {
   return signed;
 }
 
-describe('machine admin actor test-setup (MACH-331)', () => {
-  it('asks the passphrase once and the question once, and signs the actor and the message on every machine', async () => {
+describe('machine admin actor-test (MACH-331)', () => {
+  it('asks the passphrase once and the question once, and signs the message on every machine', async () => {
     await installedOn(b);
     await installedOn(c);
     const r = await run();
@@ -123,12 +123,11 @@ describe('machine admin actor test-setup (MACH-331)', () => {
     expect(r.asked).toHaveLength(1);
     expect(r.signed).toHaveLength(2);
     for (const { body } of r.signed) {
-      expect(body.actors).toEqual([{ name: 'machine-test', command: ['machine:test-actor'] }]);
       expect(body.defaults).toContainEqual({ shell: 'sh', command: 'test message', actor: 'machine-test' });
       expect(body.defaults).toContainEqual({ shell: 'sh', command: 'held command' });
       expect(body.version).toBe(2);
     }
-    expect(r.said).toContain('+ actor "machine-test"');
+    expect(r.said).toContain('+ entry (default list)');
     expect(r.said).toContain('machine distribute --actor machine-test -- test message');
     expect(actorTestExit(r.result)).toBe(0);
   });
@@ -156,7 +155,7 @@ describe('machine admin actor test-setup (MACH-331)', () => {
     expect(r.signed).toHaveLength(1);
     expect(r.result.machines.map((m) => m.state)).toEqual(['installed', 'skipped']);
     expect(r.said).toContain('its pending v2 is untouched');
-    expect(r.said).toContain(`machine admin actor test-setup ${n.c}`);
+    expect(r.said).toContain(`machine admin actor-test ${n.c}`);
     expect(actorTestExit(r.result)).toBe(1);
   });
 
@@ -168,14 +167,13 @@ describe('machine admin actor test-setup (MACH-331)', () => {
     expect(readPendingPolicy(a, uuid(c), readAdminPin(a).adminPublicKey)?.body.version).toBe(2);
   });
 
-  it('--remove takes the actor and its message away, and does nothing when there is none', async () => {
+  it('--remove takes the message away, and does nothing when there is none', async () => {
     await installedOn(b);
     await installedOn(c);
     await run();
     const r = await run({ remove: true });
     expect(r.signed).toHaveLength(2);
     for (const { body } of r.signed) {
-      expect(body.actors).toBeUndefined();
       expect(body.defaults).toEqual([{ shell: 'sh', command: 'held command' }]);
     }
     const again = await run({ remove: true });
@@ -190,10 +188,10 @@ describe('machine admin actor test-setup (MACH-331)', () => {
   });
 
   it('the command line refuses a call without a machine and takes --remove', async () => {
-    const none = await cli(a, ['admin', 'actor', 'test-setup']);
+    const none = await cli(a, ['admin', 'actor-test']);
     expect(none.code).toBe(2);
-    expect(none.err).toContain('machine admin actor test-setup <machine>');
-    const unknown = await cli(a, ['admin', 'actor', 'test-setup', 'nobody', '--remove']);
+    expect(none.err).toContain('machine admin actor-test <machine>');
+    const unknown = await cli(a, ['admin', 'actor-test', 'nobody', '--remove']);
     expect(unknown.err).not.toContain('--remove does not apply');
     expect(unknown.err).toContain('nobody');
   });

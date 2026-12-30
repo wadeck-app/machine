@@ -23,8 +23,8 @@ describe('allowedLists', () => {
 
   it('says which actor receives an entry and how it is started; a command has no such line', () => {
     const defaults = [{ shell: 'sh' as const, command: 'task sync', actor: 'task' }, { shell: 'sh' as const, command: 'ls' }];
-    const [list] = allowedLists(body({ defaults, actors: [{ name: 'task', command: ['/usr/bin/task'] }] }), nameOf, NOW);
-    expect(list?.entries.map((e) => e.actorLine)).toEqual(['message to actor "task" (not run in a shell), starts ["/usr/bin/task"]', undefined]);
+    const [list] = allowedLists(body({ defaults }), nameOf, NOW);
+    expect(list?.entries.map((e) => e.actorLine)).toEqual(['message to actor "task" (not run in a shell), its program is set locally on the target machine (machine actor set)', undefined]);
   });
 
   it('exposes the limits as numbers and in words; without a counter the calls are the maximum, never invented as left', () => {

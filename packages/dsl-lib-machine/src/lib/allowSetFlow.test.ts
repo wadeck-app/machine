@@ -327,16 +327,14 @@ describe('signAndSubmitSet with the signer extension (signOnlyWithExtension ON)'
 });
 
 describe('a message to an actor (MACH-331)', () => {
-  const ACTORS = [{ name: 'task', command: ['/usr/bin/task'] }];
-  const withActors = (): SignedPolicy =>
-    coreSignPolicy({ v: 1, target: SELF, version: 3, baseVersion: 2, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults: [], peers: {}, actors: ACTORS }, admin.privateKeyPkcs8);
+  const signed = (): SignedPolicy =>
+    coreSignPolicy({ v: 1, target: SELF, version: 3, baseVersion: 2, adminKeyId: ADMIN_KEY_ID, issuedAt: NOW - 60, notBefore: NOW - 60, notAfter: NOW + 86400, defaults: [], peers: {} }, admin.privateKeyPkcs8);
   const message = entry(1, 'task sync', { for: 'permanent', actor: 'task' });
   const set = { id: SET_ID, name: 'task remote', peer: PEER, peerText: 'laptop', digest: 'abc', secondsLeft: 100, machine: { uuid: SELF, name: 'desktop' }, lookNote: '', entries: [message] };
 
-  it('the set is signed with the actor on the entry and keeps the signed definitions', async () => {
-    const prepared = await prepareSetAllow(context({ current: withActors() }), [message], { mode: 'hints' }, NOW);
+  it('the set is signed with the actor on the entry', async () => {
+    const prepared = await prepareSetAllow(context({ current: signed() }), [message], { mode: 'hints' }, NOW);
     expect(prepared.added).toEqual([{ shell: 'sh', command: 'task sync', actor: 'task' }]);
-    expect(prepared.body.actors).toEqual(ACTORS);
   });
 
   it('through the batch dialog: the row, the group and the signed body carry the actor', async () => {
@@ -346,9 +344,8 @@ describe('a message to an actor (MACH-331)', () => {
     // The same text as a command is another entry: it is never merged with the message (the signature then refuses the pair loudly).
     expect(groups[0]?.entries.map((e) => e.actor)).toEqual(['task', undefined]);
     const [only] = groupSelection([row]);
-    const [built] = await prepareBatch([{ context: context({ current: withActors() }), entries: only?.entries ?? [] }], {}, NOW);
+    const [built] = await prepareBatch([{ context: context({ current: signed() }), entries: only?.entries ?? [] }], {}, NOW);
     expect(built?.body?.defaults).toEqual([{ shell: 'sh', command: 'task sync', actor: 'task' }]);
-    expect(built?.body?.actors).toEqual(ACTORS);
   });
 });
 

@@ -4,14 +4,13 @@ import {
   DEFAULT_APPLY_WINDOW_SECONDS,
   entryText,
   getErrorMessage,
-  nextActorBody,
   nextPolicyBody,
   nextPolicyBodyRemoveMany,
   type PolicyBody,
   type PolicyEntry,
   type Shell,
   signPolicy,
-  TEST_ACTOR_COMMAND,
+  TEST_ACTOR_NAME,
 } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { adminEditBase, chooseTargetShell, policyPendingFile, ShellChoiceError, type AdminEditBase } from './adminAllow.js';
@@ -28,11 +27,10 @@ import { readPendingPolicy } from './policyRecord.js';
 import { sendSignedPolicy } from './policySend.js';
 import { PromptTimeoutError } from './prompt.js';
 
-// `machine admin actor test-setup <machine>... [--remove]` (MACH-331): the test actor and ONE test message on several machines, with one unlock, one review and one question.
+// `machine admin actor-test <machine>... [--remove]` (MACH-331): ONE test message of the built-in test actor on several machines, with one unlock, one review and one question.
 // A policy signed earlier and never confirmed by its machine is not lost: the new version is built on ITS content, on top of the version the machine really holds, so that one
 // document is enough (whichever of the two arrives first, the other is refused, and running the command again converges).
 
-export const TEST_ACTOR_NAME = 'machine-test';
 export const TEST_MESSAGE = 'test message';
 
 export interface ActorTestOptions {
@@ -63,7 +61,7 @@ export interface ActorTestMachine {
 }
 
 export interface ActorTestResult {
-  kind: 'actor-test-setup';
+  kind: 'actor-test';
   remove: boolean;
   machines: ActorTestMachine[];
 }
@@ -89,7 +87,6 @@ function diffLines(before: PolicyBody | undefined, after: PolicyBody, nameOf: (u
     const has = new Set(next.map((i) => JSON.stringify(i)));
     lines.push(...old.filter((i) => !has.has(JSON.stringify(i))).map((i) => `- ${show(i)}`), ...next.filter((i) => !had.has(JSON.stringify(i))).map((i) => `+ ${show(i)}`));
   };
-  diff(before?.actors ?? [], after.actors ?? [], (a) => `actor "${a.name}" starts ${JSON.stringify(a.command)}`);
   diff(entriesOf(before, undefined), after.defaults, (e) => `entry (default list): ${entryLine(e, now)}`);
   for (const peer of new Set([...Object.keys(before?.peers ?? {}), ...Object.keys(after.peers)])) {
     const own = `own list for ${nameOf(peer)}`;
@@ -103,7 +100,7 @@ function diffLines(before: PolicyBody | undefined, after: PolicyBody, nameOf: (u
   }
   diff(before?.aliases ?? [], after.aliases ?? [], (a) => `command alias <@${a.name}> = ${a.text}`);
   diff(before?.deny ?? [], after.deny ?? [], (d) => `block ${JSON.stringify(d)}`);
-  const shown = new Set(['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers', 'actors', 'aliases', 'deny']);
+  const shown = new Set(['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers', 'aliases', 'deny']);
   const fields = (body: object): Map<string, string> => new Map(Object.entries(body).map(([key, value]) => [key, JSON.stringify(value)]));
   const old = fields(before ?? {});
   const next = fields(after);
@@ -147,15 +144,7 @@ function planOf(configDir: string, row: Row, installed: PolicyBody | undefined, 
     if (refs.length > 0) {
       body = nextPolicyBodyRemoveMany(body, ctx, refs).body;
     }
-    const edit = nextActorBody(body, ctx, { kind: 'remove', name: TEST_ACTOR_NAME });
-    if (edit.changed) {
-      body = edit.body;
-    }
   } else {
-    const actor = nextActorBody(body, ctx, { kind: 'set', name: TEST_ACTOR_NAME, command: [TEST_ACTOR_COMMAND] });
-    if (actor.changed) {
-      body = actor.body;
-    }
     const entry = testEntry(configDir, row, notes);
     // A list of its own for this machine replaces the default list: the message of this machine needs the entry there too.
     for (const peer of [undefined, ...(body?.peers[self] === undefined ? [] : [self])]) {
@@ -206,7 +195,7 @@ function reviewLines(row: Row, now: number): string[] {
 export async function actorTestSetup(configDir: string, o: ActorTestOptions): Promise<ActorTestResult> {
   const self = exportMachineInfo(configDir);
   const rows: Row[] = [...new Set(o.machines)].map((reference) => ({ reference, base: adminEditBase(configDir, reference, o.now(), { deferRemote: true }) }));
-  const verb = `machine admin actor test-setup`;
+  const verb = `machine admin actor-test`;
   const flag = o.remove ? ' --remove' : '';
 
   o.warn('The admin passphrase is asked once: it reads the policy of each machine (nothing is run or changed there) and signs the changes you confirm below.\n');
@@ -215,7 +204,7 @@ export async function actorTestSetup(configDir: string, o: ActorTestOptions): Pr
     const { base } = row;
     const { target, toSelf, pin } = base;
     if (toSelf && base.network.policyMode === 'local') {
-      row.plan = { kind: 'skip', cause: `${target.name} (this machine) manages its own allow list (policy mode local): use \`machine policy actor\` on it`, byDesign: true };
+      row.plan = { kind: 'skip', cause: `${target.name} (this machine) manages its own allow list (policy mode local): use \`machine policy allow --actor ${TEST_ACTOR_NAME} -- ${TEST_MESSAGE}\` on it`, byDesign: true };
       continue;
     }
     try {
@@ -243,7 +232,7 @@ export async function actorTestSetup(configDir: string, o: ActorTestOptions): Pr
     }
   }
 
-  o.say(`${o.remove ? 'Remove' : 'Set up'} the test actor "${TEST_ACTOR_NAME}" on ${rows.map((r) => r.base.target.name).join(', ')}\n`);
+  o.say(`${o.remove ? 'Remove' : 'Allow'} the test message of the actor "${TEST_ACTOR_NAME}" on ${rows.map((r) => r.base.target.name).join(', ')}\n`);
   if (!o.remove) {
     o.say(`  It is built into machine: it answers "claim" then "applied" to a message, writes nothing, and runs without a shell.\n  It allows exactly one message, "${TEST_MESSAGE}", with no stdin, permanent until --remove. Each machine needs a build that has it (\`machine cli update\`).\n`);
   }
@@ -318,7 +307,7 @@ export async function actorTestSetup(configDir: string, o: ActorTestOptions): Pr
     if (m.state === 'installed') {
       o.say(`[ok] ${m.name}: policy v${m.version} installed\n`);
     } else if (m.state === 'unchanged') {
-      o.say(`[ok] ${m.name}: ${o.remove ? 'no test actor there' : 'already set up'}, nothing signed\n`);
+      o.say(`[ok] ${m.name}: ${o.remove ? 'no test message there' : 'already allowed'}, nothing signed\n`);
     } else if (m.state === 'queued') {
       o.say(`[info] ${m.name}: policy v${m.version} signed, PENDING: it installs when the machine takes it\n`);
     } else if (m.state === 'failed') {
@@ -333,7 +322,7 @@ export async function actorTestSetup(configDir: string, o: ActorTestOptions): Pr
   } else if (!o.remove) {
     o.say(`Send the test message: machine distribute --actor ${TEST_ACTOR_NAME} -- ${TEST_MESSAGE}\nRemove it afterwards: ${verb} ${rows.map((r) => r.base.target.name).join(' ')} --remove\n`);
   }
-  return { kind: 'actor-test-setup', remove: o.remove, machines };
+  return { kind: 'actor-test', remove: o.remove, machines };
 }
 
 /** 0 when every machine is installed, waiting, unchanged or left out by design. */

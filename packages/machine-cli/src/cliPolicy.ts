@@ -12,7 +12,6 @@ import { readPolicyMode } from './policyMode.js';
 import { runDelegate, runLocalAllow, runLocalBlock, runLocalCmdAlias, runLocalEnable, type LocalIo } from './policyLocal.js';
 import { runLocalAllowSet, runLocalDenySet } from './policyLocalSet.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
-import { actorWords, runLocalActor } from './adminActor.js';
 import { unknownSubcommandMessage } from './cliHelp.js';
 import { arityProblem, problem, quotingProblem, unknownShellProblem, usageFail } from './usageFail.js';
 
@@ -80,16 +79,6 @@ export async function runPolicyModeCommand(ctx: CommandContext, io: { prompt: Pr
         ].join('\n'),
       );
       return EXIT.ok;
-    }
-
-    if (sub === 'actor') {
-      const parsed = actorWords(rest.slice(1), args.passthrough, 'machine policy');
-      if (!parsed.ok) {
-        return bad(parsed.problem);
-      }
-      const r = await runLocalActor(configDir, { ...local, mode: parsed.mode, ...(parsed.name !== undefined ? { name: parsed.name } : {}), ...(parsed.command !== undefined ? { command: parsed.command } : {}) });
-      emit(r, '');
-      return editExit(r);
     }
 
     if (sub === 'cmd-alias') {

@@ -18,7 +18,7 @@ export interface GrantEntry {
   expanded?: string;
   /** The rule on the payload the entry accepts on stdin. */
   stdin?: InputDeclaration;
-  /** The entry is a MESSAGE to an actor, not a command: its name and start command in words (MACH-331). */
+  /** The entry is a MESSAGE to an actor, not a command: its name and where its program is set, in words (MACH-331). */
   actorLine?: string;
 }
 

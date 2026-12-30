@@ -29,7 +29,7 @@ export interface SetEntryRow {
   stdin?: InputDeclaration;
   /** The entry allows MESSAGES to this actor, not a command (signed with the entry). */
   actor?: string;
-  /** The same, in words, with the start command of the actor when it is known: shown before signing. */
+  /** The same, in words, shown before signing. */
   actorLine?: string;
   status: SetEntryStatus;
   note?: string;
@@ -89,9 +89,7 @@ const STATUS_LABEL: Partial<Record<SetEntryStatus, string>> = { renew: 'renew ne
 export function setRows(views: readonly AdminSetView[], current: PolicyBody | undefined, machine: { uuid: string; name: string }, holderNow: number, statusNote?: string): SetRow[] {
   return views.map((v): SetRow => {
     const plan = v.entries.flatMap((e) => planSetEntries([e], v.declined, current, holderNow, e.shell === 'cmd' || e.shell === 'ps' ? 'windows' : 'posix', v.aliases));
-    // Without a policy and with a note, it could not be read: the definitions are unknown. Without a note there is no policy yet: no actor is defined.
-    const definitions = current ?? (statusNote === undefined ? {} : undefined);
-    const actorOf = (actor: string): Pick<SetEntryRow, 'actor' | 'actorLine'> => ({ actor, actorLine: printable(actorEntryText(actor, definitions), 4096) });
+    const actorOf = (actor: string): Pick<SetEntryRow, 'actor' | 'actorLine'> => ({ actor, actorLine: printable(actorEntryText(actor), 4096) });
     const entries: SetEntryRow[] = plan.map((p): SetEntryRow => ({
       index: p.index,
       id: clean(p.id, 40),

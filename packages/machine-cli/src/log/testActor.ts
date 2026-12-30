@@ -6,7 +6,7 @@ const SOURCE = `require('node:readline').createInterface({ input: process.stdin 
   process.stdout.write(JSON.stringify({ v: 1, claim: id }) + '\\n' + JSON.stringify({ v: 1, done: id, result: 'applied' }) + '\\n');
 });`;
 
-/** The program and arguments to spawn for a signed start command: the reserved one becomes this node running the test actor. */
+/** The program and arguments to spawn for a start command: the reserved one becomes this node running the test actor. */
 export function resolveActorCommand(command: readonly string[] | undefined): readonly string[] | undefined {
   return command?.length === 1 && command[0] === TEST_ACTOR_COMMAND ? [process.execPath, '-e', SOURCE] : command;
 }

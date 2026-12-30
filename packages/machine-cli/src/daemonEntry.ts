@@ -58,7 +58,7 @@ import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createQueueEventSink } from './queueEventSink.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
-import { actorCommands, createActorHost } from './log/actorDaemon.js';
+import { actorCommands, createActorHost, watchActors } from './log/actorDaemon.js';
 import type { ActorHost } from './log/actorHost.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
@@ -168,7 +168,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   let logNode: LogNode | undefined;
   // The queues and children of the actors (log/actorDaemon.ts): messages of the log with an actor.
   let actorHost: ActorHost | undefined;
-  // A policy change may define or allow what a blocked queue waits for. Deferred: it is told from inside a read of the policy.
+  let stopActorsWatch: (() => void) | undefined;
+  // A change of the policy or of actors.json may allow or define what a blocked queue waits for. Deferred: it is told from inside a read of the policy.
   const wakeActors = (): void =>
     void setImmediate(() => {
       try {
@@ -225,6 +226,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         awaitTracker?.close();
         logNode?.stop();
         // the children are killed now; a message in delivery is sent again at the next start, flagged
+        stopActorsWatch?.();
         void actorHost?.stop();
         // Started, not awaited (a synchronous hook): the pushes in flight get their chance, the others are lost with the process.
         void queueEvents.flush();
@@ -675,6 +677,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     } catch (e) {
       log(`[error] actor: ${(e as Error).message}`);
     }
+    // `machine actor set` or a hand edit of actors.json: the blocked queues are tried again, without restart.
+    stopActorsWatch = watchActors(configDir, wakeActors);
     // A new or late machine catches up on what each peer allows it.
     syncAllow?.();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.

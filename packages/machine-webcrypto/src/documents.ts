@@ -11,7 +11,7 @@ import { canonicalEntry, looksLikePlaceholder, parseTemplate, type Template } fr
 import { TemplateError } from '@wadeck-app/machine-core/src/typedParams.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
-import { actorNameProblem, actorTableProblem } from '@wadeck-app/machine-core/src/actorDefinition.js';
+import { actorNameProblem } from '@wadeck-app/machine-core/src/actorDefinition.js';
 
 // Signing of what the admin page produces: registrations, policies, revocation lists, network aliases and the documents that carry them.
 // The shape validators are copies of the pure validators of machine-core (registration.ts, policy.ts, revocation.ts,
@@ -488,7 +488,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList', 'actors'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) {
       throw new Error(`policy: unknown field "${key}"`);
@@ -506,12 +506,6 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
-  if ('actors' in r) {
-    const problem = actorTableProblem(r.actors);
-    if (problem !== undefined) {
-      throw new Error(`policy: ${problem}`);
-    }
-  }
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);

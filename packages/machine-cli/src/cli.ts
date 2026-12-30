@@ -35,6 +35,7 @@ import { runHoldLimits } from './cliHoldLimits.js';
 import { originStatus } from './carryOrigin.js';
 import { carryDocument, carryStatusLine, runCarry } from './cliCarry.js';
 import { CarrySettingsError, readCarrySettings } from './carrySettings.js';
+import { runActor } from './actorCommand.js';
 import { discoveryStatusInfo, runDiscovery } from './cliDiscovery.js';
 import { runDefaultsDocument, runDefaultsStatusLine, runDefaultsView, runRunDefaults } from './cliRunDefaults.js';
 import { RunDefaultsError } from './runDefaultsStore.js';
@@ -90,6 +91,7 @@ Commands:
   startup [status|enable|disable]    start the daemon at login (needs orch)
   discovery [view|enable|disable|scan]  find the machines of the network on the LAN
   install [<id>|status]              set up an item on this machine (suspend, idle-suspend)
+  actor [list|set|remove]            the programs of this machine that receive messages (--actor)
 
   Other machines:
   run <machine> -- <command>         run one allowed command on a peer (waits for its owner by default)
@@ -124,7 +126,7 @@ Commands:
   admin allow-set-all [--manifest <file>] [...]   a manifest (and message rights) on several machines, one passphrase
   admin block <machine> -- <command>   refuse a command at once, never held
   admin cmd-alias                    command aliases <@name>
-  admin actor set|rm|list <machine>  the programs that receive messages (--actor)
+  admin actor-test <machine>...      allow the test message of the built-in test actor
   admin policy refresh <machine>     read the current policy of a machine and keep it as the copy held here
   admin policy ops <machine>         what became of the restrictions signed here for a machine
   admin policy reset <machine>       repair a restriction store that cannot be read (drops what it held)
@@ -152,7 +154,6 @@ Commands:
   policy deny-set <set-id>           mode local: refuse a set (no passphrase)
   policy block -- <command>          mode local: block one command
   policy cmd-alias                   mode local: command aliases
-  policy actor set|rm|list           mode local: the programs that receive messages
   policy delegate                    give the list back to the admin
 
   Maintenance:
@@ -162,7 +163,7 @@ Commands:
 
 Help:
   machine help <command>             the full text of one command (setup, run, ping, join, requests, log, ...)
-  machine help <group>               a group: admin, peer, startup, discovery, cli, policy, install, audit
+  machine help <group>               a group: admin, peer, startup, actor, discovery, cli, policy, install, audit
   machine <group> <subcommand> --help  one subcommand (machine admin allow --help)
   machine help <group>-reference     the earlier long text of a group (admin-reference, policy-reference, ...)
   machine help start | options | exit-codes
@@ -719,6 +720,9 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
     }
     if (command === 'carry') {
       return await runCarry(ctx);
+    }
+    if (command === 'actor') {
+      return runActor(ctx);
     }
     if (command === 'discovery') {
       return await runDiscovery(ctx);

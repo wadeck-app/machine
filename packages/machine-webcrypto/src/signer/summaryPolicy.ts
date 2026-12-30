@@ -25,52 +25,11 @@ function lifetimeText(entry: PolicyEntry, now: number): string {
   return limits.renewals === undefined ? base : `${base}, renewed ${plural(limits.renewals, 'time')}`;
 }
 
-/** Everything about an allow entry after its text: lifetime, stdin, and the actor that receives it (MACH-331) with the start command of THIS body. */
-function entryTail(entry: PolicyEntry, now: number, body: PolicyBody): string {
+/** Everything about an allow entry after its text: lifetime, stdin, and the actor that receives it (MACH-331; its program is not part of the policy). */
+function entryTail(entry: PolicyEntry, now: number): string {
   const input = entry.input === undefined ? '' : ` | ${describeInput(entry.input)}`;
-  const actor = entry.actor === undefined ? '' : ` | ${actorEntryText(entry.actor, body)}`;
+  const actor = entry.actor === undefined ? '' : ` | ${actorEntryText(entry.actor)}`;
   return `${lifetimeText(entry, now)}${input}${actor}`;
-}
-
-const ACTOR_SECTION = (n: number): string => `Actors defined on this machine (${n}): a program that runs on it, without a shell, and receives the messages allowed for that actor`;
-
-/** The actor definitions of the body: each one is a program that starts on the machine, so without a baseline every one is shown as granted. */
-function addActorDefinitions(out: SummaryBuilder, body: PolicyBody): void {
-  const actors = body.actors ?? [];
-  if (actors.length === 0) {
-    return;
-  }
-  out.add('section', 0, ACTOR_SECTION(actors.length));
-  out.widenCount += actors.length;
-  for (const a of actors) out.add('entry', 1, `${a.name} starts ${JSON.stringify(a.command)}`, true);
-}
-
-/** The actor definitions against the baseline: new or another start command widens (core bounds the table to 16, so none is left out). */
-function addActorDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBody, c: Counters): void {
-  const actors = body.actors ?? [];
-  const old = baseline.actors ?? [];
-  if (actors.length === 0 && old.length === 0) {
-    return;
-  }
-  const v = baseline.version;
-  const before = new Map(old.map(a => [a.name, JSON.stringify(a.command)]));
-  out.add('section', 0, ACTOR_SECTION(actors.length));
-  for (const a of actors) {
-    const start = JSON.stringify(a.command);
-    const was = before.get(a.name);
-    if (was === start) {
-      out.add('entry', 1, `${a.name} starts ${start} (unchanged since version ${v})`);
-      continue;
-    }
-    c.otherWidened += 1;
-    out.add('entry', 1, was === undefined ? `${a.name} starts ${start} (new since version ${v})` : `${a.name} CHANGED since version ${v}: was ${was}, now starts ${start}`, true);
-  }
-  const now = new Set(actors.map(a => a.name));
-  for (const a of old) {
-    if (!now.has(a.name)) {
-      out.add('entry', 1, `${a.name} removed since version ${v} (it started ${JSON.stringify(a.command)})`);
-    }
-  }
 }
 
 function textSegments(text: string): SummarySegment[] {
@@ -123,11 +82,11 @@ function addEntry(out: SummaryBuilder, entry: PolicyEntry | DenyEntry, tail: str
 }
 
 /** The allow entries of one list, within the budget; says what it leaves out. Returns the number shown. */
-function addAllowList(out: SummaryBuilder, list: readonly PolicyEntry[], max: number, now: number, where: string, table: readonly CommandAlias[], body: PolicyBody): void {
+function addAllowList(out: SummaryBuilder, list: readonly PolicyEntry[], max: number, now: number, where: string, table: readonly CommandAlias[]): void {
   out.widenCount += list.length;
   const shown = Math.min(list.length, max);
   for (const entry of list.slice(0, shown)) {
-    addEntry(out, entry, entryTail(entry, now, body), true, table);
+    addEntry(out, entry, entryTail(entry, now), true, table);
   }
   const hidden = list.length - shown;
   if (hidden > 0) {
@@ -160,7 +119,7 @@ function checkBaseline(body: PolicyBody, baseline: PolicyBody): void {
 }
 
 /** One allow list against the same list of the baseline: added (widening, within the budget), removed, unchanged. */
-function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before: readonly PolicyEntry[], max: number, now: number, where: string, version: number, c: Counters, table: readonly CommandAlias[], oldTable: readonly CommandAlias[], body: PolicyBody): void {
+function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before: readonly PolicyEntry[], max: number, now: number, where: string, version: number, c: Counters, table: readonly CommandAlias[], oldTable: readonly CommandAlias[]): void {
   // An entry is the same only if it also RUNS the same: a retargeted alias makes every entry that uses it a new entry (added) and the old one a removed entry.
   const old = new Set(before.map(e => expandedKey(e, oldTable)));
   const kept = new Set(list.map(e => expandedKey(e, table)));
@@ -171,7 +130,7 @@ function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before:
   c.unchanged += same.length;
   c.removed += gone.length;
   out.widenCount += added.length;
-  const text = (e: PolicyEntry): string => entryTail(e, now, body);
+  const text = (e: PolicyEntry): string => entryTail(e, now);
   const shown = Math.min(added.length, max);
   for (const entry of added.slice(0, shown)) addEntry(out, entry, text(entry), true, table);
   const hidden = added.length - shown;
@@ -319,12 +278,11 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
   }
 
   addAliasDefinitions(out, table);
-  addActorDefinitions(out, body);
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
   if (body.defaults.length === 0) {
     out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
   }
-  addAllowList(out, body.defaults, max, options.now, 'the list for every peer', table, body);
+  addAllowList(out, body.defaults, max, options.now, 'the list for every peer', table);
 
   const shownPeers = peerIds.slice(0, max);
   for (const id of shownPeers) {
@@ -333,7 +291,7 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
     if (list.length === 0) {
       out.add('note', 1, '(empty: this peer is allowed no command)');
     }
-    addAllowList(out, list, max, options.now, `the list for peer ${id}`, table, body);
+    addAllowList(out, list, max, options.now, `the list for peer ${id}`, table);
   }
   const hiddenPeers = peerIds.slice(shownPeers.length);
   if (hiddenPeers.length > 0) {
@@ -370,12 +328,11 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
   const oldTable = baseline.aliases ?? NO_ALIASES;
   out.add('note', 0, `Compared with version ${v}, the last list signed in this extension for this machine (not the page's word): only what is added widens`);
   addAliasDiff(out, body, baseline, c);
-  addActorDiff(out, body, baseline, c);
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
   if (body.defaults.length === 0) {
     out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
   }
-  addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', v, c, table, oldTable, body);
+  addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', v, c, table, oldTable);
 
   const peerIds = Object.keys(body.peers).sort();
   const shownPeers = peerIds.slice(0, max);
@@ -385,7 +342,7 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
     if (list.length === 0) {
       out.add('note', 1, '(empty: this peer is allowed no command)');
     }
-    addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, v, c, table, oldTable, body);
+    addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, v, c, table, oldTable);
   }
   const hiddenPeers = peerIds.slice(shownPeers.length);
   if (hiddenPeers.length > 0) {

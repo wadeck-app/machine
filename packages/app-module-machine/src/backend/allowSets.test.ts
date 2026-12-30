@@ -39,14 +39,10 @@ describe('setRows', () => {
     expect(row?.entries[1]?.why).toBe('show a flow');
   });
 
-  it('a message to an actor can be ticked and says which actor receives it and how that actor is started', () => {
+  it('a message to an actor can be ticked and says which actor receives it and where its program is set', () => {
     const view = setView([{ id: 'a', shell: 'sh', text: 'task deliver', actor: 'task' }]);
-    const policy = { ...policyOf([]), actors: [{ name: 'task', command: ['/usr/bin/task', 'apply'] }] };
-    const [row] = setRows([view], policy, MACHINE, NOW);
-    expect(row?.entries[0]).toMatchObject({ pickable: true, selected: true, actor: 'task', actorLine: 'message to actor "task" (not run in a shell), starts ["/usr/bin/task","apply"]' });
-    // No policy yet: the actor is not defined. A policy that could not be read: the definition is unknown, never "not defined".
-    expect(setRows([view], undefined, MACHINE, NOW)[0]?.entries[0]?.actorLine).toContain('NOT defined on this machine');
-    expect(setRows([view], undefined, MACHINE, NOW, 'unreadable')[0]?.entries[0]?.actorLine).toContain('start command not known here');
+    const [row] = setRows([view], policyOf([]), MACHINE, NOW);
+    expect(row?.entries[0]).toMatchObject({ pickable: true, selected: true, actor: 'task', actorLine: 'message to actor "task" (not run in a shell), its program is set locally on the target machine (machine actor set)' });
   });
 
   it('flags a hint the owner did not decide (permanent, 50 calls or more, more than 7 days) as asked by the caller', () => {

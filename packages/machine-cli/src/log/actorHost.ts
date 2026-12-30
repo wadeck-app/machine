@@ -273,9 +273,10 @@ export class ActorHost {
       return this.idle(actor);
     }
     let gate = this.deps.gate(actor, message, state.head.attempts);
-    const argv = this.deps.definition(actor);
+    // not read when the gate already refuses: it then says why (a damaged actors.json included)
+    const argv = gate.ok ? this.deps.definition(actor) : undefined;
     if (gate.ok && !argv?.[0]) {
-      gate = { ok: false, code: 'actor-undefined', reason: `actor "${actor}" has no start command on this machine. Fix: sign its definition` };
+      gate = { ok: false, code: 'actor-undefined', reason: `actor "${actor}" has no start command on this machine. Fix: machine actor set ${actor} -- <program> <args>` };
     }
     // a child started by an older definition is replaced before anything is persisted as delivered
     if (gate.ok && runner !== undefined && runner.argv !== JSON.stringify(argv)) {

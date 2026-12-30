@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { getErrorMessage, isRecord, parseJsonObject, type ActorQueueState } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord, parseActors, parseJsonObject, withActor, type ActorDefinition, type ActorQueueState } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from '../fsutil.js';
 
 // The queue of each actor, one file per actor: <configDir>/actors/<actor>.json. Written atomically; read strictly (same rule as logStores.ts):
@@ -14,6 +14,28 @@ export function actorFile(configDir: string, actor: string): string {
     throw new Error(`invalid actor name ${JSON.stringify(actor)}. Fix: use 1 to 64 characters among a-z, 0-9, "-" and "_", starting with a letter or a digit`);
   }
   return join(actorsDir(configDir), `${actor}.json`);
+}
+
+// The definitions (name, start program) of this machine: <configDir>/actors.json. A local, unsigned setting (decision 207), written by `machine actor` or by hand only;
+// read at each use, so a change needs no restart.
+export const actorsFile = (configDir: string): string => join(configDir, 'actors.json');
+
+export function readActors(configDir: string): ActorDefinition[] {
+  const file = actorsFile(configDir);
+  if (!existsSync(file)) {
+    return [];
+  }
+  try {
+    return parseActors(JSON.parse(readFileSync(file, 'utf8')));
+  } catch (e) {
+    throw new Error(`${file} cannot be used (${getErrorMessage(e)}). Expected {"v": 1, "actors": [{"name": "task", "command": ["<program>", "<arg>"]}]}: fix it, or delete it and define the actors again with \`machine actor set <name> -- <program> <args>\``);
+  }
+}
+
+/** Defines `name` as `command`, or removes it when `command` is undefined. A damaged file is never overwritten. */
+export function updateActor(configDir: string, name: string, command: readonly string[] | undefined): void {
+  const file = actorsFile(configDir);
+  withFileLock(file, () => writeFileAtomic(file, `${JSON.stringify({ v: 1, actors: withActor(readActors(configDir), name, command) }, null, 2)}\n`, 0o600));
 }
 
 /** The actors that have a queue file. */

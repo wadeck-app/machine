@@ -46,11 +46,8 @@ const aliasCopy = (current: Pick<PolicyBody, 'aliases'> | undefined): CommandAli
   current?.aliases === undefined || current.aliases.length === 0 ? undefined : (JSON.parse(JSON.stringify(current.aliases)) as CommandAlias[]);
 const aliasField = (aliases: CommandAlias[] | undefined): { aliases?: CommandAlias[] } => (aliases === undefined || aliases.length === 0 ? {} : { aliases });
 /** Copies of machine-core policyEdit.ts: every constructor of a body keeps the per-list cap of the policy it edits (D-257-1). */
-const capField = (current: Pick<PolicyBody, 'maxEntriesPerList' | 'actors'> | undefined): Pick<PolicyBody, 'maxEntriesPerList' | 'actors'> => ({
-  ...(current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList }),
-  // The actor definitions are kept by every constructor of a body (MACH-331).
-  ...(current?.actors === undefined ? {} : { actors: JSON.parse(JSON.stringify(current.actors)) as NonNullable<PolicyBody['actors']> }),
-});
+const capField = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): Pick<PolicyBody, 'maxEntriesPerList'> =>
+  current?.maxEntriesPerList === undefined ? {} : { maxEntriesPerList: current.maxEntriesPerList };
 const capExtras = (current: Pick<PolicyBody, 'maxEntriesPerList'> | undefined): { maxEntriesPerList?: number | undefined } => ({ maxEntriesPerList: current?.maxEntriesPerList });
 export const entryCapOf = (body: { maxEntriesPerList?: number | undefined }): number => body.maxEntriesPerList ?? POLICY_DEFAULT_MAX_ENTRIES_PER_LIST;
 

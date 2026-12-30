@@ -2,7 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
 import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
-import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage } from '@wadeck-app/machine-core';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage, TEST_ACTOR_NAME } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -12,7 +12,6 @@ import { policyAuditVia, type PolicyAuditWriter } from './policyAuditCli.js';
 import { sendSignedPolicy } from './policySend.js';
 import { blockedSection } from './blockText.js';
 import { aliasListLines } from './cmdAliasText.js';
-import { actorLines } from './actorText.js';
 import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminRelayAccess, type distributePolicy, type distributePolicyOp } from './distribute.js';
@@ -243,9 +242,6 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     if (blocked.length > 0) {
       o.say(`${blocked.join('\n')}\n`);
     }
-    if ((shown.actors ?? []).length > 0) {
-      o.say(`  Actors:\n${actorLines(shown.actors, '    ').join('\n')}\n`);
-    }
     if ((shown.aliases ?? []).length > 0) {
       o.say(`  Command aliases:\n${aliasListLines(commandAliasView(shown), '    ').join('\n')}\n`);
     }
@@ -328,8 +324,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
   }
-  if (entry?.actor !== undefined && current?.actors?.some((a) => a.name === entry.actor) !== true) {
-    (o.warn ?? o.say)(`[warn] the actor "${entry.actor}" is not defined on "${target.name}": its messages stay blocked until you run \`machine admin actor set ${o.reference} ${entry.actor} -- <program> [args]\`\n`);
+  if (entry?.actor !== undefined && entry.actor !== TEST_ACTOR_NAME) {
+    o.say(`[info] the program of the actor "${entry.actor}" is a local setting of "${target.name}": its messages wait until \`machine actor set ${entry.actor} -- <program> [args]\` was run there\n`);
   }
   if (o.mode === 'allow' && command.includes('<@')) {
     o.say('[info] the text holds <@name>: in a terminal quote it as ONE argument (\'<@name> ...\'), because < and > are redirections for the shell\n');

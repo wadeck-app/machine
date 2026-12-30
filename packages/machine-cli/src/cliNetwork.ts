@@ -27,7 +27,6 @@ import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
-import { actorUsage, actorWords, runAdminActor } from './adminActor.js';
 import { actorTestExit, actorTestSetup } from './adminActorTestSetup.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
@@ -475,10 +474,10 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         throw e;
       }
     }
-    if (sub === 'actor' && rest[1] === 'test-setup') {
-      const machines = rest.slice(2);
+    if (sub === 'actor-test') {
+      const machines = rest.slice(1);
       if (machines.length === 0 || args.passthrough.length > 0 || args.out !== undefined) {
-        return bad(problem(machines.length === 0 ? 'a machine is missing.' : '`test-setup` takes machine names and --remove only.', 'machine admin actor test-setup <machine> [<machine>...] [--remove]', actorUsage('machine admin')));
+        return bad(problem(machines.length === 0 ? 'a machine is missing.' : '`actor-test` takes machine names and --remove only.', 'machine admin actor-test <machine> [<machine>...] [--remove]', 'usage: machine admin actor-test <machine> [<machine>...] [--remove]'));
       }
       try {
         const r = await actorTestSetup(configDir, {
@@ -494,41 +493,6 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         });
         emit(r, '');
         return actorTestExit(r);
-      } catch (e) {
-        if (e instanceof UnresolvedReferenceError) {
-          return fail(getErrorMessage(e), EXIT.reference);
-        }
-        if (e instanceof RelayError || e instanceof NotInitializedError) {
-          return fail(getErrorMessage(e));
-        }
-        throw e;
-      }
-    }
-    if (sub === 'actor') {
-      const parsed = actorWords(rest.slice(1), args.passthrough, 'machine admin');
-      if (!parsed.ok) {
-        return bad(parsed.problem);
-      }
-      if (args.out && existsSync(args.out) && !args.force) {
-        return fail(`${args.out} already exists: choose another file or pass --force to overwrite it`);
-      }
-      try {
-        const r = await runAdminActor(configDir, {
-          reference: parsed.reference as string,
-          mode: parsed.mode,
-          ...(parsed.name !== undefined ? { name: parsed.name } : {}),
-          ...(parsed.command !== undefined ? { command: parsed.command } : {}),
-          ...(args.out !== undefined ? { out: args.out } : {}),
-          prompt,
-          ask: askLine,
-          withSession: sessionRunnerFor(ctx, parsed.reference as string),
-          say: args.json ? io.stderr : io.stdout,
-          warn: io.stderr,
-          detail: ctx.out.detail,
-          now: epochSeconds,
-        });
-        emit(r, '');
-        return editExit(r);
       } catch (e) {
         if (e instanceof UnresolvedReferenceError) {
           return fail(getErrorMessage(e), EXIT.reference);
@@ -1123,7 +1087,7 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
 
   if (command === 'policy') {
     const [sub, first, second] = rest;
-    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'actor' || sub === 'allow-set' || sub === 'deny-set') {
+    if (sub === 'local' || sub === 'delegate' || sub === 'allow' || sub === 'block' || sub === 'cmd-alias' || sub === 'allow-set' || sub === 'deny-set') {
       return await runPolicyModeCommand(ctx, { prompt, ask: askLine });
     }
     if (sub !== 'install') {

@@ -24,7 +24,7 @@ export interface AllowedEntryView {
   /** Present only when the text uses command aliases: the FULL line it stands for (command-aliases.md section 5), and the names used. */
   expanded?: string;
   aliases?: string[];
-  /** Present only for an entry that allows messages to an actor: its name and how it is started (actorEntryText). */
+  /** Present only for an entry that allows messages to an actor: its name and where its program is set (actorEntryText). */
   actorLine?: string;
 }
 
@@ -41,7 +41,7 @@ function expansionOf(entry: PolicyEntry | DenyEntry, aliases: readonly CommandAl
   return e === undefined || e.uses.length === 0 ? {} : { expanded: e.text, aliases: [...new Set(e.uses)] };
 }
 
-function entryView(entry: PolicyEntry, index: number, now: number, used: number | undefined, body: Pick<PolicyBody, 'aliases' | 'actors'>): AllowedEntryView {
+function entryView(entry: PolicyEntry, index: number, now: number, used: number | undefined, body: Pick<PolicyBody, 'aliases'>): AllowedEntryView {
   const { maxCalls, expiresAt } = entry.limits ?? {};
   return {
     index,
@@ -53,11 +53,11 @@ function entryView(entry: PolicyEntry, index: number, now: number, used: number 
     ...(used === undefined || maxCalls === undefined ? {} : { used }),
     lifetime: describeLimits(entry.limits, now, maxCalls === undefined ? undefined : used),
     ...expansionOf(entry, body.aliases),
-    ...(entry.actor === undefined ? {} : { actorLine: actorEntryText(entry.actor, body) }),
+    ...(entry.actor === undefined ? {} : { actorLine: actorEntryText(entry.actor) }),
   };
 }
 
-export function allowedLists(body: Pick<PolicyBody, 'defaults' | 'peers' | 'aliases' | 'actors'>,nameOf: (uuid: string) => string, now: number, counters?: { count(key: string): number }): AllowedListView[] {
+export function allowedLists(body: Pick<PolicyBody, 'defaults' | 'peers' | 'aliases'>,nameOf: (uuid: string) => string, now: number, counters?: { count(key: string): number }): AllowedListView[] {
   const entriesOf = (scope: string, list: PolicyEntry[]): AllowedEntryView[] =>
     list.map((e, i) => entryView(e, i + 1, now, counters === undefined ? undefined : counters.count(entryKey(scope, e)), body));
   return [

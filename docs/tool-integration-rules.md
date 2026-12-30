@@ -50,7 +50,8 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 
 | Item | Rule |
 |---|---|
-| Define | `machine admin actor set <machine> <name> -- <program> [args]` (local mode: `machine policy actor set`). Signed: the program runs on the target |
+| Define | on the receiving machine: `machine actor set <name> -- <program> [args]` (also `remove`, `list`). Unsigned, no passphrase, `<configDir>/actors.json`; the daemon applies a change without restart. Use absolute paths. `machine-test` is built in (decision 207) |
+| Test | `machine admin actor-test <machine>... [--remove]` signs the `test message` entry, then `machine distribute --actor machine-test -- test message` |
 | Allow | `machine admin allow <machine> --actor <name> -- <command>`, or `actor` on a `batch-allow` manifest entry. An actor entry never allows a shell run, nor the reverse |
 | Send | `machine distribute --actor <name> -- <command>`. A target that does not allow it yet: warning, sent, queued there until signed (`machine batch-allow`) |
 | Queue | one per actor per machine, serial; a slow actor never delays the log |
@@ -59,7 +60,7 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 | Failure | `failed` or too many attempts blocks the queue: `machine distribute status`, then `retry` or `skip <actor> <id>` |
 | Settings | unsigned, `<configDir>/actor-settings.json`: `maxAttempts` 3, `deadlineMs` 600000, `maxLineBytes` 65536, `exitGraceMs` 5000, `keepAliveMs` 0, per actor under `actors.<name>` |
 | Payload size | 64 KiB of stdin: the allow entry's input `maxBytes` (default 64 KiB), `cmdMaxInputBytes` (65536) on each target, `log.maxCommandBytes` (139264, counted as JSON `{text,stdin,actor}`) on the sender. The stdin line a child reads can reach about 135 KiB (JSON escaping); `maxLineBytes` bounds only what the child writes |
-| Rollout | update every machine first: an older one records an actor entry as failed, and refuses a policy that holds `actors`. It also cannot read a log message above 32 KiB: with 2 machines such a command fails (no quorum, the reason names the update); with a newer majority it is decided and the older machine applies nothing from that entry on until `machine cli update` |
+| Rollout | update every machine first: an older one records an actor entry as failed. It also cannot read a log message above 32 KiB: with 2 machines such a command fails (no quorum, the reason names the update); with a newer majority it is decided and the older machine applies nothing from that entry on until `machine cli update` |
 
 ## Applier contract (summary)
 

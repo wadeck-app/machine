@@ -11,7 +11,7 @@ import { MAX_PROMPT_TIMEOUT_SECONDS } from './prompt.js';
 // The order of the checks is part of the behaviour: the first one that applies wins.
 
 /** The `machine admin` subcommands that send a signed document to a machine (wake: --wake and --no-wake apply). */
-const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'allow-set-all','block', 'cmd-alias', 'actor', 'sign-policy', 'resend', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
+const DOCUMENT_SENDING_ADMIN = new Set(['allow', 'allow-set', 'allow-set-all','block', 'cmd-alias', 'actor-test', 'sign-policy', 'resend', 'notify-to', 'approve', 'revoke', 'rename', 'alias', 'share-key']);
 
 /** The commands that take no argument, or at most one: a typo is refused instead of silently ignored. */
 const MAX_POSITIONAL: Record<string, number> = { init: 0, status: 0, list: 0, daemon: 0, stop: 0, resolve: 1, join: 1, setup: 1, ping: 1, wake: 1, 'wake-info': 1, network: 3, allowed: 1, requests: 1, 'run-defaults': 0, 'hold-limits': 0, carry: 2, log: 0, install: 1, 'batch-allow': 1, send: 2, outbox: 1, inbox: 2 }; // run-log
@@ -44,11 +44,11 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return blockProblem;
     }
   }
-  if (args.passthrough.length > 0 && command !== 'run' && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && !((command === 'admin' || command === 'policy') && (rest[0] === 'cmd-alias' || rest[0] === 'actor'))) {
+  if (args.passthrough.length > 0 && command !== 'run' && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow && !blockCommand && command !== 'actor' && !((command === 'admin' || command === 'policy') && rest[0] === 'cmd-alias')) {
     return p('"--" only introduces a command line on `machine run`, `machine distribute`, `machine admin|policy allow` and `machine admin|policy block`.', `machine ${line}`);
   }
   if (args.actor !== undefined && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow) {
-    return p('--actor only applies to `machine distribute`, `machine admin allow` and `machine policy allow`.', `machine distribute --actor ${args.actor} -- <command>`, 'a message to the actor of that name (`machine admin actor list <machine>`)');
+    return p('--actor only applies to `machine distribute`, `machine admin allow` and `machine policy allow`.', `machine distribute --actor ${args.actor} -- <command>`, 'a message to the actor of that name (`machine actor list` on the target)');
   }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
   if (args.network !== undefined && !peerConnect) {
@@ -67,7 +67,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if ((args.to !== undefined || args.resend) && !(command === 'admin' && rest[0] === 'share-key') && !(policyOps && args.to === undefined)) {
     return p(`${args.to !== undefined ? '--to' : '--resend'} only applies to \`machine admin share-key\`${args.to === undefined ? ' and `machine admin policy ops`' : ''}.`, `machine admin share-key --to <machine>${args.to === undefined ? ' --resend' : ''}`);
   }
-  const actorTestRemove = command === 'admin' && rest[0] === 'actor' && rest[1] === 'test-setup' && args.remove && !args.list;
+  const actorTestRemove = command === 'admin' && rest[0] === 'actor-test' && args.remove && !args.list;
   if ((args.list || args.remove) && !actorTestRemove && !(command === 'admin' && (rest[0] === 'allow' || ((rest[0] === 'notify-to' || rest[0] === 'message-rights') && args.list && !args.remove))) && !policyAllow && !(blockCommand && args.remove && !args.list) && !(peerConnect && args.remove && !args.list) && !(command === 'install' && args.remove && !args.list)) {
     const flag = args.list ? '--list' : '--remove';
     return p(`${flag} does not apply to \`machine ${command}\`.`, args.list ? 'machine admin allow <machine> --list' : 'machine admin allow <machine> --remove -- <command>', '--list and --remove apply to `machine admin allow`, `machine policy allow`, the block commands (--remove) and `machine peer connect <machine> --remove`');
@@ -310,7 +310,7 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
       return p(`--prompt-timeout must be a whole number of seconds from 1 to ${MAX_PROMPT_TIMEOUT_SECONDS}, got "${args.promptTimeout}".`, `machine ${[command, ...rest].join(' ')} --prompt-timeout 120`);
     }
     // Refused rather than silently ignored: a command that never prompts has nothing to limit.
-    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'allow-set-all', 'approve', 'revoke', 'alias', 'sign-policy', 'resend', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'actor', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'actor' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
+    const prompts = command === 'join' || command === 'setup' || (command === 'requests' && (rest.length > 0 || args.all === true)) || (command === 'admin' && ['init', 'allow', 'allow-set', 'allow-set-all', 'approve', 'revoke', 'alias', 'sign-policy', 'resend', 'notify-to', 'message-rights', 'register', 'login', 'forget-relay-record', 'block', 'cmd-alias', 'actor-test', 'key', 'share-key'].includes(rest[0] ?? '') || (command === 'peer' && rest[0] === 'forget-record') || (command === 'policy' && (rest[0] === 'allow' || rest[0] === 'allow-set' || rest[0] === 'block' || rest[0] === 'cmd-alias' || rest[0] === 'delegate' || (rest[0] === 'local' && rest[1] === 'enable'))));
     if (!prompts) {
       return p('--prompt-timeout only applies to the commands that ask a question.', `machine admin approve --prompt-timeout ${args.promptTimeout}`, 'those are join, setup, admin init, approve, allow, revoke, rename, alias, sign-policy, distribute, register, login, forget-relay-record, block, policy allow, block, delegate, local enable, and requests <machine>');
     }

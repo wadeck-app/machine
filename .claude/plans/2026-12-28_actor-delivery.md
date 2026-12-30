@@ -13,7 +13,7 @@ User, 2026-12-29 (direct): open or unstructured stdin stays acceptable; the A/B 
 | Message | A command line, plus `actor`, plus an optional stdin payload (JSON or text) |
 | Allowing | Existing allow entries: exact or typed template, "How long?", stdin rule. No new lifetime concept |
 | Plugin patterns | Existing manifest of `machine batch-allow` (`allow-set-request.md`), one signature for the set |
-| Actor definition (name, start command) | New: admin-signed, like a command alias. It runs code |
+| Actor definition (name, start command) | Local unsigned setting of each machine, `<configDir>/actors.json` (user, 2026-12-30, decision 207, threat AR-11) |
 | Deadline, attempts bound, keep-alive (default 0) | Local per-actor settings, unsigned |
 | Queue | One per actor per machine, serial; the global log cursor never waits for an actor |
 | Failure | `failed` or bound reached blocks the queue until retry or skip; `unavailable` keeps the head, redelivered on events only |
@@ -46,18 +46,17 @@ Per-machine states added: `blocked` (failed id and reason, not final) and `ignor
 
 | # | Content | Needs |
 |---|---|---|
-| P1 | Actor delivery: queue state machine (`machine-core`, TDD), daemon queues and child delivery, `distribute status/retry/skip`, signed actor definition, `actor` on entries and manifest | this plan; the user's signature for the definition |
+| P1 | Actor delivery: queue state machine (`machine-core`, TDD), daemon queues and child delivery, `distribute status/retry/skip`, actor definition, `actor` on entries and manifest | this plan |
 | P2 | Field lists: check in `machine-core`, on entries and manifest, shown on the real Requests rows (column picked) | P1 |
 | P3 | SDK `send`, `blocked`/`ignored`, publish | the user's OK on API and package names (MACH-313) |
 | P4 | HTTP contact (queue) | open: how `machine` authenticates to the other daemon |
 
 ## P1 state
 
-Built (CLI, daemon, web signer). The page and the extension window show the actor and its start command before signing; actor set entries are tickable.
+Built (CLI, daemon, web signer). The page and the extension window show the actor before signing and say its program is set on the target; actor set entries are tickable.
 
-- Actor definitions are created and changed with the CLI only (`machine admin actor set`); the page keeps and shows them.
-- A signer extension older than this refuses a policy that holds them: update it.
-- Real-run check: `machine admin actor test-setup <machine>... [--remove]` defines actor `machine-test` and allows `test message`, one passphrase for all machines. Its start command `machine:test-actor` is reserved: the daemon runs the built-in test actor with its own node.
+- Actor definitions: `machine actor set|remove|list` on the receiving machine; no passphrase.
+- Real-run check: `machine admin actor-test <machine>... [--remove]` allows `test message` for the built-in actor `machine-test`, one passphrase for all machines.
 - That command builds on a pending policy (new version = installed + 1 with the pending content). A machine it cannot read is not signed.
 
 ## P3 state (MACH-334)

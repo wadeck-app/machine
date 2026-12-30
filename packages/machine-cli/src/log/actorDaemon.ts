@@ -1,13 +1,15 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, unwatchFile, watchFile, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { actorNameProblem, authorizeInShells, batchAllowFix, getErrorMessage, parseActorSettings, type ActorMessage, type ActorQueueStep, type ActorSettings, type Json, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { actorNameProblem, authorizeInShells, batchAllowFix, getErrorMessage, parseActorSettings, TEST_ACTOR_COMMAND, TEST_ACTOR_NAME,type ActorMessage, type ActorQueueStep, type ActorSettings, type Json, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import { noPolicyMessage } from '../noPolicy.js';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { ActorHost, type ActorStatus } from './actorHost.js';
+import { actorsFile, readActors } from './actorStore.js';
 import type { LogNode } from './logService.js';
 import { resolveActorCommand } from './testActor.js';
 
-// The actor host as the daemon wires it: definitions and allow checks from the signed policy of THIS machine, settings from actor-settings.json, ends told to the log.
+// The actor host as the daemon wires it: definitions from actors.json (local, unsigned), allow checks from the signed policy of THIS machine, settings from
+// actor-settings.json, ends told to the log.
 
 export const actorSettingsFile = (configDir: string): string => join(configDir, 'actor-settings.json');
 
@@ -18,6 +20,23 @@ export function readActorSettings(configDir: string): (actor: string) => ActorSe
   } catch (e) {
     throw new Error(`${file} is invalid (${getErrorMessage(e)}). Fix: correct that file, or delete it to use the defaults; no message is delivered until then`);
   }
+}
+
+/** The start command of an actor, read at each use; the test actor is built in. */
+function commandOf(configDir: string, actor: string): readonly string[] | undefined {
+  return actor === TEST_ACTOR_NAME ? [TEST_ACTOR_COMMAND] : readActors(configDir).find((a) => a.name === actor)?.command;
+}
+
+/** Calls `onChange` when actors.json is created, changed or removed (a stat every `intervalMs`: a hand edit counts too). Returns the stop. */
+export function watchActors(configDir: string, onChange: () => void, intervalMs = 2000): () => void {
+  const file = actorsFile(configDir);
+  const listener = (now: Stats, before: Stats): void => {
+    if (now.mtimeMs !== before.mtimeMs || now.size !== before.size) {
+      onChange();
+    }
+  };
+  watchFile(file, { interval: intervalMs, persistent: false }, listener);
+  return () => unwatchFile(file, listener);
 }
 
 export interface ActorDaemonDeps {
@@ -95,7 +114,7 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
 
   return new ActorHost({
     configDir: deps.configDir,
-    definition: (actor) => resolveActorCommand(deps.policy()?.actors?.find((a) => a.name === actor)?.command),
+    definition: (actor) => resolveActorCommand(commandOf(deps.configDir, actor)),
     settings: (actor) => readActorSettings(deps.configDir)(actor),
     log: deps.log,
     onStep,
@@ -104,9 +123,12 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
       if (policy === undefined) {
         return { ok: false, code: 'not-allowed', reason: noPolicyMessage(deps.policyMode() === 'local' ? 'local' : 'admin', deps.self.name) };
       }
-      if (!policy.actors?.some((a) => a.name === actor)) {
-        const fix = deps.policyMode() === 'local' ? `on this machine, machine policy actor set ${actor}` : `on the admin machine, machine admin actor set ${deps.self.name} ${actor}`;
-        return { ok: false, code: 'actor-undefined', reason: `actor "${actor}" is not defined on ${deps.self.name}. Fix: ${fix} -- <program> [args]` };
+      try {
+        if (commandOf(deps.configDir, actor) === undefined) {
+          return { ok: false, code: 'actor-undefined', reason: `actor "${actor}" is not defined on ${deps.self.name}. Fix: on ${deps.self.name}, machine actor set ${actor} -- <program> <args>` };
+        }
+      } catch (e) {
+        return { ok: false, code: 'actor-undefined', reason: getErrorMessage(e) };
       }
       // a redelivery was counted at the first delivery: the call limit does not apply to it again
       const judged = judge(policy, actor, message, attempts === 0 ? (key) => deps.usage.count(key) : () => 0);

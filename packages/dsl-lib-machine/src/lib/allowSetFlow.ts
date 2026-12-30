@@ -35,7 +35,7 @@ export interface AllowSetEntry {
   hintText: string;
   flag?: string;
   stdin?: InputDeclaration;
-  /** The entry allows MESSAGES to this actor, not a command; `actorLine` says it in words with its start command. */
+  /** The entry allows MESSAGES to this actor, not a command; `actorLine` says it in words. */
   actor?: string;
   actorLine?: string;
   status: 'new' | 'renew' | 'already-allowed' | 'different' | 'refused' | 'declined';

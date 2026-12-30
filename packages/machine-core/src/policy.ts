@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { actorNameProblem, actorTableProblem, type ActorDefinition } from './actorDefinition.js';
+import { actorNameProblem } from './actorDefinition.js';
 import type { Json } from './canonical.js';
 import { aliasTableProblem, expandAliases, hasAliasMarker, type CommandAlias } from './commandAlias.js';
 import { NOT_YET_VALID_LEEWAY_SECONDS, TIME_SYNC_FIX, formatDuration } from './clockSkew.js';
@@ -181,8 +181,6 @@ export interface PolicyBody {
    * every machine judges a list by the same number; an older build refuses the whole document by name and keeps its previous list.
    */
   maxEntriesPerList?: number;
-  /** The actors defined on this TARGET, sorted by name, omitted when none (actorDefinition.ts). No new body version: an older build refuses the unknown field by name. */
-  actors?: ActorDefinition[];
 }
 
 /** The most entries one list of a policy holds when the body does not say otherwise. */
@@ -558,7 +556,7 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
   const r = value;
   const fields = ['v', 'target', 'version', 'baseVersion', 'adminKeyId', 'issuedAt', 'notBefore', 'notAfter', 'defaults', 'peers'];
   // A reader older than the deny list does not know the field: it refuses the whole document (nothing changes, its previous list stays in force).
-  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList', 'actors'] : [])];
+  const known = [...fields, ...(readsUpTo >= 4 ? ['deny'] : []), ...(readsUpTo >= 5 ? ['aliases'] : []), ...(readsUpTo >= 6 ? ['reads', 'resets'] : []), ...(readsUpTo >= 7 ? ['maxEntriesPerList'] : [])];
   for (const key of Object.keys(r)) {
     if (!known.includes(key)) {
       throw new Error(`policy: unknown field "${key}"`);
@@ -576,12 +574,6 @@ export function assertPolicyBody(value: unknown, options: PolicyReadOptions = {}
     throw new Error(`policy: unsupported version ${String(r.v)} (this reader knows versions 1 to ${readsUpTo}): ${UPDATE_HINT}, then apply the policy again`);
   }
   const bodyVersion = r.v;
-  if ('actors' in r) {
-    const problem = actorTableProblem(r.actors);
-    if (problem !== undefined) {
-      throw new Error(`policy: ${problem}`);
-    }
-  }
   let aliases: CommandAlias[] = [];
   if ('aliases' in r) {
     const problem = aliasTableProblem(r.aliases);

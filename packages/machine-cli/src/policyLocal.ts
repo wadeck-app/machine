@@ -22,6 +22,7 @@ import {
   resolveMachineRef,
   signPolicy,
   templateExamples,
+  TEST_ACTOR_NAME,
   type AdminKeyEnvelope,
   type BlockedEntryView,
   type CommandAliasView,
@@ -40,7 +41,7 @@ import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { unchangedBlockMessage, widensLine } from './adminBlock.js';
 import { blockedSection, blocksStopLine, blockLine, buildBlockEntry, overlapLines, storedWithBlocksNote, typedBlockSummary } from './blockText.js';
 import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from './cmdAliasText.js';
-import { actorLines } from './actorText.js';
+import { readActors } from './log/actorStore.js';
 import { buildAllowEntry, entryLine, expandedText, expansionLines, inputSummary, leftOutLines, platformOfShell, prunedLines, renewalLines, typedSummary } from './allowText.js';
 import { FileUsageStore } from './stores.js';
 import { join } from 'node:path';
@@ -362,9 +363,6 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
       entries.flatMap((e, i) => [`${indent}#${i + 1} ${entryLine(e, o.now(), e.limits?.maxCalls === undefined || counters === undefined ? undefined : counters.count(entryKey(scope, e)))}`, ...expansionLines(e, current.aliases, `${indent}    `)]).join('\n');
     o.say(current.defaults.length === 0 ? '  (nothing by default)\n' : `${numbered(current.defaults, 'default', '  ')}\n`);
     for (const [peer, entries] of Object.entries(current.peers)) o.say(`  only for ${nameOf(peer)} (own list, it replaces the default):\n${numbered(entries, peer, '    ')}\n`);
-    if ((current.actors ?? []).length > 0) {
-      o.say(`  Actors:\n${actorLines(current.actors, '    ').join('\n')}\n`);
-    }
     // The blocks win over every allow above: shown after them (deny-list.md, section 5).
     const blocked = blockedSection(current, '  ');
     if (blocked.length > 0) {
@@ -408,8 +406,8 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   if (entry !== undefined) {
     refuseUnsafePathTokens(entry, aliases);
   }
-  if (entry?.actor !== undefined && current?.actors?.some((a) => a.name === entry.actor) !== true) {
-    o.warn(`[warn] the actor "${entry.actor}" is not defined on this machine: its messages stay blocked until you run \`machine policy actor set ${entry.actor} -- <program> [args]\`\n`);
+  if (entry?.actor !== undefined && entry.actor !== TEST_ACTOR_NAME && !readActors(configDir).some((a) => a.name === entry.actor)) {
+    o.warn(`[warn] the actor "${entry.actor}" is not defined on this machine: its messages stay blocked until you run \`machine actor set ${entry.actor} -- <program> [args]\`\n`);
   }
   const edit = nextPolicyBody(
     current,

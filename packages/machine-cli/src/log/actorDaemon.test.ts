@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PolicyBody, Shell } from '@wadeck-app/machine-core';
 import type { AppliedCommand } from '../distributeTypes.js';
-import { createActorHost, readActorSettings, actorSettingsFile } from './actorDaemon.js';
+import { createActorHost, readActorSettings, actorSettingsFile, watchActors } from './actorDaemon.js';
 import type { ActorHost } from './actorHost.js';
+import { actorsFile, updateActor } from './actorStore.js';
 import { cmdApplier } from './cmdApplier.js';
 import type { LogNode } from './logService.js';
 
@@ -34,6 +35,7 @@ const body = (over: Partial<PolicyBody> = {}): PolicyBody =>
 const cmd: AppliedCommand = { index: 7, proposalId: 'pid-1', origin: 'peer', proposer: 'peer', self: 'self', at: 100, catchup: false, topic: 'cmd', args: { text: 'task create', actor: 'task' } };
 const applier = () =>
   cmdApplier({ configDir: dir, self: { uuid: 'self', name: 'laptop' }, policy: () => policy, policyMode: () => 'admin', usage: { count: () => 0, record: () => undefined }, audit: { write: () => undefined }, now: () => 100, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: host });
+const define = (script: string): void => updateActor(dir, 'task', [process.execPath.replaceAll('\\', '/'), join(dir, script).replaceAll('\\', '/')]);
 const until = async (ready: () => boolean): Promise<void> => {
   for (let i = 0; i < 500 && !ready(); i++) await new Promise((r) => setTimeout(r, 10));
   expect(ready()).toBe(true);
@@ -67,10 +69,10 @@ describe('a message to an actor', () => {
   it('is deferred by the applier, waits blocked for the definition, then is delivered after the wake and counted once', async () => {
     const hint = await applier().apply(cmd);
     expect(hint).toMatchObject({ kind: 'deferred' });
-    expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', reason: expect.stringContaining('machine admin actor set laptop task') }]);
+    expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', reason: expect.stringContaining('machine actor set task -- <program> <args>') }]);
     expect(recorded).toEqual([]);
 
-    policy = body({ actors: [{ name: 'task', command: [process.execPath, join(dir, 'child.cjs')] }] });
+    define('child.cjs');
     host.wake();
     await until(() => settled.some(([, o]) => o.state === 'done'));
     expect(settled.at(-1)).toEqual(['pid-1', { state: 'done', code: 'ok' }]);
@@ -85,7 +87,8 @@ describe('a message to an actor', () => {
   });
 
   it('a message that no entry allows blocks with the batch-allow fix, said once', async () => {
-    policy = body({ defaults: [], actors: [{ name: 'task', command: [process.execPath, join(dir, 'child.cjs')] }] });
+    policy = body({ defaults: [] });
+    define('child.cjs');
     await applier().apply(cmd);
     await until(() => settled.some(([, o]) => o.state === 'blocked'));
     const reason = settled.at(-1)?.[1].reason as string;
@@ -95,7 +98,7 @@ describe('a message to an actor', () => {
 
   it('tells an unavailable actor, with its reason unchanged in the text', async () => {
     writeFileSync(join(dir, 'away.cjs'), CHILD.replace("result: 'applied'", "result: 'unavailable', reason: 'no session open'"));
-    policy = body({ actors: [{ name: 'task', command: [process.execPath, join(dir, 'away.cjs')] }] });
+    define('away.cjs');
     await applier().apply(cmd);
     await until(() => settled.some(([, o]) => o.unavailable === true));
     expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', code: 'actor-blocked', blockedOn: 'pid-1', unavailable: true, reason: expect.stringContaining('no session open') }]);
@@ -104,6 +107,33 @@ describe('a message to an actor', () => {
   it('is applied again after a crash: the queue drops a slot it already holds', () => {
     expect(applier().idempotentFor?.(cmd.args)).toBe(true);
     expect(applier().idempotentFor?.({ text: 'task create' })).toBe(false);
+  });
+});
+
+describe('actors.json', () => {
+  it('a damaged file blocks the queue, naming the file and the fix', async () => {
+    writeFileSync(actorsFile(dir), '{');
+    await applier().apply(cmd);
+    expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', reason: expect.stringContaining('actors.json cannot be used') }]);
+  });
+
+  it('the built-in test actor needs no definition', async () => {
+    policy = body({ defaults: [{ shell: SHELL, command: 'test message', actor: 'machine-test' }] });
+    await applier().apply({ ...cmd, args: { text: 'test message', actor: 'machine-test' } });
+    await until(() => settled.some(([, o]) => o.state === 'done'));
+    expect(settled.at(-1)).toEqual(['pid-1', { state: 'done', code: 'ok' }]);
+  });
+
+  it('a change of the file is noticed, also when the file did not exist', async () => {
+    let changes = 0;
+    const stop = watchActors(dir, () => void changes++, 20);
+    try {
+      await new Promise((r) => setTimeout(r, 50));
+      define('child.cjs');
+      await until(() => changes > 0);
+    } finally {
+      stop();
+    }
   });
 });
 

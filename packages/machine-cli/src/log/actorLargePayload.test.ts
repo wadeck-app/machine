@@ -6,6 +6,7 @@ import type { PolicyBody, Shell } from '@wadeck-app/machine-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createActorHost } from './actorDaemon.js';
 import type { ActorHost } from './actorHost.js';
+import { updateActor } from './actorStore.js';
 import { cmdApplier } from './cmdApplier.js';
 import { distributeCommands } from './distributeCommands.js';
 import { DISTRIBUTE_PROTOCOL as protocol } from './distributeProtocol.js';
@@ -48,8 +49,9 @@ const cluster = () => {
     reports: true,
     envelope: true,
     extraAppliers: (id) => {
+      updateActor(join(dir, id), 'task', [process.execPath, join(dir, 'child.cjs'), join(dir, `${id}.txt`)]);
       const policy = () =>
-        ({ v: 7, target: id, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: 0, notBefore: 0, notAfter: 9e9, peers: {}, actors: [{ name: 'task', command: [process.execPath, join(dir, 'child.cjs'), join(dir, `${id}.txt`)] }], defaults: [{ shell: SHELL, command: 'task create', actor: 'task', input: { format: 'text', maxBytes: SIZE, chars: ['utf8-text'] } }] }) as unknown as PolicyBody;
+        ({ v: 7, target: id, version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: 0, notBefore: 0, notAfter: 9e9, peers: {}, defaults: [{ shell: SHELL, command: 'task create', actor: 'task', input: { format: 'text', maxBytes: SIZE, chars: ['utf8-text'] } }] }) as unknown as PolicyBody;
       const usage = { count: () => 0, record: () => undefined };
       const audit = { write: () => undefined };
       let host = hosts.get(id);
