@@ -198,6 +198,11 @@ async function withConfigDirEnv<T>(configDir: string, fn: () => Promise<T>): Pro
   }
 }
 
+/** True inside a command a peer sent: the daemon sets MACHINE_CALLER_ID for it, and the updater and post-update inherit it. */
+function isRemoteRun(ctx: CommandContext): boolean {
+  return ctx.env.MACHINE_CALLER_ID !== undefined;
+}
+
 export async function runCliMeta(ctx: CommandContext): Promise<number> {
   const { rest, args, io, emit, fail, configDir } = ctx;
   // `machine cli` alone (decision 66) is the read-only question: which version is installed and which is the latest.
@@ -280,7 +285,11 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
         if (!existsSync(deps.updaterPath)) {
           return ctx.out.fail(`updater not found: ${deps.updaterPath}`, `this is not an installed release: run \`npm install -g ${PACKAGE_NAME}\``, EXIT.failure);
         }
-        io.stderr('[warn] the update restarts the daemon (startup job): a remote command still running is cut\n');
+        io.stderr(
+          isRemoteRun(ctx)
+            ? '[warn] run by a peer: the update restarts the daemon once the running remote commands have ended\n'
+            : '[warn] the update restarts the daemon (startup job): a remote command still running is cut\n',
+        );
         ctx.out.detail(`update state: ${join(configDir, 'update-state.json')}`);
         // The shared updater command reports a failing updater through process.exitCode and returns (bin.ts would overwrite it with this command's code):
         // read it back for this run only, and exit with it.
@@ -343,8 +352,9 @@ export async function runCliMeta(ctx: CommandContext): Promise<number> {
       default: {
         // post-update: the new install, after an update or a rollback.
         const lines: string[] = [];
-        // Started by the daemon's own 30 minute check (and not forced by a person): the restart waits for the held requests and running commands.
-        const automatic = ctx.env.MACHINE_UPDATER_FROM_DAEMON === '1' && ctx.env.UPDATER_FORCE !== '1';
+        // Started by the daemon's own 30 minute check (and not forced by a person), or run by a peer (an immediate restart would cut the run that carries the
+        // answer, MACH-345): the restart waits for the held requests and running commands.
+        const automatic = isRemoteRun(ctx) || (ctx.env.MACHINE_UPDATER_FROM_DAEMON === '1' && ctx.env.UPDATER_FORCE !== '1');
         const result = await postUpdate({ newVersion: deps.version, automatic, ...(deps.postUpdate as Pick<PostUpdateDeps, 'startup' | 'daemon'>), say: (line) => lines.push(line) });
         // The restart above makes the daemon consume update-state.json: an update by an older updater must leave its record first.
         try {

@@ -111,4 +111,10 @@ describe('machine cli update | rollback: failures are cause + Fix + Details', ()
     const r = await run(['cli', 'update'], { updaterPath: updater(), runUpdater: async () => undefined });
     expect(r.err).toBe('[warn] the update restarts the daemon (startup job): a remote command still running is cut\n');
   });
+
+  it('run by a peer: the warning says the restart waits, not that the run is cut (MACH-345)', async () => {
+    let err = '';
+    await runCli(['cli', 'update', '--config-dir', dir], { stdout: () => undefined, stderr: (t) => (err += t), cliMeta: { version: RELEASE, updaterPath: updater(), runUpdater: async () => undefined } }, { MACHINE_CALLER_ID: 'peer-uuid' });
+    expect(err).toBe('[warn] run by a peer: the update restarts the daemon once the running remote commands have ended\n');
+  });
 });

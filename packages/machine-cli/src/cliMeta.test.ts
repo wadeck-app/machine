@@ -541,6 +541,15 @@ describe('machine cli post-update: automatic or asked by a person', () => {
     await runWithEnv({ MACHINE_UPDATER_FROM_DAEMON: '1', UPDATER_FORCE: '1' }, calls);
     expect(calls).toEqual(['quit']);
   });
+
+  // MACH-345: an immediate quit would cut the very run that carries the answer of the update.
+  it('run by a peer (`machine run <machine> -- "machine cli update"`): the daemon defers the restart, never quits under the run', async () => {
+    const calls: string[] = [];
+    const r = await runWithEnv({ MACHINE_CALLER_ID: 'peer-uuid', UPDATER_FORCE: '1' }, calls);
+    expect(r.code).toBe(0);
+    expect(calls).toEqual(['restartForUpdate']);
+    expect(r.out).toMatch(/restart deferred/);
+  });
 });
 
 // MACH-247: a failed update that waits for its retry is never silent.

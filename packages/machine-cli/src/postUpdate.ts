@@ -24,7 +24,10 @@ export interface PostUpdateDeps {
     /** AUTOMATIC update: the daemon restarts itself now or, when it holds requests or runs commands, later (daemon command `restartForUpdate`). Rejects for an older daemon. */
     restartForUpdate?: (version: string) => Promise<RestartRequest>;
   };
-  /** True for the update the daemon started by itself (every 30 minutes): it never cuts a held request. False (default) for `machine cli update`, `rollback` and a post-update run by hand: a person asked, the restart is immediate. */
+  /**
+   * True for the update the daemon started by itself (every 30 minutes) and for one run by a peer (`machine run`, whose answer a restart would lose): it never cuts
+   * a held request or a running command. False (default) for `machine cli update`, `rollback` and a post-update run by hand: a person asked, the restart is immediate.
+   */
   automatic?: boolean;
   say: (line: string) => void;
 }
