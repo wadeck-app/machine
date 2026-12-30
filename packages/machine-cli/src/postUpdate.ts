@@ -148,7 +148,7 @@ async function warnWhatARestartCuts(deps: Pick<PostUpdateDeps, 'daemon' | 'say'>
   }
   const parts: string[] = [];
   if (activity.holds > 0) {
-    parts.push(`${activity.holds} caller(s) waiting for approval (each gets "the connection ended while the request was waiting" and must run its command again)`);
+    parts.push(`${activity.holds} caller(s) waiting for approval (each gets "the connection ended before the answer" and must run its command again)`);
   }
   if (activity.running > 0) {
     parts.push(`${activity.running} running command(s) (killed)`);

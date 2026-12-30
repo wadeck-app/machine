@@ -2099,11 +2099,13 @@ export async function runOnPeer(session: PeerSession, input: RunOnPeerInput): Pr
   try {
     answer = await Promise.race([session.next(), deadline]);
   } catch (e) {
-    // The connection of a held request ended: say what that usually means instead of a bare "connection closed".
-    if (input.waitSeconds !== undefined && (e as Error).message === 'connection closed') {
+    // The connection ended: the caller cannot tell a held request from a running command (no "held" frame), so claim neither.
+    if ((e as Error).message === 'connection closed') {
       // UTC, like the timestamps of `machine log` (the target may be in another time zone).
       const around = new Date().toISOString().slice(11, 19);
-      throw new Error(`the connection ended while the request was waiting for approval: the target daemon restarted (a self-update restarts it; see \`machine log\` on the target around ${around} UTC) or its owner revoked this machine; nothing was run: run the command again`);
+      // Only a request that asked for a wait can have been held.
+      const state = input.waitSeconds !== undefined ? ' (it was either running or waiting for approval)' : '';
+      throw new Error(`the connection ended before the answer: the command may or may not have run${state}; likely the target daemon restarted (a self-update does that) or its owner revoked this machine: check \`machine log\` on the target around ${around} UTC before running it again`);
     }
     throw e;
   } finally {

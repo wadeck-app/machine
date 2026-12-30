@@ -251,16 +251,16 @@ describe('progressPrinter (user report: "9 min left" printed twice, the tick is 
     const seconds = [570, 540, 510, 480, 450, 420];
     const lines = seconds.map(s => next(s)).filter((l): l is string => l !== undefined);
     expect(lines).toEqual([
-      'waiting for thinkcentre to allow it (10 min left)',
-      'waiting for thinkcentre to allow it (9 min left)',
-      'waiting for thinkcentre to allow it (8 min left)',
-      'waiting for thinkcentre to allow it (7 min left)',
+      'no answer yet: waiting for approval on thinkcentre or still running (10 min left)',
+      'no answer yet: waiting for approval on thinkcentre or still running (9 min left)',
+      'no answer yet: waiting for approval on thinkcentre or still running (8 min left)',
+      'no answer yet: waiting for approval on thinkcentre or still running (7 min left)',
     ]);
   });
 
   it('keeps counting in seconds below one minute, every tick is a new line', () => {
     const next = progressPrinter('x');
-    expect([45, 15].map(s => next(s))).toEqual(['waiting for x to allow it (45 s left)', 'waiting for x to allow it (15 s left)']);
+    expect([45, 15].map(s => next(s))).toEqual(['no answer yet: waiting for approval on x or still running (45 s left)', 'no answer yet: waiting for approval on x or still running (15 s left)']);
   });
 
   it('two printers do not share state', () => {
@@ -273,9 +273,10 @@ describe('progressPrinter (user report: "9 min left" printed twice, the tick is 
 
 describe('progressText', () => {
   it('says how long is left, in minutes then in seconds', () => {
-    expect(progressText('thinkcentre', 7 * 60)).toBe('waiting for thinkcentre to allow it (7 min left)');
-    expect(progressText('thinkcentre', 90)).toBe('waiting for thinkcentre to allow it (2 min left)');
-    expect(progressText('thinkcentre', 45)).toBe('waiting for thinkcentre to allow it (45 s left)');
-    expect(progressText('thinkcentre', 0)).toBe('waiting for thinkcentre to allow it (0 s left)');
+    const line = (left: string): string => `no answer yet: waiting for approval on thinkcentre or still running (${left} left)`;
+    expect(progressText('thinkcentre', 7 * 60)).toBe(line('7 min'));
+    expect(progressText('thinkcentre', 90)).toBe(line('2 min'));
+    expect(progressText('thinkcentre', 45)).toBe(line('45 s'));
+    expect(progressText('thinkcentre', 0)).toBe(line('0 s'));
   });
 });

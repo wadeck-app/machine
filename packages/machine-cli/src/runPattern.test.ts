@@ -172,7 +172,7 @@ describe('the pattern of a held or refused run', () => {
     const r = await pending;
     expect(r.code).toBe(255);
     expect(hints(r.err)).toHaveLength(0);
-    expect(r.err).toContain('[info] waiting up to');
+    expect(r.err).toContain('[info] no answer yet');
     expect(r.out).toBe('');
   });
 

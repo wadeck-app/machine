@@ -183,7 +183,7 @@ export function outcomeOfFailure(message: string): RunLogOutcome {
   if (message.startsWith('no answer from the peer within')) {
     return { outcome: 'timeout' };
   }
-  if (message === 'connection closed' || message.startsWith('the connection ended while')) {
+  if (message === 'connection closed' || message.startsWith('the connection ended before the answer')) {
     return { outcome: 'connection-lost' };
   }
   return { outcome: 'error', cause: message };

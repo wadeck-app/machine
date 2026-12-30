@@ -69,7 +69,7 @@ describe('machine run --wait', () => {
     expect(r.code, r.err).toBe(0);
     // One document on stdout, whatever was printed while waiting.
     expect((JSON.parse(r.out) as { stdout: string }).stdout).toContain('hello-held');
-    expect(r.err).toMatch(/waiting for laptop to allow it \(\d+ s left\)/);
+    expect(r.err).toMatch(/no answer yet: waiting for approval on laptop or still running \(\d+ s left\)/);
     expect(r.err).not.toMatch(/\[fail\]/);
   });
 

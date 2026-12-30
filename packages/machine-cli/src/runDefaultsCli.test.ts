@@ -162,9 +162,9 @@ describe('machine run: the wait is the default', () => {
     const r = await pending;
     expect(r.code).toBe(255);
     expect(r.err).toContain('refused by laptop: denied');
-    const notices = r.err.split('\n').filter((l) => l.includes('waiting up to 10m for laptop to allow it (default; --no-wait to fail at once)'));
+    const notices = r.err.split('\n').filter((l) => l.includes('no answer yet: waiting for approval on laptop or still running, up to 10m (default; --no-wait to fail at once)'));
     expect(notices).toHaveLength(1);
-    expect(r.err.indexOf('waiting up to 10m')).toBeLessThan(r.err.indexOf('refused by'));
+    expect(r.err.indexOf('up to 10m')).toBeLessThan(r.err.indexOf('refused by'));
   });
 
   it('a command that is allowed keeps a clean stderr: the notice is only for an answer that is not immediate', async () => {
@@ -179,14 +179,14 @@ describe('machine run: the wait is the default', () => {
     const r = await pending;
     // The refusal is one document too (decision 114, D5): the notice stays on stderr.
     expect(JSON.parse(r.out)).toMatchObject({ type: 'refused', code: 'denied' });
-    expect(r.err).toMatch(/waiting up to 10m for laptop/);
+    expect(r.err).toMatch(/no answer yet: waiting for approval on laptop or still running, up to 10m/);
   });
 
   it('--no-wait refuses at once, as before, without a notice', async () => {
     const r = await run(['--no-wait']);
     expect(r.code).toBe(255);
     expect(r.err).toContain('refused by laptop: not-listed:');
-    expect(r.err).not.toMatch(/waiting up to/);
+    expect(r.err).not.toMatch(/still running, up to/);
   });
 
   it('--on-refusal fail is the same as --no-wait', async () => {
@@ -199,12 +199,12 @@ describe('machine run: the wait is the default', () => {
     await cli(a, ['run-defaults', '--on-refusal', 'fail']);
     const immediate = await run([]);
     expect(immediate.err).toContain('refused by laptop: not-listed:');
-    expect(immediate.err).not.toMatch(/waiting up to/);
+    expect(immediate.err).not.toMatch(/still running, up to/);
     const pending = run(['--wait', '10s']);
     await denyAll(await waitingCount(1));
     const r = await pending;
     expect(r.err).toContain('refused by laptop: denied');
-    expect(r.err).not.toMatch(/waiting up to/);
+    expect(r.err).not.toMatch(/still running, up to/);
   });
 
   it('a wait from the setting says where it comes from', async () => {
@@ -212,7 +212,7 @@ describe('machine run: the wait is the default', () => {
     const pending = run([]);
     await denyAll(await waitingCount(1));
     const r = await pending;
-    expect(r.err).toContain('waiting up to 90s for laptop to allow it (setting run-defaults; --no-wait to fail at once)');
+    expect(r.err).toContain('no answer yet: waiting for approval on laptop or still running, up to 90s (setting run-defaults; --no-wait to fail at once)');
   });
 
   it.each([

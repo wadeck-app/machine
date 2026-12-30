@@ -85,14 +85,14 @@ describe('parseRunDefaults: a damaged setting is an error, never a fallback', ()
 describe('texts', () => {
   it('the default notice says it once, with the way out', () => {
     const wait = resolveRunWait({}, undefined);
-    expect(defaultWaitNotice('thinkcentre', wait)).toBe('waiting up to 10m for thinkcentre to allow it (default; --no-wait to fail at once)');
+    expect(defaultWaitNotice('thinkcentre', wait)).toBe('no answer yet: waiting for approval on thinkcentre or still running, up to 10m (default; --no-wait to fail at once)');
   });
 
   it('the setting notice names the setting', () => {
     const wait = resolveRunWait({}, { v: 1, waitSeconds: 90 });
-    expect(defaultWaitNotice('thinkcentre', wait)).toBe('waiting up to 90s for thinkcentre to allow it (setting run-defaults; --no-wait to fail at once)');
+    expect(defaultWaitNotice('thinkcentre', wait)).toBe('no answer yet: waiting for approval on thinkcentre or still running, up to 90s (setting run-defaults; --no-wait to fail at once)');
     const onRefusal = resolveRunWait({}, { v: 1, onRefusal: 'wait' });
-    expect(defaultWaitNotice('thinkcentre', onRefusal)).toBe('waiting up to 10m for thinkcentre to allow it (setting run-defaults; --no-wait to fail at once)');
+    expect(defaultWaitNotice('thinkcentre', onRefusal)).toBe('no answer yet: waiting for approval on thinkcentre or still running, up to 10m (setting run-defaults; --no-wait to fail at once)');
   });
 
   it('no notice when the command line asked for the wait or for failing', () => {

@@ -99,7 +99,7 @@ describe('outcomes', () => {
 
   it('a thrown failure is classified: no answer = timeout, ended connection = connection-lost, anything else = error with its cause', () => {
     expect(outcomeOfFailure('no answer from the peer within 30000 ms: it may be busy or unreachable').outcome).toBe('timeout');
-    expect(outcomeOfFailure('the connection ended while the request was waiting for approval (the target daemon may have restarted)').outcome).toBe('connection-lost');
+    expect(outcomeOfFailure('the connection ended before the answer: the command may or may not have run').outcome).toBe('connection-lost');
     expect(outcomeOfFailure('connection closed').outcome).toBe('connection-lost');
     expect(outcomeOfFailure('cannot reach desk: all addresses failed')).toEqual({ outcome: 'error', cause: 'cannot reach desk: all addresses failed' });
   });

@@ -12,15 +12,15 @@ const closedSession = (): PeerSession => ({ send: () => undefined, next: () => P
 const input = { identity: generateSigningKeyPair(), source: A, target: B, shell: 'sh' as const, command: 'ls', now: 1_800_000_000 };
 
 describe('a connection that ends while the request waits for approval', () => {
-  it('names the likely cause (self-update restart), where to look and the fix, in one sentence', async () => {
+  it('does not claim the command was not run; names the likely cause, where to look and the fix, in one sentence', async () => {
     const e = await runOnPeer(closedSession(), { ...input, waitSeconds: 600 }).catch((err: Error) => err);
     expect(e).toBeInstanceOf(Error);
     const message = (e as Error).message;
-    expect(message).toMatch(/^the connection ended while the request was waiting for approval: the target daemon restarted \(a self-update restarts it; see `machine log` on the target around \d{2}:\d{2}:\d{2} UTC\) or its owner revoked this machine; nothing was run: run the command again$/);
+    expect(message).toMatch(/^the connection ended before the answer: the command may or may not have run \(it was either running or waiting for approval\); likely the target daemon restarted \(a self-update does that\) or its owner revoked this machine: check `machine log` on the target around \d{2}:\d{2}:\d{2} UTC before running it again$/);
   });
 
-  it('without a wait the generic connection error is kept as it was', async () => {
+  it('without a wait says the same, without the approval case', async () => {
     const e = await runOnPeer(closedSession(), input).catch((err: Error) => err);
-    expect((e as Error).message).toBe('connection closed');
+    expect((e as Error).message).toMatch(/^the connection ended before the answer: the command may or may not have run; likely the target daemon restarted .* before running it again$/);
   });
 });

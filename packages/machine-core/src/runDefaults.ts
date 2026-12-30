@@ -135,7 +135,7 @@ export function defaultWaitNotice(machineName: string, wait: RunWait): string | 
     return undefined;
   }
   const origin = wait.onRefusalSource === 'setting' || wait.secondsSource === 'setting' ? 'setting run-defaults' : 'default';
-  return `waiting up to ${describeSeconds(wait.seconds)} for ${machineName} to allow it (${origin}; --no-wait to fail at once)`;
+  return `no answer yet: waiting for approval on ${machineName} or still running, up to ${describeSeconds(wait.seconds)} (${origin}; --no-wait to fail at once)`;
 }
 
 const SOURCE_TEXT: Record<RunWaitSource, string> = { flag: 'flag', setting: 'setting run-defaults', 'built-in': 'built-in default' };

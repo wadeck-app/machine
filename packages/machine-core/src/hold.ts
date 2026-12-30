@@ -280,5 +280,5 @@ export function progressPrinter(machineName: string): (secondsLeft: number) => s
 /** The progress line the caller prints every 30 s. */
 export function progressText(machineName: string, secondsLeft: number): string {
   const left = secondsLeft >= 60 ? `${Math.ceil(secondsLeft / 60)} min` : `${Math.max(0, Math.ceil(secondsLeft))} s`;
-  return `waiting for ${machineName} to allow it (${left} left)`;
+  return `no answer yet: waiting for approval on ${machineName} or still running (${left} left)`;
 }
