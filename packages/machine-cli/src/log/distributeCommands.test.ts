@@ -72,6 +72,13 @@ describe('distributeSubmit', () => {
     expect(c.sent.filter((m) => m.topic === 'log-prepare')).toHaveLength(0);
   });
 
+  it('a message to an actor that a machine would not allow yet is submitted, with the cause and the fix as a warning', async () => {
+    const c = cluster();
+    const a = await commandsOf(c, () => ({ refused: [{ name: 'm2', cause: 'not in the allow list', fix: 'machine batch-allow m2 ...' }], unknown: [] })).distributeSubmit({ protocol, text: 'task create', actor: 'task' });
+    expect(a).toMatchObject({ ok: true, warnings: [expect.stringMatching(/m2: not in the allow list[\s\S]*Fix: machine batch-allow m2/)] });
+    expect(JSON.stringify(a)).not.toContain('nothing was submitted');
+  });
+
   it('a machine that sent no allow list is a note in the answer, the command is submitted', async () => {
     const c = cluster();
     const a = await commandsOf(c, () => ({ refused: [], unknown: ['m3'] })).distributeSubmit({ protocol, text: '<@demo> go' });

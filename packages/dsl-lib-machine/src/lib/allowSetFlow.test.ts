@@ -319,7 +319,8 @@ describe('signAndSubmitSet with the signer extension (signOnlyWithExtension ON)'
     const fake = await extensionFor(admin);
     const api = stubApi({ post: { '/allow-sets/resolve': { ok: true, id: SET_ID, name: 'task remote', state: 'partial', declined: [4] } } });
     await signAndSubmitSet(api, context(), { setId: SET_ID, machineRef: 'self', picked: E, toDecline: [4], lifetime: { mode: 'hints' } }, null, NOW);
-    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    expect(fake.shown).toHaveLength(1);
+    expect(fake.received.flatMap((m) => (m as { items?: Array<{ kind: string; domain?: string }> }).items ?? []).filter((i) => i.kind === 'sign').map((i) => i.domain)).toEqual(['machine/policy/v1']);
     expect(api.sent.map((s) => `${s.method} ${s.path}`)).toEqual(['POST /allow', 'POST /allow-sets/resolve']);
     assertNoPassphraseSent(fake);
   });

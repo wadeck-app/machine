@@ -263,7 +263,8 @@ describe('signAndSubmitEdit with the signer extension (signOnlyWithExtension ON)
     const prepared = await prepareEdit(context(), 4, [ref(1, 'a'), ref(3, 'c')], { kind: 'delete' }, NOW);
     const result = await signAndSubmitEdit(api, context(), prepared, null, NOW);
     expect(result).toMatchObject({ ok: true, version: 5 });
-    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    expect(fake.shown).toHaveLength(1);
+    expect(fake.received.flatMap((m) => (m as { items?: Array<{ kind: string; domain?: string }> }).items ?? []).filter((i) => i.kind === 'sign').map((i) => i.domain)).toEqual(['machine/policy/v1']);
     expect(api.sent.some((s) => s.path === '/admin-key')).toBe(false);
     assertNoPassphraseSent(fake);
   });

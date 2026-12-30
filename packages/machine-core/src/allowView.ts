@@ -1,4 +1,4 @@
-import { authorize, effectiveList, SHELLS, type Decision, type PolicyBody, type PolicyMode, type Shell } from './policy.js';
+import { authorize, batchAllowFix, effectiveList, SHELLS,type Decision, type PolicyBody, type PolicyMode, type Shell } from './policy.js';
 import type { Platform } from './typedParams.js';
 
 // D-LOG-14: what a target T allows ONE peer S, cut from the policy of T, and the shell loop that decides a command against a policy. No I/O.
@@ -74,7 +74,8 @@ export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: 
     }
     const r = judged.refusal;
     const allowable = r.reason === 'not-listed' || r.reason === 'expired' || r.reason === 'exhausted';
-    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix: `machine admin allow ${m.name} --shell ${tried[0] as string} -- ${command}` } : {}) });
+    const fix = actor === undefined ? `machine admin allow ${m.name} --shell ${tried[0] as string} -- ${command}` : batchAllowFix(m.name);
+    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix } : {}) });
   }
   return out;
 }

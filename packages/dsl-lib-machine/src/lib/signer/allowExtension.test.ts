@@ -45,10 +45,16 @@ describe('Allow with the extension (signOnlyWithExtension ON)', () => {
     const result = await allow();
     expect(result.target.name).toBe('desktop');
     expect(fake.shown).toHaveLength(1);
-    expect(fake.shown[0]?.domain).toBe(POLICY_DOMAIN);
+    expect(fake.received.flatMap((m) => (m as { items?: Array<{ kind: string; domain?: string }> }).items ?? []).filter((i) => i.kind === 'sign').map((i) => i.domain)).toEqual([POLICY_DOMAIN]);
     const policy = (posted[0]?.body as { policy: { body: never; signature: string } }).policy;
     expect(await verifyBody(POLICY_DOMAIN, policy as never, fake.publicKey)).toBe(true);
     for (const m of fake.received) expect(JSON.stringify(m)).not.toMatch(/passphrase/i);
+  });
+
+  it('one document is asked as sign-many too: the window shows the commands and the widening risk, as for several', async () => {
+    await allow();
+    const asked = fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status');
+    expect(asked).toEqual(['sign-many']);
   });
 
   it('a locked key: the extension asks in its own window, then signs', async () => {

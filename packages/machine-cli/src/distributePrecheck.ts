@@ -1,4 +1,4 @@
-import { predictDistribute, type DistributePrediction, type Shell } from '@wadeck-app/machine-core';
+import { NOTHING_WAS_HELD, predictDistribute,type DistributePrediction, type Shell } from '@wadeck-app/machine-core';
 import { readAllowViews } from './allowCache.js';
 import { readMachine } from './identity.js';
 import { readLogSettings } from './log/logSettings.js';
@@ -19,15 +19,20 @@ export function precheckOnDisk(configDir: string, text: string, actor?: string):
   return predictDistribute(loadNetwork(configDir, now).directory.machines().filter((m) => !aside.includes(m.name)), readAllowViews(configDir), text, readMachine(configDir).uuid, SHELLS, now, actor);
 }
 
-/** The refusal text and fix when at least one machine would not allow `text`; undefined when none refuses. */
-export function refusalOf(predicted: DistributePrediction, text: string): { message: string; fix: string } | undefined {
+/**
+ * The text and fix when at least one machine would not allow `text`; undefined when none refuses. Without `actor` it is a refusal. With `actor` it is a warning: the message
+ * is submitted and the queue of that actor waits there until it is allowed.
+ */
+export function refusalOf(predicted: DistributePrediction, text: string, actor?: string): { message: string; fix: string } | undefined {
   if (predicted.refused.length === 0) {
     return undefined;
   }
-  const lines = predicted.refused.map((r) => `  - ${r.name}: ${r.cause}`).join('\n');
+  // nothing is held for a queued message: that end of a cause would be wrong here
+  const lines = predicted.refused.map((r) => `  - ${r.name}: ${r.cause.replace(NOTHING_WAS_HELD, '')}`).join('\n');
   const fixes = predicted.refused.map((r) => r.fix).filter((f): f is string => f !== undefined);
+  const after = actor === undefined ? 'nothing was submitted.' : `the message is sent anyway and waits in the queue of actor "${actor}" there until it is allowed.`;
   return {
-    message: `${predicted.refused.length} machine${predicted.refused.length === 1 ? '' : 's'} would not allow "${text}" (from the allow lists they sent): nothing was submitted.\n${lines}`,
+    message: `${predicted.refused.length} machine${predicted.refused.length === 1 ? '' : 's'} would not allow "${text}"${actor === undefined ? '' : ' yet'} (from the allow lists they sent): ${after}\n${lines}`,
     fix: fixes.length > 0 ? fixes.join('\n     ') : 'see the cause of each machine above',
   };
 }

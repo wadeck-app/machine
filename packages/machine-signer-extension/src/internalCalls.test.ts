@@ -20,7 +20,7 @@ describe('parseInternalCall: the messages between the popup, the worker and the 
     [{ target: 'machine-signer-core', op: 'unlock', passphrase: 5 }],
     [{ target: 'machine-signer-core', op: 'view', extra: 1 }],
     [{ target: 'machine-signer-core', op: 'removeCustomMinutes', minutes: '45' }],
-    [{ target: 'machine-signer-core', op: 'setSignOnly', value: 'no' }],
+    [{ target: 'machine-signer-core', op: 'setKeep', choice: 5 }],
   ])('refuses %j and names the cause', raw => {
     const r = parseInternalCall(raw);
     expect(r.ok).toBe(false);

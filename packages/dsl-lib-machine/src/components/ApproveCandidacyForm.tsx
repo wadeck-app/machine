@@ -3,6 +3,8 @@ import { ButtonAction, FieldSecret, FormScope, HorizontalStack, Notice, Spinner,
 import type { AuditNote } from '../lib/adminFailure.js';
 import { validitySentence, type Approvable, type ApproveContext, type ApproveRow } from '../lib/approveFlow.js';
 import { hintHelpText } from '../lib/passphraseHint.js';
+import { cancelPendingExtensionAsks } from '../lib/signer/bodySigner.js';
+import { usePendingExtensionAsk } from './usePendingExtensionAsk.js';
 import { ApproveFrame } from './ApproveFrame.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
@@ -44,6 +46,8 @@ export interface ApproveCandidacyFormProps {
 
 /** The form of the approval: the validity sentence, the warnings, and the passphrase field (or the state of the extension), with Cancel and Sign in the footer. */
 export function ApproveCandidacyForm({ row, title, context, checked, hint, busy, delivering, viaExtension, extensionReady, shown, localError, auditNote, passphraseRef, frameRef, onSubmit, onClose }: ApproveCandidacyFormProps) {
+  // Waiting for the extension window: Cancel gives the signature up (nothing is signed or sent). While the documents are sent there is nothing to stop.
+  const waitingForExtension = usePendingExtensionAsk() && viaExtension && busy;
   return (
     <ApproveFrame
       ref={frameRef}
@@ -51,7 +55,7 @@ export function ApproveCandidacyForm({ row, title, context, checked, hint, busy,
       title={title}
       footer={
         <HorizontalStack gap="gap-2" justify="justify-end">
-          <ButtonAction label="Cancel" variant="secondary" onClick={onClose} disabled={busy} />
+          <ButtonAction label="Cancel" variant="secondary" onClick={waitingForExtension ? cancelPendingExtensionAsks : onClose} disabled={busy && !waitingForExtension} />
           <ButtonAction type="submit" form={FORM_ID} label={viaExtension ? 'Approve with extension' : 'Sign and approve'} variant="primary" disabled={busy || (viaExtension && !extensionReady)} />
         </HorizontalStack>
       }
@@ -60,7 +64,7 @@ export function ApproveCandidacyForm({ row, title, context, checked, hint, busy,
         {/* While busy the form is replaced by ONE status line. The field stays MOUNTED (plain `hidden`): the passphrase was taken already, and the focus returns to it after an error. */}
         {busy && (
           <LabelledStack direction="block" testId="busy-line">
-            <Spinner size="sm" label={delivering ? 'Sending the documents...' : 'Signing...'} />
+            <Spinner size="sm" label={delivering ? 'Sending the documents...' : waitingForExtension ? 'Waiting for your signature in the extension window...' : 'Signing...'} />
           </LabelledStack>
         )}
         <LabelledStack direction="block" hidden={busy}>

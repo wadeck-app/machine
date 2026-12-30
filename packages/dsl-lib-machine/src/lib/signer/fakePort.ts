@@ -98,7 +98,7 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
   const received: unknown[] = [];
   const shown: Array<PreparedSign | PreparedOperation | ShownMany> = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, signOnlyWithExtension: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}), ...(behavior.domains !== undefined ? { domains: behavior.domains } : {}), ...(behavior.clockBound ? { clockBound: true } : {}) });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}), ...(behavior.domains !== undefined ? { domains: behavior.domains } : {}), ...(behavior.clockBound ? { clockBound: true } : {}) });
 
   // What an OLD build does with a domain it does not know: the refusal of the real parser (messages.ts), same shape.
   const unknownDomain = (domain: string, field: string) => {

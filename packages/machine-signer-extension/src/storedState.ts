@@ -24,8 +24,6 @@ export interface StoredState {
   publicKey: string | null;
   /** The origins that completed pairing: an exact match decides who may ask for a signature. */
   origins: string[];
-  /** `signOnlyWithExtension`: downgrade detection for the page (UX, not enforcement: review H7). Switched off only from this popup. */
-  signOnlyWithExtension: boolean;
   /** The encrypted admin key file, imported in the popup at pairing (open question 3, taken as the recommendation of spec section 17). */
   keyFile: string | null;
   /** The chosen "Keep unlocked for": a preset or one of `customMinutes`. */
@@ -42,7 +40,6 @@ export const EMPTY_STATE: StoredState = {
   keyId: null,
   publicKey: null,
   origins: [],
-  signOnlyWithExtension: false,
   keyFile: null,
   keep: EXTENSION_DEFAULT_KEEP,
   customMinutes: [],
@@ -56,7 +53,9 @@ export class StoredStateError extends Error {
   }
 }
 
-const FIELDS = ['v', 'paired', 'keyId', 'publicKey', 'origins', 'signOnlyWithExtension', 'keyFile', 'keep', 'customMinutes', 'baselines'] as const;
+// `signOnlyWithExtension`: written by builds that had the setting. No page ever read it: accepted and dropped, so an update does not read as damaged data.
+const DROPPED_FIELD = 'signOnlyWithExtension';
+const FIELDS = ['v', 'paired', 'keyId', 'publicKey', 'origins', DROPPED_FIELD, 'keyFile', 'keep', 'customMinutes', 'baselines'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function parseBaselines(value: unknown, keyId: string | null): Record<string, PolicyBaseline> {
@@ -153,9 +152,6 @@ export function parseStoredState(raw: unknown): StoredState {
   if (typeof s.paired !== 'boolean') {
     throw new StoredStateError('paired', 'not true or false');
   }
-  if (typeof s.signOnlyWithExtension !== 'boolean') {
-    throw new StoredStateError('signOnlyWithExtension', 'not true or false');
-  }
   if (s.keyId !== null && (typeof s.keyId !== 'string' || !KEY_ID.test(s.keyId))) {
     throw new StoredStateError('keyId', 'not 32 lowercase hex characters');
   }
@@ -181,7 +177,7 @@ export function parseStoredState(raw: unknown): StoredState {
   if (s.paired && s.origins.length === 0) {
     throw new StoredStateError('origins', 'paired without an origin');
   }
-  if (!s.paired && (s.signOnlyWithExtension || s.keyId !== null || s.keyFile !== null || s.origins.length > 0)) {
+  if (!s.paired && (s.keyId !== null|| s.keyFile !== null || s.origins.length > 0)) {
     throw new StoredStateError('paired', 'not paired but pairing data is present');
   }
   const baselines = s.v === 1 ? {} : parseBaselines(s.baselines, s.keyId as string | null);
@@ -194,7 +190,6 @@ export function parseStoredState(raw: unknown): StoredState {
     keyId: s.keyId,
     publicKey: s.publicKey,
     origins: [...(s.origins as string[])],
-    signOnlyWithExtension: s.signOnlyWithExtension,
     keyFile: s.keyFile,
     keep: s.keep,
     customMinutes: [...s.customMinutes],

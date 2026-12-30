@@ -174,7 +174,6 @@ export type ParsedMessage = { ok: true; message: PageMessage } | MessageRefusal;
 export interface StatusReply {
   v: 1;
   paired: boolean;
-  signOnlyWithExtension: boolean;
   /** Locked or unlocked only: the expiry is not given to the page (review M4). */
   unlocked: boolean;
   keep: KeepChoice;

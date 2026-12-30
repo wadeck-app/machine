@@ -8,7 +8,7 @@ import { UPDATE_FIX } from './bodySigner.js';
 // the page reads the missing `clockBound` as "not bounded" (never as "bounded"), says so in plain words and gives the one action. Pure.
 
 const BUILD = '2026.12.24-80-bbbbbbbb';
-const status = (extra: Partial<StatusReply> = {}): StatusReply => ({ v: 1, paired: true, signOnlyWithExtension: true, unlocked: true, keep: '5', keyId: null, extVersion: BUILD, protocols: [1, 2], domains: [...SIGNER_DOMAINS], clockBound: true, ...extra });
+const status = (extra: Partial<StatusReply> = {}): StatusReply => ({ v: 1, paired: true,unlocked: true, keep: '5', keyId: null, extVersion: BUILD, protocols: [1, 2], domains: [...SIGNER_DOMAINS], clockBound: true, ...extra });
 
 describe('an extension without the clock bound is detected before a click', () => {
   it('a build that reports the bound is ok', () => {

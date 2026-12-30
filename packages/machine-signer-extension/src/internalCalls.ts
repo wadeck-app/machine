@@ -3,8 +3,8 @@ import type { SignerCore } from './signerCore.js';
 import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 
 // The operations the popup (and the service worker, for pages) ask of the core. Strict: an exact set of fields per operation. The messages travel between
-// pages of THIS extension only (the glue checks `sender` with isOwnExtensionPage); a passphrase rides only in `unlock`, `approve`, `approvePair` and
-// `setSignOnly`, typed in the popup, and a refusal never repeats a value it was given.
+// pages of THIS extension only (the glue checks `sender` with isOwnExtensionPage); a passphrase rides only in `unlock`, `approve` and `approvePair`,
+// typed in the popup, and a refusal never repeats a value it was given.
 
 export const CORE_TARGET = 'machine-signer-core';
 /** Offscreen document to worker: storage (the document has no chrome.storage) and "show the popup". */
@@ -23,9 +23,8 @@ export type InternalCall =
   | { op: 'setKeep'; choice: string }
   | { op: 'addCustomMinutes'; text: string }
   | { op: 'removeCustomMinutes'; minutes: number }
-  | { op: 'setSignOnly'; value: boolean; passphrase?: string }
   | { op: 'approve'; id: string; digest: string; passphrase?: string }
-  | { op: 'approvePair'; id: string; keyFile?: string; passphrase: string; typedKeyId: string; enableSignOnly: boolean }
+  | { op: 'approvePair'; id: string; keyFile?: string; passphrase: string; typedKeyId: string }
   | { op: 'refuse'; id: string }
   | { op: 'showFull'; id: string }
   | { op: 'reset'; scope: string; confirmed: boolean }
@@ -40,9 +39,8 @@ const SPEC: Record<InternalCall['op'], { required: Record<string, Kind>; optiona
   setKeep: { required: { choice: 'string' }, optional: {} },
   addCustomMinutes: { required: { text: 'string' }, optional: {} },
   removeCustomMinutes: { required: { minutes: 'number' }, optional: {} },
-  setSignOnly: { required: { value: 'boolean' }, optional: { passphrase: 'string' } },
   approve: { required: { id: 'string', digest: 'string' }, optional: { passphrase: 'string' } },
-  approvePair: { required: { id: 'string', passphrase: 'string', typedKeyId: 'string', enableSignOnly: 'boolean' }, optional: { keyFile: 'string' } },
+  approvePair: { required: { id: 'string', passphrase: 'string', typedKeyId: 'string' }, optional: { keyFile: 'string' } },
   refuse: { required: { id: 'string' }, optional: {} },
   showFull: { required: { id: 'string' }, optional: {} },
   reset: { required: { scope: 'string', confirmed: 'boolean' }, optional: {} },
@@ -115,12 +113,10 @@ export async function dispatchInternal(core: SignerCore, call: InternalCall): Pr
       return core.addCustomMinutes(call.text);
     case 'removeCustomMinutes':
       return core.removeCustomMinutes(call.minutes);
-    case 'setSignOnly':
-      return core.setSignOnly(call.value, call.passphrase);
     case 'approve':
       return core.approve({ id: call.id, digest: call.digest, ...(call.passphrase !== undefined ? { passphrase: call.passphrase } : {}) });
     case 'approvePair':
-      return core.approvePair({ id: call.id, passphrase: call.passphrase, typedKeyId: call.typedKeyId, enableSignOnly: call.enableSignOnly, ...(call.keyFile !== undefined ? { keyFile: call.keyFile } : {}) });
+      return core.approvePair({ id: call.id, passphrase: call.passphrase, typedKeyId: call.typedKeyId,...(call.keyFile !== undefined ? { keyFile: call.keyFile } : {}) });
     case 'refuse':
       return core.refuse(call.id);
     case 'reset':

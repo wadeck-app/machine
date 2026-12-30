@@ -931,7 +931,8 @@ describe('batch with the signer extension (signOnlyWithExtension ON)', () => {
     const api = stubApi({ post: { ok: true, target: { uuid: SELF, name: 'desktop' }, version: 1, delivery: 'installed' } });
     const outcomes = await signAndSubmitBatch(api, [{ context: context(), entries: [E('ls'), E('df -h'), E('uptime')] }], { times: '1' }, null, NOW);
     expect(outcomes.map((o) => o.status)).toEqual(['posted']);
-    expect(fake.shown.map((s) => s.domain)).toEqual(['machine/policy/v1']);
+    expect(fake.shown).toHaveLength(1);
+    expect(fake.received.flatMap((m) => (m as { items?: Array<{ kind: string; domain?: string }> }).items ?? []).filter((i) => i.kind === 'sign').map((i) => i.domain)).toEqual(['machine/policy/v1']);
     assertNoPassphraseSent(fake);
   });
 });

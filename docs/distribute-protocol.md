@@ -10,7 +10,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 
 | Command | Request | Answer |
 |---|---|---|
-| `distributeSubmit` | `{ protocol, text, stdin?, actor? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked? }` |
+| `distributeSubmit` | `{ protocol, text, stdin?, actor? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked?, warnings? }` |
 | `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, self?, machines[], error? }` |
 | `distributeRelease` | `{ protocol, watcher }` | `{ ok: true }` |
 | `actorStatus` | none (`protocol` not read) | `{ ok: true, actors[] }`, or `{ ok: false, message }` while starting: the actor queues of this machine |
@@ -20,6 +20,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 - `watch` is a held request: it answers when the state moves past `revision` or when the call is final, with no timer of its own. A call that nothing else changes ends at `log.awaitCeilingSeconds` (default 600, checked every `log.awaitProbeIntervalMs`). A stopping daemon answers with the state unchanged. State, not events: ask again with the `revision` of the last answer; ask with 0 first. Stop at `final: true`.
 - `release` answers at once, state unchanged, the held `watch` of that `watcher` only (an id chosen by the caller, 1 to 64 characters). Sent when a caller gives up (SDK abort, end of the CLI wait). One that arrives before its `watch` answers that `watch` when it comes.
 - `notChecked`: machines that sent no allow list yet, the command may be refused there.
+- `warnings`: only with `actor`. A machine that would refuse does not stop the submit: its queue waits there until allowed. Each text names the cause and the fix.
 
 ## Actor messages
 
@@ -57,7 +58,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 | `daemon-too-old` | `machine cli update`, restart the daemon |
 | `starting` | ask again in a moment |
 | `invalid-request`, `invalid-command`, `command-too-large` | numbers and the reference-by-id advice |
-| `not-allowed` | per machine cause and the `machine admin allow ...` command; nothing submitted |
+| `not-allowed` | per machine cause and the `machine admin allow ...` command; nothing submitted (without `actor` only) |
 | `precheck-failed` | fix the file named |
 | `submit-failed` | `machine status`, retry |
 | `unknown-await` | `machine distribute result <id>` |

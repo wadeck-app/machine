@@ -24,8 +24,11 @@ export interface DistributeOptions extends MachineOptions {
   signal?: AbortSignal;
   /** Called each time the daemon reports a change. For logs and UI; it has no effect on the result. */
   onProgress?: (progress: Progress) => void;
-  /** Called once with the id of the command, right after the daemon accepted it and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)`. */
-  onSubmitted?: (id: string) => void;
+  /**
+   * Called once with the id of the command, right after the daemon accepted it and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)`.
+   * `warnings`, only when there are some: show them now, a blocked message keeps the call waiting.
+   */
+  onSubmitted?: (id: string, warnings?: string[]) => void;
 }
 
 export interface Progress {
@@ -63,6 +66,8 @@ export interface DistributeResult {
   /** No machine is still awaited (unreachable and sleeping ones are terminal). */
   complete: boolean;
   machines: MachineOutcome[];
+  /** From the submit of `distribute` (never from `result(id)`): a message to an actor that a machine would not allow yet, with the cause and the fix. */
+  warnings?: string[];
 }
 
 interface Ctx {
@@ -313,8 +318,12 @@ export async function distribute(command: string, options: DistributeOptions = {
   }
   const ctx = context(options);
   const sub = await submit(ctx, command, options);
-  options.onSubmitted?.(sub.id);
-  return follow(ctx, sub.id, options);
+  if (sub.warnings === undefined) {
+    options.onSubmitted?.(sub.id);
+    return follow(ctx, sub.id, options);
+  }
+  options.onSubmitted?.(sub.id, sub.warnings);
+  return { ...(await follow(ctx, sub.id, options)), warnings: sub.warnings };
 }
 
 /** The actor queues of THIS machine (blocked head, waiting messages). Does not wait. */

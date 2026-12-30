@@ -16,7 +16,7 @@ export interface DistributeRefusal {
   fix: string;
 }
 
-export type DistributeSubmitAnswer = { ok: true; id: string; daemon: { protocol: string; accepts: string }; /** Machines that sent no allow list yet: the command may be refused there. */ notChecked?: string[] } | DistributeRefusal;
+export type DistributeSubmitAnswer = { ok: true; id: string; daemon: { protocol: string; accepts: string }; /** Machines that sent no allow list yet: the command may be refused there. */ notChecked?: string[]; /** A message to an actor that a machine would not allow yet: submitted, each text names the cause and the fix. */ warnings?: string[] } | DistributeRefusal;
 
 export type DistributeWatchAnswer =
   | {
@@ -91,8 +91,8 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       } catch (e) {
         return refuse('precheck-failed', getErrorMessage(e), 'fix the file named above, then run the call again');
       }
-      const refusal = refusalOf(predicted, text);
-      if (refusal !== undefined) {
+      const refusal = refusalOf(predicted, text, args.actor);
+      if (refusal !== undefined && args.actor === undefined) {
         return refuse('not-allowed', refusal.message, refusal.fix);
       }
       let id: string;
@@ -101,7 +101,7 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       } catch (e) {
         return refuse('submit-failed', `the daemon did not accept the command: ${getErrorMessage(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
       }
-      return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}) };
+      return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}), ...(refusal === undefined ? {} : { warnings: [`${refusal.message}\nFix: ${refusal.fix}`] }) };
     },
 
     async distributeWatch(payload) {

@@ -30,6 +30,8 @@ const sent = await distribute('task create', { actor: 'task', stdin: '{"title":"
 // sent.id is the `id` of the delivery line the actor receives
 ```
 
+A target that does not allow the message yet causes no rejection: `warnings` (second argument of `onSubmitted`, and `result.warnings`) names the fix, and the message waits in its queue there.
+
 A daemon without actors gets nothing: `DaemonTooOldError`. States and `actorQueues()`: [reference](docs/reference.md#actor-messages).
 
 ## What you get

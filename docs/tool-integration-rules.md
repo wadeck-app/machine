@@ -52,7 +52,7 @@ A message is an allowed command line plus an actor name and an optional stdin pa
 |---|---|
 | Define | `machine admin actor set <machine> <name> -- <program> [args]` (local mode: `machine policy actor set`). Signed: the program runs on the target |
 | Allow | `machine admin allow <machine> --actor <name> -- <command>`, or `actor` on a `batch-allow` manifest entry. An actor entry never allows a shell run, nor the reverse |
-| Send | `machine distribute --actor <name> -- <command>` |
+| Send | `machine distribute --actor <name> -- <command>`. A target that does not allow it yet: warning, sent, queued there until signed (`machine batch-allow`) |
 | Queue | one per actor per machine, serial; a slow actor never delays the log |
 | Child protocol | one JSON per line. In: `{v,id,index,actor,command,stdin?,at,author,attempt,redelivery,catchup}` (`index`: unique, increasing, orders the messages; `at`: seconds, not unique). Out: `{v:1,claim:id}`, then `{v:1,done:id,result,reason?}` with `result` = `applied`, `refused`, `failed`, `unavailable` or `ignored`. stdout is the protocol only, logs go to stderr |
 | Idempotence | CMD-6 on `id`: exit or deadline before `done` redelivers |

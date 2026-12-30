@@ -4,12 +4,16 @@ import { parseJsonObject } from '@wadeck-app/machine-core/src/isRecord.js';
 
 const KEY_ID = '0123456789abcdef0123456789abcdef';
 const PUBLIC_KEY = 'A'.repeat(43);
-const paired = (): StoredState => ({ ...EMPTY_STATE, paired: true, keyId: KEY_ID, publicKey: PUBLIC_KEY, origins: ['http://localhost:5173'], keyFile: '{"v":2}', signOnlyWithExtension: true, keep: '45', customMinutes: [45] });
+const paired = (): StoredState => ({ ...EMPTY_STATE, paired: true, keyId: KEY_ID, publicKey: PUBLIC_KEY, origins: ['http://localhost:5173'], keyFile: '{"v":2}', keep: '45', customMinutes: [45] });
 
 describe('parseStoredState', () => {
-  it('first run (nothing stored) is the empty state: not paired, 1 h, no custom duration, sign-only OFF', () => {
+  it('first run (nothing stored) is the empty state: not paired, 1 h, no custom duration', () => {
     expect(parseStoredState(undefined)).toEqual(EMPTY_STATE);
-    expect(EMPTY_STATE).toMatchObject({ paired: false, keep: '60', customMinutes: [], signOnlyWithExtension: false, origins: [], keyFile: null });
+    expect(EMPTY_STATE).toMatchObject({ paired: false, keep: '60', customMinutes: [], origins: [], keyFile: null });
+  });
+
+  it('drops the removed sign-only setting of an older build, never reading it as damaged data', () => {
+    expect(parseStoredState({ ...paired(), signOnlyWithExtension: true })).toEqual(paired());
   });
 
   it('reads back what it was given (round trip)', () => {
@@ -30,7 +34,7 @@ describe('parseStoredState', () => {
     ['a duplicated custom duration', s => (s.customMinutes = [45, 45]), /customMinutes/],
     ['a non-integer custom duration', s => (s.customMinutes = [45, 1.5]), /customMinutes/],
     ['too many custom durations', s => (s.customMinutes = [2, 3, 4, 6, 7, 8, 9, 10, 11]), /customMinutes/],
-    ['a non-boolean flag', s => (s.signOnlyWithExtension = 'yes'), /signOnlyWithExtension/],
+    ['a non-boolean flag', s => (s.paired = 'yes'), /paired/],
   ])('refuses %s, naming the field and the fix', (_name, mutate, field) => {
     const raw = parseJsonObject(JSON.stringify(paired()), 'the parsed JSON');
     mutate(raw);

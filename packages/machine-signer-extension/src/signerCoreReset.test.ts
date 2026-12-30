@@ -84,7 +84,7 @@ describe('damaged stored data is loud, with the fix, for the page and for the po
 describe('unpair', () => {
   it('needs the confirmation, then erases the key file copy, the pairing and the origins, locks the key, and KEEPS the durations (preferences, not secrets)', async () => {
     const kit = await fakeKeyKit();
-    const s = await boot(pairedState(kit, { customMinutes: [45], keep: '45', signOnlyWithExtension: true }), kit);
+    const s = await boot(pairedState(kit, { customMinutes: [45], keep: '45' }), kit);
     expect(await s.core.unlock(PASSPHRASE)).toEqual({ ok: true });
     expect((await s.core.view()).unlocked).toBe(true);
     expect(await s.core.reset('unpair', false)).toMatchObject({ ok: false, code: 'confirm-needed' });
@@ -93,7 +93,7 @@ describe('unpair', () => {
     expect(done).toMatchObject({ ok: true });
     expect(s.storage.raw).toEqual({ ...EMPTY_STATE, customMinutes: [45], keep: '45' });
     const view = await s.core.view();
-    expect(view).toMatchObject({ paired: false, unlocked: false, keyId: null, hint: null, signOnlyWithExtension: false, customMinutes: [45], keep: '45' });
+    expect(view).toMatchObject({ paired: false, unlocked: false, keyId: null, hint: null,customMinutes: [45], keep: '45' });
     // The page that was paired is told so, and cannot sign.
     expect(await s.core.handleExternal(page, { v: 1, type: 'status' })).toMatchObject({ paired: false, unlocked: false, keyId: null });
     expect(await s.core.handleExternal(page, { v: 1, type: 'lock' })).toMatchObject({ ok: false, code: 'not-paired' });
@@ -134,7 +134,7 @@ describe('unpair', () => {
     }
     expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: true });
     s.clock.advance(ENABLE_DELAY_MS);
-    expect(await s.core.approvePair({ id: view.pending!.id, keyFile: kit.keyFile, passphrase: PASSPHRASE, typedKeyId: kit.keyId, enableSignOnly: false })).toEqual({ ok: true });
+    expect(await s.core.approvePair({ id: view.pending!.id, keyFile: kit.keyFile, passphrase: PASSPHRASE, typedKeyId: kit.keyId })).toEqual({ ok: true });
     expect(await reply).toEqual({ v: 1, ok: true });
   });
 });

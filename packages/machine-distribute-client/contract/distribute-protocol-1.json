@@ -79,7 +79,8 @@
         "ok": { "const": true },
         "id": { "type": "string" },
         "daemon": { "type": "object", "required": ["protocol", "accepts"], "properties": { "protocol": { "type": "string" }, "accepts": { "type": "string" } } },
-        "notChecked": { "type": "array", "items": { "type": "string" } }
+        "notChecked": { "type": "array", "items": { "type": "string" } },
+        "warnings": { "type": "array", "items": { "type": "string" } }
       }
     },
     "distributeWatch": {

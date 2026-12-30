@@ -541,7 +541,7 @@ export function signLabel(names: readonly string[]): string {
 /**
  * Every document of one user action. With the signer extension (protocol 2) ALL of them, for ALL the machines, go in ONE `sign-many` message: ONE confirmation in the extension
  * window. The sealed copies cannot be proposed by the page (their content depends on the signature they seal): the extension builds them after it signed, and the answer is checked
- * here. A signer that has no `signMany` (the page key, a custom signer), or a single document, keeps the sequential path.
+ * here. A signer that has no `signMany` (the page key, a custom signer) keeps the sequential path.
  */
 export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans: readonly DocumentPlan[], now: number): Promise<AllowPost[]> {
   const signer = key.privateKey;
@@ -571,7 +571,8 @@ export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans:
       }
       at.push(entry);
     }
-    if (items.length > 1) {
+    // ONE document too: the extension window then shows the commands and the widening risk above Sign, one rendering for one and for many.
+    if (items.length > 0) {
       const results = await signer.signMany(items, { label: signLabel(plans.map((p) => p.context.target.name)) });
       const signedOf = (i: number): { body: unknown; signature: string } => (results[i] as { signed: { body: unknown; signature: string } }).signed;
       const documentOf = (i: number): unknown => (results[i] as { document: unknown }).document;

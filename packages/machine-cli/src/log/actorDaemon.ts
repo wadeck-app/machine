@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { actorNameProblem, authorizeInShells, getErrorMessage, parseActorSettings, type ActorMessage, type ActorQueueStep, type ActorSettings, type Json, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { actorNameProblem, authorizeInShells, batchAllowFix, getErrorMessage, parseActorSettings, type ActorMessage, type ActorQueueStep, type ActorSettings, type Json, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
 import { noPolicyMessage } from '../noPolicy.js';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
 import { ActorHost, type ActorStatus } from './actorHost.js';
@@ -111,8 +111,10 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
       // a redelivery was counted at the first delivery: the call limit does not apply to it again
       const judged = judge(policy, actor, message, attempts === 0 ? (key) => deps.usage.count(key) : () => 0);
       if (!judged.allowed) {
-        const fix = deps.policyMode() === 'local' ? `on this machine, machine policy allow --actor ${actor}` : `on the admin machine, machine admin allow ${deps.self.name} --actor ${actor}`;
-        return { ok: false, code: 'not-allowed', reason: `${judged.refusal.message}. Fix: ${fix} -- ${message.command}` };
+        // a not-listed refusal already ends with the fix
+        const fix = batchAllowFix(deps.self.name);
+        const cause = judged.refusal.message;
+        return { ok: false, code: 'not-allowed', reason: cause.includes(fix) ? cause : `${cause}. Fix: ${fix}` };
       }
       const input = inputRefusal(judged.decision.entry, message.stdin === undefined ? undefined : Buffer.from(message.stdin, 'utf8'), undefined);
       return input === undefined ? { ok: true } : { ok: false, code: 'not-allowed', reason: `${input.message}. Fix: sign the entry with the stdin rule this message needs, or skip it` };

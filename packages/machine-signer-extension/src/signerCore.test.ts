@@ -21,13 +21,13 @@ async function shownView(core: { view(): Promise<import('./signerCore.js').Popup
 }
 const page = (origin = ORIGIN) => ({ origin, frameId: 0 });
 
-async function setup(options: { paired?: boolean; custom?: number[]; keep?: string; signOnly?: boolean } = {}) {
+async function setup(options: { paired?: boolean; custom?: number[]; keep?: string } = {}) {
   const kit = await fakeKeyKit();
   const clock = manualClock();
   const state: StoredState =
     options.paired === false
       ? { ...EMPTY_STATE }
-      : { ...EMPTY_STATE, paired: true, keyId: kit.keyId, publicKey: kit.publicKey, origins: [ORIGIN], keyFile: kit.keyFile, signOnlyWithExtension: options.signOnly ?? false, keep: options.keep ?? '5', customMinutes: options.custom ?? [] };
+      : { ...EMPTY_STATE, paired: true, keyId: kit.keyId, publicKey: kit.publicKey, origins: [ORIGIN], keyFile: kit.keyFile, keep: options.keep ?? '5', customMinutes: options.custom ?? [] };
   const storage = memoryStorage(options.paired === false ? undefined : state);
   const attention: string[] = [];
   const cleared: string[] = [];
@@ -98,12 +98,25 @@ describe('the gate: who may ask, and what is refused before anything is shown', 
   });
 });
 
+describe('the view says which request only reads', () => {
+  it('a policy-read is read-only, a policy is not', async () => {
+    const { ask, core } = await setup();
+    const now = 1_800_000_000;
+    const read = { v: 1, id: '11111111-1111-4111-8111-111111111111', nonce: 'A'.repeat(22), source: '22222222-2222-4222-8222-222222222222', target: '33333333-3333-4333-8333-333333333333', issuedAt: now, expiresAt: now + 30 };
+    const first = await ask('machine/policy-read/v1', read);
+    expect(first.pending).toMatchObject({ kind: 'sign', readOnly: true });
+    await core.refuse(first.pending!.id);
+    const second = await ask(policy, policyBody());
+    expect(second.pending).toMatchObject({ kind: 'sign', readOnly: false });
+  });
+});
+
 describe('status: what the page may learn', () => {
   it('has exactly the fields of the spec and NEVER an expiry (review M4), even while unlocked', async () => {
     const { core, kit } = await setup();
     expect(await core.unlock(PASSPHRASE)).toEqual({ ok: true });
     const reply = await core.handleExternal(page(), { v: 1, type: 'status' });
-    expect(Object.keys(reply as object).sort()).toEqual(['clockBound', 'domains', 'extVersion', 'keep', 'keyId', 'paired', 'protocols', 'signOnlyWithExtension', 'unlocked', 'v']);
+    expect(Object.keys(reply as object).sort()).toEqual(['clockBound', 'domains', 'extVersion', 'keep', 'keyId', 'paired', 'protocols', 'unlocked', 'v']);
     expect(reply).toMatchObject({ v: 1, paired: true, unlocked: true, keep: '5', keyId: kit.keyId, extVersion: '0.1.0', protocols: [1, 2] });
     expect(JSON.stringify(reply)).not.toMatch(/expires|deadline|until/i);
     // The page asks which documents this build signs BEFORE a click: the closed list of the build, nothing else.
@@ -113,7 +126,7 @@ describe('status: what the page may learn', () => {
   it('an origin that did not pair sees paired false, no key id and locked', async () => {
     const { core } = await setup();
     await core.unlock(PASSPHRASE);
-    expect(await core.handleExternal(page(OTHER_ORIGIN), { v: 1, type: 'status' })).toMatchObject({ paired: false, unlocked: false, keyId: null, signOnlyWithExtension: false });
+    expect(await core.handleExternal(page(OTHER_ORIGIN), { v: 1, type: 'status' })).toMatchObject({ paired: false, unlocked: false, keyId: null });
   });
 
   it('reports a custom duration as the longest preset that is not longer (a page only knows the presets)', async () => {
@@ -151,12 +164,12 @@ describe('pairing', () => {
   it('needs the key id typed in (compared with machine status), the key file and the passphrase', async () => {
     const s = await setup({ paired: false });
     const { reply, id } = await startPair(s);
-    const wrongTyped = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: 'f'.repeat(32), enableSignOnly: false });
+    const wrongTyped = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: 'f'.repeat(32) });
     expect(wrongTyped).toMatchObject({ ok: false, code: 'key-id-mismatch' });
-    const wrongPass = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: WRONG_PASSPHRASE, typedKeyId: s.kit.keyId, enableSignOnly: false });
+    const wrongPass = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: WRONG_PASSPHRASE, typedKeyId: s.kit.keyId });
     expect(wrongPass).toMatchObject({ ok: false, code: 'wrong-passphrase' });
     expect(s.storage.saves).toEqual([]);
-    const ok = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId, enableSignOnly: false });
+    const ok = await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId });
     expect(ok).toEqual({ ok: true });
     expect(await reply).toEqual({ v: 1, ok: true });
   });
@@ -165,24 +178,19 @@ describe('pairing', () => {
     const s = await setup({ paired: false });
     const { id } = await startPair(s);
     const other = await fakeKeyKit();
-    const r = await s.core.approvePair({ id, keyFile: other.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId, enableSignOnly: false });
+    const r = await s.core.approvePair({ id, keyFile: other.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId });
     expect(r).toMatchObject({ ok: false });
     expect(s.storage.saves).toEqual([]);
   });
 
-  it('stores the pairing: key, origin, the encrypted file, sign-only OFF unless its own box was ticked; never the passphrase', async () => {
+  it('stores the pairing: key, origin, the encrypted file, never the passphrase', async () => {
     const s = await setup({ paired: false });
     const { id } = await startPair(s);
-    await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId, enableSignOnly: false });
+    await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId });
     const saved = s.storage.saves.at(-1)!;
-    expect(saved).toMatchObject({ paired: true, keyId: s.kit.keyId, publicKey: s.kit.publicKey, origins: [ORIGIN], keyFile: s.kit.keyFile, signOnlyWithExtension: false });
+    expect(saved).toMatchObject({ paired: true, keyId: s.kit.keyId, publicKey: s.kit.publicKey, origins: [ORIGIN], keyFile: s.kit.keyFile });
     expect(JSON.stringify(saved)).not.toContain(PASSPHRASE);
     expect((await s.core.view()).unlocked).toBe(true);
-
-    const t = await setup({ paired: false });
-    const second = await startPair(t);
-    await t.core.approvePair({ id: second.id, keyFile: t.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: t.kit.keyId, enableSignOnly: true });
-    expect(t.storage.saves.at(-1)).toMatchObject({ signOnlyWithExtension: true });
   });
 
   it('is refused when this extension is paired with another admin key', async () => {
@@ -198,7 +206,7 @@ describe('pairing', () => {
     const view = await shownView(s.core);
     expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: false });
     s.clock.advance(ENABLE_DELAY_MS);
-    expect(await s.core.approvePair({ id: view.pending!.id, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId, enableSignOnly: false })).toEqual({ ok: true });
+    expect(await s.core.approvePair({ id: view.pending!.id, passphrase: PASSPHRASE, typedKeyId: s.kit.keyId })).toEqual({ ok: true });
     await reply;
     expect(s.storage.saves.at(-1)?.origins).toEqual([ORIGIN, OTHER_ORIGIN]);
   });
@@ -218,10 +226,10 @@ describe('pairing with the key file offered by the page (the passphrase is the o
     const s = await setup({ paired: false });
     const { reply, view, id } = await start(s, offer(s.kit));
     expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: false });
-    const wrong = await s.core.approvePair({ id, passphrase: WRONG_PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    const wrong = await s.core.approvePair({ id, passphrase: WRONG_PASSPHRASE, typedKeyId: '' });
     expect(wrong).toMatchObject({ ok: false, code: 'wrong-passphrase', message: expect.stringContaining('Nothing was paired') });
     expect(s.storage.saves).toEqual([]);
-    expect(await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toEqual({ ok: true });
+    expect(await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '' })).toEqual({ ok: true });
     expect(await reply).toEqual({ v: 1, ok: true });
     expect(s.storage.saves.at(-1)).toMatchObject({ paired: true, keyId: s.kit.keyId, publicKey: s.kit.publicKey, keyFile: s.kit.keyFile });
   });
@@ -275,7 +283,7 @@ describe('pairing with the key file offered by the page (the passphrase is the o
     const attacker = await fakeKeyKit({ passphrase: 'the attacker passphrase 4242' });
     const { id, view } = await start(s, offer(attacker));
     expect(view.pending).toMatchObject({ kind: 'pair', adminKeyId: attacker.keyId });
-    const typed = await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    const typed = await s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '' });
     expect(typed).toMatchObject({ ok: false, code: 'wrong-passphrase' });
     expect(s.storage.saves).toEqual([]);
   });
@@ -283,7 +291,7 @@ describe('pairing with the key file offered by the page (the passphrase is the o
   it('a request refused while the passphrase is being checked is never paired afterwards', async () => {
     const s = await setup({ paired: false });
     const { reply, id } = await start(s, offer(s.kit));
-    const approving = s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false });
+    const approving = s.core.approvePair({ id, passphrase: PASSPHRASE, typedKeyId: '' });
     await s.core.refuse(id);
     expect(await approving).toMatchObject({ ok: false });
     expect(await reply).toMatchObject({ ok: false, code: 'declined' });
@@ -298,7 +306,7 @@ describe('pairing with the key file offered by the page (the passphrase is the o
     const view = await shownView(s.core);
     s.clock.advance(ENABLE_DELAY_MS);
     expect(view.pending).toMatchObject({ kind: 'pair', needsKeyFile: false });
-    expect(await s.core.approvePair({ id: view.pending!.id, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toEqual({ ok: true });
+    expect(await s.core.approvePair({ id: view.pending!.id, passphrase: PASSPHRASE, typedKeyId: '' })).toEqual({ ok: true });
     await reply;
     expect(s.storage.saves.at(-1)?.origins).toEqual([ORIGIN, OTHER_ORIGIN]);
   });
@@ -307,7 +315,7 @@ describe('pairing with the key file offered by the page (the passphrase is the o
     const s = await setup({ paired: false });
     const { id, view } = await start(s, { v: 1, type: 'pair', adminKeyId: s.kit.keyId, adminPublicKey: s.kit.publicKey });
     expect(view.pending).toMatchObject({ needsKeyFile: true });
-    expect(await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: '', enableSignOnly: false })).toMatchObject({ ok: false, code: 'key-id-mismatch' });
+    expect(await s.core.approvePair({ id, keyFile: s.kit.keyFile, passphrase: PASSPHRASE, typedKeyId: '' })).toMatchObject({ ok: false, code: 'key-id-mismatch' });
   });
 });
 
@@ -606,27 +614,6 @@ describe('the page and the timing (open question 18)', () => {
     expect((await shownView(t.core)).pending).toMatchObject({ kind: 'keep-change' });
     await t.core.refuse((await t.core.view()).pending!.id);
     expect(await reply).toMatchObject({ ok: false, code: 'declined' });
-  });
-});
-
-describe('sign-only setting: switched off only from the popup, with the passphrase', () => {
-  it('needs the passphrase', async () => {
-    const s = await setup({ signOnly: true });
-    expect(await s.core.setSignOnly(false, WRONG_PASSPHRASE)).toMatchObject({ ok: false, code: 'wrong-passphrase' });
-    expect((await s.core.view()).signOnlyWithExtension).toBe(true);
-    expect(await s.core.setSignOnly(false, PASSPHRASE)).toEqual({ ok: true });
-    expect(s.storage.saves.at(-1)?.signOnlyWithExtension).toBe(false);
-  });
-
-  it('switching it on is safer and needs no passphrase', async () => {
-    const s = await setup();
-    expect(await s.core.setSignOnly(true)).toEqual({ ok: true });
-    expect(s.storage.saves.at(-1)?.signOnlyWithExtension).toBe(true);
-  });
-
-  it('no message of the page can change it (the protocol has none)', async () => {
-    const s = await setup({ signOnly: true });
-    expect(await s.core.handleExternal(page(), { v: 1, type: 'setSignOnly', value: false })).toMatchObject({ ok: false, code: 'unknown-type' });
   });
 });
 

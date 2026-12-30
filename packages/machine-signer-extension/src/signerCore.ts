@@ -2,6 +2,7 @@ import {
   EXTENSION_DEFAULT_KEEP,
   KEEP_PRESETS,
   POLICY_DOMAIN,
+  POLICY_READ_DOMAIN,
   MAX_CUSTOM_DURATIONS,
   MAX_CUSTOM_MINUTES,
   MIN_CUSTOM_MINUTES,
@@ -56,7 +57,7 @@ import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 // window" call). It lives in the offscreen document, next to the unlocked key (the service worker only routes), so a restart of the worker loses nothing.
 //
 // Rules it enforces (user rules of 2026-12-09, spec browser-signer-extension.md sections 16 and 17):
-//  - the passphrase comes ONLY from the popup (`unlock`, `approve`, `approvePair`, `setSignOnly`): no message of a page has a field for it, nothing here stores,
+//  - the passphrase comes ONLY from the popup (`unlock`, `approve`, `approvePair`): no message of a page has a field for it, nothing here stores,
 //    logs or returns it;
 //  - EVERY signature waits for `approve` from the popup, on a summary built from the canonical body (prepareSign), and the click carries the digest of that body;
 //  - `status` never contains the expiry (review M4).
@@ -107,6 +108,8 @@ export interface SignPendingView {
   decision: SignDecision;
   pageLabel: string | null;
   needsPassphrase: boolean;
+  /** True when everything signed only reads (policy-read): the step before the signature, not the end of the action. */
+  readOnly: boolean;
   /** Epoch ms from which Sign is accepted. */
   enabledAt: number;
 }
@@ -121,6 +124,8 @@ export interface SignManyPendingView extends ManyView {
   requireFullView: boolean;
   pageLabel: string | null;
   needsPassphrase: boolean;
+  /** See SignPendingView.readOnly. */
+  readOnly: boolean;
   enabledAt: number;
 }
 export interface PairPendingView {
@@ -153,7 +158,6 @@ export interface PopupView {
   origins: string[];
   /** The hint of the key file (decision 57), shown before the passphrase. From the stored copy only, never from a page. */
   hint: string | null;
-  signOnlyWithExtension: boolean;
   unlocked: boolean;
   /** For the popup only: a page never receives it. */
   expiresAt: number | null;
@@ -342,7 +346,6 @@ export function createSignerCore(deps: SignerCoreDeps) {
     return {
       v: 1,
       paired: mine,
-      signOnlyWithExtension: mine && st.signOnlyWithExtension,
       unlocked: mine && holder.current() !== null,
       keep: pageKeep(st.keep, st.customMinutes),
       keyId: mine ? st.keyId : null,
@@ -509,14 +512,15 @@ export function createSignerCore(deps: SignerCoreDeps) {
       const d = pending.data;
       if (d.kind === 'operation') {
         const needsPassphrase = holder.current() === null;
-        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.prepared.digest, domain: d.prepared.summary.domain, summary: d.prepared.summary, decision: d.prepared.decision, pageLabel: d.prepared.pageLabel, needsPassphrase, enabledAt };
+        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.prepared.digest, domain: d.prepared.summary.domain, summary: d.prepared.summary, decision: d.prepared.decision, pageLabel: d.prepared.pageLabel, needsPassphrase, readOnly: false, enabledAt };
       } else if (d.kind === 'many') {
         const needsPassphrase = holder.current() === null;
-        const { view: v, decision, digest, pageLabel } = d.prepared;
-        pendingView = { kind: 'sign-many', id: pending.id, origin: pending.origin, digest, ...v, reasons: decision.reasons, requireFullView: decision.requireFullView, pageLabel, needsPassphrase, enabledAt };
+        const { view: v, decision, digest, pageLabel, message } = d.prepared;
+        const readOnly = message.items.every(item => item.kind === 'sign' && item.domain === POLICY_READ_DOMAIN);
+        pendingView = { kind: 'sign-many', id: pending.id, origin: pending.origin, digest, ...v, reasons: decision.reasons, requireFullView: decision.requireFullView, pageLabel, needsPassphrase, readOnly, enabledAt };
       } else if (d.kind === 'sign') {
         const needsPassphrase = holder.current() === null;
-        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, enabledAt };
+        pendingView = { kind: 'sign', id: pending.id, origin: pending.origin, digest: d.digest, domain: d.summary.domain, summary: d.summary, decision: d.decision, pageLabel: d.pageLabel, needsPassphrase, readOnly: d.summary.domain === POLICY_READ_DOMAIN, enabledAt };
       } else if (d.kind === 'pair') {
         pendingView = { kind: 'pair', id: pending.id, origin: pending.origin, adminKeyId: d.adminKeyId, adminPublicKey: d.adminPublicKey, needsKeyFile: st.keyFile === null && d.offeredKeyFile === null, digest: `pair:${d.adminKeyId}`, enabledAt };
       } else {
@@ -530,7 +534,6 @@ export function createSignerCore(deps: SignerCoreDeps) {
       keyId: st.keyId,
       origins: [...st.origins],
       hint,
-      signOnlyWithExtension: st.signOnlyWithExtension,
       unlocked: snap.unlocked,
       expiresAt: snap.expiresAt,
       keep: st.keep,
@@ -641,31 +644,6 @@ export function createSignerCore(deps: SignerCoreDeps) {
         return { ok: true, message: `${minutes} minutes was the duration in use: "Keep unlocked for" is back to ${keepChoices([]).find(o => o.value === EXTENSION_DEFAULT_KEEP)?.label ?? EXTENSION_DEFAULT_KEEP}` };
       }
       await persist({ ...st, customMinutes });
-      return { ok: true };
-    } catch (e) {
-      return internal(e);
-    }
-  }
-
-  /** On: no passphrase (the safer direction). Off: the passphrase, checked by opening the key file (open question 18). */
-  async function setSignOnly(value: boolean, passphrase?: string): Promise<CallResult> {
-    try {
-      const st = await ensureLoaded();
-      if (!st.paired || st.keyFile === null) {
-        return fail('not-paired', 'the extension is not paired: nothing to switch');
-      }
-      if (!value) {
-        if (passphrase === undefined || passphrase === '') {
-          return fail('passphrase-needed', 'type the passphrase to switch "sign only with this extension" off: pages will show their own passphrase field again');
-        }
-        const opened = await openKey(st, st.keyFile, passphrase, st.keyId, st.publicKey);
-        if (!opened.ok) {
-          return opened;
-        }
-        // Only proof of the passphrase: this key is not kept.
-        opened.key.lock();
-      }
-      await persist({ ...st, signOnlyWithExtension: value });
       return { ok: true };
     } catch (e) {
       return internal(e);
@@ -863,7 +841,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     }
   }
 
-  async function approvePair(args: { id: string; keyFile?: string; passphrase: string; typedKeyId: string; enableSignOnly: boolean }): Promise<CallResult> {
+  async function approvePair(args: { id: string; keyFile?: string; passphrase: string; typedKeyId: string }): Promise<CallResult> {
     const p = current(args.id);
     if (isRefusal(p)) {
       return p;
@@ -912,7 +890,6 @@ export function createSignerCore(deps: SignerCoreDeps) {
         publicKey: proposal.adminPublicKey,
         origins: st.origins.includes(p.origin) ? st.origins : [...st.origins, p.origin],
         keyFile,
-        signOnlyWithExtension: st.signOnlyWithExtension || args.enableSignOnly,
       };
       try {
         await persist(next);
@@ -931,7 +908,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
   }
 
   /**
-   * Reset (spec question 16, decided in section 17.4). `unpair`: forgets the pairing, the copy of the key file, the paired pages and "sign only with this extension"; it keeps the
+   * Reset (spec question 16, decided in section 17.4). `unpair`: forgets the pairing, the copy of the key file and the paired pages; it keeps the
    * durations and the chosen window (preferences, not secrets). `erase`: replaces EVERYTHING stored by the empty state, also when the data is damaged and cannot be read. Both need
    * the confirmation of the popup and no passphrase: they only REMOVE the power to sign (the key file on this machine is untouched, pairing again restores it), and a damaged or
    * lost passphrase must never leave the extension stuck.
@@ -960,7 +937,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
           return fail('not-paired', 'this extension is not paired: there is nothing to unpair');
         }
         next = { ...structuredClone(EMPTY_STATE), keep: st.keep, customMinutes: [...st.customMinutes] };
-        message = 'Unpaired: the copy of the key file, the paired pages and "sign only with this extension" were erased; your durations were kept. The key file on this machine is untouched. Pair again from the machine page to sign.';
+        message = 'Unpaired: the copy of the key file, the paired pages were erased; your durations were kept. The key file on this machine is untouched. Pair again from the machine page to sign.';
       } else {
         next = structuredClone(EMPTY_STATE);
         message = 'Erased: everything this extension stored (the pairing, the copy of the key file, your durations) is gone. Pair it again from the machine page.';
@@ -979,7 +956,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
     }
   }
 
-  return { handleExternal, view, unlock, lockNow, extend, setKeep, addCustomMinutes, removeCustomMinutes, setSignOnly, approve, approvePair, refuse, showFull, reset };
+  return { handleExternal, view, unlock, lockNow, extend, setKeep, addCustomMinutes, removeCustomMinutes, approve,approvePair, refuse, showFull, reset };
 }
 
 export type SignerCore = ReturnType<typeof createSignerCore>;

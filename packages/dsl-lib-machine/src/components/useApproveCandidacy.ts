@@ -151,6 +151,15 @@ export function useApproveCandidacy({ row, api, onProgress, onRunning }: Approve
     );
   };
 
+  // The person already pressed Approve on the row: with a usable extension its window opens by itself. Once per opening: a failure or a cancel never restarts it (the button does).
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    if (extensionReady && phase.kind === 'ready' && !autoStarted.current) {
+      autoStarted.current = true;
+      confirm(() => null);
+    }
+  });
+
   // Called by FormScope, which has already prevented the native submit.
   const submit = () => {
     if (viaExtension) {

@@ -75,18 +75,23 @@ afterEach(() => signerRoute.reset());
 const render_ = () => render(<ApproveCandidacyPanel row={row} api={api()} onClose={vi.fn()} onProgress={vi.fn()} onRunning={vi.fn()} />);
 
 describe('ApproveCandidacyPanel with the extension', () => {
-  it('has no passphrase field and no blocking notice: it says the state of the extension and offers Approve with extension', async () => {
+  it('starts the extension signature by itself, with the waiting hint and Cancel enabled', async () => {
+    fake.behavior.popup = 'never';
     render_();
-    const button = await screen.findByRole('button', { name: 'Approve with extension' });
-    await screen.findByTestId('signer-present');
+    await screen.findByText('Waiting for your signature in the extension window...');
     expect(screen.queryByLabelText('Admin passphrase')).toBeNull();
     expect(document.body.textContent).not.toMatch(/not do yet|E4|not built/);
-    expect(button).toBeEnabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText(/Nothing was signed/)).toBeInTheDocument();
+    expect(sent.some((s) => s.method === 'POST')).toBe(false);
+    // Once per opening: it does not start again by itself.
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.received.filter((m) => (m as { type: string }).type === 'approve-candidacy')).toHaveLength(1);
   });
 
-  it('approves through the extension: two operations, the code of the extension is the one the page shows, nothing typed here', async () => {
+  it('approves through the extension with no second click: two operations, the code of the extension is the one the page shows, nothing typed here', async () => {
     render_();
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve with extension' }));
     const code = await screen.findByLabelText('Security code', {}, { timeout: 10_000 });
     expect(code.textContent).toContain(coreFinalCode(CANDIDATE.identity.publicKey, admin.publicKey, RANDOM));
     expect(fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status')).toEqual(['approve-candidacy', 'distribute']);
@@ -107,7 +112,6 @@ describe('ApproveCandidacyPanel with the extension', () => {
   it('a refusal in the extension window is said, nothing is approved, and the button is back', async () => {
     fake.behavior.popup = 'refuse';
     render_();
-    await userEvent.click(await screen.findByRole('button', { name: 'Approve with extension' }));
     expect(await screen.findByText(/Nothing was signed/)).toBeInTheDocument();
     expect(sent.some((s) => s.method === 'POST' && s.path.endsWith('/approve'))).toBe(false);
     expect(screen.getByRole('button', { name: 'Approve with extension' })).toBeEnabled();

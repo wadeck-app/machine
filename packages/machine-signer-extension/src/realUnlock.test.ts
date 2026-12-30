@@ -32,7 +32,7 @@ describe('pair and sign with a real admin key file', () => {
     const paired = core.handleExternal({ origin, frameId: 0 }, { v: 1, type: 'pair', adminKeyId: keyId, adminPublicKey: pair.publicKey });
     const pairView = await shown();
     clock.advance(ENABLE_DELAY_MS);
-    expect(await core.approvePair({ id: pairView.pending!.id, keyFile, passphrase: STRONG, typedKeyId: keyId, enableSignOnly: false })).toEqual({ ok: true });
+    expect(await core.approvePair({ id: pairView.pending!.id, keyFile, passphrase: STRONG, typedKeyId: keyId })).toEqual({ ok: true });
     expect(await paired).toEqual({ v: 1, ok: true });
 
     const reply = core.handleExternal({ origin, frameId: 0 }, { v: 1, type: 'sign', domain: 'machine/revocation/v1', body: { ...revocationBody(), adminKeyId: keyId }, adminKeyId: keyId });

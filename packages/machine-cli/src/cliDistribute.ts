@@ -134,9 +134,12 @@ function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string
   } catch (e) {
     return ctx.out.fail((e as Error).message, 'fix the file named above, then run the command again', EXIT.failure);
   }
-  const refusal = refusalOf(predicted, text);
+  const refusal = refusalOf(predicted, text, actor);
   if (refusal !== undefined) {
-    return ctx.out.fail(refusal.message, refusal.fix, EXIT.failure);
+    if (actor === undefined) {
+      return ctx.out.fail(refusal.message, refusal.fix, EXIT.failure);
+    }
+    ctx.out.warn(refusal.message, refusal.fix);
   }
   if (predicted.unknown.length > 0) {
     ctx.out.warn(`not checked on ${predicted.unknown.join(', ')}: no allow list received from ${predicted.unknown.length === 1 ? 'it' : 'them'} yet, so the command may be refused there`, `${predicted.unknown.length === 1 ? 'its' : 'their'} daemon sends it when it starts or when its allow list changes (machine daemon); the command is submitted anyway and each machine checks it again`);

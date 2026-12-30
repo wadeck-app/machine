@@ -39,6 +39,7 @@ export interface WireSubmit {
   id: string;
   daemon: { protocol: string; accepts: string };
   notChecked?: string[];
+  warnings?: string[];
 }
 
 export interface WireWatch {
@@ -93,7 +94,8 @@ export function isSubmit(x: unknown): x is WireSubmit {
     return false;
   }
   const d = x['daemon'];
-  return isStr(d['protocol']) && isStr(d['accepts']);
+  const w = x['warnings'];
+  return isStr(d['protocol']) && isStr(d['accepts']) && (w === undefined || (Array.isArray(w) && w.every(isStr)));
 }
 
 export function isWatch(x: unknown): x is WireWatch {

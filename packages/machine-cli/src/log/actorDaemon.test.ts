@@ -84,6 +84,15 @@ describe('a message to an actor', () => {
     expect(settled.filter(([id]) => id === 'pid-2').at(-1)).toMatchObject(['pid-2', { state: 'blocked', code: 'actor-blocked', blockedOn: 'pid-1' }]);
   });
 
+  it('a message that no entry allows blocks with the batch-allow fix, said once', async () => {
+    policy = body({ defaults: [], actors: [{ name: 'task', command: [process.execPath, join(dir, 'child.cjs')] }] });
+    await applier().apply(cmd);
+    await until(() => settled.some(([, o]) => o.state === 'blocked'));
+    const reason = settled.at(-1)?.[1].reason as string;
+    expect(reason.match(/machine batch-allow laptop --manifest <the tool's manifest>/g)).toHaveLength(1);
+    expect(reason).not.toMatch(/exact string|admin allow/);
+  });
+
   it('tells an unavailable actor, with its reason unchanged in the text', async () => {
     writeFileSync(join(dir, 'away.cjs'), CHILD.replace("result: 'applied'", "result: 'unavailable', reason: 'no session open'"));
     policy = body({ actors: [{ name: 'task', command: [process.execPath, join(dir, 'away.cjs')] }] });

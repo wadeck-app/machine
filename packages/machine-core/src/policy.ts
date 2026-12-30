@@ -867,6 +867,8 @@ const TEMPLATE_CACHE_MAX = 2000;
 const NO_ALIASES: readonly CommandAlias[] = [];
 /** The end of the refusal of a request that names an alias this machine does not define, when nothing was held (a fresh request). A request that WAS held ends with another sentence (peerService). */
 export const NOTHING_WAS_HELD = '. Nothing was held';
+/** The fix of a refused message to an actor on `machine`: the whole set of the tool, signed from its manifest. */
+export const batchAllowFix = (machine: string): string => `machine batch-allow ${machine} --manifest <the tool's manifest>`;
 
 /**
  * The line an entry (allow or deny) stands for: its text with the command aliases expanded (the text itself when it holds none), or undefined when it cannot be
@@ -1024,9 +1026,11 @@ export function authorize(
   const scope = own ? peerUuid : 'default';
   const sameText = list.filter((e) => matchesLine(e, request.shell, line, platform, aliasTable));
   const matching = sameText.filter((e) => e.actor === request.actor);
+  // A message to an actor is part of a tool: its entries are signed together from the manifest, never added one string at a time.
+  const actorFix = request.actor === undefined ? undefined : `. Fix: ${batchAllowFix(selfName ?? '<machine>')}`;
   if (matching.length === 0 && sameText.length > 0) {
     const allowedAs = sameText.map((e) => (e.actor === undefined ? 'a command (no actor)' : `a message to actor "${e.actor}"`)).join(' or ');
-    return { allowed: false, reason: 'not-listed', message: `"${request.command}" (shell ${request.shell}) is allowed as ${allowedAs}, not as ${request.actor === undefined ? 'a command' : `a message to actor "${request.actor}"`}; ${who} decides which` };
+    return { allowed: false, reason: 'not-listed', message: `"${request.command}" (shell ${request.shell}) is allowed as ${allowedAs}, not as ${request.actor === undefined ? 'a command' : `a message to actor "${request.actor}"`}; ${who} decides which${actorFix ?? ''}` };
   }
   if (matching.length === 0) {
     // What this refusal reveals (T-03): only exact entries whose command string equals the one the caller just sent, in the list that applies
@@ -1047,7 +1051,10 @@ export function authorize(
     return {
       allowed: false,
       reason: 'not-listed',
-      message: `"${request.command}" (shell ${request.shell}) is not allowed for this peer; ${who} must add this exact string to the ${own ? 'peer list' : 'default list'}`,
+      message:
+        actorFix === undefined
+          ? `"${request.command}" (shell ${request.shell}) is not allowed for this peer; ${who} must add this exact string to the ${own ? 'peer list' : 'default list'}`
+          : `"${request.command}" (shell ${request.shell}) is not allowed for this peer as a message to actor "${request.actor}"; ${who} signs it${actorFix}`,
       ...(detail === undefined ? {} : { detail }),
     };
   }

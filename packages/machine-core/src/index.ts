@@ -47,6 +47,7 @@ export {
   POLICY_MAX_WINDOW_SECONDS,
   authorize,
   NOTHING_WAS_HELD,
+  batchAllowFix,
   commandForHint,
   commandTextProblem,
   effectiveList,

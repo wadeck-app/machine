@@ -392,6 +392,15 @@ describe('a message to an actor', () => {
     expect(d.requests[1]?.payload).toEqual({ protocol: '1.0.0', text: 'task create', stdin: '{}', actor: 'task' });
   });
 
+  it('passes the warnings of the submit to the caller: with the id at once, and in the result', async () => {
+    const warnings = ['beta would not allow it yet'];
+    const d = await start({ ...scripted([finalAnswer(1)], () => ({ ...submitOk, warnings })), actorStatus: () => queues });
+    const seen: unknown[] = [];
+    const r = await machine(d).distribute('task create', { actor: 'task', onSubmitted: (id, w) => seen.push([id, w]) });
+    expect(seen).toEqual([['p1', warnings]]);
+    expect(r.warnings).toEqual(warnings);
+  });
+
   it('a daemon without actors never gets the message: DaemonTooOldError, nothing submitted', async () => {
     const d = await start(scripted([finalAnswer(1)]));
     const e = await failure(machine(d).distribute('task create', { actor: 'task' }));

@@ -8,7 +8,7 @@ const NOW = 1_800_000_000_000;
 const OK: CallResult = { ok: true };
 
 function base(over: Partial<PopupView> = {}): PopupView {
-  return { v: 1, now: NOW, paired: true, keyId: 'a'.repeat(32), origins: ['http://localhost:5173'], hint: null, signOnlyWithExtension: false, unlocked: true, expiresAt: NOW + 300_000, keep: '5', options: keepChoices([]), customMinutes: [], limits: { minMinutes: 1, maxMinutes: 240, maxCount: 8 }, pending: null, baselineProblem: null, ...over };
+  return { v: 1, now: NOW, paired: true, keyId: 'a'.repeat(32), origins: ['http://localhost:5173'], hint: null,unlocked: true, expiresAt: NOW + 300_000, keep: '5', options: keepChoices([]), customMinutes: [], limits: { minMinutes: 1, maxMinutes: 240, maxCount: 8 }, pending: null, baselineProblem: null, ...over };
 }
 
 const detail = (title: string) => ({ title, lines: [{ kind: 'title' as const, indent: 0, text: title, widens: false }], notShown: [] as string[] });
@@ -32,6 +32,7 @@ function manyPending(over: Partial<SignManyPendingView> = {}): SignManyPendingVi
     requireFullView: false,
     pageLabel: null,
     needsPassphrase: false,
+    readOnly: false,
     enabledAt: NOW,
     ...over,
   };
@@ -46,7 +47,7 @@ function mount(view: PopupView) {
     calls.push([name, arg]);
     return OK;
   };
-  const actions = { approve: rec('approve'), refuse: rec('refuse'), showFull: rec('showFull'), unlock: rec('unlock'), lockNow: rec('lockNow'), extend: rec('extend'), setKeep: rec('setKeep'), addCustomMinutes: rec('a'), removeCustomMinutes: rec('r'), setSignOnly: rec('s'), approvePair: rec('p'), reset: rec('reset') } as unknown as PopupActions;
+  const actions = { approve: rec('approve'), refuse: rec('refuse'), showFull: rec('showFull'), unlock: rec('unlock'), lockNow: rec('lockNow'), extend: rec('extend'), setKeep: rec('setKeep'), addCustomMinutes: rec('a'), removeCustomMinutes: rec('r'), approvePair: rec('p'), reset: rec('reset') } as unknown as PopupActions;
   const popup = createPopup(document, root, actions);
   popup.onRefresh(async () => {});
   popup.update(view);

@@ -558,3 +558,14 @@ Not verified: a real Chrome popup (fit without scrolling is argued from the DOM 
 - Fix without a terminal: `POST /extension-refresh` (write route, module header, body `{ origin }`) rewrites `<configDir>/signer-extension` from the prebuilt extension embedded in the module (built by `build.mjs` with a placeholder origin at packaging; origin patched at refresh, origins already allowed kept), or from the repository in a dev checkout. Left to the person: Reload on chrome://extensions, then Check again.
 - `unknown-domain` from an old build is shown in plain words; the raw text sits under "Show more".
 - Not done: the CLI updater does not refresh the folder by itself (only the page button does); the check covers every domain of the page, not per action.
+
+## 21. Signing window UX (user order 2026-12-30)
+
+No security change: each policy signature keeps its explicit click, the passphrase stays typed in the popup.
+
+- The extension-side setting `signOnlyWithExtension` is removed (`setSignOnly`, pairing checkbox, `status` field): no page code read it. This supersedes its mentions above (1A, section 2, Q16, Q18, E1-4, E1-5). The page's own `localStorage` hint (`machine.signOnlyWithExtension`) stays. Older stored data is accepted and the field dropped.
+- A single policy is sent as `sign-many` with one item: commands and widening risk show above Sign, without opening a fold. An extension without protocol 2 now reports "older than this page" for a single policy too.
+- A policy-read window says "Next: review and sign", its button is "Unlock" when the passphrase is needed, and it stays open after signing.
+- Approving a machine starts the extension signature by itself, with Cancel enabled.
+- During the 600 ms delay the Sign button says "(ready in a moment)"; an Enter pressed then is answered "Not signed", never dropped silently.
+- Not verified: a real Chrome popup.

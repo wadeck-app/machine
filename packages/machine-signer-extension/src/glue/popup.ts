@@ -34,7 +34,6 @@ const actions: PopupActions = {
   setKeep: choice => call<CallResult>('setKeep', { choice }),
   addCustomMinutes: text => call<CallResult>('addCustomMinutes', { text }),
   removeCustomMinutes: minutes => call<CallResult>('removeCustomMinutes', { minutes }),
-  setSignOnly: (value, passphrase) => call<CallResult>('setSignOnly', { value, ...(passphrase !== undefined && passphrase !== '' ? { passphrase } : {}) }),
   approve: args => call<CallResult>('approve', args),
   approvePair: args => call<CallResult>('approvePair', args),
   refuse: id => call<CallResult>('refuse', { id }),

@@ -72,7 +72,7 @@ function fakePort(answers: LogResult[], over: Partial<DistributePort> = {}): Fak
   return f;
 }
 
-async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = [], flags: { acknowledge?: true } = {}): Promise<{ code: number; out: string; err: string }> {
+async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = [], flags: { acknowledge?: true; actor?: string } = {}): Promise<{ code: number; out: string; err: string }> {
   let out = '';
   let err = '';
   const o = createOut({ stdout: (t) => void (out += t), stderr: (t) => void (err += t), detail: () => undefined, logPath: undefined, verbose: false, json });
@@ -201,6 +201,17 @@ describe('pre-check before submit (D-LOG-14)', () => {
     expect(r.err).toContain('beta: sh "<@queue> push x" is not allowed');
     expect(r.err).toContain('delta: unknown command alias <@queue> on delta');
     expect(r.err).toContain('machine admin allow beta --shell sh -- <@queue> push x');
+  });
+
+  it('--actor: a machine that would not allow it yet is a warning, the message is submitted', async () => {
+    const f = fakePort([{ state: 'done', index: 1 }], { precheck: () => prediction({ refused: [{ name: 'beta', cause: 'not allowed yet', fix: 'machine batch-allow beta --manifest m.json' }] }) });
+    const r = await run([], f, false, ['task', 'create'], { actor: 'task' });
+    expect(r.code, r.err).toBe(0);
+    expect(f.submitted).toHaveLength(1);
+    expect(r.err).toContain('[warn]');
+    expect(r.err).toContain('beta: not allowed yet');
+    expect(r.err).toContain('machine batch-allow beta --manifest m.json');
+    expect(r.err).not.toContain('nothing was submitted');
   });
 
   it('an unknown machine is a warning with the fix and the command is still submitted', async () => {

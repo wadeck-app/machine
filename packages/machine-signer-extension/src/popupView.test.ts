@@ -17,7 +17,6 @@ function base(over: Partial<PopupView> = {}): PopupView {
     keyId: 'a'.repeat(32),
     origins: ['http://localhost:5173'],
     hint: 'my cat',
-    signOnlyWithExtension: false,
     unlocked: false,
     expiresAt: null,
     keep: '5',
@@ -43,7 +42,6 @@ function actionsSpy() {
     setKeep: record('setKeep'),
     addCustomMinutes: record('addCustomMinutes'),
     removeCustomMinutes: record('removeCustomMinutes'),
-    setSignOnly: record('setSignOnly'),
     approve: record('approve'),
     approvePair: record('approvePair'),
     refuse: record('refuse'),
@@ -349,15 +347,15 @@ describe('pairing request', () => {
     return { root, calls };
   };
 
-  it('asks the key id typed in, the key file, the passphrase, and a SEPARATE unticked box for sign-only', async () => {
+  it('asks the key id typed in, the key file, the passphrase, and no sign-only box', async () => {
     const { root, calls } = mount(base({ paired: false, keyId: null, origins: [], hint: null, pending: pair(true) }));
-    expect(q<HTMLInputElement>(root, '#sign-only').checked).toBe(false);
+    expect(root.querySelector('input[type=checkbox]')).toBeNull();
     q<HTMLInputElement>(root, '#typed-key-id').value = 'b'.repeat(32);
     q<HTMLTextAreaElement>(root, '#key-file').value = KEY_FILE;
     q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
     q<HTMLButtonElement>(root, '#pair').click();
     await flush();
-    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: KEY_FILE }]]);
+    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), keyFile: KEY_FILE }]]);
   });
 
   it('starts with a one-paragraph guide: machine status, the admin.key.json file in _secrets_, the passphrase then Pair', () => {
@@ -376,13 +374,11 @@ describe('pairing request', () => {
     expect(labels).toContain('Passphrase of the admin key');
   });
 
-  it('puts Pair and Refuse in their own row, apart from the checkbox label, with a one line explanation', () => {
+  it('puts Pair and Refuse in their own row', () => {
     const { root } = mount(unpaired());
     const actionsRow = q(root, '.pending .actions');
     expect(actionsRow.querySelector('#pair')).not.toBeNull();
     expect(actionsRow.querySelector('#refuse')).not.toBeNull();
-    expect(q(root, '#sign-only').closest('label')?.contains(q(root, '#pair'))).toBe(false);
-    expect(q(root, '#sign-only').closest('label')?.textContent).toBe(' Optional: pages sign only via this extension (switch off here, with the passphrase)');
   });
 
   it('a file chooser reads the file locally: the name is shown, never the content, and Pair sends the text', async () => {
@@ -397,7 +393,7 @@ describe('pairing request', () => {
     q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
     q<HTMLButtonElement>(root, '#pair').click();
     await flush();
-    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), enableSignOnly: false, keyFile: KEY_FILE }]]);
+    expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: 'b'.repeat(32), keyFile: KEY_FILE }]]);
   });
 
   it('a file that is not JSON is refused next to the file field, with the cause and the fix, and nothing is sent', async () => {
@@ -478,14 +474,13 @@ describe('pairing request', () => {
   describe('the key file is already there (offered by the page): only the passphrase', () => {
     const there = () => base({ paired: false, keyId: null, origins: [], hint: null, pending: pair(false) });
 
-    it('shows one line with the key id, the passphrase, the optional checkbox, Pair and Refuse: no id field, no chooser, no paste, no guide', () => {
+    it('shows one line with the key id, the passphrase, Pair and Refuse: no id field, no chooser, no paste, no guide', () => {
       const { root } = mount(there());
       expect(q(root, '.pending .pair-line').textContent).toBe(`Pair with admin key ${'b'.repeat(32)} (see \`machine status\`).`);
       expect(q(root, 'code#proposed-id').textContent).toBe('b'.repeat(32));
       for (const gone of ['#typed-key-id', '#key-file-chooser', '#key-file', '.pair-guide', 'details.paste']) expect(root.querySelector(gone), gone).toBeNull();
-      expect(root.querySelectorAll('.pending input:not([type=hidden])').length).toBe(2);
+      expect(root.querySelectorAll('.pending input:not([type=hidden])').length).toBe(1);
       expect(root.querySelector('#pair-passphrase')).not.toBeNull();
-      expect(root.querySelector('#sign-only')).not.toBeNull();
       expect(root.querySelector('#pair')).not.toBeNull();
       expect(root.querySelector('#refuse')).not.toBeNull();
     });
@@ -495,7 +490,7 @@ describe('pairing request', () => {
       q<HTMLInputElement>(root, '#pair-passphrase').value = 'pp';
       q<HTMLButtonElement>(root, '#pair').click();
       await flush();
-      expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: '', enableSignOnly: false }]]);
+      expect(calls).toEqual([['approvePair', { id: 'p1', passphrase: 'pp', typedKeyId: '' }]]);
     });
 
     it('a refusal about the key file, with no file field drawn, is still said (never silent)', async () => {
@@ -514,23 +509,6 @@ describe('pairing request', () => {
       expect(q(root, '#pair-passphrase-error').textContent).toContain('wrong passphrase');
       expect(root.querySelector('#pair-passphrase')).not.toBeNull();
     });
-  });
-});
-
-describe('sign-only setting', () => {
-  it('on: switching off needs the passphrase typed here', async () => {
-    const { root, calls } = mount(base({ signOnlyWithExtension: true }));
-    q<HTMLInputElement>(root, '#sign-only-passphrase').value = 'pp';
-    q<HTMLButtonElement>(root, '#sign-only-off').click();
-    await flush();
-    expect(calls).toEqual([['setSignOnly', [false, 'pp']]]);
-  });
-
-  it('off: switching on is one click', async () => {
-    const { root, calls } = mount(base());
-    q<HTMLButtonElement>(root, '#sign-only-on').click();
-    await flush();
-    expect(calls).toEqual([['setSignOnly', true]]);
   });
 });
 
@@ -605,12 +583,12 @@ describe('the damaged screen is asked again every second by the glue', () => {
 });
 
 describe('the popup stays short: rarely used parts are folded', () => {
-  it('timing, sign-only and unpair are collapsed folds with a short label that states the current value', () => {
+  it('timing and unpair are collapsed folds with a short label that states the current value', () => {
     const { root } = mount(base());
     const folds = [...root.querySelectorAll('details.fold')];
-    expect(folds.map(f => f.id)).toEqual(['fold-timing', 'fold-sign-only', 'fold-unpair']);
+    expect(folds.map(f => f.id)).toEqual(['fold-timing', 'fold-unpair']);
     expect(folds.every(f => !f.hasAttribute('open'))).toBe(true);
-    expect(folds.map(f => f.querySelector('summary')?.textContent)).toEqual(['Keep unlocked for: 5 min', 'Sign only with this extension: off', 'Unpair']);
+    expect(folds.map(f => f.querySelector('summary')?.textContent)).toEqual(['Keep unlocked for: 5 min', 'Unpair']);
   });
 
   it('a fold the human opened stays open when the view is drawn again', () => {
@@ -757,16 +735,5 @@ describe('Enter in a passphrase field of the key section (MACH-162)', () => {
     enter(field);
     await flush();
     expect(root.textContent).toContain('wrong passphrase, try again');
-  });
-
-  it('Enter in the sign-only "Switch off" field sends the passphrase once; ignored while empty', async () => {
-    const { root, calls } = mount(base({ signOnlyWithExtension: true }));
-    const field = q<HTMLInputElement>(root, '#sign-only-passphrase');
-    enter(field);
-    field.value = 'pp';
-    enter(field);
-    await flush();
-    expect(calls).toEqual([['setSignOnly', [false, 'pp']]]);
-    expect(field.value).toBe('');
   });
 });

@@ -94,4 +94,14 @@ describe('predictDistribute', () => {
     const r = predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view([entry('sh', 'other')]) }, '<@tool> push x', S, ['cmd', 'sh'], 1000);
     expect(r.refused[0]?.fix).toBe('machine admin allow alpha --shell sh -- <@tool> push x');
   });
+
+  it.each([
+    ['listed nowhere', entry('sh', 'other')],
+    ['listed as a command, not for the actor', entry('sh', 'tool-exe push x')],
+  ])('a message to an actor (%s): the cause and the fix name batch-allow, never a single entry', (_label, listed) => {
+    const r = predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view([listed]) }, '<@tool> push x', S, ['sh'], 1000, 'task');
+    expect(r.refused[0]?.fix).toBe("machine batch-allow alpha --manifest <the tool's manifest>");
+    expect(r.refused[0]?.cause).toContain("machine batch-allow alpha --manifest <the tool's manifest>");
+    expect(JSON.stringify(r)).not.toMatch(/exact string|admin allow/);
+  });
 });
