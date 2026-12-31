@@ -102,6 +102,8 @@ describe('predictDistribute', () => {
     const r = predictDistribute([machines[0] as (typeof machines)[number]], { [A]: view([listed]) }, '<@tool> push x', S, ['sh'], 1000, 'task');
     expect(r.refused[0]?.fix).toBe("machine batch-allow alpha --manifest <the tool's manifest>");
     expect(r.refused[0]?.cause).toContain("machine batch-allow alpha --manifest <the tool's manifest>");
+    // MACH-346: which list the machine was judged on
+    expect(r.refused[0]?.checked).toEqual({ version: 4, issuedAt: 1 });
     expect(JSON.stringify(r)).not.toMatch(/exact string|admin allow/);
   });
 });

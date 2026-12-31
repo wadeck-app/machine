@@ -48,7 +48,13 @@ export function authorizeInShells(
 
 export interface DistributePrediction {
   /** Machines whose held view says no: the cause as the target words it, and the allow command that fixes it (absent when the cause already names its own fix). */
-  refused: Array<{ name: string; cause: string; fix?: string }>;
+  refused: Array<{
+    name: string;
+    cause: string;
+    fix?: string;
+    /** The policy the machine was judged on. `signedHere`: the copy this machine signed and the target acknowledged, newer than the list the target sent. */
+    checked?: { version: number; issuedAt: number; signedHere?: boolean };
+  }>;
   /** Machines with no view held: nothing is known, the apply side decides. */
   unknown: string[];
 }
@@ -75,7 +81,7 @@ export function predictDistribute(machines: ReadonlyArray<{ uuid: string; name: 
     const r = judged.refusal;
     const allowable = r.reason === 'not-listed' || r.reason === 'expired' || r.reason === 'exhausted';
     const fix = actor === undefined ? `machine admin allow ${m.name} --shell ${tried[0] as string} -- ${command}` : batchAllowFix(m.name);
-    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix } : {}) });
+    out.refused.push({ name: m.name, cause: r.message, ...(allowable ? { fix } : {}), checked: { version: view.version, issuedAt: view.issuedAt } });
   }
   return out;
 }

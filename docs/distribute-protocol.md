@@ -20,7 +20,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 - `watch` is a held request: it answers when the state moves past `revision` or when the call is final, with no timer of its own. A call that nothing else changes ends at `log.awaitCeilingSeconds` (default 600, checked every `log.awaitProbeIntervalMs`). A stopping daemon answers with the state unchanged. State, not events: ask again with the `revision` of the last answer; ask with 0 first. Stop at `final: true`.
 - `release` answers at once, state unchanged, the held `watch` of that `watcher` only (an id chosen by the caller, 1 to 64 characters). Sent when a caller gives up (SDK abort, end of the CLI wait). One that arrives before its `watch` answers that `watch` when it comes.
 - `notChecked`: machines that sent no allow list yet, the command may be refused there.
-- `warnings`: only with `actor`. A machine that would refuse does not stop the submit: its queue waits there until allowed. Each text names the cause and the fix.
+- `warnings`: only with `actor`. A machine that would refuse does not stop the submit: its queue waits there until allowed. Each text names the cause, the policy version and date checked, and the fix (once).
 
 ## Actor messages
 

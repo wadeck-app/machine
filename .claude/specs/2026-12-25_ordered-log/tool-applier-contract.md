@@ -59,6 +59,7 @@ The command topic needs NO message right: only the log topics (seven, plus `log-
 - Source: each machine sends every peer the view of what it allows THAT peer (topic `allow-sync`, implied by enrolment, sent on policy install, at daemon start, and when the daemon sees the policy files change: the admin machine installs its OWN policy from the CLI without telling the daemon, MACH-298); the receiver keeps the highest `body.version` per sender in `allow-cache.json`. Unsigned, prediction only: the apply side re-checks.
 - Same decision as the apply (`authorizeInShells`, alias expansion with the aliases the view carries). Refused: exit 1, nothing submitted, cause and `machine admin allow <machine> ...` per machine. No view held: warning, submitted anyway.
 - Not predicted: `times` counters, the OS of the target (shells tried are this machine's), a view above 16 KiB (the sender logs it, the receiver sees `unknown`). A stale view stays until a newer version arrives.
+- MACH-346: a target's view arrives after it acknowledged a new policy (observed: 100 s), so a refusal is judged again on the copy signed here when it is acknowledged, newer than the view and of the same admin key. Each refused machine names the version, date and source it was checked against; the fix appears once.
 
 ## 6. Not provided
 
