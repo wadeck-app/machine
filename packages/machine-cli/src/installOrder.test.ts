@@ -23,20 +23,19 @@ beforeEach(async () => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('installPolicy writes highestSeen first, then the policy, then the version', () => {
-  it('a failing write of the policy file leaves highestSeen raised and the version unchanged, so the version can never be applied twice', async () => {
+  it('a failing write of the policy file gives the version back: nothing was applied, so the same document installs once the cause is fixed', async () => {
     const dir = join(root, 'a');
     const draft = join(dir, 'draft.json');
     writeFileSync(draft, JSON.stringify({ v: 1, target: readMachine(dir).uuid, version: 1, baseVersion: 0, defaults: [{ shell: 'sh', command: 'echo hi' }], peers: {} }));
     const { signed } = await signPolicyFile(dir, draft, { now: T, prompt: async () => admin.passphrase });
     // A directory where the policy file goes: the second write fails.
     mkdirSync(join(dir, 'policy.json'));
-    expect(() => installPolicy(dir, signed, { now: T })).toThrow();
+    expect(() => installPolicy(dir, signed, { now: T })).toThrow(/NOT installed, version 0 stays in force/);
     const state = JSON.parse(readFileSync(join(dir, 'policy-state.json'), 'utf8')) as { version: number; highestSeen: number };
-    expect(state).toMatchObject({ version: 0, highestSeen: 1 });
-    // The same version is now refused as already seen: a half installation cannot be replayed into a different state.
+    expect(state).toMatchObject({ version: 0, highestSeen: 0 });
     rmSync(join(dir, 'policy.json'), { recursive: true });
-    expect(() => installPolicy(dir, signed, { now: T })).toThrow(/rollback|not newer/);
-    expect(existsSync(join(dir, 'policy.json'))).toBe(false);
+    installPolicy(dir, signed, { now: T });
+    expect(existsSync(join(dir, 'policy.json'))).toBe(true);
   });
 });
 
