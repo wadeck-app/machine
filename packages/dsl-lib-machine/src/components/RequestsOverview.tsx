@@ -35,7 +35,7 @@ export interface RequestsOverviewProps {
   /** This machine (`$sources.requests.machine`). */
   self?: { uuid: string; name: string };
   /** The trusted machines (`$sources.machines.machines`): this one and its peers. */
-  machines?: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
+  machines?: Array<{ uuid: string; name: string; self?: boolean; leftAside?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
   /** The requests held right now on THIS machine (`$sources.requests.waiting`), soonest deadline first. */
   held?: HeldRequestRow[];
   /** The requests refused on THIS machine because the command is not allowed (`$sources.requests.pending`). */
@@ -91,7 +91,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   apiRef.current ??= shellAllowApi();
   const api = apiRef.current;
   const data = useOverviewData({ api, self, machines, held, pending, allow, remoteAvailable: remote?.available === true, notices, expired, sets, setsError, sourceErrors, chosen });
-  const { peers, remoteState, loaded, showSelf, pages } = data;
+  const { allPeers, peers, remoteState, loaded, showSelf, pages } = data;
   const unlock = useRemoteUnlock(api, remoteState);
 
   // MACH-250: the Wake button of a machine that did not answer. Only the click of the person sends a wake signal. A wake that got no answer is the proof (its cause says so) that the machine is
@@ -132,7 +132,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
     }
   };
 
-  const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...peers.map((p) => ({ value: p.uuid, label: p.name }))];
+  const options = [...(self !== undefined ? [{ value: self.uuid, label: `${self.name} (this machine)` }] : []), ...allPeers.map((p) => ({ value: p.uuid, label: p.name }))];
   // None chosen is every machine. In the row of the filters of the table it has the toolbar height (like the chips and the search).
   const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
   // The state of the other machines (reading, slow, offline, unreachable) is told once, by the strip; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
@@ -164,6 +164,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <RequestsControls
         remoteAvailable={remote?.available === true}
         peerCount={peers.length}
+        leftAside={allPeers.filter((p) => p.leftAside).map((p) => p.name)}
         remoteState={remoteState}
         loaded={loaded}
         hasFailures={data.failures.length > 0}
@@ -171,7 +172,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
         saferMode={saferMode}
         onUnlock={() => void unlock.start()}
       />
-      <RequestsNotices remote={remote} peerCount={peers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
+      <RequestsNotices remote={remote} peerCount={allPeers.length} startError={unlock.startError} remoteState={remoteState} noticesError={noticesError} />
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
       <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, uuid: f.peer.uuid, message: wakeCauses[f.peer.uuid] ?? f.message, ...(f.kept === undefined ? {} : { kept: f.kept.cacheAt === undefined ? {} : { asOf: agoText(Math.floor(Date.now() / 1000) - f.kept.cacheAt) } }) })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={(uuid) => (uuid === undefined ? remoteState.refresh() : remoteState.retry(uuid))} onWake={(uuid) => void wakeMachine(uuid)} waking={waking} wakeResults={wakeResults} retrying={remoteState.retrying} />
 

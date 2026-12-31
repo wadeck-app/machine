@@ -138,6 +138,25 @@ describe('GET /status', () => {
 });
 
 describe('GET /machines', () => {
+  const ASIDE_LIST = { initialized: true, enrolled: true, self: { uuid: UUID, name: 'alpha' }, peers: [{ uuid: '11111111-1111-4111-8111-111111111111', name: 'beta' }, { uuid: '22222222-2222-4222-8222-222222222222', name: 'gamma' }] };
+
+  it('marks the peers named in leftAside of log-settings.json, never this machine', async () => {
+    await withDaemon({ list: ASIDE_LIST });
+    writeFileSync(join(configDir, 'log-settings.json'), JSON.stringify({ v: 1, leftAside: ['gamma', 'alpha'] }));
+    const out = await call(routes(), 'GET /machines');
+    expect(out.status).toBe(200);
+    expect(out.body.machines.map((m: { name: string; leftAside?: boolean }) => [m.name, m.leftAside])).toEqual([['alpha', undefined], ['beta', undefined], ['gamma', true]]);
+  });
+
+  it('fails with the file and the fix when log-settings.json is not usable', async () => {
+    await withDaemon({ list: ASIDE_LIST });
+    writeFileSync(join(configDir, 'log-settings.json'), '{ nope');
+    const out = await call(routes(), 'GET /machines');
+    expect(out.status).toBe(500);
+    expect(out.body.kind).toBe('bad_settings');
+    expect(out.body.error).toMatch(/log-settings\.json cannot be used \(not valid JSON\).*Fix/);
+  });
+
   it('lists this machine and its peers as flat rows for the page, with the honest presence gap', async () => {
     await withDaemon({
       list: {

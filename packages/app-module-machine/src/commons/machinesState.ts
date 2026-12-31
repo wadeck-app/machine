@@ -81,6 +81,8 @@ export interface MachineRow {
   reachableSeenAt?: number;
   receivesNotices: 'yes' | 'no';
   listHeldText: string;
+  /** Named in leftAside of log-settings.json: the pages do not ask it anything by themselves. */
+  leftAside?: boolean;
 }
 
 export interface MachinesAnswer {

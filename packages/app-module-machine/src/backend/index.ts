@@ -31,6 +31,8 @@ import { readRefusedKeepDays } from './requestsSettings.js';
 import { errorBody } from './errorBody.js';
 import type { MachinesPage } from './machinesPage.js';
 import type { MachineRow } from '../commons/machinesState.js';
+// Bundled into the backend: the one reader of log-settings.json, shared with the CLI and the daemon.
+import { LogSettingsError, readLogSettings } from 'machine-cli/src/log/logSettings.js';
 
 // Backend of the machine module. Read routes, plus the routes of the Allow button (decision 76: `sensitive`, they carry only the ENCRYPTED admin key
 // and signed documents). No route here signs: signing happens in the browser (decision D25). Local-API limit, stated honestly: app-core checks only Host and
@@ -260,7 +262,7 @@ function failureOf(err: unknown): Failure {
   if (err instanceof DaemonCommandError) {
     return errorBody(502, 'daemon_error', getErrorMessage(err));
   }
-  if (err instanceof RequestsSettingsError) {
+  if (err instanceof RequestsSettingsError || err instanceof LogSettingsError) {
     return errorBody(500, 'bad_settings', getErrorMessage(err));
   }
   if (err instanceof RequestsAnswerError) {
@@ -478,9 +480,11 @@ export default function register(ctx: ModuleContextLike): void {
         return reply.code(failure.status).send(failure);
       }
       const list = answer as ListAnswerLike;
+      // Machines this one leaves aside: the pages do not contact them. An unusable file throws, never "nobody is left aside".
+      const aside = readLogSettings(configDir()).leftAside;
       const notices = await noticeColumns(configDir());
       const reachability = await reachabilityColumns(configDir());
-      const machines = machineRows(list).map((row) => reachability.decorate(notices.decorate(row)));
+      const machines = machineRows(list).map((row) => ({ ...reachability.decorate(notices.decorate(row)), ...(!row.self && aside.includes(row.name) ? { leftAside: true } : {}) }));
       // The decorators return the row type they receive; the notice and reachability columns they add make it a MachineRow.
       const page: MachinesPage = {
         machines: machines as MachineRow[],

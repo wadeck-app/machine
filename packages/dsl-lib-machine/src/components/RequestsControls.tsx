@@ -10,6 +10,8 @@ export const clock = (ms: number): string => new Date(ms).toTimeString().slice(0
 export interface RequestsControlsProps {
   remoteAvailable: boolean;
   peerCount: number;
+  /** Names of the machines never asked (leftAside of log-settings.json). */
+  leftAside: string[];
   remoteState: RemoteRequests;
   loaded: RemoteLoaded | null;
   /** Some machine failed to answer the peek (not a recipient, too old): signing the list with the admin key is the way to read it. */
@@ -20,7 +22,7 @@ export interface RequestsControlsProps {
 }
 
 /** The row of controls above the lists: Refresh, Unlock and the safer mode, and under it the line about the machines not asked. */
-export function RequestsControls({ remoteAvailable, peerCount, remoteState, loaded, hasFailures, allowAvailable, saferMode, onUnlock }: RequestsControlsProps) {
+export function RequestsControls({ remoteAvailable, peerCount, leftAside, remoteState, loaded, hasFailures, allowAvailable, saferMode, onUnlock }: RequestsControlsProps) {
   const reads = remoteAvailable && peerCount > 0;
   const skipped = skippedLine(remoteState.skipped);
   const unlockShown = reads && !remoteState.unlocked && hasFailures;
@@ -46,6 +48,7 @@ export function RequestsControls({ remoteAvailable, peerCount, remoteState, load
         )}
       </HorizontalStack>
       {reads && skipped !== null && <Text size="sm" tone="muted" text={skipped} live />}
+      {remoteAvailable && leftAside.length > 0 && <Text size="sm" tone="muted" text={`Not asked: ${leftAside.join(', ')} (leftAside in log-settings.json).`} />}
     </VerticalStack>
   );
 }

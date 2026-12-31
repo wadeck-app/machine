@@ -15,6 +15,7 @@ Evidence base: reports on task, queue, orch, project, poc-node (see `evidence.md
 
 | # | Decision | Status | Date | Rationale |
 |---|---|---|---|---|
+| 214 | MACH-360: the pages do not contact a machine named in `leftAside` (log-settings.json) by themselves; the Requests page says "Not asked: ...", its stored notices stay listed, an explicit click on a notice still contacts it | Decided | 2026-12-31 | a left-aside machine gave a permanent "cannot reach" warning |
 | 213 | MACH-338, user feedback "signing is very verbose": a lifetime picked in the Allowed table goes straight to the extension, without page dialog or Safer mode tick; the popup names the machine and shows the page label above the fold, marked untrusted | Decided | 2026-12-31 | browser-signer-extension.md section 23 |
 | 1 | Stack = sibling stack (TypeScript, Node >=22, ESM, npm workspaces, vitest, exe-in-npm with Go launcher (removed by decisions 126 and 127), CalVer, GitHub Packages `@wadeck-app`) | Derived | 2026-11-13 | queue, orch, task all use it; user asked for same patterns |
 | 2 | Local daemon via `singleton-daemon-kit`: HTTP on 127.0.0.1, bearer `health_token` (0600), `config.port`, config dir `~/.config/machine` (`MACHINE_CONFIG_DIR` override) on all OSes | Derived | 2026-11-13 | Identical in queue and orch |

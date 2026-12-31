@@ -20,7 +20,7 @@ export type OverviewFailure = Extract<RemoteOutcome, { ok: false }> & { kept?: {
 export interface OverviewDataInput {
   api: AllowApi;
   self: { uuid: string; name: string } | undefined;
-  machines: Array<{ uuid: string; name: string; self?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
+  machines: Array<{ uuid: string; name: string; self?: boolean; leftAside?: boolean; reachable?: string; reachableState?: string; reachableSeenAt?: number }>;
   held: HeldRequestRow[];
   pending: PendingRequestRow[];
   allow: Capability | undefined;
@@ -39,7 +39,9 @@ export interface OverviewDataInput {
  * the held rows, the sets, the refused groups, the notices, the reachability of the peers, and the figure next to "Requests" in the side menu.
  */
 export function useOverviewData({ api, self, machines, held, pending, allow, remoteAvailable, notices, expired, sets, setsError, sourceErrors, chosen }: OverviewDataInput) {
-  const peers = useMemo(() => machines.filter((m) => m.self !== true && m.uuid !== self?.uuid).map((m) => ({ uuid: m.uuid, name: m.name })), [machines, self?.uuid]);
+  const allPeers = useMemo(() => machines.filter((m) => m.self !== true && m.uuid !== self?.uuid).map((m) => ({ uuid: m.uuid, name: m.name, leftAside: m.leftAside === true })), [machines, self?.uuid]);
+  // The machines the page asks: one left aside (log-settings.json) is never contacted, its stored notices stay listed.
+  const peers = useMemo(() => allPeers.filter((p) => !p.leftAside).map(({ uuid, name }) => ({ uuid, name })), [allPeers]);
   // The requests of the other machines: pulled by the page itself while the admin key is unlocked (no button to press), see useRemoteRequests.
   // The machines the page knows offline (the probe of the Machines source failed): the timer does not dial them every 15 s, Refresh does.
   const offline = useMemo(() => machines.filter((m) => m.self !== true && m.reachableState === 'not-direct').map((m) => m.uuid), [machines]);
@@ -143,5 +145,5 @@ export function useOverviewData({ api, self, machines, held, pending, allow, rem
     ...pages.map((page) => ({ machine: page.machine, allow: page.allow, rows: page.pending })),
     ...noticeRows.refused.map((section) => ({ machine: section.machine, allow: { available: allow?.available === true, machine: section.machine, note: '' }, rows: section.rows })),
   ];
-  return { peers, holding, remoteState, badge, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
+  return { allPeers, peers, holding, remoteState, badge, loaded, showSelf, rows, noticeRows, expiredRows, setItems, setErrors, setWarnings, failures, pages, reachability, refusedGroups };
 }

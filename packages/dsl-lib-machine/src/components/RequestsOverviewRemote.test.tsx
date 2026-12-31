@@ -481,6 +481,27 @@ describe('key unlocked', () => {
   }, 120_000);
 });
 
+describe('machines left aside (leftAside of log-settings.json)', () => {
+  const aside = (...uuids: string[]) => MACHINES.map((m) => (uuids.includes(m.uuid) ? { ...m, leftAside: true } : m));
+
+  it('are not asked, and one line names them; no failure is told', async () => {
+    peekAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop') : remoteAnswerOf(THINK));
+    render(<RequestsOverview {...props({ machines: aside(LAPTOP) })} />);
+    await findRow('hostname');
+    expect(peeks().map((p) => (p.body as { machine: string }).machine)).toEqual([THINK]);
+    expect(screen.getByText('Not asked: laptop (leftAside in log-settings.json).')).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'laptop did not answer' })).toBeNull();
+    expect(screen.queryByLabelText(/^laptop:/)).toBeNull();
+  });
+
+  it('every peer left aside: nobody is asked and the page does not claim it trusts no machine', async () => {
+    render(<RequestsOverview {...props({ machines: aside(THINK, LAPTOP) })} />);
+    expect(screen.getByText('Not asked: thinkcentre, laptop (leftAside in log-settings.json).')).toBeVisible();
+    expect(screen.queryByText(/trusts no other machine/)).toBeNull();
+    expect(peeks()).toEqual([]);
+  });
+});
+
 describe('what a peer answers', () => {
   it('an unreachable peer is told by its chip (cause in the label, the whole message in the tooltip only); the other peer is still listed and its line (plain, with Retry) is drawn in place (MACH-214)', async () => {
     remoteAnswer = (machine) => (machine === LAPTOP ? new Error('cannot reach laptop: cannot connect to "laptop" at its pinned address 192.168.1.212:47921 (no answer within 3 s); see: machine peer connect laptop --show') : remoteAnswerOf(THINK));
