@@ -37,8 +37,8 @@ export interface ActorHostDeps {
   configDir: string;
   /** The start command of the actor (program then arguments, run without a shell); undefined when it has no definition. */
   definition: (actor: string) => readonly string[] | undefined;
-  /** Whether this message may be delivered now (actor defined, command allowed). `attempts`: deliveries already made. */
-  gate: (actor: string, message: ActorMessage, attempts: number) => ActorDeliverGate;
+  /** Whether this message may be delivered now (actor defined, command allowed, files here). `attempts`: deliveries already made. `wait`: nothing is told, a wake follows. */
+  gate: (actor: string, message: ActorMessage, attempts: number) => ActorDeliverGate | { ok: 'wait' };
   /** Records the acceptance (audit, call counter) before the FIRST delivery; a throw keeps the message undelivered. */
   accept?: (actor: string, message: ActorMessage) => void;
   settings: (actor: string) => ActorSettings;
@@ -169,6 +169,13 @@ export class ActorHost {
     this.pump(actor, true);
   }
 
+  /** No machine holds a file of this head any more: it leaves the queue. */
+  lost(actor: string, id: string, reason: string): void {
+    this.assertRunning();
+    this.apply(actor, { kind: 'lost', id, reason });
+    this.pump(actor, true);
+  }
+
   status(actor?: string): ActorStatus[] {
     return (actor === undefined ? listActors(this.deps.configDir) : [actor]).map((name) => {
       const running = this.runners.has(name);
@@ -272,7 +279,11 @@ export class ActorHost {
     if (message === undefined) {
       return this.idle(actor);
     }
-    let gate = this.deps.gate(actor, message, state.head.attempts);
+    const answer = this.deps.gate(actor, message, state.head.attempts);
+    if (answer.ok === 'wait') {
+      return this.idle(actor);
+    }
+    let gate: ActorDeliverGate = answer;
     // not read when the gate already refuses: it then says why (a damaged actors.json included)
     const argv = gate.ok ? this.deps.definition(actor) : undefined;
     if (gate.ok && !argv?.[0]) {

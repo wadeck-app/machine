@@ -1,4 +1,4 @@
-# Distribute protocol 1.0.0 (SDK <-> local daemon)
+# Distribute protocol 1.1.0 (SDK <-> local daemon)
 
 Contract: `packages/machine-distribute-client/contract/distribute-protocol-1.json` (schemas, codes, phases), pinned to the code by `distributeProtocol.test.ts`. Design: `.claude/specs/2026-12-25_ordered-log/awaited-call.md`.
 
@@ -10,10 +10,11 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 
 | Command | Request | Answer |
 |---|---|---|
-| `distributeSubmit` | `{ protocol, text, stdin?, actor? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked?, warnings? }` |
+| `distributeSubmit` | `{ protocol, text, stdin?, actor?, attachments? }` | `{ ok: true, id, daemon: { protocol, accepts }, notChecked?, warnings? }` |
 | `distributeWatch` | `{ protocol, id, revision, watcher? }` | `{ ok: true, protocol, id, revision, phase, final, complete, index?, reason?, self?, machines[], error? }` |
 | `distributeRelease` | `{ protocol, watcher }` | `{ ok: true }` |
 | `actorStatus` | none (`protocol` not read) | `{ ok: true, actors[] }`, or `{ ok: false, message }` while starting: the actor queues of this machine |
+| `blobStatus` (1.1.0) | `{ protocol }` | `{ ok: true, files, bytes, maxBytes, keepDays, waiting: [{ id, actor, missing[] }], lost: [{ id, cause }] }`: the attachment store of this machine |
 | any, refused | | `{ ok: false, code, message, fix }` |
 
 - `submit` runs the same pre-check as `machine distribute` and returns once the awake set is frozen (first probe, up to `log.probeTimeoutMs`).
@@ -36,6 +37,10 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 - `self` is the uuid of the answering machine, one of `machines[]`.
 - `reason` of an actor is altered on the way: above 500 characters cut at 497 plus `...` (queue); non-ASCII and control characters become `?`; above `log.awaitMaxReasonChars` (default 200) cut the same way. `blocked`/`unavailable` reasons start with `actor "<name>" is ...`, inside that bound. An `applied` reason is not carried.
 - On the wire between machines `unavailable` is a `blocked` outcome with a flag: an older origin shows `blocked`.
+
+## Attachments (1.1.0)
+
+`attachments: [{ path, name? }]`: absolute paths of regular files on this machine, with `actor` only; `name` defaults to the basename. The daemon copies them before it answers. A daemon below 1.1.0 ignores the field and would send the message without files: a client MUST send `blobStatus` first and submit nothing when it is unknown (the CLI and the SDK do). Limits and delivery: `tool-integration-rules.md`, "Actors".
 
 ## Phases
 
@@ -60,6 +65,9 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 | `invalid-request`, `invalid-command`, `command-too-large` | numbers and the reference-by-id advice |
 | `not-allowed` | per machine cause and the `machine admin allow ...` command; nothing submitted (without `actor` only) |
 | `precheck-failed` | fix the file named |
+| `attachments-need-actor` | add `actor` |
+| `attachment-invalid` | path and reason, the limits |
+| `attachments-too-large`, `attachment-store-full` | `attachmentStoreMaxBytes` and its file; for a full store, the queues holding it and `machine distribute skip` |
 | `submit-failed` | `machine status`, retry |
 | `unknown-await` | `machine distribute result <id>` |
 | `too-many-watchers` | `log.awaitMaxWatchers` |

@@ -2,6 +2,9 @@
 // revocation version, discovery, audit, run settings...) are not on the screen: they go to the log, `--verbose` shows them. Pure: no I/O.
 import { problemLine } from './problemLine.js';
 import { requestsWaitingText } from './pendingHint.js';
+import type { BlobStatusAnswer } from './blobs/blobSubmit.js';
+import type { ActorStatus } from './log/actorHost.js';
+import type { LogStatus } from './log/logService.js';
 
 
 export interface StatusHeadInput {
@@ -54,6 +57,45 @@ export function statusDetails(o: StatusHeadInput): string[] {
     ...(o.revocationVersion === undefined ? [] : [`status: revocations version ${o.revocationVersion}`]),
     ...(o.daemonSameVersion === undefined ? [] : [`status: the daemon runs the installed version ${o.daemonSameVersion}`]),
   ];
+}
+
+export interface StatusLogInput {
+  configDir: string;
+  queueFile: (actor: string) => string;
+  /** Each is absent when the daemon did not answer (the caller warns). */
+  blobs?: Extract<BlobStatusAnswer, { ok: true }> | undefined;
+  log?: LogStatus | undefined;
+  actors: ActorStatus[];
+}
+
+/** What the ordered log, the actor queues and the attachment store need the owner to see; a healthy store is one line for the log. */
+export function statusLogLines({ configDir, queueFile, blobs, log, actors }: StatusLogInput): string[] {
+  const warns: string[] = [];
+  const store = `${configDir}/blobs`;
+  if (log?.divergentSince !== undefined) {
+    const d = log.divergentSince;
+    warns.push(`[warn] DIVERGENT since entry ${d.index} of the log (${configDir}/log): ${d.cause}. ${d.fix}`);
+    // shown while the divergence is not acknowledged: the list itself is history
+    for (const l of log.lost ?? []) {
+      warns.push(`[warn] message ${l.id} (entry ${l.index}) was removed here, its files (${store}) are lost: ${l.reason}. Send it again from its sender: machine distribute --actor <actor> --attach <file> -- <command>`);
+    }
+  }
+  const blocked = new Set<string>();
+  for (const a of actors) {
+    if (a.error !== undefined) {
+      warns.push(`[warn] actor "${a.actor}": the queue ${queueFile(a.actor)} cannot be read, nothing is delivered: ${a.error}. List: machine distribute status`);
+    } else if (a.head !== undefined && (a.phase === 'blocked' || a.phase === 'unavailable')) {
+      blocked.add(a.head.id);
+      warns.push(`[warn] actor "${a.actor}" is ${a.phase} at ${a.head.id}: ${a.block?.reason ?? a.unavailableReason ?? 'no reason given'}. ${a.queued} message(s) kept in ${queueFile(a.actor)}. List: machine distribute status; drop this one (not delivered on this machine): machine distribute skip ${a.actor} ${a.head.id}`);
+    }
+  }
+  for (const w of blobs?.waiting ?? []) {
+    // a blocked head says it already
+    if (!blocked.has(w.id)) {
+      warns.push(`[warn] message ${w.id} of actor "${w.actor}" waits for ${w.missing.join(', ')}: it is kept in ${queueFile(w.actor)} and delivered once they are in ${store}. List: machine distribute status`);
+    }
+  }
+  return [...warns, ...(blobs === undefined ? [] : [`attachments: ${blobs.files} files, ${blobs.bytes} of ${blobs.maxBytes} bytes in ${store}, kept ${blobs.keepDays} days`])];
 }
 
 /** The lines of the other modules: a warning stays on the screen (indented like the head), anything else is a fact for the log. */

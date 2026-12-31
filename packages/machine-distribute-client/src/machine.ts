@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createDaemonClient, DaemonAuthError, DaemonCommandNotFoundError, DaemonNotRunningError as KitNotRunning } from '@wadeck-app/singleton-daemon-kit';
 import { AbortedError, BadAnswerError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, fromRefusal, getErrorMessage, MachineDistributeError, NotDecidedError, SdkTooOldError, StartingError } from './errors.js';
-import { isActorStatus, isRefusal, isSubmit, isWatch, KNOWN_MACHINE_STATES, PROTOCOL, type ActorQueueStatus, type MachineState,type WireMachine, type WireSubmit, type WireWatch } from './protocol.js';
+import { isActorStatus, isBlobStatus, isRefusal,isSubmit, isWatch, KNOWN_MACHINE_STATES, PROTOCOL, type ActorQueueStatus, type MachineState,type WireMachine, type WireSubmit, type WireWatch } from './protocol.js';
 import { majorOf, satisfies } from './semver.js';
 
 export interface MachineOptions {
@@ -20,6 +20,11 @@ export interface DistributeOptions extends MachineOptions {
   stdin?: string;
   /** Makes `command` a message queued for this actor on every machine, never run in a shell. A daemon without actors rejects `DaemonTooOldError`: nothing is submitted. */
   actor?: string;
+  /**
+   * Files carried by the message (needs `actor`), 10 at most, 10 MiB each; a relative path is resolved against the working directory, `name` defaults to the file name.
+   * The daemon copies them before the call waits (`onSubmitted`): the sources may then be deleted. A daemon without attachments rejects `DaemonTooOldError`: nothing is submitted.
+   */
+  attachments?: { path: string; name?: string }[];
   /** Aborting rejects `AbortedError`. The command is NOT cancelled: nothing can be revoked from the log. */
   signal?: AbortSignal;
   /** Called each time the daemon reports a change. For logs and UI; it has no effect on the result. */
@@ -204,12 +209,36 @@ async function requireActors(ctx: Ctx, signal: AbortSignal | undefined): Promise
   }
 }
 
+/** A daemon from before attachments ignores the field and would deliver the message without its files: it is asked for its store before anything is sent. */
+async function requireAttachments(ctx: Ctx, signal: AbortSignal | undefined): Promise<void> {
+  let answer: unknown;
+  try {
+    answer = await raceAbort(send(ctx, 'blobStatus', { protocol: PROTOCOL }), signal, () => new AbortedError(undefined, 'before'));
+  } catch (e) {
+    if (e instanceof DaemonTooOldError) {
+      throw new DaemonTooOldError(`the daemon has no attachment support, so nothing was submitted: ${getErrorMessage(e)}`);
+    }
+    throw e;
+  }
+  if (!isBlobStatus(answer)) {
+    throw new BadAnswerError('blobStatus', JSON.stringify(answer));
+  }
+  if (!answer.ok) {
+    throw new StartingError(answer.message, 'ask again in a moment');
+  }
+}
+
 async function submit(ctx: Ctx, command: string, options: DistributeOptions): Promise<WireSubmit> {
   const { stdin, actor, signal } = options;
   if (actor !== undefined) {
     await requireActors(ctx, signal);
   }
-  const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}), ...(actor !== undefined ? { actor } : {}) });
+  // the daemon runs elsewhere: it gets absolute paths
+  const attachments = options.attachments?.map((a) => ({ ...a, path: path.resolve(a.path) }));
+  if (attachments !== undefined) {
+    await requireAttachments(ctx, signal);
+  }
+  const sent = send(ctx, 'distributeSubmit', { protocol: PROTOCOL, text: command, ...(stdin !== undefined ? { stdin } : {}), ...(actor !== undefined ? { actor } : {}), ...(attachments !== undefined ? { attachments } : {}) });
   const answer = await raceAbort(sent, signal, () => new AbortedError(undefined, 'submitting'));
   if (isRefusal(answer)) {
     throw fromRefusal(answer);

@@ -1,13 +1,13 @@
 // The wire of the local protocol (docs/distribute-protocol.md, contract/distribute-protocol-1.json). contract.test.ts pins these values to the contract file.
 
 /** The protocol this SDK speaks, sent in every request. */
-export const PROTOCOL = '1.0.0';
+export const PROTOCOL = '1.1.0';
 
-export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease', 'actorStatus'] as const;
+export const PROTOCOL_COMMANDS = ['distributeSubmit', 'distributeWatch', 'distributeRelease', 'actorStatus', 'blobStatus'] as const;
 export const PROTOCOL_PHASES = ['deciding', 'applying', 'final', 'not-decided', 'failed'] as const;
 export const KNOWN_MACHINE_STATES = ['applied', 'refused', 'failed', 'ignored', 'blocked', 'unavailable', 'pending-delivered-on-wake', 'unreachable', 'awaiting'] as const;
 /** Every `code` of a refused request that errors.ts maps to a class or to the generic DistributeRefusedError. */
-export const ACCEPTED_DAEMON_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers'] as const;
+export const ACCEPTED_DAEMON_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers', 'attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full'] as const;
 
 export type MachineState = (typeof KNOWN_MACHINE_STATES)[number];
 export type Phase = (typeof PROTOCOL_PHASES)[number];
@@ -78,6 +78,9 @@ const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'obj
 const isStr = (x: unknown): x is string => typeof x === 'string';
 
 export const isRefusal = (x: unknown): x is WireRefusal => isObject(x) && x['ok'] === false && isStr(x['code']) && isStr(x['message']) && isStr(x['fix']);
+
+/** `blobStatus`: the SDK only needs to know that the daemon has an attachment store. */
+export const isBlobStatus = (x: unknown): x is { ok: true } | { ok: false; message: string } => isObject(x) && (x['ok'] === true ? Number.isSafeInteger(x['maxBytes']) : x['ok'] === false && isStr(x['message']));
 
 export function isActorStatus(x: unknown): x is WireActorStatus {
   if (!isObject(x)) {

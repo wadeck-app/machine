@@ -95,6 +95,8 @@ export interface PurgeInput {
   files: readonly StoredFile[];
   /** sha256 of the files that stay whatever the limits: queued here, or of a submit not yet applied. */
   pinned: ReadonlySet<string>;
+  /** Queued files that give way while the head of another queue needs room: kept against age and done, evicted for size only, and last. */
+  soft?: ReadonlySet<string>;
   ownDone: number;
   /** One per registered, non-revoked machine; undefined = never heard from. */
   peerDone: readonly (number | undefined)[];
@@ -129,12 +131,18 @@ function expired(f: StoredFile, input: PurgeInput): PurgeReason | undefined {
 export function purgePlan(input: PurgeInput): PurgePlan {
   const remove: PurgePlan['remove'] = [];
   const evictable: StoredFile[] = [];
+  const soft: StoredFile[] = [];
   let total = 0;
   let pinnedBytes = 0;
   for (const f of input.files) {
     if (input.pinned.has(f.sha256)) {
       total += f.size;
       pinnedBytes += f.size;
+      continue;
+    }
+    if (input.soft?.has(f.sha256)) {
+      total += f.size;
+      soft.push(f);
       continue;
     }
     const reason = expired(f, input);
@@ -147,9 +155,15 @@ export function purgePlan(input: PurgeInput): PurgePlan {
   }
   // when the incoming file cannot fit even with everything evicted, evicting would lose files for nothing
   const hopeless = input.incomingBytes > 0 && pinnedBytes + input.incomingBytes > input.maxBytes;
-  for (const f of hopeless ? [] : evictable.sort((a, b) => newestAt(a) - newestAt(b))) {
+  const lastRef = (f: StoredFile): number => Math.max(0, ...f.refs.map((r) => r.index));
+  const order = [...evictable.sort((a, b) => newestAt(a) - newestAt(b)), ...soft.sort((a, b) => lastRef(b) - lastRef(a))];
+  for (const f of hopeless ? [] : order) {
     if (total + input.incomingBytes <= input.maxBytes) {
       break;
+    }
+    // a file that takes no room (nothing on disk) frees none
+    if (f.size === 0) {
+      continue;
     }
     total -= f.size;
     remove.push({ sha256: f.sha256, reason: 'size' });

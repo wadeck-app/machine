@@ -1,4 +1,5 @@
-import type { AwaitMachineOutcome, DistributePrediction } from '@wadeck-app/machine-core';
+import type { Attachment, AwaitMachineOutcome, DistributePrediction } from '@wadeck-app/machine-core';
+import type { BlobSubmit } from '../blobs/blobSubmit.js';
 import { COMMAND_MAX, refusalOf } from '../distributePrecheck.js';
 import type { AwaitTracker } from './awaitTracker.js';
 import { checkProtocol, DISTRIBUTE_ACCEPTS, DISTRIBUTE_PROTOCOL, type DistributeErrorCode, type DistributePhase } from './distributeProtocol.js';
@@ -48,6 +49,8 @@ export interface DistributeCommandsDeps {
   settings: () => LogSettings;
   /** The pre-check of `machine distribute` (D-LOG-14), `precheckOnDisk` in the daemon. May throw, naming the file. */
   precheck: (text: string, actor?: string) => DistributePrediction;
+  /** The attachment store (blobs/blobSubmit.ts); undefined while the daemon starts. */
+  files?: () => Pick<BlobSubmit, 'prepare'> | undefined;
 }
 
 const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
@@ -79,11 +82,20 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       if (actor !== undefined && actorNameProblem(actor) !== undefined) {
         return refuse('invalid-request', `the "actor" field: ${actorNameProblem(actor)}`, 'send the name of an actor of the targets, or omit it for a command');
       }
-      const args: { text: string; stdin?: string; actor?: string } = { text, ...(typeof p['stdin'] === 'string' ? { stdin: p['stdin'] } : {}), ...(actor === undefined ? {} : { actor: actor as string }) };
-      const max = deps.settings().maxCommandBytes;
-      const size = Buffer.byteLength(JSON.stringify(args));
-      if (size > max) {
-        return refuse('command-too-large', `the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, counted as JSON). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (229376 at most) in log-settings.json on this machine');
+      if (p['attachments'] !== undefined && actor === undefined) {
+        return refuse('attachments-need-actor', 'attachments go to an actor, not to a command. Nothing was submitted.', 'add the actor: machine distribute --actor <name> --attach <file> -- <command>');
+      }
+      const args: { text: string; stdin?: string; actor?: string; attachments?: Attachment[] } = { text, ...(typeof p['stdin'] === 'string' ? { stdin: p['stdin'] } : {}), ...(actor === undefined ? {} : { actor: actor as string }) };
+      const tooLarge = (): DistributeRefusal | undefined => {
+        const max = deps.settings().maxCommandBytes;
+        const size = Buffer.byteLength(JSON.stringify(args));
+        return size > max
+          ? refuse('command-too-large', `the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, counted as JSON). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (229376 at most) in log-settings.json on this machine')
+          : undefined;
+      };
+      const large = tooLarge();
+      if (large !== undefined) {
+        return large;
       }
       let predicted: DistributePrediction;
       try {
@@ -95,11 +107,31 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       if (refusal !== undefined && args.actor === undefined) {
         return refuse('not-allowed', refusal.message, refusal.fix);
       }
+      // the files last: a call refused for another reason copies nothing
+      let release = (): void => undefined;
+      if (p['attachments'] !== undefined) {
+        const files = deps.files?.();
+        if (files === undefined) {
+          return starting();
+        }
+        const prepared = files.prepare(p['attachments'], actor as string);
+        if (!prepared.ok) {
+          return prepared;
+        }
+        release = prepared.release;
+        args.attachments = prepared.attachments;
+      }
       let id: string;
       try {
+        const grown = tooLarge();
+        if (grown !== undefined) {
+          return grown;
+        }
         id = (await service.submit({ topic: CMD_TOPIC, args }, { awaited: true })).id;
       } catch (e) {
         return refuse('submit-failed', `the daemon did not accept the command: ${getErrorMessage(e)}`, 'check that the daemon runs (`machine status`), then run the call again');
+      } finally {
+        release();
       }
       return { ok: true, id, daemon: { protocol: DISTRIBUTE_PROTOCOL, accepts: DISTRIBUTE_ACCEPTS }, ...(predicted.unknown.length > 0 ? { notChecked: predicted.unknown } : {}), ...(refusal === undefined ? {} : { warnings: [`${refusal.message}\nFix: ${refusal.fix}`] }) };
     },

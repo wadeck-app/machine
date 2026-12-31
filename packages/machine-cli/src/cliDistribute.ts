@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { LogSettingsError, readLogSettings } from './log/logSettings.js';
 import { COMMAND_MAX, refusalOf } from './distributePrecheck.js';
@@ -17,10 +18,11 @@ import type { ActorStatus } from './log/actorHost.js';
 //   distribute result <id>                       the state of one command. Exit 0 done or pending, 1 failed
 //   distribute status [--acknowledge]            caught up or behind by n, the divergent marker (this machine failed a command for good), the queues of the actors and the last ignored messages; --acknowledge clears the marker after the admin repaired the tool state
 //   distribute --actor <name> [--stdin] -- <command words...>   the command is a message to the actor <name> of every machine (queued there, never run in a shell)
+//   distribute --actor <name> --attach <file>... -- <command words...>   the message carries the files (attachments.md): every machine gets a local copy
 //   distribute retry|skip <actor> <id>           deliver again, or drop, the blocked head of the queue of an actor of THIS machine
 // `--json`: one document {id, state, reason?, fix?, index?}.
 
-const FORM = '[--stdin] [--actor <name>] -- <command words...> | result <id> | status [--acknowledge] | retry <actor> <id> | skip <actor> <id>';
+const FORM = '[--stdin] [--actor <name> [--attach <file>]...] -- <command words...> |result <id> | status [--acknowledge] | retry <actor> <id> | skip <actor> <id>';
 const DAEMON_FIX = 'machine daemon';
 
 const entryText = (r: LogResult): string => (r.index === undefined ? '' : ` (entry ${r.index})`);
@@ -95,7 +97,17 @@ async function runStatus(ctx: CommandContext, port: DistributePort): Promise<num
     }
     const actors = await port.actors(ctx.configDir);
     const ignored = (s.ignored ?? []).map((i) => `ignored (entry ${i.index}) ${i.id}: ${i.reason}\n`).join('');
-    ctx.out.result(actors.length === 0 ? s : { ...s, actors }, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}${actors.map(queueText).join('')}${ignored}`);
+    // only a queue with messages can wait for a file; a daemon without attachments has none waiting
+    let waiting: Array<{ id: string; actor: string; missing: string[] }> = [];
+    if (actors.some((a) => a.queued !== 0)) {
+      try {
+        waiting = (await port.blobStatus(ctx.configDir)).waiting;
+      } catch (e) {
+        ctx.out.warn(`the files that queued messages wait for are not known: ${getErrorMessage(e)}`, 'machine cli update, then restart the daemon (orch restart-job machine)');
+      }
+    }
+    const files = [...waiting.map((w) => `waiting for files: ${w.id} (actor ${w.actor}): ${w.missing.join(', ')}\n`), ...(s.lost ?? []).map((l) => `lost (entry ${l.index}) ${l.id}: ${l.reason}\n`)].join('');
+    ctx.out.result({ ...s, ...(actors.length === 0 ? {} : { actors }), ...(waiting.length === 0 ? {} : { waiting }) }, `${behind > 0 ? `behind by ${behind} (applied ${s.applied} of ${s.decided})` : `caught up (entry ${s.applied})`}\n${s.divergentSince === undefined ? 'not divergent' : `divergent since entry ${s.divergentSince.index}`}\n${s.lastNote === undefined ? '' : `note (entry ${s.lastNote.index}): ${s.lastNote.note}\n`}${actors.map(queueText).join('')}${files}${ignored}`);
     return EXIT.ok;
   } catch (e) {
     return ctx.out.fail(`the status of the ordered log cannot be read: ${(e as Error).message}`, fix, EXIT.failure);
@@ -148,7 +160,7 @@ function precheckRefusal(ctx: CommandContext, port: DistributePort, text: string
 }
 
 /** Submits one command, waits up to `waitSeconds` for the result and prints it. */
-async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { text: string; stdin?: string; actor?: string }): Promise<number> {
+async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { text: string; stdin?: string; actor?: string; attachments?: Array<{ path: string }> }): Promise<number> {
   let settings;
   try {
     settings = readDistributeSettings(ctx.configDir);
@@ -167,6 +179,14 @@ async function submitAndWait(ctx: CommandContext, port: DistributePort, args: { 
       await port.actors(ctx.configDir);
     } catch (e) {
       return ctx.out.fail(`nothing was submitted: ${getErrorMessage(e)}`, 'restart the daemon (orch restart-job machine), then run the command again', EXIT.failure);
+    }
+  }
+  if (args.attachments !== undefined) {
+    // a daemon without attachments would ignore the field and deliver the message without its files
+    try {
+      await port.blobStatus(ctx.configDir);
+    } catch (e) {
+      return ctx.out.fail(`nothing was submitted: ${getErrorMessage(e)}`, 'machine cli update, then restart the daemon (orch restart-job machine), then run the command again', EXIT.failure);
     }
   }
   const refused = precheckRefusal(ctx, port, args.text, args.actor);
@@ -235,7 +255,11 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   if (actor !== undefined && actorNameProblem(actor) !== undefined) {
     return usageFail(ctx, problem(`--actor: ${actorNameProblem(actor)}. Nothing was submitted.`, 'machine distribute --actor <name> -- <command>'));
   }
-  const args: { text: string; stdin?: string; actor?: string } = { text, ...(actor === undefined ? {} : { actor }) };
+  const attach = ctx.args.attach;
+  if (attach !== undefined && actor === undefined) {
+    return usageFail(ctx, problem('--attach sends a file to an actor, not to a command: add --actor. Nothing was submitted.', 'machine distribute --actor <name> --attach <file> -- <command>'));
+  }
+  const args: { text: string; stdin?: string; actor?: string; attachments?: Array<{ path: string }> } = { text, ...(actor === undefined ? {} : { actor }) };
   if (ctx.args.sendStdin === true) {
     const read = await readStdinPayload('-', ctx.io);
     if (!read.ok) {
@@ -261,6 +285,10 @@ async function runCommandText(ctx: CommandContext, port: DistributePort): Promis
   const size = Buffer.byteLength(JSON.stringify(args));
   if (size > max) {
     return usageFail(ctx, problem(`the command is ${size} bytes, the limit is ${max} (log.maxCommandBytes of log-settings.json, counted as JSON). Nothing was submitted.`, 'send a reference (an id) and keep the data outside the log, or raise maxCommandBytes (229376 at most) in log-settings.json on this machine'));
+  }
+  if (attach !== undefined) {
+    // the daemon runs elsewhere: it gets absolute paths. It checks the files and the size of the descriptors
+    args.attachments = attach.map((path) => ({ path: resolve(path) }));
   }
   return submitAndWait(ctx, port, args);
 }

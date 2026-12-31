@@ -85,6 +85,9 @@ export class DaemonLostError extends MachineDistributeError {
   }
 }
 
+/** The files of the message were refused (`attachments-need-actor`, `attachment-invalid`, `attachments-too-large`, `attachment-store-full`): nothing was submitted. */
+export class AttachmentError extends MachineDistributeError {}
+
 /** A refusal of the daemon without a class of its own (precheck-failed, submit-failed, unknown-await, too-many-watchers, invalid-request, protocol-*, unknown codes). */
 export class DistributeRefusedError extends MachineDistributeError {}
 
@@ -110,6 +113,11 @@ export function fromRefusal(r: { code: string; message: string; fix: string }, i
       return new DaemonTooOldError(r.message, r.fix);
     case 'starting':
       return new StartingError(r.message, r.fix, id);
+    case 'attachments-need-actor':
+    case 'attachment-invalid':
+    case 'attachments-too-large':
+    case 'attachment-store-full':
+      return new AttachmentError(r.code, r.message, r.fix);
   }
   return new DistributeRefusedError(r.code, r.message, id === undefined ? r.fix : `${r.fix} (call ${id})`, id);
 }

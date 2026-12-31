@@ -204,7 +204,7 @@ Hard rules: 3, 4, 8 (audit: index, topic, alias name, origin, proposalId, outcom
 | O-2 | Remove the claim key family from built code; the task wrapper's claim and lease spec | task-owner |
 | O-3 | Anchors at revocation; revocation floor in the log; registration expiry by time; that a machine keeps every registration and revocation it held | UNVERIFIED |
 | O-4 | Snapshot content, bootstrap of a new machine, whether revoked registrations are kept | UNDESIGNED |
-| O-5 | Commands and attachments over `log.maxCommandBytes`: by reference (id and hash in the command, bytes outside the log). Out of scope of this spec | UNDESIGNED |
+| O-5 | Commands and attachments over `log.maxCommandBytes`: by reference (id and hash in the command, bytes outside the log). Out of scope of this spec | Files of actor messages: built, `../2026-11-13_machine-network/attachments.md` (MACH-347). A large command text: UNDESIGNED |
 | O-6 | Multi-entry atomicity: other commands can interleave between i and i+1 | open |
 | O-7 | Distribution of the manifest and alias table as admin documents (block D) | open, blocks shipping |
 | O-8 | Real values of the settings | open |

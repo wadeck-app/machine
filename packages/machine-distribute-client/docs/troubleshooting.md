@@ -5,9 +5,12 @@ Every rejection carries `message` (cause) and `fix`. When `id` is set the comman
 | `code` | Cause | What to do |
 |---|---|---|
 | `daemon-not-running` | No daemon for this `configDir`, or the connection broke on submit | `machine startup enable` or `orch restart-job machine`; check the `configDir` option if you use another config dir |
-| `daemon-too-old` | The daemon does not know `distributeSubmit` (or `actorStatus`, with `actor`), or speaks an older protocol | `machine cli update`, then restart the daemon. Nothing was submitted |
+| `daemon-too-old` | The daemon does not know `distributeSubmit` (or `actorStatus`, with `actor`; `blobStatus`, with `attachments`), or speaks an older protocol | `machine cli update`, then restart the daemon. Nothing was submitted |
 | `sdk-too-old` | The daemon does not accept this SDK's protocol | Update `@wadeck-app/machine-distribute-client` |
 | `not-allowed` | The pre-check refused: a machine's allow list does not permit the command | Run the `machine admin allow ...` command named in `fix`. Nothing was submitted |
+| `attachments-need-actor` | `attachments` without `actor` | Add `actor` |
+| `attachment-invalid` | A file is missing, not regular, unreadable, over 10 MiB, over 10 files, or its name is refused | Fix the file named in `message` |
+| `attachments-too-large`, `attachment-store-full` | Over `attachmentStoreMaxBytes`, or queued messages fill the store | Follow `fix`: raise the setting or `machine distribute skip` |
 | `precheck-failed` | A file of the pre-check is unreadable | Fix the file named in `message` |
 | `command-too-large`, `invalid-command` | Over the size limit, or not printable ASCII | Put the data in `stdin`, or send a reference (an id) |
 | `invalid-request` | A field of the request is wrong (for example `stdin` is not text) | Fix the call |

@@ -117,6 +117,8 @@ export interface Parsed {
   acknowledge?: true;
   /** `--actor <name>`: the command is a message to this actor (`distribute`, `admin allow`, `policy allow`). */
   actor?: string;
+  /** `machine distribute --actor <name> --attach <file>` (repeatable): the files the message carries. */
+  attach?: string[];
   /** `machine send`: `--file <path>` (the payload), `--key <idempotency-key>`, `--lifetime <duration>`. `machine inbox --topic <t>`. */
   file?: string;
   key?: string;

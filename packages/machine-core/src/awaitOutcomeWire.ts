@@ -1,10 +1,10 @@
 import type { AwaitOutcomeBody } from './awaitAggregate.js';
 
 // The wire body of `log-outcome` v1 (awaited-call.md section 2.3). Pure: the node builds it from its own outcome, the origin decodes it. Closed code set, a bounded
-// printable-ASCII `reason` for a REFUSED outcome only (the tool's own first stderr line); never args, stdout, stderr beyond that line, or the machine's own cause text.
+// printable-ASCII `reason` for a REFUSED outcome (the tool's own first stderr line), a blocked queue or a lost attachment only; never args, stdout, stderr beyond that line, or the machine's own cause text.
 
 /** The closed set of `code`: a short stable code, never free text. */
-export const OUTCOME_CODES = ['ok', 'refused', 'unsupported', 'not-allowed-here', 'alias-unknown', 'timeout', 'start-failed', 'output-too-large', 'exit-nonzero', 'outcome-unknown-after-crash', 'applier-threw', 'no-applier', 'actor-blocked', 'ignored', 'skipped'] as const;
+export const OUTCOME_CODES = ['ok', 'refused', 'unsupported', 'not-allowed-here', 'alias-unknown', 'timeout', 'start-failed', 'output-too-large', 'exit-nonzero', 'outcome-unknown-after-crash', 'applier-threw', 'no-applier', 'actor-blocked', 'ignored', 'skipped', 'attachment-lost'] as const;
 
 /** The body plus the node it speaks for: the receiver refuses a body whose `node` is not the signer of the envelope. */
 export type AwaitOutcomeWire = AwaitOutcomeBody & { node: string };
@@ -55,7 +55,7 @@ export function buildOutcomeBody(i: OutcomeReportInput, o: { maxReasonChars: num
     ...(i.kind !== undefined ? { kind: i.kind } : {}),
     code,
     ...(i.exit !== undefined ? { exit: i.exit } : {}),
-    ...((i.kind === 'refused' || i.kind === 'ignored' || i.state === 'blocked') && i.reason !== undefined ? { reason: printable(i.reason, o.maxReasonChars) } : {}),
+    ...((i.kind === 'refused' || i.kind === 'ignored' || i.state === 'blocked' || code === 'attachment-lost') && i.reason !== undefined ? { reason: printable(i.reason, o.maxReasonChars) } : {}),
     ...(i.state === 'blocked' && i.blockedOn !== undefined ? { blockedOn: i.blockedOn } : {}),
     ...(i.state === 'blocked' && i.unavailable === true ? { unavailable: true } : {}),
     ...(i.startedAt !== undefined ? { startedAt: i.startedAt } : {}),

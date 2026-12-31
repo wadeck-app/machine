@@ -58,9 +58,13 @@ import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createQueueEventSink } from './queueEventSink.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
+import { type BlobFeeder, createBlobFeeder } from './blobs/blobFeeder.js';
+import { createBlobFetcher } from './blobs/blobFetch.js';
+import { type BlobStatusAnswer, type BlobSubmit, createBlobSubmit } from './blobs/blobSubmit.js';
 import { createBlobSweeper } from './blobs/blobSweeper.js';
 import { BlobStore } from './blobs/blobStore.js';
-import { actorCommands, createActorHost, watchActors } from './log/actorDaemon.js';
+import { actorCommands, type ActorDaemonDeps, createActorHost, mayDeliver, watchActors, watchSettingsFile } from './log/actorDaemon.js';
+import { logSettingsFile } from './log/logSettings.js';
 import type { ActorHost } from './log/actorHost.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
@@ -171,9 +175,15 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   // The queues and children of the actors (log/actorDaemon.ts): messages of the log with an actor.
   let actorHost: ActorHost | undefined;
   let stopActorsWatch: (() => void) | undefined;
+  // Attachments (attachments.md): the fetch of the files queued messages wait for, and the files of a submit.
+  let blobFeeder: BlobFeeder | undefined;
+  let blobSubmit: BlobSubmit | undefined;
+  let stopLogSettingsWatch: (() => void) | undefined;
   // A change of the policy or of actors.json may allow or define what a blocked queue waits for. Deferred: it is told from inside a read of the policy.
   const wakeActors = (): void =>
     void setImmediate(() => {
+      // first: a queue tried while the round runs waits for it instead of repeating an old reason
+      blobFeeder?.kick();
       try {
         actorHost?.wake();
       } catch (e) {
@@ -229,6 +239,8 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         logNode?.stop();
         // the children are killed now; a message in delivery is sent again at the next start, flagged
         stopActorsWatch?.();
+        stopLogSettingsWatch?.();
+        blobFeeder?.stop();
         void actorHost?.stop();
         // Started, not awaited (a synchronous hook): the pushes in flight get their chance, the others are lost with the process.
         void queueEvents.flush();
@@ -300,7 +312,11 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
         return logSettings();
       },
       precheck: (text, actor) => precheckOnDisk(configDir, text, actor),
+      files: () => blobSubmit,
     }),
+    // the attachment store: asked by `machine status` and, before any submit with files, by the CLI and the SDK
+    blobStatus: async (payload?: unknown): Promise<BlobStatusAnswer> =>
+      blobSubmit === undefined ? { ok: false, code: 'starting', message: 'the daemon is still starting', fix: 'ask again in a moment' } : blobSubmit.status(payload),
     },
     port: options.port ?? DEFAULT_DAEMON_PORT,
     // A machine daemon runs until it is told to stop: peers must be able to reach it at any time.
@@ -517,13 +533,20 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     };
     // Attachments (attachments.md section 6): the store of this machine and its purge. Every registered machine counts, left-aside ones included.
     const blobs = new BlobStore(configDir, now);
+    // Read fresh, so a raised cap applies at once; a damaged file keeps the last valid settings (`logSettings` warns about it; it is set below, before the first use).
+    const blobSettings = (): LogSettings => {
+      try {
+        return readLogSettings(configDir);
+      } catch {
+        return (logSettings as () => LogSettings)();
+      }
+    };
     const sweeper = createBlobSweeper({
       configDir,
       store: blobs,
       applied: () => logNode?.appliedUpTo() ?? 0,
       peers: () => network().directory.machines().map((m) => m.uuid),
-      // `logSettings` is set below, before the first sweep
-      settings: () => (logSettings as () => LogSettings)(),
+      settings: blobSettings,
       audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
       log,
     });
@@ -536,13 +559,53 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     awaitTracker = daemonLog.awaits;
     stopAwaitTimer = startAwaitTimer(daemonLog.awaits, daemonLog.logSettings, log);
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
-    actorHost = createActorHost({ configDir, self, policy: () => network().policy, policyMode: () => network().policyMode, usage, audit: peerAudit, now, settle: (id, outcome) => {
+    const actorDeps: ActorDaemonDeps = { configDir, self, policy: () => network().policy, policyMode: () => network().policyMode, usage, audit: peerAudit, now, settle: (id, outcome) => {
       // a queue changed: what it held back may be purged now. Deferred: told from inside the queue step
       setImmediate(sweeper.sweep);
       return daemonLog.settleDeferred(id, outcome);
-    }, log });
+    }, log, files: { gate: (actor, message) => (blobFeeder as BlobFeeder).gate(actor, message) }, onRemoved: () => blobFeeder?.kick() };
+    const actors = createActorHost(actorDeps);
+    actorHost = actors;
+    const fetcher = createBlobFetcher({
+      store: blobs,
+      connect: async (uuid) => {
+        const p = network().directory.find(uuid);
+        if (p === undefined) {
+          throw new Error(`machine ${uuid} is not registered on this machine`);
+        }
+        return connectPeer(p);
+      },
+      sweep: sweeper.sweep,
+      audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+      log,
+    });
+    const feeder = createBlobFeeder({
+      configDir,
+      self,
+      store: blobs,
+      sweeper,
+      fetch: fetcher.fetch,
+      holders: () => network().directory.machines().filter((m) => m.uuid !== self.uuid).map((m) => ({ uuid: m.uuid, name: m.name })),
+      allowed: (actor, message) => mayDeliver(actorDeps, actor, message),
+      keepDays: () => blobSettings().attachmentKeepDays,
+      now,
+      audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+      log,
+      wake: (actor) => actors.wake(actor),
+      lost: (actor, id, reason) => actors.lost(actor, id, reason),
+    });
+    blobFeeder = feeder;
+    blobSubmit = createBlobSubmit({ configDir, store: blobs, sweeper, settings: blobSettings, lost: async () => (await daemonLog.status()).lost ?? [] });
     registerCmdApplier(logNode, {
-      actors: actorHost,
+      actors: {
+        enqueue: (actor, message) => {
+          actors.enqueue(actor, message);
+          // a message behind a head fetches its files too, so the machine that holds them may sleep later
+          if (message.attachments !== undefined) {
+            feeder.kick();
+          }
+        },
+      },
       blobs,
       configDir,
       self: { uuid: self.uuid, name: self.name },
@@ -587,6 +650,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
               outboxFlusher?.onPeerContact(peer.peerId);
               // the ordered log asks this peer for the decided entries it misses (rate limited per peer)
               logNode?.onPeerContact(peer.peerId);
+              blobFeeder?.peerContact(peer.peerId);
             }
             return peer;
           },
@@ -701,6 +765,9 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     }
     // `machine actor set` or a hand edit of actors.json: the blocked queues are tried again, without restart.
     stopActorsWatch = watchActors(configDir, wakeActors);
+    // the files a queued message waits for: fetched at start, and again when log-settings.json changes (a raised store cap)
+    blobFeeder?.kick();
+    stopLogSettingsWatch = watchSettingsFile(logSettingsFile(configDir), wakeActors);
     // A new or late machine catches up on what each peer allows it.
     syncAllow?.();
     // Updates: the state a previous updater left, the loop guard, a check now and every 30 minutes. A problem there is a log line, never a stop.

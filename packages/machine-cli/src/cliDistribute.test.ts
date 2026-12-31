@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DistributePrediction } from '@wadeck-app/machine-core';
 import { runDistribute } from './cliDistribute.js';
@@ -67,12 +67,15 @@ function fakePort(answers: LogResult[], over: Partial<DistributePort> = {}): Fak
     status: async () => ({ applied: 0, decided: 0 }),
     acknowledge: async () => undefined,
     actors: async () => [],
+    blobStatus: async () => NO_FILES,
     ...over,
   };
   return f;
 }
 
-async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = [], flags: { acknowledge?: true; actor?: string } = {}): Promise<{ code: number; out: string; err: string }> {
+const NO_FILES = { ok: true as const, files: 0, bytes: 0, maxBytes: 209715200, keepDays: 30, waiting: [], lost: [] };
+
+async function run(rest: string[], fake: Fake, json = false, passthrough: string[] = [], flags: { acknowledge?: true; actor?: string; attach?: string[] } = {}): Promise<{ code: number; out: string; err: string }> {
   let out = '';
   let err = '';
   const o = createOut({ stdout: (t) => void (out += t), stderr: (t) => void (err += t), detail: () => undefined, logPath: undefined, verbose: false, json });
@@ -362,5 +365,47 @@ describe('divergent marker (MACH-283)', () => {
     expect(down.code).toBe(1);
     expect(down.err).toContain('daemon down');
     expect(down.err).toContain('Fix:');
+  });
+});
+
+describe('machine distribute --actor <name> --attach <file>', () => {
+  const send = (fake: Fake, flags: { actor?: string; attach: string[] }) => run([], fake, false, ['report'], flags);
+
+  it('submits the files with absolute paths, after asking the daemon for its attachment store', async () => {
+    const asked: string[] = [];
+    const f = fakePort([{ state: 'done', index: 1 }], { blobStatus: async () => (asked.push('blobStatus'), NO_FILES) });
+    const r = await send(f, { actor: 'task', attach: ['notes.txt', join(dir, 'log.bin')] });
+    expect(r.code, r.err).toBe(0);
+    expect(asked).toEqual(['blobStatus']);
+    expect(f.submitted).toEqual([{ text: 'report', actor: 'task', attachments: [{ path: resolve('notes.txt') }, { path: join(dir, 'log.bin') }] }]);
+  });
+
+  it('needs --actor: nothing is submitted', async () => {
+    const f = fakePort([]);
+    const r = await send(f, { attach: ['notes.txt'] });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('machine distribute --actor <name> --attach <file> -- <command>');
+    expect(f.submitted).toEqual([]);
+  });
+
+  it('a daemon without attachments submits nothing: a message never goes without its files', async () => {
+    const f = fakePort([], { blobStatus: async () => { throw new Error('the daemon of this machine is older than this CLI and does not know "blobStatus": run `machine cli update`, then restart the daemon.'); } });
+    const r = await send(f, { actor: 'task', attach: ['notes.txt'] });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('nothing was submitted');
+    expect(r.err).toContain('machine cli update');
+    expect(f.submitted).toEqual([]);
+  });
+
+  it('status shows the messages that wait for files and the ones lost', async () => {
+    const f = fakePort([], {
+      status: async () => ({ applied: 3, decided: 3, lost: [{ index: 2, id: 'p2', reason: 'no machine holds "a.txt"' }] }),
+      actors: async () => [{ actor: 'task', running: false, queued: 1, head: { id: 'p3', attempts: 0 }, phase: 'queued' } as never],
+      blobStatus: async () => ({ ...NO_FILES, waiting: [{ id: 'p3', actor: 'task', missing: ['b.txt'] }] }),
+    });
+    const r = await run(['status'], f);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('waiting for files: p3 (actor task): b.txt');
+    expect(r.out).toContain('lost (entry 2) p2: no machine holds "a.txt"');
   });
 });

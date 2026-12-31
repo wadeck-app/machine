@@ -70,7 +70,7 @@ export type OutcomeKind = 'refused' | 'unsupported' | 'ignored';
 export type LogResult = ApplyDetail & { state: 'pending' | 'done' | 'failed'; kind?: OutcomeKind; reason?: string; fix?: string; index?: number; /** done: what the tool printed on stderr while succeeding (a warning). */ note?: string; /** This machine's marker when it is divergent (the same on every answer). */ divergent?: DivergentSince };
 /** How far the apply is behind the decided log here, and the divergent marker. */
 /** `lastNote`: the newest note a done command left on this machine (a slow tool, a stderr warning), among the kept outcomes. */
-export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string }; /** The newest messages an actor (or a skip) dropped here, newest first. */ ignored?: Array<{ index: number; id: string; reason: string }> };
+export type LogStatus = { applied: number; decided: number; divergentSince?: DivergentSince; lastNote?: { index: number; note: string }; /** The newest messages an actor (or a skip) dropped here, newest first. */ ignored?: Array<{ index: number; id: string; reason: string }>; /** The newest messages removed because no machine holds a file of theirs, newest first. */ lost?: Array<{ index: number; id: string; reason: string }> };
 export interface LogService {
   /** Returns the proposalId when the proposal is queued/started. `awaited`: the origin tracker is started with the awake set of the first probe BEFORE this returns (awaited-call.md section 2.4). */
   submit(cmd: { topic: string; args: unknown }, options?: { awaited?: boolean }): Promise<{ id: string }>;
@@ -403,12 +403,15 @@ export class LogNode implements LogService {
     for (const o of Object.values(this.applied.results)) if (o.note !== undefined && (lastNote === undefined || o.index > lastNote.index)) {
       lastNote = { index: o.index, note: o.note };
     }
-    const ignored = Object.entries(this.applied.results)
-      .filter(([, o]) => o.kind === 'ignored')
-      .sort(([, a], [, b]) => b.index - a.index)
-      .slice(0, IGNORED_SHOWN)
-      .map(([id, o]) => ({ index: o.index, id, reason: o.reason ?? 'no reason given' }));
-    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}), ...(ignored.length > 0 ? { ignored } : {}) };
+    const newest = (matches: (o: AppliedOutcome) => boolean): Array<{ index: number; id: string; reason: string }> =>
+      Object.entries(this.applied.results)
+        .filter(([, o]) => matches(o))
+        .sort(([, a], [, b]) => b.index - a.index)
+        .slice(0, IGNORED_SHOWN)
+        .map(([id, o]) => ({ index: o.index, id, reason: o.reason ?? 'no reason given' }));
+    const ignored = newest((o) => o.kind === 'ignored');
+    const lost = newest((o) => o.code === 'attachment-lost');
+    return { applied: this.applied.applied, decided: await this.deps.stores.decided.last(), ...(divergentSince !== undefined ? { divergentSince } : {}), ...(lastNote !== undefined ? { lastNote } : {}), ...(ignored.length > 0 ? { ignored } : {}), ...(lost.length > 0 ? { lost } : {}) };
   }
 
   /** Clears the divergent marker (the admin repaired the state of the tool here). Returns what was cleared, undefined when there was none. */
@@ -896,7 +899,9 @@ export class LogNode implements LogService {
     if (known?.state === outcome.state && known.reason === outcome.reason) {
       return;
     }
-    this.applied = { ...this.applied, results: this.bounded({ ...this.applied.results, [proposalId]: { ...outcome, index } }) };
+    // a message that failed after its apply (a lost attachment) makes this machine divergent, like a failed apply
+    const divergentSince = this.divergence() ?? (outcome.state === 'failed' ? { index, cause: String(outcome.reason), fix: `${String(outcome.fix)}. ${NO_RESYNC_FIX}` } : undefined);
+    this.applied = { ...this.applied, results: this.bounded({ ...this.applied.results, [proposalId]: { ...outcome, index } }), ...(divergentSince !== undefined ? { divergentSince } : {}) };
     this.deps.stores.applied.write(this.applied);
     this.tellOutcome(proposalId, String(entry.value.command['origin']), entry.value.at);
   }

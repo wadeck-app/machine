@@ -205,6 +205,14 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      ack <id>: the consumer is done with the message, it is removed from the inbox (exit 1 when the id is not there).
 `,
   'distribute': `  distribute [--stdin] -- <command words...> | result <id> | status [--acknowledge] [--json]
+                                     --actor <name>: the command is a message to that actor, queued on every machine.
+                                     --attach <file> (needs --actor, repeatable): the message carries the file, 10 at most, 10 MiB each.
+                                     The daemon copies the files before the answer (the sources may then be deleted); every
+                                     machine fetches them and gives its actor the path of its own copy. A message waits for
+                                     its files; when no machine holds one any more it is removed (result: failed,
+                                     attachment-lost) and listed by status. Store: <configDir>/blobs, limits in
+                                     log-settings.json: attachmentKeepDays (30, days a file is kept after its last use) and
+                                     attachmentStoreMaxBytes (209715200 = 200 MB, per machine).
                                      commands of the ordered log: accepted by the network, then applied in the same
                                      order on EVERY machine.
                                      -- <command words...>: replicates a command (D-LOG-12), an alias or a plain one;
@@ -275,6 +283,12 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      with the peer port, or ONLY the --advertise ones when given (repeatable, up
                                      to 8: a NAT, a hostname, a VPN, an SSH tunnel; without a port the peer port is
                                      used). With nothing to publish it says why and publishes nothing
+`,
+  'actor-reference': `  actor [list [--json] | set <name> -- <program> [args...] | remove <name>]
+                                     the programs of THIS machine that receive the messages of machine distribute --actor <name>. A local,
+                                     unsigned setting (<configDir>/actors.json), applied without restart. The program runs without a shell.
+                                     A message with files gives the program one line whose "attachments" lists { name, size, sha256, path }:
+                                     path is a read-only copy in <configDir>/blobs, to be copied before the program answers "done".
 `,
   'discovery-reference': `  discovery [view | enable | disable | scan]
                                      LAN discovery (lan-discovery.md): machines find each other's ip:port without typing it. Active by default on

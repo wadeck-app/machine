@@ -22,6 +22,7 @@ There is no option for the wait itself: the daemon holds each request, with no t
 |---|---|
 | `stdin` | Body of the command |
 | `actor` | Sends the command as a message to this actor; see Actor messages |
+| `attachments` | `[{ path, name? }]`, with `actor` only; see Attachments |
 | `signal` | `AbortSignal`; see Abort |
 | `onProgress` | `({ phase, awaiting, reason? })`, called at each change reported by the daemon; no effect on the result. An exception thrown by it rejects the call |
 | `onSubmitted` | `(id, warnings?)` (`warnings`: actor messages a target does not allow yet, also `result.warnings`), called once right after the daemon accepted the command and before the call waits: print it so an interrupted or undecided call can be read later with `result(id)` |
@@ -75,6 +76,10 @@ Per machine:
 | `block?`, `unavailableReason?` | `{ code, reason }` / text, up to 500 characters, not reduced to ASCII |
 | `error?` | The queue file is unusable |
 
+## Attachments
+
+`path` is resolved against the caller's cwd; `name` defaults to the basename. At most 10 regular files of 10 MiB each. The daemon copies them before `onSubmitted`, so the sources may be deleted from then on. A daemon below protocol 1.1.0 rejects with `DaemonTooOldError` and nothing is submitted; a refused file rejects with `AttachmentError`. What the actor receives: [tool integration rules](https://github.com/wadeck-app/machine/blob/main/docs/tool-integration-rules.md#actors).
+
 ## `result(id, options?)`
 
 One request, no wait. Rejects `NotDecidedError` for a call that was never decided, `DistributeRefusedError` (`unknown-await`) for an id this daemon does not know.
@@ -101,6 +106,7 @@ All extend `MachineDistributeError { code, message, fix, id? }`.
 | `DaemonTooOldError` | `daemon-too-old` | no |
 | `SdkTooOldError` | `sdk-too-old` | no |
 | `NotAllowedError` | `not-allowed` | no |
+| `AttachmentError` | `attachments-need-actor`, `attachment-invalid`, `attachments-too-large`, `attachment-store-full` | no |
 | `CommandTooLargeError`, `InvalidCommandError` | `command-too-large`, `invalid-command` | no |
 | `StartingError` | `starting` | no (on submit) |
 | `NotDecidedError` | `not-decided` | yes: outcome unknown |

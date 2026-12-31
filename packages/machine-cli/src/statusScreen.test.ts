@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { partitionStatusLines, statusDetails, statusHead } from './statusScreen.js';
+import { partitionStatusLines, statusDetails, statusHead, statusLogLines } from './statusScreen.js';
 
 const base = {
   name: 'laptop',
@@ -64,6 +64,41 @@ describe('status: the head of the screen', () => {
   it('the facts the rows leave out go to the log: config folder, revocation version, the version the daemon runs', () => {
     expect(statusDetails(base)).toEqual(['status: config /home/me/.machine', 'status: revocations version 4', 'status: the daemon runs the installed version 2026.12.19-700-aaaaaaaa']);
     expect(statusDetails({ ...base, revocationVersion: undefined, daemonSameVersion: undefined })).toEqual(['status: config /home/me/.machine']);
+  });
+});
+
+describe('status: the ordered log, the actor queues and the attachments', () => {
+  const blobs = { ok: true as const, files: 0, bytes: 0, maxBytes: 1000, keepDays: 30, waiting: [] as Array<{ id: string; actor: string; missing: string[] }>, lost: [] as Array<{ id: string; cause: string }> };
+  const input = { configDir: '/cfg', blobs, log: { applied: 3, decided: 3 }, actors: [], queueFile: (actor: string) => `/cfg/actors/${actor}.json` };
+
+  it('nothing to report: one detail line for the log, nothing on the screen', () => {
+    expect(statusLogLines(input)).toEqual(['attachments: 0 files, 0 of 1000 bytes in /cfg/blobs, kept 30 days']);
+  });
+
+  it('a divergent machine is a warning with the command that clears it', () => {
+    const [warn] = statusLogLines({ ...input, log: { applied: 3, decided: 3, divergentSince: { index: 2, cause: 'boom', fix: 'repair, then: machine distribute status --acknowledge' } } });
+    expect(warn).toBe('[warn] DIVERGENT since entry 2 of the log (/cfg/log): boom. repair, then: machine distribute status --acknowledge');
+  });
+
+  it('a blocked queue names the message, the cause, where it is kept and the commands', () => {
+    const lines = statusLogLines({ ...input, actors: [{ actor: 'task', running: false, queued: 2, head: { id: 'p1', attempts: 0 }, phase: 'blocked', block: { code: 'attachments', reason: 'a.txt is not here yet' } }] });
+    expect(lines[0]).toBe('[warn] actor "task" is blocked at p1: a.txt is not here yet. 2 message(s) kept in /cfg/actors/task.json. List: machine distribute status; drop this one (not delivered on this machine): machine distribute skip task p1');
+  });
+
+  it('an unreadable queue is a warning', () => {
+    expect(statusLogLines({ ...input, actors: [{ actor: 'task', running: false, queued: 0, error: 'bad json' }] })[0]).toBe('[warn] actor "task": the queue /cfg/actors/task.json cannot be read, nothing is delivered: bad json. List: machine distribute status');
+  });
+
+  it('a message that waits for files is a warning with the file names', () => {
+    const lines = statusLogLines({ ...input, blobs: { ...blobs, waiting: [{ id: 'p3', actor: 'task', missing: ['b.txt', 'c.txt'] }] } });
+    expect(lines[0]).toBe('[warn] message p3 of actor "task" waits for b.txt, c.txt: it is kept in /cfg/actors/task.json and delivered once they are in /cfg/blobs. List: machine distribute status');
+  });
+
+  it('a lost message is a warning until the divergence is acknowledged', () => {
+    const lost = [{ index: 2, id: 'p2', reason: 'no machine holds "a.txt"' }];
+    const warned = statusLogLines({ ...input, log: { applied: 3, decided: 3, lost, divergentSince: { index: 2, cause: 'x', fix: 'y' } } });
+    expect(warned).toContain('[warn] message p2 (entry 2) was removed here, its files (/cfg/blobs) are lost: no machine holds "a.txt". Send it again from its sender: machine distribute --actor <actor> --attach <file> -- <command>');
+    expect(statusLogLines({ ...input, log: { applied: 3, decided: 3, lost } }).filter((l) => l.startsWith('[warn]'))).toEqual([]);
   });
 });
 

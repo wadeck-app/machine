@@ -17,14 +17,15 @@ export interface ActorMessage {
   at: number;
   author: string;
   catchup: boolean;
-  /** Files of the message (attachments.md); not yet part of the delivery line. */
+  /** Files of the message (attachments.md). */
   attachments?: Attachment[];
 }
 
-export type ActorBlockCode = 'failed' | 'attempts-exhausted' | 'actor-undefined' | 'not-allowed';
+export type ActorBlockCode = 'failed' | 'attempts-exhausted' | 'actor-undefined' | 'not-allowed' | 'attachments';
 
-/** Whether the head may be delivered now: decided by the caller from the actor definitions and the policy. */
-export type ActorDeliverGate = { ok: true } | { ok: false; code: 'actor-undefined' | 'not-allowed'; reason: string };
+/** Whether the head may be delivered now: decided by the caller from the actor definitions, the policy and the files present. */
+export type ActorDeliverGate =
+  { ok: true; attachments?: NonNullable<ActorDeliveryLine['attachments']> } | { ok: false; code: 'actor-undefined' | 'not-allowed' | 'attachments'; reason: string };
 
 export interface ActorHead {
   phase: 'queued' | 'delivering' | 'unavailable' | 'blocked';
@@ -61,14 +62,16 @@ export type ActorQueueEvent =
   | { kind: 'line'; line: ActorLine }
   | { kind: 'interrupted'; cause: 'exit' | 'deadline' | 'restart' }
   | { kind: 'retry'; id: string }
-  | { kind: 'skip'; id: string };
+  | { kind: 'skip'; id: string }
+  /** No machine holds a file of the head any more (attachments.md section 5): a no-op unless `id` is the head and not in delivery. */
+  | { kind: 'lost'; id: string; reason: string };
 
 export interface ActorQueueStep {
   state: ActorQueueState;
   /** The line to write to the child. */
   deliver?: ActorDeliveryLine;
   /** The head that left the queue. */
-  removed?: { id: string; result: Exclude<ActorResult, 'failed' | 'unavailable'> | 'skipped'; reason?: string };
+  removed?: { id: string; result: Exclude<ActorResult, 'failed' | 'unavailable'> | 'skipped' | 'lost'; reason?: string; /** lost only: what the fix asks to send again. */ command?: string };
 }
 
 const MAX_REASON_CHARS = 500;
@@ -85,7 +88,7 @@ const shift = (state: ActorQueueState): ActorQueueState => ({ ...state, items: s
 
 const blocked = (head: ActorHead, code: ActorBlockCode, reason: string): ActorHead => ({ ...counters(head), phase: 'blocked', block: { code, reason: bounded(reason) } });
 
-const isGateBlock = (head: ActorHead): boolean => head.block?.code === 'actor-undefined' || head.block?.code === 'not-allowed';
+const isGateBlock = (head: ActorHead): boolean => head.block?.code === 'actor-undefined' || head.block?.code === 'not-allowed' || head.block?.code === 'attachments';
 
 function deliverHead(state: ActorQueueState, gate: ActorDeliverGate, wake: boolean): ActorQueueStep {
   const { head } = state;
@@ -99,9 +102,13 @@ function deliverHead(state: ActorQueueState, gate: ActorDeliverGate, wake: boole
   }
   const attempt = head.attempts + 1;
   const { id, index, command, stdin, at, author, catchup } = message;
+  const attachments = message.attachments?.length ? gate.attachments : undefined;
+  if (message.attachments?.length && attachments?.length !== message.attachments.length) {
+    throw new Error(`actor "${state.actor}": message ${id} has ${message.attachments.length} attachment(s) with no local path, and a message never goes without its files. Fix: this is a bug of machine, report it`);
+  }
   return {
     state: { ...state, head: { ...counters(head), phase: 'delivering', attempts: attempt } },
-    deliver: { v: 1, id, index, actor: state.actor, command, ...(stdin !== undefined ? { stdin } : {}), at, author, attempt, redelivery: head.redelivery, catchup },
+    deliver: { v: 1, id, index, actor: state.actor, command, ...(stdin !== undefined ? { stdin } : {}), at, author, attempt, redelivery: head.redelivery, catchup, ...(attachments ? { attachments } : {}) },
   };
 }
 
@@ -191,5 +198,10 @@ export function reduceActorQueue(state: ActorQueueState, event: ActorQueueEvent,
     case 'skip':
       operatorHead(state, 'skip', event.id);
       return { state: shift(state), removed: { id: event.id, result: 'skipped' } };
+    case 'lost':
+      if (state.items[0]?.id !== event.id || state.head.phase === 'delivering') {
+        return { state };
+      }
+      return { state: shift(state), removed: { id: event.id, result: 'lost', reason: bounded(event.reason), command: state.items[0].command } };
   }
 }

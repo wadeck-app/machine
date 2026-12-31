@@ -1,11 +1,11 @@
 {
   "$comment": "Local protocol SDK <-> daemon of the awaited call. Human page: docs/distribute-protocol.md. Pinned to packages/machine-cli/src/log/distributeProtocol.ts by distributeProtocol.test.ts.",
-  "protocol": "1.0.0",
+  "protocol": "1.1.0",
   "accepts": ">=1.0.0 <2.0.0",
   "transport": "daemon-kit HTTP on 127.0.0.1, POST /<command>, bearer token of <configDir>/health_token, body { payload }, answer { ok: true, result }",
-  "commands": ["distributeSubmit", "distributeWatch", "distributeRelease", "actorStatus"],
+  "commands": ["distributeSubmit", "distributeWatch", "distributeRelease", "actorStatus", "blobStatus"],
   "hold": "distributeWatch is answered when the state changes, with no timer: the client sets no request timeout",
-  "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers"],
+  "errorCodes": ["protocol-missing", "protocol-invalid", "sdk-too-old", "daemon-too-old", "starting", "invalid-request", "invalid-command", "command-too-large", "not-allowed", "precheck-failed", "submit-failed", "unknown-await", "too-many-watchers", "attachments-need-actor", "attachment-invalid", "attachments-too-large", "attachment-store-full"],
   "phases": ["deciding", "applying", "final", "not-decided", "failed"],
   "finalErrorCodes": ["not-decided", "not-decided-after-attempts"],
   "machineStates": ["applied", "refused", "failed", "ignored", "blocked", "unavailable", "pending-delivered-on-wake", "unreachable", "awaiting"],
@@ -17,8 +17,20 @@
         "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
         "text": { "type": "string", "minLength": 1, "maxLength": 2048, "pattern": "^[\\x20-\\x7e]+$" },
         "stdin": { "type": "string" },
-        "actor": { "type": "string" }
+        "actor": { "type": "string" },
+        "attachments": {
+          "$comment": "Since 1.1.0; needs actor. An SDK sends it only to a daemon that answers blobStatus.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": { "type": "object", "required": ["path"], "properties": { "path": { "type": "string", "minLength": 1 }, "name": { "type": "string", "minLength": 1 } } }
+        }
       }
+    },
+    "blobStatus": {
+      "type": "object",
+      "required": ["protocol"],
+      "properties": { "protocol": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" } }
     },
     "distributeWatch": {
       "type": "object",
@@ -65,6 +77,21 @@
             }
           }
         }
+      }
+    },
+    "blobStatus": {
+      "$comment": "Since 1.1.0. Either { ok: false, message } (daemon starting) or the counts below.",
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "message": { "type": "string" },
+        "files": { "type": "integer" },
+        "bytes": { "type": "integer" },
+        "maxBytes": { "type": "integer" },
+        "keepDays": { "type": "integer" },
+        "waiting": { "type": "array", "items": { "type": "object", "required": ["id", "actor", "missing"] } },
+        "lost": { "type": "array", "items": { "type": "object", "required": ["id", "cause"] } }
       }
     },
     "refusal": {

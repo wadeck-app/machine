@@ -1,3 +1,4 @@
+import type { Attachment } from './attachments.js';
 import { getErrorMessage } from './errors.js';
 import { parseJsonObject } from './isRecord.js';
 
@@ -20,6 +21,8 @@ export interface ActorDeliveryLine {
   attempt: number;
   redelivery: boolean;
   catchup: boolean;
+  /** Files of the message, verified, read-only: copy what must survive before writing `done` (the store purges them). Absent without files. */
+  attachments?: (Attachment & { path: string })[];
 }
 
 /** actor to machine: the two lines it may write. */

@@ -464,6 +464,8 @@ The configuration folder is `--config-dir`, else `MACHINE_CONFIG_DIR`, else `~/.
   wake-state.json       last wake per peer (cooldown)
   daemon.port.json      written by the running daemon
   config.yml            optional, autoUpdate
+  log-settings.json     optional, command log settings (attachmentKeepDays 30, attachmentStoreMaxBytes 200 MiB)
+  blobs/                files attached to actor messages (machine distribute --attach; see docs/tool-integration-rules.md, "Actors"), purged by itself
 ```
 
 Secrets (keys, tokens, pair secrets) live only in `_secrets_/`. They never go to the repository, the logs, the error messages or the audit log. No passphrase goes on a command line or in an environment variable.

@@ -99,6 +99,17 @@ describe('purgePlan', () => {
     const old = file('b', { refs: [], addedAt: NOW - 3601 });
     expect(removed(plan([young, old]))).toEqual([['b', 'orphan']]);
   });
+  it('keeps a soft file against age and done, and evicts it for room only, after the others, latest message first', () => {
+    const soft = new Set([hash('a'), hash('b')]);
+    const old = [file('a', { refs: [{ index: 1, at: 0 }] }), file('b', { refs: [{ index: 2, at: 0 }] })];
+    expect(removed(plan(old, { soft, ownDone: 9, peerDone: [9] }))).toEqual([]);
+    const files = [...old, file('c', { refs: [{ index: 3, at: NOW }] })];
+    expect(removed(plan(files, { soft, peerDone: [undefined], maxBytes: 30, incomingBytes: 10 }))).toEqual([['c', 'size']]);
+    expect(removed(plan(files, { soft, peerDone: [undefined], maxBytes: 30, incomingBytes: 20 }))).toEqual([['c', 'size'], ['b', 'size']]);
+  });
+  it('never counts a file that takes no room as a size eviction', () => {
+    expect(removed(plan([file('a', { size: 0 }), file('b')], { peerDone: [undefined], maxBytes: 5 }))).toEqual([['b', 'size']]);
+  });
   it('reports no room when the pinned files leave none, and evicts nothing for nothing', () => {
     const p = plan([file('a', { size: 90 }), file('b')], { pinned: new Set([hash('a')]), peerDone: [undefined], incomingBytes: 20 });
     expect(p).toEqual({ remove: [], noRoom: true });

@@ -34,6 +34,12 @@ describe('buildOutcomeBody', () => {
     expect(u).not.toHaveProperty('reason');
   });
 
+  it('a lost attachment carries its reason and round-trips', () => {
+    const b = buildOutcomeBody({ ...BASE, state: 'failed', code: 'attachment-lost', reason: 'a.txt is nowhere', divergent: true, divergentSince: 4 }, { maxReasonChars: 200 });
+    expect(b.reason).toBe('a.txt is nowhere');
+    expect(decodeOutcomeBody(b, { maxReasonChars: 200 })).toEqual({ ok: true, body: b });
+  });
+
   it('an empty code takes the default of its kind: ok, refused, unsupported; a failed outcome with no code throws', () => {
     expect(buildOutcomeBody({ ...BASE, state: 'done', kind: 'refused', reason: 'no' }, { maxReasonChars: 200 }).code).toBe('refused');
     expect(buildOutcomeBody({ ...BASE, state: 'failed', kind: 'unsupported' }, { maxReasonChars: 200 }).code).toBe('unsupported');

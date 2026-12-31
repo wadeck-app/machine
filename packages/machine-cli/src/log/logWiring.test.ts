@@ -95,7 +95,7 @@ describe('local commands logStatus and logAcknowledge (MACH-283)', () => {
 describe('divergent commands through the REGISTERED daemon commands over a real service (MACH-320)', () => {
   // the CLI side of logClient.ts: the answers of the daemon commands become the DistributePort
   const portOver = (cmds: ReturnType<typeof logCommands>): DistributePort => ({
-    daemonRunning: () => true,
+    daemonRunning: () => true, blobStatus: async () => { throw new Error('no attachment is sent here'); },
     submit: async () => ({ ok: false, code: 'starting', message: 'unused', fix: 'unused' }),
     result: async () => ({ state: 'done' }),
     watch: async () => ({ ok: false, code: 'starting', message: 'unused', fix: 'unused' }),

@@ -1,4 +1,5 @@
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
+import type { BlobStatusAnswer } from '../blobs/blobSubmit.js';
 import type { ActorAnswer } from './actorDaemon.js';
 import type { ActorStatus } from './actorHost.js';
 import type { DistributeReleaseAnswer, DistributeSubmitAnswer, DistributeWatchAnswer } from './distributeCommands.js';
@@ -49,8 +50,17 @@ export async function actorViaDaemon(configDir: string, command: 'actorStatus' |
 }
 
 /** The submit of the awaited call: a refusal is the answer, with its cause and fix. */
-export async function distributeSubmitViaDaemon(configDir: string, cmd: { text: string; stdin?: string; actor?: string }): Promise<DistributeSubmitAnswer> {
+export async function distributeSubmitViaDaemon(configDir: string, cmd: { text: string; stdin?: string; actor?: string; attachments?: Array<{ path: string; name?: string }> }): Promise<DistributeSubmitAnswer> {
   return call<DistributeSubmitAnswer>(configDir, 'distributeSubmit', { protocol: DISTRIBUTE_PROTOCOL, ...cmd });
+}
+
+/** The attachment store of the daemon. An older daemon does not know the command: the call fails with the update fix, so nothing is submitted without its files. */
+export async function blobStatusViaDaemon(configDir: string): Promise<Extract<BlobStatusAnswer, { ok: true }>> {
+  const answer = await call<BlobStatusAnswer>(configDir, 'blobStatus', { protocol: DISTRIBUTE_PROTOCOL });
+  if (!answer.ok) {
+    throw new Error(`${answer.message}. ${answer.fix}`);
+  }
+  return answer;
 }
 
 /** Held by the daemon until the call changes: no request timeout (timeoutMs 0), a daemon that dies closes the socket. */

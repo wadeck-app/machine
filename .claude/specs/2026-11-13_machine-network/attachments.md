@@ -1,6 +1,6 @@
 # File attachments on distributed messages (MACH-347)
 
-**Status:** DESIGN v1.0 2026-12-31. Built: core rules, store, serve/fetch, log body, `done`, purge. Not built: actor delivery, prefetch, send surface (the daemon does not fetch yet). Plan: `.claude/plans/2026-12-31_machine-attachments.md`. Consumer need: task tool, 10 MB per file, 10 files per message (today 53 files, 6 MB, max 880 KB).
+**Status:** v1.1 2026-12-31. Built: all sections; not yet run between two real machines. Plan: `.claude/plans/2026-12-31_machine-attachments.md`. Consumer need: task tool, 10 MB per file, 10 files per message (today 53 files, 6 MB, max 880 KB).
 
 ## 1. Decided by the user
 
@@ -43,8 +43,8 @@ Two frames on the existing authenticated channel, not app-messages (those are ca
 ## 5. When a node fetches, and the actor
 
 - `cmdApplier` enqueues the message as today and records `{sha256, size, index, at}` refs. The log cursor never waits.
-- Prefetch: every queued message that passes the allow check (without consuming a call) is fetched, lowest log index first. A not-allowed message fetches nothing.
-- Triggers: enqueue, daemon start, peer contact, queue or policy or settings change. No timer.
+- Prefetch: every queued message that passes the allow check (without consuming a call) is fetched: queue heads first, then the others, each group by lowest log index. A not-allowed message fetches nothing.
+- Triggers: enqueue, daemon start, peer contact (at most one per peer every 30 s), queue or policy or settings change. No retry timer.
 
 | State of the head | Effect |
 |---|---|
@@ -65,7 +65,9 @@ Delivery line gains `attachments: [{ name, size, sha256, path }]`, `path` absolu
 
 `<configDir>/blobs/`: `<sha256>` (0600, dir 0700), `<sha256>.part`, `index.json` (`{sha256: {size, refs: [{index, at}], addedAt}}`; corrupt = the daemon stops, naming the file, as the log stores).
 
-**Pinned** (never purged here): referenced by a message still in a local actor queue, or by a submit of this machine not yet applied (`pending.json`).
+**Pinned** (never purged here): referenced by a message still in a local actor queue, or by a submit of this machine in progress or not yet applied (`pending.json`).
+
+**Cap rule (no deadlock):** the files of a queue head must be fetchable if they alone fit the cap, so queued messages never hold each other out. A fetch for a head pins only that head, the other heads whose files are complete, and the submits; every other queued file is kept against age and `done` but gives way for room (after unqueued files, latest message first) and is fetched again later. A file with nothing on disk counts 0 bytes. A complete head of a blocked queue still holds its room: the block reason names it with `machine distribute skip`.
 
 ### Learning that every node is done
 
@@ -108,7 +110,8 @@ Pinned files alone never exceed the cap: the submit is refused, or the fetch wai
 - Local protocol 1.1.0 (MINOR): `distributeSubmit` gains `attachments: [{ path, name? }]`, absolute paths. The daemon copies and hashes regular files into the store, then submits; the caller may delete the source once it has the id.
 - Older daemon guard: a daemon that ignores the field would send the message without files. CLI and SDK first call the new command `blobStatus` `{ protocol }`; unknown = `DaemonTooOldError`, nothing submitted (pattern of `requireActors`).
 - `blobStatus` answers `{ ok, files, bytes, maxBytes, keepDays, waiting: [{ id, actor, missing }], lost: [{ id, cause }] }`.
-- `machine status` (does not show log state today) gains an attachments block: usage, waiting messages, lost messages with cause. `machine distribute status` shows the same per queue.
+- `machine status` (daemon running, machine enrolled): warns on DIVERGENT (with the lost messages, only while divergent), blocked queues and waiting messages; one line of store usage. `--json` adds `log`, `actors`, `attachments`.
+- `machine distribute status` shows waiting and lost messages per queue.
 
 ## 9. Errors
 
@@ -134,20 +137,9 @@ A receiver whose cap is below the message total blocks (`attachments`) until rai
 | Local submit by path | the daemon reads any file of its own user; same trust as `health_token` (already that user) |
 | Content | never executed, never logged; no sealing beyond the mTLS channel and file permissions |
 
-## 11. Threats to add to `threat-model.md`
+## 11. Threats
 
-Ids from T-181: the file stops at T-172 and `carriers.md` / `policy-deltas-candidate.md` both propose T-173 to T-180.
-
-| Id | STRIDE | Threat | Mitigation | Status |
-|---|---|---|---|---|
-| T-181 | I | A peer reads files with `blob-get`, or probes which hashes exist | enrolled peers only, per frame; all are recipients; audit, rate limit | Planned |
-| T-182 | T, E | A hostile name or hash writes or reads outside the store | section 10, path row; strict frame and descriptor validation | Planned |
-| T-183 | T, S | A holder serves altered or oversized bytes | declared size enforced, sha256 verified, next holder, audit | Planned |
-| T-184 | D | Disk filling: an allowed sender or many messages | limits, cap over pinned and unpinned, 120 commands per origin per minute | Planned |
-| T-185 | D | Fetch floods a holder (CPU, bandwidth) | rate limit, one request per answer | Planned |
-| T-186 | D | A false `done` makes a holder purge early (compromised peer) | enrolled machines trusted (D-LOG-7); only that peer's own entry is affected; the others still hold the purge | Accepted |
-| T-187 | I | Files stay readable on disk on every machine, including machines that never run the actor successfully | 0600 / 0700, purge rules, never in logs | Planned |
-| T-188 | T | The actor or a same-user process alters a stored file | re-hash before delivery and at fetch | Planned |
+`threat-model.md`, T-181 to T-188 (T-173 to T-180 are proposed by `carriers.md` / `policy-deltas-candidate.md`).
 
 ## 12. Compatibility
 

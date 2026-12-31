@@ -15,7 +15,12 @@ import type { ReenrolledMachine, RevokedMachine } from './network.js';
 import { runNetworkCommand } from './cliNetwork.js';
 import { daemonControl, printUpdateNotice, runCliMeta } from './cliMeta.js';
 import { daemonStateText, runStartupCommand } from './cliStartup.js';
-import { partitionStatusLines, statusDetails, statusHead, type StatusHeadInput } from './statusScreen.js';
+import { partitionStatusLines, statusDetails, statusHead, statusLogLines, type StatusHeadInput, type StatusLogInput } from './statusScreen.js';
+import type { BlobStatusAnswer } from './blobs/blobSubmit.js';
+import type { ActorAnswer } from './log/actorDaemon.js';
+import { actorFile } from './log/actorStore.js';
+import { DISTRIBUTE_PROTOCOL } from './log/distributeProtocol.js';
+import type { LogStatusAnswer } from './log/logWiring.js';
 import { installedItemsForStatus, runInstallCommand } from './cliInstall.js';
 import { auditStatusView } from './auditStore.js';
 import { auditLogFile } from './requestsView.js';
@@ -103,6 +108,7 @@ Commands:
   distribute [--stdin] -- <command words...>  run a command on every machine, in the same order
   distribute result <id>             the state of one replicated command
   distribute --actor <name> -- ...   deliver a message to an actor on every machine
+  distribute --actor <name> --attach <file> -- ...  the same, with files (--attach repeats)
   distribute retry|skip <actor> <id>  unblock or drop a message waiting in an actor queue
   run-defaults                       what run does when the target does not allow the command yet
   hold-limits                        how many requests this machine holds for its peers
@@ -469,6 +475,8 @@ function parse(argv: string[]): Parsed {
       out.count = valueOf('--count');
     } else if (a === '--actor') {
       out.actor = valueOf('--actor');
+    } else if (a === '--attach') {
+      out.attach = [...(out.attach ?? []), valueOf('--attach')];
     } else if (a === '--shell') {
       out.shell = valueOf('--shell');
     } else if (a === '--days') {
@@ -804,6 +812,29 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
             reachLines.push(`[warn] reachability is not shown: ${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run \`machine cli update\` and restart it' : ''}`);
           }
         }
+        // The ordered log, the actor queues and the attachment store: only the daemon knows. Each answer that is missing is a warning line.
+        const logInput: StatusLogInput = { configDir, queueFile: (actor) => actorFile(configDir, actor), actors: [] };
+        const logWarnings: string[] = [];
+        if (daemon.running && r.enrolled) {
+          const daemonClient = client as unknown as { send(command: string, payload?: unknown): Promise<unknown> };
+          const ask = async <T extends { ok: boolean }>(what: string, command: string, payload: unknown): Promise<Extract<T, { ok: true }> | undefined> => {
+            let cause: string;
+            try {
+              const answer = (await daemonClient.send(command, payload)) as T & { message?: string };
+              if (answer.ok) {
+                return answer as Extract<T, { ok: true }>;
+              }
+              cause = String(answer.message);
+            } catch (e) {
+              cause = `${(e as Error).message}${/Unknown command/.test((e as Error).message) ? ': the running daemon is older than this CLI, run `machine cli update` and restart it' : ''}`;
+            }
+            logWarnings.push(`[warn] ${what} not shown: ${cause}. Check: machine distribute status`);
+            return undefined;
+          };
+          logInput.log = (await ask<LogStatusAnswer>('the state of the ordered log is', 'logStatus', undefined))?.status;
+          logInput.actors = (await ask<ActorAnswer>('the actor queues are', 'actorStatus', undefined))?.actors ?? [];
+          logInput.blobs = await ask<BlobStatusAnswer>('the attachments are', 'blobStatus', { protocol: DISTRIBUTE_PROTOCOL });
+        }
         // The local carrier switches (carriers.md D-C10): a damaged file is a warning here, an error for `machine carry`.
         const carryView = ((): { line: string; document: Record<string, unknown> } => {
           try {
@@ -862,7 +893,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           peersBehind: (r.peersBehind ?? []).map((p) => ({ name: p.name, seen: p.revocationVersionSeen, ago: relativeText(p.seenAt, Math.floor((io.now?.() ?? new Date()).getTime() / 1000)) })),
         };
         // The screen shows the state rows and the warnings; every healthy fact (admin key copy, discovery, audit, run settings, installed items, config folder) goes to the log (--verbose shows it).
-        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...(updateBlocked === null ? [] : [`[warn] ${updateBlocked.text}`]), ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, carryView.line, ...signedHere.lines, ...installedItems.lines, ...(handled === undefined ? [] : [handled.line])]);
+        const moduleLines = partitionStatusLines([...('warn' in waiting ? [waiting.warn] : []), ...(adminCopy === undefined ? [] : [adminCopy.text]), discoveryInfo.line, ...(notices === undefined ? [] : [notices.line]), ...pendingCopies, ...(updateBlocked === null ? [] : [`[warn] ${updateBlocked.text}`]), ...auditView.lines, appCore.warn ? `[warn] ${appCore.line}` : appCore.line, ...runLines.text, carryView.line, ...signedHere.lines, ...installedItems.lines, ...(handled === undefined ? [] : [handled.line]), ...statusLogLines(logInput), ...logWarnings]);
         for (const d of [...statusDetails(headInput), ...moduleLines.hidden]) out.detail(d);
         const nowSeconds = Math.floor((io.now?.() ?? new Date()).getTime() / 1000);
         const lines = [
@@ -873,7 +904,7 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
           ...reenrolledBlock(r.reenrolled ?? [], nowSeconds),
           ...reachLines.map((l) => `  ${l}`),
         ];
-        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), ...(updateBlocked === null ? {} : { updateBlocked }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, carry: carryView.document, ...(signedHere.rows.length > 0 ? { documentsSigned: signedHere.rows.map((d) => ({ id: d.id, to: d.to, machine: d.toName, kind: d.kind, state: d.state, heldBy: d.heldBy, expiresAt: d.expiresAt })) } : {}), appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}), ...(handled === undefined ? {} : { handledRegister: handled.document }) }, `${lines.join('\n')}\n`);
+        emit({ ...r, requestsWaiting: 'count' in waiting ? waiting.count : null, daemon, ...(daemonVersion === undefined ? {} : { daemonVersion }), ...(adminCopy === undefined ? {} : { adminKeyCopy: { state: adminCopy.state, text: adminCopy.text } }), ...(pendingCopies.length === 0 ? {} : { adminKeyCopyPending: pendingCopies }), ...(updateBlocked === null ? {} : { updateBlocked }), auditLog: auditView.document, discovery: discoveryInfo.document, ...(reachability.length > 0 ? { reachability } : {}), runDefaults: runLines.document, carry: carryView.document, ...(signedHere.rows.length > 0 ? { documentsSigned: signedHere.rows.map((d) => ({ id: d.id, to: d.to, machine: d.toName, kind: d.kind, state: d.state, heldBy: d.heldBy, expiresAt: d.expiresAt })) } : {}), appCoreModule: { state: appCore.state, warn: appCore.warn, ...(appCore.stamp === undefined ? {} : { stamp: appCore.stamp }), ...(appCore.at === undefined ? {} : { at: new Date(appCore.at).toISOString() }), ...(appCore.detail === undefined ? {} : { detail: appCore.detail }), stale: appCore.stale, text: appCore.line }, ...(notices === undefined ? {} : { noticeRecipients: { state: notices.state, recipients: notices.recipients } }), ...(installedItems.items.length > 0 ? { installedItems: installedItems.items } : {}), ...(handled === undefined ? {} : { handledRegister: handled.document }), ...(logInput.log === undefined ? {} : { log: logInput.log }), ...(logInput.actors.length === 0 ? {} : { actors: logInput.actors }), ...(logInput.blobs === undefined ? {} : { attachments: logInput.blobs }) }, `${lines.join('\n')}\n`);
         return EXIT.ok;
       }
       case 'list': {

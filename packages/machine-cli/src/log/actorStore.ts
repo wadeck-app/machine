@@ -75,7 +75,7 @@ const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as nu
 const isOptional = (v: unknown, type: 'string' | 'boolean'): boolean => v === undefined || typeof v === type;
 
 const PHASES = ['queued', 'delivering', 'unavailable', 'blocked'];
-const BLOCK_CODES = ['failed', 'attempts-exhausted', 'actor-undefined', 'not-allowed'];
+const BLOCK_CODES = ['failed', 'attempts-exhausted', 'actor-undefined', 'not-allowed', 'attachments'];
 
 function checkState(raw: unknown, actor: string): ActorQueueState {
   const state = object(raw, ['v', 'actor', 'lastIndex', 'items', 'head'], 'the state');

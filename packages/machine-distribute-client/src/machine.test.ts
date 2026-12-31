@@ -1,7 +1,8 @@
 import { once } from 'node:events';
 import * as http from 'node:http';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AbortedError, CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, actorQueues, distribute, result,type Progress } from './index.js';
+import { AttachmentError, AbortedError,CommandTooLargeError, DaemonLostError, DaemonNotRunningError, DaemonTooOldError, DistributeRefusedError, InvalidCommandError, MachineDistributeError, NotAllowedError, NotDecidedError, SdkTooOldError, StartingError, actorQueues, distribute, result,type Progress } from './index.js';
 import { startFakeDaemon, type FakeDaemon, type Handler } from './fakeDaemon.js';
 import { getErrorMessage } from './errors.js';
 
@@ -59,11 +60,11 @@ describe('distribute', () => {
     const r = await machine(d).distribute('<@queue> push build.done', { stdin: 'body', onProgress: (p) => progress.push(p) });
 
     expect(d.requests.map((q) => q.command)).toEqual(['distributeSubmit', 'distributeWatch', 'distributeWatch', 'distributeWatch']);
-    expect(d.requests[0]?.payload).toEqual({ protocol: '1.0.0', text: '<@queue> push build.done', stdin: 'body' });
+    expect(d.requests[0]?.payload).toEqual({ protocol: '1.1.0', text:'<@queue> push build.done', stdin: 'body' });
     expect(d.requests.slice(1).map((q) => q.payload)).toEqual([
-      { protocol: '1.0.0', id: 'p1', revision: 0, watcher: expect.any(String) },
-      { protocol: '1.0.0', id: 'p1', revision: 1, watcher: expect.any(String) },
-      { protocol: '1.0.0', id: 'p1', revision: 2, watcher: expect.any(String) },
+      { protocol: '1.1.0', id: 'p1', revision:0, watcher: expect.any(String) },
+      { protocol: '1.1.0', id: 'p1', revision:1, watcher: expect.any(String) },
+      { protocol: '1.1.0', id: 'p1', revision:2, watcher: expect.any(String) },
     ]);
     // one identity per call, not per request
     expect(new Set(d.requests.slice(1).map((q) => (q.payload as { watcher: string }).watcher)).size).toBe(1);
@@ -101,7 +102,7 @@ describe('distribute', () => {
   it('omits stdin from the request when none is given', async () => {
     const d = await start(scripted([finalAnswer(1)]));
     await machine(d).distribute('<@queue> push x');
-    expect(d.requests[0]?.payload).toEqual({ protocol: '1.0.0', text: '<@queue> push x' });
+    expect(d.requests[0]?.payload).toEqual({ protocol: '1.1.0', text:'<@queue> push x' });
   });
 
   it('keeps an unknown machine state failed-like, never applied, and an unknown code opaque', async () => {
@@ -283,7 +284,7 @@ describe('abort', () => {
     await closed;
     spy.mockRestore();
     const watcher = (d.requests[1]?.payload as { watcher: string }).watcher;
-    expect(d.requests.at(-1)).toEqual({ command: 'distributeRelease', payload: { protocol: '1.0.0', watcher } });
+    expect(d.requests.at(-1)).toEqual({ command: 'distributeRelease', payload: { protocol: '1.1.0', watcher } });
   });
 
   it('a release the daemon cannot do is a warning with the fix, the call still rejects AbortedError', async () => {
@@ -347,7 +348,7 @@ describe('reconnect', () => {
     await held;
     await d.restart({ distributeWatch: (payload) => finalAnswer((payload as { revision: number }).revision + 1) });
     await expect(p).resolves.toMatchObject({ id: 'p1', complete: true });
-    expect(d.requests.at(-1)?.payload).toEqual({ protocol: '1.0.0', id: 'p1', revision: 1, watcher: expect.any(String) });
+    expect(d.requests.at(-1)?.payload).toEqual({ protocol: '1.1.0', id: 'p1', revision:1, watcher: expect.any(String) });
   });
 
   it('a daemon that stays away longer than the grace: DaemonLostError with the id and the way to read the result', async () => {
@@ -389,7 +390,7 @@ describe('a message to an actor', () => {
     const d = await start({ ...scripted([finalAnswer(1)]), actorStatus: () => queues });
     await expect(machine(d).distribute('task create', { actor: 'task', stdin: '{}' })).resolves.toMatchObject({ id: 'p1' });
     expect(d.requests.map((q) => q.command)).toEqual(['actorStatus', 'distributeSubmit', 'distributeWatch']);
-    expect(d.requests[1]?.payload).toEqual({ protocol: '1.0.0', text: 'task create', stdin: '{}', actor: 'task' });
+    expect(d.requests[1]?.payload).toEqual({ protocol: '1.1.0', text:'task create', stdin: '{}', actor: 'task' });
   });
 
   it('passes the warnings of the submit to the caller: with the id at once, and in the result', async () => {
@@ -453,6 +454,34 @@ describe('a message to an actor', () => {
   it('actorQueues on a daemon without actors: DaemonTooOldError', async () => {
     const d = await start({});
     expect(await failure(actorQueues({ configDir: d.configDir }))).toBeInstanceOf(DaemonTooOldError);
+  });
+});
+
+describe('a message with attachments', () => {
+  const queues = { ok: true, actors: [] };
+  const store = { ok: true, files: 0, bytes: 0, maxBytes: 209715200, keepDays: 30, waiting: [], lost: [] };
+
+  it('asks the daemon for its attachment store BEFORE submitting, then sends absolute paths', async () => {
+    const d = await start({ ...scripted([finalAnswer(1)]), actorStatus: () => queues, blobStatus: () => store });
+    await machine(d).distribute('report', { actor: 'task', attachments: [{ path: 'notes.txt' }, { path: resolve('log.bin'), name: 'run.log' }] });
+    expect(d.requests.map((q) => q.command)).toEqual(['actorStatus', 'blobStatus', 'distributeSubmit', 'distributeWatch']);
+    expect(d.requests[2]?.payload).toEqual({ protocol: '1.1.0', text: 'report', actor: 'task', attachments: [{ path: resolve('notes.txt') }, { path: resolve('log.bin'), name: 'run.log' }] });
+  });
+
+  it('a daemon without attachments never gets the message: DaemonTooOldError, nothing submitted', async () => {
+    const d = await start({ ...scripted([finalAnswer(1)]), actorStatus: () => queues });
+    const e = await failure(machine(d).distribute('report', { actor: 'task', attachments: [{ path: 'notes.txt' }] }));
+    expect(e).toBeInstanceOf(DaemonTooOldError);
+    expect(e.message).toContain('nothing was submitted');
+    expect(e.fix).toContain('machine cli update');
+    expect(d.requests.map((q) => q.command)).toEqual(['actorStatus', 'blobStatus']);
+  });
+
+  it.each(['attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full'])('the refusal %s is an AttachmentError with the cause and the fix', async (code) => {
+    const d = await start({ ...scripted([finalAnswer(1)], () => refusal(code)), actorStatus: () => queues, blobStatus: () => store });
+    const e = await failure(machine(d).distribute('report', { actor: 'task', attachments: [{ path: 'notes.txt' }] }));
+    expect(e).toBeInstanceOf(AttachmentError);
+    expect([e.code, e.message, e.fix]).toEqual([code, `message of ${code}`, `fix for ${code}`]);
   });
 });
 

@@ -50,8 +50,8 @@ describe('protocol handshake', () => {
   });
 
   it.each([
-    [undefined, 'protocol-missing', /add "protocol": "1\.0\.0"/],
-    ["one", "protocol-invalid", /send "protocol": "1\.0\.0"/],
+    [undefined, 'protocol-missing', /add "protocol": "1\.1\.0"/],
+    ["one", "protocol-invalid", /send "protocol": "1\.1\.0"/],
     ['0.9.0', 'sdk-too-old', /update @wadeck-app\/machine-distribute-client/],
     ['2.0.0', 'daemon-too-old', /machine cli update/],
   ])('refuses protocol %s with code %s and a fix, nothing submitted', async (given, code, fix) => {

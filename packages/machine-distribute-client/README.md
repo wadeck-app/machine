@@ -30,6 +30,12 @@ const sent = await distribute('task create', { actor: 'task', stdin: '{"title":"
 // sent.id is the `id` of the delivery line the actor receives
 ```
 
+Files go with a message as `attachments` ([reference](docs/reference.md#attachments)):
+
+```ts
+await distribute('task create', { actor: 'task', stdin: '{"title":"x"}', attachments: [{ path: './shot.png' }] });
+```
+
 A target that does not allow the message yet causes no rejection: `warnings` (second argument of `onSubmitted`, and `result.warnings`) names the fix, and the message waits in its queue there.
 
 A daemon without actors gets nothing: `DaemonTooOldError`. States and `actorQueues()`: [reference](docs/reference.md#actor-messages).
@@ -38,7 +44,7 @@ A daemon without actors gets nothing: `DaemonTooOldError`. States and `actorQueu
 
 | Call | Result |
 |---|---|
-| `distribute(command, { stdin, actor, signal, onProgress, onSubmitted, configDir })` | `DistributeResult`, once every awake machine has finished or the daemon ceiling is reached; sleeping machines are `pending-delivered-on-wake` and never block |
+| `distribute(command, { stdin, actor, attachments, signal, onProgress, onSubmitted, configDir })` | `DistributeResult`, once every awake machine has finished or the daemon ceiling is reached; sleeping machines are `pending-delivered-on-wake` and never block |
 | `result(id, { configDir })` | the same result for an id, final or in progress; does not wait |
 | `actorQueues({ configDir })` | the actor queues of this machine; does not wait |
 

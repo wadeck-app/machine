@@ -148,6 +148,39 @@ describe('actor not defined or command not allowed', () => {
   });
 });
 
+describe('attachments', () => {
+  const attachments = [{ name: 'a.txt', size: 3, sha256: 'a'.repeat(64) }];
+  const local = [{ ...attachments[0]!, path: '/cfg/blobs/aaa' }];
+  const withFiles = () => run(emptyActorQueue('task'), enqueue(message(1, { attachments })), enqueue(message(2)));
+
+  it('delivers the local path of every file in the line', () => {
+    expect(step(withFiles(), deliver(false, { ok: true, attachments: local })).deliver?.attachments).toEqual(local);
+  });
+
+  it('refuses to deliver a message with files without their paths', () => {
+    expect(() => step(withFiles(), deliver())).toThrow('no local path');
+  });
+
+  it('blocks while a file is missing and delivers once the gate passes', () => {
+    const blocked = step(withFiles(), deliver(false, { ok: false, code: 'attachments', reason: 'a.txt is missing' }));
+    expect(blocked.state.head.block).toEqual({ code: 'attachments', reason: 'a.txt is missing' });
+    expect(() => step(blocked.state, { kind: 'retry', id: 'p1' })).toThrow('delivered by itself');
+    expect(step(blocked.state, deliver(false, { ok: true, attachments: local })).deliver?.id).toBe('p1');
+  });
+
+  it('lost removes the head with its reason, the next one flows', () => {
+    const r = step(withFiles(), { kind: 'lost', id: 'p1', reason: 'a.txt is nowhere' });
+    expect(r.removed).toEqual({ id: 'p1', result: 'lost', reason: 'a.txt is nowhere', command: 'task create' });
+    expect(step(r.state, deliver()).deliver?.id).toBe('p2');
+  });
+
+  it('lost never touches another message or one in delivery', () => {
+    expect(step(withFiles(), { kind: 'lost', id: 'p2', reason: 'r' }).removed).toBeUndefined();
+    const delivering = run(withFiles(), deliver(false, { ok: true, attachments: local }));
+    expect(step(delivering, { kind: 'lost', id: 'p1', reason: 'r' }).removed).toBeUndefined();
+  });
+});
+
 describe('settings', () => {
   it.each([0, 1.5])('refuses maxAttempts %s', (maxAttempts) => {
     expect(() => reduceActorQueue(queued(1), deliver(), { maxAttempts })).toThrow('maxAttempts');

@@ -5,6 +5,7 @@ export type { MachineState } from './protocol.js';
 export { PROTOCOL } from './protocol.js';
 export {
   AbortedError,
+  AttachmentError,
   BadAnswerError,
   CommandTooLargeError,
   DaemonLostError,

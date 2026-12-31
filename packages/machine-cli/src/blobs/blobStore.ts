@@ -247,6 +247,19 @@ export class BlobStore {
     renameWithRetry(part, this.path(sha256));
   }
 
+  /** Hashes a complete file again; an altered one is deleted, so that it is fetched again. */
+  verify(sha256: string): 'ok' | 'missing' | 'altered' {
+    const file = this.path(sha256);
+    if (!existsSync(file)) {
+      return 'missing';
+    }
+    if (createHash('sha256').update(readFileSync(file)).digest('hex') === sha256) {
+      return 'ok';
+    }
+    rmSync(file, { force: true });
+    return 'altered';
+  }
+
   /** Applies the purge rules (machine-core `purgePlan`) and removes what an interrupted ingest left. */
   sweep(input: Omit<PurgeInput, 'files' | 'now'>): PurgePlan {
     const index = this.read();
@@ -256,7 +269,9 @@ export class BlobStore {
         rmSync(join(this.dir, name), { force: true });
       }
     }
-    const plan = purgePlan({ ...input, files: [...index].map(([sha256, e]) => ({ sha256, ...e })), now: this.now() });
+    // a file of which nothing is here takes no room: only complete files and parts (at their declared size) count
+    const size = (sha256: string, declared: number): number => (existsSync(this.path(sha256)) || existsSync(this.partPath(sha256)) ? declared : 0);
+    const plan = purgePlan({ ...input, files: [...index].map(([sha256, e]) => ({ sha256, ...e, size: size(sha256, e.size) })), now: this.now() });
     for (const { sha256 } of plan.remove) {
       // the files before the entry: after a crash an entry without file is purged again, a file without entry never
       rmSync(this.path(sha256), { force: true });

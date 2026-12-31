@@ -23,7 +23,7 @@ function fake(answer: LogResult = { state: 'done', index: 3 }): { port: Distribu
   const submitted: Array<{ text: string; stdin?: string }> = [];
   return {
     submitted,
-    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { ok: true, id: 'cmd-5', daemon: { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0' } }), result: async () => answer, watch: async () => { throw new Error('the result is final: no watch expected'); }, release: async () => undefined, after: () => () => undefined, precheck: () => ({ refused: [], unknown: [] }), status: async () => ({ applied: 0, decided: 0 }), acknowledge: async () => undefined, actors: async () => [] },
+    port: { daemonRunning: () => true, submit: async (_d, c) => (submitted.push(c), { ok: true, id: 'cmd-5', daemon: { protocol: '1.0.0', accepts: '>=1.0.0 <2.0.0' } }), result: async () => answer, watch: async () => { throw new Error('the result is final: no watch expected'); }, release: async () => undefined, after: () => () => undefined, precheck: () => ({ refused: [], unknown: [] }), status: async () => ({ applied: 0, decided: 0 }), acknowledge: async () => undefined, actors: async () => [], blobStatus: async () => { throw new Error('no attachment is sent here'); } },
   };
 }
 async function run(rest: string[], f: ReturnType<typeof fake>, args: Record<string, unknown> = {}, io: Record<string, unknown> = {}): Promise<{ code: number; out: string; err: string }> {

@@ -50,6 +50,9 @@ export function usageProblem(command: string, rest: string[], args: Parsed, line
   if (args.actor !== undefined && command !== 'distribute' && !(command === 'admin' && rest[0] === 'allow') && !policyAllow) {
     return p('--actor only applies to `machine distribute`, `machine admin allow` and `machine policy allow`.', `machine distribute --actor ${args.actor} -- <command>`, 'a message to the actor of that name (`machine actor list` on the target)');
   }
+  if (args.attach !== undefined && (command !== 'distribute' || rest.length > 0)) {
+    return p('--attach only applies to sending a message: `machine distribute --actor <name> --attach <file> -- <command>`.', 'machine distribute --actor <name> --attach <file> -- <command>');
+  }
   const peerConnect = command === 'peer' && rest[0] === 'connect';
   if (args.network !== undefined && !peerConnect) {
     return p('--network only applies to `machine peer connect <machine> --network <name> ...`.', 'machine peer connect <machine> --network <name> --address <host:port>', 'it is the network file that command acts on; `machine network use <name>` switches the active network');

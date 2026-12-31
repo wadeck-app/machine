@@ -163,8 +163,22 @@ describe('BlobStore sweep', () => {
     expect(store.entries().map((e) => e.sha256)).toEqual([sha('kept')]);
   });
 
+  it('counts no room for a file of which nothing is here', () => {
+    store.addRef(sha('absent'), 900, { index: 1, at: clock });
+    expect(store.sweep(sweepInput({ pinned: new Set([sha('absent')]), incomingBytes: 1000 })).noRoom).toBe(false);
+  });
+
+  it('verifies a stored file again and deletes an altered one', () => {
+    store.ingest(source('hello'));
+    expect(store.verify(sha('hello'))).toBe('ok');
+    writeFileSync(store.path(sha('hello')), 'hellO');
+    expect(store.verify(sha('hello'))).toBe('altered');
+    expect(store.verify(sha('hello'))).toBe('missing');
+  });
+
   it('counts a part at its declared size', () => {
     store.addRef(sha('partial'), 900, { index: 1, at: clock });
+    store.writeChunk(sha('partial'), 0, Buffer.from('par'));
     expect(store.sweep(sweepInput({ pinned: new Set([sha('partial')]), incomingBytes: 101 })).noRoom).toBe(true);
     expect(store.sweep(sweepInput({ pinned: new Set([sha('partial')]), incomingBytes: 100 })).noRoom).toBe(false);
   });

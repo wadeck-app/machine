@@ -107,6 +107,54 @@ describe('attachment sweep', () => {
     expect(() => m.sweeper.start()).toThrow(/index\.json/);
   });
 
+  it('keeps the files of a submit in progress until it is released', () => {
+    const m = machine({ peers: [], settings: { attachmentStoreMaxBytes: 0 } });
+    const release = m.sweeper.hold([m.file.sha256]);
+    m.sweeper.sweep();
+    expect(m.store.has(m.file.sha256)).toBe(true);
+    release();
+    m.sweeper.sweep();
+    expect(m.store.has(m.file.sha256)).toBe(false);
+  });
+
+  describe('room', () => {
+    const wanted = { sha256: 'b'.repeat(64), size: 8 };
+    const of = (id: string, index: number, file: { sha256: string; size: number }): ActorMessage => ({ ...message(file.sha256), id, index, attachments: [{ name: 'a.txt', size: file.size, sha256: file.sha256 }] });
+    const put = (dir: string, actor: string, items: ActorMessage[]): void =>
+      writeActorState(dir, { v: 1, actor, lastIndex: 9, items, head: { phase: 'queued', attempts: 0, interrupted: 0, redelivery: false } });
+    const full = () => machine({ peers: [], settings: { attachmentStoreMaxBytes: 10 } });
+
+    it('the head of a queue takes the room of a queued message that waits behind another head', () => {
+      const m = full();
+      put(m.dir, 'other', [of('o1', 1, { sha256: 'c'.repeat(64), size: 1 }), of('o2', 2, m.file)]);
+      put(m.dir, 'task', [of('p4', 4, wanted)]);
+      m.store.addRef(wanted.sha256, wanted.size, { index: 4, at: NOW });
+      expect(m.sweeper.makeRoom([wanted], { actor: 'task' })).toEqual({ ok: true });
+      expect(m.store.has(m.file.sha256)).toBe(false);
+    });
+
+    it('anything else never takes the room of a queued file', () => {
+      const m = full();
+      put(m.dir, 'other', [of('o1', 1, { sha256: 'c'.repeat(64), size: 1 }), of('o2', 2, m.file)]);
+      expect(m.sweeper.makeRoom([wanted])).toMatchObject({ ok: false, maxBytes: 10, incomingBytes: 8, holding: [{ actor: 'other', id: 'o1', bytes: 7 }] });
+      expect(m.store.has(m.file.sha256)).toBe(true);
+    });
+
+    it('the complete files of another head are not taken: the queue that holds the room is named', () => {
+      const m = full();
+      put(m.dir, 'other', [of('o1', 1, m.file)]);
+      put(m.dir, 'task', [of('p4', 4, wanted)]);
+      expect(m.sweeper.makeRoom([wanted], { actor: 'task' })).toMatchObject({ ok: false, holding: [{ actor: 'other', id: 'o1', bytes: 7 }] });
+      expect(m.store.has(m.file.sha256)).toBe(true);
+    });
+
+    it('refuses files that alone are above the cap, evicting nothing', () => {
+      const m = full();
+      expect(m.sweeper.makeRoom([{ sha256: 'd'.repeat(64), size: 11 }])).toMatchObject({ ok: false, incomingBytes: 11, holding: [] });
+      expect(m.store.has(m.file.sha256)).toBe(true);
+    });
+  });
+
   it('applies the size limit of the settings', () => {
     const m = machine({ settings: { attachmentStoreMaxBytes: 0 } });
     m.sweeper.start();
