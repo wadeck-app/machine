@@ -1,5 +1,5 @@
 import React from 'react';
-import { ButtonAction, Notice, Spinner, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, Notice, Spinner, VerticalStack } from '@wadeck-app/dsl-ui';
 import { signerRoute } from '../lib/signer/signerRoute.js';
 import { ExtensionPairPanel, type IdentitySource } from './ExtensionPairPanel.js';
 import { SignerAbsentNotice } from './SignerAbsentNotice.js';
@@ -49,10 +49,6 @@ export function ExtensionSignRow({ supported, extensionFolder, identity }: Exten
   if (extensionCoverageIn(route).kind === 'outdated') {
     return <ExtensionOutdatedBanner yieldToFullBanner />;
   }
-  const unlocked = detection.status?.unlocked === true;
-  return (
-    <LabelledStack as="p" direction="block" testId="signer-present">
-      <Text size="sm" text={unlocked ? 'Unlocked in the extension: click Sign in its window.' : 'Locked: the extension asks for the passphrase in its own window.'} />
-    </LabelledStack>
-  );
+  // Present, paired and current: nothing to add, the extension's own window says whether it is locked.
+  return null;
 }

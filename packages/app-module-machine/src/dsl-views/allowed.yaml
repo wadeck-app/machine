@@ -21,7 +21,7 @@ sections:
   - $type: VerticalStack
     items:
       - $type: Text
-        text: The commands approved for each machine, one tab per machine. Delete or change the lifetime where this machine holds the admin key.
+        text: The commands approved for each machine, one tab per machine.
         tone: muted
         size: sm
   # Where the signer extension stands (badge, switch, install steps): the permanent place that says how to install it.

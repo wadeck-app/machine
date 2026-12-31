@@ -2,9 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { Checkbox, Notice, VerticalStack, Text, KeyValueList } from '@wadeck-app/dsl-ui';
 import type { AllowApi } from '../lib/allowFlow.js';
 import { auditNoteOf, reportAdminFailure, type AuditNote } from '../lib/adminFailure.js';
-import { editNotDelivered, editOutcome, failedEdit, prepareEdit, RECORDED_BUT_NOT_DELIVERED, signAndSubmitEdit, type EditAction, type EditOutcome, type EditRef } from '../lib/allowedEdit.js';
+import { failedEdit, type EditAction, type EditOutcome, type EditRef } from '../lib/allowedEdit.js';
 import { commandLines, editConsequence, editDetails, emptiedWarning } from '../lib/allowedEditView.js';
-import { lifetimeInput, lifetimeWords, type LifetimeChoice } from '../lib/lifetimeChoice.js';
+import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
 import { cardFlags } from '../lib/quickAllow.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 import { ReadUnavailableError } from '../lib/policyReadFlow.js';
@@ -12,6 +12,7 @@ import { ConfirmSignModal } from './ConfirmSignModal.js';
 import { LifetimePicker } from './LifetimePicker.js';
 import { useAdminKey } from './useAdminKey.js';
 import { useAllowedEditPreview } from './useAllowedEditPreview.js';
+import { useSignEdit } from './useSignEdit.js';
 
 // The confirmation of a delete or a change of lifetime on the Allowed page (decision 112): the machine, the shell(s), the EXACT command(s) and what happens,
 // then the admin passphrase (or one click when the key is unlocked in this page, decision 92). The next policy is computed here from the verified base
@@ -24,6 +25,8 @@ export interface AllowedEditDialogProps {
   action: EditAction['kind'];
   /** The lifetime a change of lifetime opens with (picked in the batch bar). Absent: once. */
   initialChoice?: LifetimeChoice;
+  /** A signature started from the table that failed: the dialog opens with what it said. */
+  failure?: EditFailure;
   api: AllowApi;
   /** Safer mode of the Requests page (decision 98), read from the same browser storage. */
   saferMode: boolean;
@@ -33,20 +36,27 @@ export interface AllowedEditDialogProps {
 }
 
 
+export interface EditFailure {
+  message: string;
+  auditNote: AuditNote | null;
+  unavailable: ReadUnavailableError | null;
+}
+
 const START_CHOICE: LifetimeChoice = { kind: 'once', customKind: 'duration', customText: '' };
 
-const refOf = (r: AllowedEntryData): EditRef => ({ shell: r.shell, text: r.text, index: r.index, peerUuid: r.peerUuid });
+export const refOf = (r: AllowedEntryData): EditRef => ({ shell: r.shell, text: r.text, index: r.index, peerUuid: r.peerUuid });
 const plural = (n: number): string => `${n} allowed command${n === 1 ? '' : 's'}`;
 
-export function AllowedEditDialog({ machine, rows, action, initialChoice, api, saferMode, onClose, onDone }: AllowedEditDialogProps) {
+export function AllowedEditDialog({ machine, rows, action, initialChoice, failure, api, saferMode, onClose, onDone }: AllowedEditDialogProps) {
   const [choice, setChoice] = useState<LifetimeChoice>(initialChoice ?? START_CHOICE);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(failure?.message ?? null);
   // Whether the failure shown in `error` was recorded in the audit log (decision 125).
-  const [auditNote, setAuditNote] = useState<AuditNote | null>(null);
+  const [auditNote, setAuditNote] = useState<AuditNote | null>(failure?.auditNote ?? null);
   const [busy, setBusy] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   // The machine could not be read (MACH-174): the dialog says why and, when a copy is held here, offers the explicit choice to sign on it.
-  const [unavailable, setUnavailable] = useState<ReadUnavailableError | null>(null);
+  const [unavailable, setUnavailable] = useState<ReadUnavailableError | null>(failure?.unavailable ?? null);
+  const signEdit = useSignEdit(api);
   const { unlocked } = useAdminKey();
   const refs = useMemo(() => rows.map(refOf), [rows]);
   const resolution = useMemo(() => lifetimeInput(choice), [choice]);
@@ -64,8 +74,6 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
   }
 
   const prepared = preview !== null && 'prepared' in preview ? preview.prepared : undefined;
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  const words = resolution.ok ? lifetimeWords(resolution.limits(nowSeconds), nowSeconds) : null;
   const flags = action === 'lifetime' ? cardFlags(choice, undefined) : [];
   // Safer mode (decision 98): a flagged lifetime is not signed by one click of an unlocked key. A locked key asks the passphrase, which is the explicit step.
   const needsAck = saferMode && unlocked && flags.length > 0;
@@ -102,29 +110,16 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
     setError(null);
     setUnavailable(null);
     setBusy(true);
-    const now = Math.floor(Date.now() / 1000);
-    const { context: ctx } = phase;
-    // A lifetime change signs what the person sees NOW: the policy is prepared again from the choice at the time of the signature.
-    const run = async () => {
-      const toSign = action === 'lifetime' && resolution.ok ? await prepareEdit(ctx, machine.version ?? 0, refs, { kind: 'lifetime', lifetime: resolution.flags }, now) : prepared;
-      // Another machine: the edit is rebuilt on the policy READ from it (same entries, same action, same version as the page shows), never signed on the copy unless chosen.
-      const edit: EditAction = action === 'lifetime' && resolution.ok ? { kind: 'lifetime', lifetime: resolution.flags } : { kind: 'delete' };
-      return { toSign, result: await signAndSubmitEdit(api, ctx, toSign, passphrase, now, undefined, { onCopy, rebuild: (fresh) => prepareEdit(fresh, machine.version ?? 0, refs, edit, now) }) };
-    };
-    run().then(
-      ({ toSign, result }) => {
+    const edit: EditAction = action === 'lifetime' && resolution.ok ? { kind: 'lifetime', lifetime: resolution.flags } : { kind: 'delete' };
+    signEdit({ context: phase.context, machine, refs, action: edit, passphrase, onCopy }).then(
+      (outcome) => {
         passphrase = '';
-        onDone(editOutcome(toSign, name, result));
+        onDone(outcome);
       },
       (e: unknown) => {
         passphrase = '';
-        const message = (e as Error).message;
-        if (RECORDED_BUT_NOT_DELIVERED.test(message)) {
-          onDone(editNotDelivered(prepared, name, message));
-          return;
-        }
         if (mounted.current) {
-          setError(message);
+          setError((e as Error).message);
           setUnavailable(e instanceof ReadUnavailableError ? e : null);
           setAuditNote(auditNoteOf(e) ?? null);
           setBusy(false);
@@ -139,7 +134,7 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       details={[]}
       warning=""
       // Compact layout: the title names the machine, the commands are one line each, ONE consequence line; the version and the destination are in the folded Details.
-      consequence={editConsequence(rows.length, action, words)}
+      consequence={editConsequence(rows.length, action)}
       folded={details.length === 0 ? undefined : <KeyValueList ariaLabel="Policy details" items={details.map((d, i) => ({ label: i === 0 ? 'Policy' : 'Delivery', value: d }))} />}
       confirmLabel={action === 'delete' ? 'Sign and delete' : 'Sign and change lifetime'}
       confirmVariant={action === 'delete' ? 'danger' : 'primary'}
@@ -163,11 +158,11 @@ export function AllowedEditDialog({ machine, rows, action, initialChoice, api, s
       {emptied !== undefined && <Notice variant="warning" label={emptied} />}
       {action === 'lifetime' && (
         <>
-          <LifetimePicker choice={choice} onChange={(c) => { setChoice(c); setAcknowledged(false); setError(null); }} busy={busy} />
+          <LifetimePicker quiet choice={choice} onChange={(c) => { setChoice(c); setAcknowledged(false); setError(null); }} busy={busy} />
           {prepared !== undefined && prepared.widening && (
-            <VerticalStack gap="gap-0" role="note"><Notice variant="warning" label="Widens rights: at least one command is allowed for longer, for more calls, or for ever than before." /></VerticalStack>
+            <VerticalStack gap="gap-0" role="note"><Notice variant="warning" label="Widens rights." /></VerticalStack>
           )}
-          {preview !== null && 'problem' in preview && <Notice variant="danger" label={preview.problem} />}
+          {preview !== null && 'problem' in preview && preview.problem !== error && <Notice variant="danger" label={preview.problem} />}
           {needsAck && (
             <Checkbox label={`I understand: ${flags.join('; ')}.`} aria-label={`I understand this lifetime is flagged: ${flags.join('; ')}`} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
           )}

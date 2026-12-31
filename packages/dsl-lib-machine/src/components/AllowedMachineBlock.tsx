@@ -4,12 +4,11 @@ import { LabelledStack } from './forks/LabelledStack.js';
 import { useMemo, useRef, useState } from 'react';
 import type { AllowApi } from '../lib/allowFlow.js';
 import type { EditAction, EditOutcome } from '../lib/allowedEdit.js';
-import { AllowedEditDialog } from './AllowedEditDialog.js';
 import { AllowedEntryDetails } from './AllowedEntryDetails.js';
 import { DecideDetails } from './DecideDetails.js';
 import { DetailPanel } from './DetailPanel.js';
 import { FactLines } from './FactLines.js';
-import { actionsColumn, columnsOf, OPENS_NOTHING } from './allowedColumns.js';
+import { actionsColumn, columnsOf, lifetimeColumn, OPENS_NOTHING } from './allowedColumns.js';
 import { useAllowedDetailVariant } from './allowedDetailVariant.js';
 import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 
@@ -18,9 +17,9 @@ import type { AllowedEntryData, AllowedMachineData } from './AllowedList.js';
 export const matches = (needle: string, e: AllowedEntryData): boolean =>
   needle === '' || [e.text, e.shell, e.listLabel, e.peerName, e.lifetimeText].some((field) => field.toLowerCase().includes(needle));
 
-// Default variant (neutral) on purpose: the danger signals (widening, an empty list) are in the confirmation dialog. keepSelection: Cancel in that dialog must not lose the selection.
+// Default variant (neutral) on purpose: the danger signals (widening, an empty list) are in the dialog and in the extension window. keepSelection: a Cancel must not lose the selection.
 const BATCH_ACTIONS: Array<{ label: string; action: string; keepSelection: boolean; options?: Array<{ id: string; label: string }>; moreOptions?: Array<{ id: string; label: string }> }> = [
-  // The new lifetime is picked in the bar (the same options as the Allow of the Requests page); the dialog opens with it.
+  // The new lifetime is picked in the bar (the same options as the Allow of the Requests page): picking it starts the signature, like the select of a row.
   { label: 'Change lifetime', action: 'lifetime', keepSelection: true, options: [...BATCH_LIFETIME_OPTIONS], moreOptions: [...BATCH_LIFETIME_MORE_OPTIONS] },
   { label: 'Delete selected', action: 'delete', keepSelection: true },
 ];
@@ -35,23 +34,30 @@ export interface AllowedMachineBlockProps {
   onSortColChange: (col: string) => void;
   onSortDirChange: (dir: SortDir) => void;
   refreshing: boolean;
-  /** The signing path (the PIN, the admin key file, the post of the signed policy): the same as the Requests page. */
-  api: AllowApi;
-  /** Safer mode of the Requests page, read from the browser storage. */
-  saferMode: boolean;
-  /** A change was signed (or signed and not delivered): the page reads the list again and says what happened. */
-  onEdited: (outcome: EditOutcome) => void;
+  /** A change is asked: the list owns the dialog and the signature, so that a change of tab loses neither. */
+  onEdit: (action: EditAction['kind'], rows: AllowedEntryData[], choice?: LifetimeChoice) => void;
+  /** A signature started from the table is being made: no other lifetime can be picked. */
+  pending: boolean;
+  /** Something the person must read about what was asked here. */
+  onNotice: (outcome: EditOutcome) => void;
 }
 
 /** The body of the tab of one machine: ONE short status line, its problem or empty state, and ONE table. Read-only; every command is text. */
-export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, onSortColChange, onSortDirChange, refreshing, api, saferMode, onEdited }: AllowedMachineBlockProps) {
+export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, onSortColChange, onSortDirChange, refreshing, onEdit, pending, onNotice }: AllowedMachineBlockProps) {
   const total = machine.entries.length;
-  const [editing, setEditing] = useState<{ action: EditAction['kind']; rows: AllowedEntryData[]; choice?: LifetimeChoice } | null>(null);
   // The columns are a stable array (DataTable normalises them once per identity): the handler is reached through a ref.
-  const beginRef = useRef((action: EditAction['kind'], chosen: AllowedEntryData[]) => setEditing({ action, rows: chosen }));
+  const editRef = useRef(onEdit);
+  editRef.current = onEdit;
   const canEdit = machine.canEdit && machine.version !== null;
   const variant = useAllowedDetailVariant();
-  const columns = useMemo(() => (canEdit ? [...columnsOf(variant, canEdit), actionsColumn((a, r) => beginRef.current(a, r))] : columnsOf(variant, canEdit)), [canEdit, variant]);
+  const columns = useMemo(() => {
+    const base = columnsOf(variant, canEdit);
+    if (!canEdit) {
+      return base;
+    }
+    const lifetime = lifetimeColumn((r, kind) => editRef.current('lifetime', [r], { kind, customKind: 'duration', customText: '' }), pending);
+    return [...base.map((c) => (c.key === 'lifetimeText' ? lifetime : c)), actionsColumn((a, r) => editRef.current(a, r))];
+  }, [canEdit, variant, pending]);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const panelRow = variant === 'panel' ? rows.find((r) => r.key === picked) : undefined;
   const opens = !OPENS_NOTHING.has(variant);
@@ -78,7 +84,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
         <>
           <Text block size="sm" tone="muted" text="">
             {canEdit ? (
-              'Delete or change the lifetime of a row with its buttons, or select several rows. Add from a terminal: '
+              'Add from a terminal: '
             ) : (
               <>
                 {/* One line that says why nothing can be changed here, and where to do it. */}
@@ -109,7 +115,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
                 return <FactLines row={row} canEdit={canEdit} />;
               }
               if (variant === 'decide') {
-                return <DecideDetails row={row} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} />;
+                return <DecideDetails row={row} canEdit={canEdit} onAction={(a, r) => editRef.current(a, [r])} />;
               }
               return <AllowedEntryDetails row={row} machine={machine} />;
             }}
@@ -121,10 +127,10 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
                   onBatchAction: (action: string, chosen: AllowedEntryData[], info?: { skipped: AllowedEntryData[]; optionId?: string }) => {
                     // A selected row that left the list (or is hidden by the search) is not acted on: when none is left, say so instead of doing nothing.
                     if (chosen.length === 0) {
-                      onEdited({ tone: 'warning', text: 'The selected entries are no longer shown (the list changed, or the search hides them): nothing was changed. Select them again.' });
+                      onNotice({ tone: 'warning', text: 'The selected entries are no longer shown (the list changed, or the search hides them): nothing was changed. Select them again.' });
                       return;
                     }
-                    setEditing({ action: action === 'delete' ? 'delete' : 'lifetime', rows: chosen, ...(info?.optionId !== undefined ? { choice: choiceOfBatchOption(info.optionId) } : {}) });
+                    editRef.current(action === 'delete' ? 'delete' : 'lifetime', chosen, info?.optionId !== undefined ? choiceOfBatchOption(info.optionId) : undefined);
                   },
                 }
               : {})}
@@ -132,7 +138,7 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             collapseLabel="Hide details"
             emptyMessage={`No entry matches "${needle}" on ${machine.name}. Clear the search to see all ${total}.`}
           />
-          {panelRow !== undefined ? <DetailPanel row={panelRow} canEdit={canEdit} onAction={(a, r) => beginRef.current(a, [r])} onClose={() => setPicked(undefined)} /> : null}
+          {panelRow !== undefined ? <DetailPanel row={panelRow} canEdit={canEdit} onAction={(a, r) => editRef.current(a, [r])} onClose={() => setPicked(undefined)} /> : null}
           </HorizontalStack>
         </>
       ) : null}
@@ -143,22 +149,6 @@ export function AllowedMachineBlock({ machine, rows, needle, sortCol, sortDir, o
             <Text key={a.name} block mono size="sm" wrap="anywhere" text={`<@${a.name}> = ${a.text}  (used by ${a.uses} ${a.uses === 1 ? 'entry' : 'entries'})`} />
           ))}
         </VerticalStack>
-      ) : null}
-      {editing !== null && editing.rows.length > 0 ? (
-        <AllowedEditDialog
-          key={`${editing.action}:${editing.rows.map((r) => r.key).join('|')}:${editing.choice?.kind ?? ''}:${editing.choice?.customText ?? ''}`}
-          {...(editing.choice !== undefined ? { initialChoice: editing.choice } : {})}
-          machine={machine}
-          rows={editing.rows}
-          action={editing.action}
-          api={api}
-          saferMode={saferMode}
-          onClose={() => setEditing(null)}
-          onDone={(outcome) => {
-            setEditing(null);
-            onEdited(outcome);
-          }}
-        />
       ) : null}
     </VerticalStack>
   );

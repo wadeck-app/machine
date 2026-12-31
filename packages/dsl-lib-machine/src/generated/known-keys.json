@@ -79,10 +79,14 @@
       "machines"
     ],
     "uses": [
+      "AllowedEditDialog",
       "AllowedMachineBlock",
+      "ButtonAction",
+      "HorizontalStack",
       "Notice",
       "SourceFailureNotice",
       "Tabs",
+      "Text",
       "VerticalStack"
     ]
   },

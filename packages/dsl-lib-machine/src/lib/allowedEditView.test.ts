@@ -14,10 +14,15 @@ describe('allowedEditView', () => {
     expect(commandLines([row('pwd', 'box')], 'delete', undefined)).toEqual(['bash pwd (own list of box)']);
   });
 
-  it('the consequence is ONE short sentence; a lifetime change gives the words', () => {
-    expect(editConsequence(2, 'delete', null)).toBe('Peers that run them are refused, or held for your answer.');
-    expect(editConsequence(1, 'delete', null)).toBe('Peers that run it are refused, or held for your answer.');
-    expect(editConsequence(2, 'lifetime', 'allowed once')).toBe('They are replaced with the new lifetime (allowed once); the counters start again.');
+  it('a deletion has ONE short consequence sentence; a change of lifetime has none', () => {
+    expect(editConsequence(2, 'delete')).toBe('Peers that run them are refused, or held for your answer.');
+    expect(editConsequence(1, 'delete')).toBe('Peers that run it are refused, or held for your answer.');
+    expect(editConsequence(2, 'lifetime')).toBe('');
+  });
+
+  it('a command line of a change of lifetime has no "(widens)" mark: the dialog says it once', () => {
+    const next = prepared({ entries: [{ ref: { index: 0, peerUuid: 'p' }, lifetimeBefore: 'once', lifetimeAfter: 'permanent', widens: true }] } as never);
+    expect(commandLines([row('ls')], 'lifetime', next)).toEqual(['bash ls: once -> permanent']);
   });
 
   it('warns only when the deletion empties the default list or the own list of a peer', () => {

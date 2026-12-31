@@ -99,10 +99,10 @@ function sealLines(item: ManySealItem, signedTitle: string | undefined): Summary
   return lines;
 }
 
-/** What this signature changes, short: a removal only restricts, so it is not announced here (the details have it). The machine is named only when the action covers several. */
-function headlinePart(summary: Summary, target: string, named: boolean): string {
+/** What this signature changes, short: a removal only restricts, so it is not announced here (the details have it). The machine is always named, from the signed document itself. */
+function headlinePart(summary: Summary, target: string): string {
   const b = summary.baseline;
-  const where = named ? ` on machine ${short(target)}` : '';
+  const where = ` on machine ${short(target)}`;
   if (b === undefined || b === null) {
     return `Allow ${commandsOf(summary.widenCount)}${where}`;
   }
@@ -201,7 +201,7 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
     }
   }
   // The policies carry the sentence of the action; a list that rides along (notice recipients) is in the details. Without a policy, the titles of what is signed.
-  const sentences = headlines.map(h => headlinePart(h.summary, h.target, headlines.length > 1));
+  const sentences = headlines.map(h => headlinePart(h.summary, h.target));
   if (sentences.length === 0) {
     sentences.push(...otherTitles);
   }

@@ -1,4 +1,5 @@
-import { Badge, HorizontalStack, Icon, IconButton, type TableColumn, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import { Badge, CompactSelect, HorizontalStack, Icon, IconButton, type TableColumn, Text, VerticalStack } from '@wadeck-app/dsl-ui';
+import type { LifetimeKind } from '../lib/lifetimeChoice.js';
 import type { EditAction } from '../lib/allowedEdit.js';
 import { allowedActionTips } from '../lib/allowedDetail.js';
 import { SummaryLine } from './SummaryLine.js';
@@ -77,7 +78,38 @@ export function columnsOf(variant: AllowedDetailVariant, canEdit: boolean): Arra
 
 const TIPS = allowedActionTips();
 
-/** The actions column: icon buttons named with their command (a screen reader hears which row), present only where this machine can sign. */
+const LIFETIME_SELECT_OPTIONS: Array<{ value: LifetimeKind; label: string }> = [
+  { value: 'once', label: 'Once' },
+  { value: '15m', label: '15 min' },
+  { value: '1h', label: '1 hour' },
+  { value: '1d', label: '1 day' },
+  { value: 'permanent', label: 'Permanent' },
+  { value: 'custom', label: 'Custom...' },
+];
+
+/** The Lifetime cell where this machine can sign: the current lifetime first, picking another one starts the signature. */
+export function lifetimeColumn(pick: (row: AllowedEntryData, kind: LifetimeKind) => void, disabled: boolean): TableColumn<AllowedEntryData> {
+  return {
+    ...(OTHER_COLUMNS[1] as TableColumn<AllowedEntryData>),
+    render: (r) => (
+      <CompactSelect
+        size="sm"
+        value="current"
+        options={[{ value: 'current', label: r.lifetimeText }, ...LIFETIME_SELECT_OPTIONS]}
+        onChange={(v) => {
+          if (v !== 'current') {
+            pick(r, v as LifetimeKind);
+          }
+        }}
+        ariaLabel={`Change lifetime of ${r.text}`}
+        tooltip={TIPS.lifetime}
+        disabled={disabled}
+      />
+    ),
+  };
+}
+
+/** The actions column: the icon button named with its command (a screen reader hears which row), present only where this machine can sign. */
 export function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedEntryData[]) => void): TableColumn<AllowedEntryData> {
   return {
     key: '_edit',
@@ -86,7 +118,6 @@ export function actionsColumn(begin: (action: EditAction['kind'], rows: AllowedE
     nowrap: true,
     render: (r) => (
       <HorizontalStack gap="gap-1" align="items-center" justify="justify-end">
-        <IconButton icon={<Icon name="pencil" size="sm" />} aria-label={`Change lifetime of ${r.text}`} size="icon-xs" tooltip={TIPS.lifetime} onClick={() => begin('lifetime', [r])} />
         <IconButton icon={<Icon name="trash" size="sm" />} aria-label={`Delete ${r.text}`} size="icon-xs" variant="danger-outline" tooltip={TIPS.delete} onClick={() => begin('delete', [r])} />
       </HorizontalStack>
     ),

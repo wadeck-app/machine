@@ -521,8 +521,8 @@ export async function readAdminIdentity(api: AllowApi): Promise<Pick<AllowContex
 export type AllowPost = { policy: SignedPolicy; document?: unknown; noticeRecipients?: { signed: SignedNoticeRecipients; document: unknown } };
 
 /** With the key unlocked: signs the policy, its inbox document for another machine, and the list of notice recipients (the same unlock, like every distribution of the CLI). */
-export async function signDocuments(key: { privateKey: AdminSigner }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck): Promise<AllowPost> {
-  return (await signDocumentsMany(key, [{ context, policyBody, check }], now))[0] as AllowPost;
+export async function signDocuments(key: { privateKey: AdminSigner }, context: AllowContext, policyBody: PolicyBody, now: number, check: DeliveryCheck, label?: string): Promise<AllowPost> {
+  return (await signDocumentsMany(key, [{ context, policyBody, check }], now, label))[0] as AllowPost;
 }
 
 /** One machine of an action: the policy to sign, where it goes, and what `checkDelivery` proved about it. */
@@ -533,8 +533,8 @@ export interface DocumentPlan {
 }
 
 /** The page label of a request to the extension: printable ASCII, at most 80 characters, shown apart as "from the page, untrusted" (never part of what the human signs). */
-export function signLabel(names: readonly string[]): string {
-  const text = `Allow on ${names.join(', ')}`.replace(/[^\x20-\x7e]/g, '?');
+export function signLabel(names: readonly string[], action = 'Allow'): string {
+  const text = `${action} on ${names.join(', ')}`.replace(/[^\x20-\x7e]/g, '?');
   return text.length <= 80 ? text : `${text.slice(0, 77)}...`;
 }
 
@@ -543,7 +543,7 @@ export function signLabel(names: readonly string[]): string {
  * window. The sealed copies cannot be proposed by the page (their content depends on the signature they seal): the extension builds them after it signed, and the answer is checked
  * here. A signer that has no `signMany` (the page key, a custom signer) keeps the sequential path.
  */
-export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans: readonly DocumentPlan[], now: number): Promise<AllowPost[]> {
+export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans: readonly DocumentPlan[], now: number, label?: string): Promise<AllowPost[]> {
   const signer = key.privateKey;
   if (isBodySigner(signer) && signer.signMany !== undefined) {
     const items: ManyItem[] = [];
@@ -575,7 +575,7 @@ export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans:
     }
     // ONE document too: the extension window then shows the commands and the widening risk above Sign, one rendering for one and for many.
     if (items.length > 0) {
-      const results = await signer.signMany(items, { label: signLabel(plans.map((p) => p.context.target.name)) });
+      const results = await signer.signMany(items, { label: label ?? signLabel(plans.map((p) => p.context.target.name)) });
       const signedOf = (i: number): { body: unknown; signature: string } => (results[i] as { signed: { body: unknown; signature: string } }).signed;
       const documentOf = (i: number): unknown => (results[i] as { document: unknown }).document;
       return at.map((entry): AllowPost => {

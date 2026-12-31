@@ -67,7 +67,7 @@ describe('the previous policy sent by the page', () => {
     const s = await setup();
     const view = await s.show(await previous(s));
     expect(view.noComparison).toMatch(why);
-    expect(view.headline).toBe('Allow 2 commands');
+    expect(view.headline).toBe('Allow 2 commands on machine 11111111');
   });
 
   it('another list than the one signed here under the same version: neither is used', async () => {

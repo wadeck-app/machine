@@ -290,7 +290,10 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     if (p.id === answeredId) {
       return null;
     }
-    box.append(el(doc, 'h2', {}, p.kind === 'sign' || p.kind === 'sign-many' ? 'A page asks to sign' : p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
+    // A signature request needs no heading: the origin line, the sentence of the action and the Sign button say it.
+    if (p.kind !== 'sign' && p.kind !== 'sign-many') {
+      box.append(el(doc, 'h2', {}, p.kind === 'pair' ? 'A page asks to pair this extension' : 'A page asks to keep the key unlocked longer'));
+    }
     box.append(el(doc, 'p', { class: 'origin' }, `From ${p.origin}`));
     const refuse = button('Refuse', () => void run(() => actions.refuse(p.id), refreshHook, { id: p.id, text: 'Refused. Nothing was signed.' }), { id: 'refuse' });
     if (p.kind === 'sign') {
@@ -305,14 +308,17 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
       appendSignControls(box, view, p, refuse);
     } else if (p.kind === 'sign-many') {
-      // ONE short request for the whole action: the origin (above), one sentence of what changes, the one risk (widening), the commands one per line (wrapped whole), each distinct reason
-      // once; the technical documents (policy, sealed copies, lists) and the page label (untrusted text) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen.
+      // ONE short request for the whole action: the origin (above), the page label (untrusted text, marked), one sentence of what changes, the one risk (widening), the commands one per
+      // line (wrapped whole), each distinct reason once; the technical documents (policy, sealed copies, lists) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen.
+      if (p.pageLabel !== null) {
+        box.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
+      }
       box.append(el(doc, 'p', { class: 'many-line summary-headline', id: 'summary-headline' }, p.headline));
       if (p.noComparison !== null) {
         box.append(el(doc, 'p', { class: 'many-line reason' }, `Not compared with the previous list: ${p.noComparison}.`));
       }
       if (p.widens) {
-        box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights: check before you sign.'));
+        box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights.'));
       }
       for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
       if (p.moreCommands > 0) {
@@ -327,9 +333,6 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       }
       appendSignControls(box, view, p, refuse);
       const documents = el(doc, 'section', { class: 'summary' });
-      if (p.pageLabel !== null) {
-        documents.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
-      }
       for (const [i, d] of p.details.entries()) {
         documents.append(el(doc, 'div', { class: 'line title' }, d.title));
         const row = (line: (typeof d.lines)[number]): HTMLElement => el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text);

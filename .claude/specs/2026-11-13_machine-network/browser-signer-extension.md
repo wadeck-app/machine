@@ -581,3 +581,12 @@ Supersedes 17.1 (default OFF), 18 ("Nothing a page sends is read", entry identit
 - Without one, the full listing and one line `Not compared with the previous list: <cause>.`
 - A deliberate Refuse is the single neutral line `Refused. Nothing was signed.`, not recorded as a failed admin action (decision 125 covers failures). Timeout and reset stay errors.
 - Residual: when the stored baseline was dropped on a conflict, a page may supply either of the two genuinely signed lists of that version; only the display is affected.
+
+## 23. Less verbose signing (MACH-338, decision 213)
+
+No security change: passphrase typed only in the popup, one Sign click per signature, delays and guards unchanged.
+
+- Allowed page: the Lifetime cell is a select (current, Once, 15 min, 1 hour, 1 day, Permanent, Custom...); picking one, or a batch bar lifetime, sends the signature to the extension with no page dialog. The page shows `Waiting for the extension...` with Cancel.
+- The page dialog opens for: Custom; extension off, unpaired, outdated or without `previousPolicy`; any failure (its error shown, sign-on-copy offer kept). Delete always opens it.
+- Safer mode (decision 98): no "I understand" tick on the direct path; the popup click is the explicit step.
+- Popup: the headline always names the machine; the page label (`Change lifetime on X`, `Delete on X`) is shown above it, marked `From the page, untrusted` (supersedes "in the fold" of section 19); no "A page asks to sign" heading; the widening line is `Widens rights.`.

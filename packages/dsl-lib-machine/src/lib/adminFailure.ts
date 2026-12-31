@@ -25,7 +25,7 @@ const REASON = /^[a-z][a-z0-9-]{0,63}$/;
 /** The whole message of a deliberate Refuse in the extension window: a choice of the person, shown neutral and not recorded as a failure (MACH-338). */
 export const REFUSED_LINE = 'Refused. Nothing was signed.';
 /** Not an action that failed: the person closed the PIN dialog (app-core says so) or refused in the extension window. */
-const NOT_ATTEMPTED = /Sensitive action cancelled|PIN not entered|^Refused\. Nothing was signed\.$/;
+export const NOT_ATTEMPTED =/Sensitive action cancelled|PIN not entered|^Refused\. Nothing was signed\.$/;
 const DEFAULT_REASON: Record<AdminStage, string> = { derive: 'not-signable', sign: 'sign-failed', send: 'send-failed', apply: 'refused', unknown: 'failed' };
 
 const notes = new WeakMap<object, AuditNote>();

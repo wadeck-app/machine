@@ -3,7 +3,7 @@ import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, pars
 import { lifetimeWidens } from '@wadeck-app/machine-core/src/lifetime.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import { freshContext } from './policyReadFlow.js';
-import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
+import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, signLabel, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
 
 // The delete and the change of lifetime of the Allowed page, without React (decision 112). The same path as the Allow button (decisions 76 and 92):
 //   1. context   : allowFlow `loadContext` (PIN, then the signed policy the next one is edited from, the pinned admin key, where it goes).
@@ -141,7 +141,8 @@ export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared
       assertPinnedKey(key, context);
       const fresh = await freshContext(staged, key, context, { onCopy: options.onCopy });
       const built = context.toSelf || options.onCopy ? prepared : await (options.rebuild as (c: AllowContext) => Promise<EditPrepared>)(fresh.context);
-      return { body: await signDocuments(key, fresh.context, built.body, now, check), context: fresh.context, notes: fresh.notes };
+      const label = signLabel([context.target.name], prepared.kind === 'delete' ? 'Delete' : 'Change lifetime');
+      return { body: await signDocuments(key, fresh.context, built.body, now, check, label), context: fresh.context, notes: fresh.notes };
     });
     onSigned?.();
     const result = await postSigned(staged, signed.context, signed.body);
@@ -156,17 +157,15 @@ export function failedEdit(context: Pick<AllowContext, 'target'>, kind: EditActi
 
 /** What the page says about a finished change: the colour it deserves and the sentence. */
 export interface EditOutcome {
-  tone: 'success' | 'warning' | 'danger';
+  /** `default`: a neutral fact (the person refused in the extension window). */
+  tone: 'success' | 'warning' | 'danger' | 'default';
   text: string;
 }
-
-const plural = (n: number): string => `${n} allowed command${n === 1 ? '' : 's'}`;
-const whatOf = (prepared: EditPrepared): string => (prepared.kind === 'delete' ? `deleted ${plural(prepared.entries.length)}` : `changed the lifetime of ${plural(prepared.entries.length)}`);
 
 /** The line after a change that was signed and delivered (or stored for delivery): the version signed and the delivery in the words of the CLI. */
 export function editOutcome(prepared: EditPrepared, machineName: string, result: AllowResult): EditOutcome {
   const notice = deliveryNotice(result);
-  return { tone: notice.tone, text: `Signed version ${prepared.toVersion} for ${machineName}: ${whatOf(prepared)}. ${notice.text}.${noticeRecipientsText(result)}` };
+  return { tone: notice.tone, text: `Signed v${prepared.toVersion} for ${machineName}. ${notice.text}.${noticeRecipientsText(result)}` };
 }
 
 /**
@@ -177,5 +176,5 @@ export const RECORDED_BUT_NOT_DELIVERED = /signed and recorded \(version (\d+)\)
 
 /** The line after a change that was signed and recorded here but NOT delivered: the cause and the exact command that sends it again are the daemon's sentence. */
 export function editNotDelivered(prepared: EditPrepared, machineName: string, message: string): EditOutcome {
-  return { tone: 'danger', text: `Signed version ${prepared.toVersion} for ${machineName} (${whatOf(prepared)}) but NOT delivered: ${message}` };
+  return { tone: 'danger', text: `Signed v${prepared.toVersion} for ${machineName} but NOT delivered: ${message}` };
 }

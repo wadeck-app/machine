@@ -6,16 +6,16 @@ import type { EditAction, EditPrepared } from './allowedEdit.js';
 const where = (r: AllowedEntryData): string => (r.peerName === '' ? '' : ` (own list of ${r.peerName})`);
 
 /** The lifetime of an entry before and after the change, from the prepared policy; undefined when the policy does not list it. */
-export function lifetimeOf(prepared: EditPrepared | undefined, r: AllowedEntryData): { before: string; after: string; widens: boolean } | undefined {
+export function lifetimeOf(prepared: EditPrepared | undefined, r: AllowedEntryData): { before: string; after: string } | undefined {
   const e = prepared?.entries.find((x) => x.ref.index === r.index && x.ref.peerUuid === r.peerUuid);
-  return e === undefined ? undefined : { before: e.lifetimeBefore, after: e.lifetimeAfter ?? '', widens: e.widens === true };
+  return e === undefined ? undefined : { before: e.lifetimeBefore, after: e.lifetimeAfter ?? '' };
 }
 
-/** One line per command, "sh ipconfig": the machine is in the title of the dialog. A change of lifetime adds "before -> after" (and "widens"). */
+/** One line per command, "sh ipconfig": the machine is in the title of the dialog. A change of lifetime adds "before -> after". */
 export function commandLines(rows: AllowedEntryData[], action: EditAction['kind'], prepared: EditPrepared | undefined): string[] {
   return rows.map((r) => {
     const life = action === 'lifetime' ? lifetimeOf(prepared, r) : undefined;
-    return `${r.shell} ${r.text}${where(r)}${r.actorLine === undefined ? '' : ` (${r.actorLine})`}${life === undefined ? '' : `: ${life.before} -> ${life.after}${life.widens ? ' (widens)' : ''}`}`;
+    return `${r.shell} ${r.text}${where(r)}${r.actorLine === undefined ? '' : ` (${r.actorLine})`}${life === undefined ? '' : `: ${life.before} -> ${life.after}`}`;
   });
 }
 
@@ -46,10 +46,7 @@ export function editDetails(prepared: EditPrepared | undefined, machine: { name:
   ];
 }
 
-/** The ONE consequence line under the commands: what stops (a deletion) or what is replaced (a lifetime). */
-export function editConsequence(count: number, action: EditAction['kind'], words: string | null): string {
-  const one = count === 1;
-  return action === 'delete'
-    ? `Peers that run ${one ? 'it' : 'them'} are refused, or held for your answer.`
-    : `${one ? 'It is' : 'They are'} replaced with the new lifetime${words === null ? '' : ` (${words})`}; the counters start again.`;
+/** The ONE consequence line under the commands of a deletion. A change of lifetime has none: the "before -> after" of each line says it. */
+export function editConsequence(count: number, action: EditAction['kind']): string {
+  return action === 'delete' ? `Peers that run ${count === 1 ? 'it' : 'them'} are refused, or held for your answer.` : '';
 }

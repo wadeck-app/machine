@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
 import { signingsSettled } from '../lib/allowFlow.js';
 import { appFetcher } from '../lib/shellApi.js';
+import { extensionFor, resetExtensionRouteAfterEach } from '../lib/signer/extensionRoute.testUtil.js';
+import type { FakeExtension } from '../lib/signer/fakePort.js';
 import { describedTip } from '../testTooltip.js';
 import { AllowedList, type AllowedEntryData, type AllowedMachineData, type AllowedPageData } from './AllowedList.js';
 
@@ -159,26 +161,29 @@ const opened = async (): Promise<void> => {
 };
 const dialog = (): HTMLElement => screen.getByRole('dialog');
 const defaultsOf = (p: SignedPolicy): string[] => p.body.defaults.map((e) => e.command as string);
+const lifetimeSelect = (command: string): HTMLElement => screen.getByRole('combobox', { name: `Change lifetime of ${command}` });
+/** Extension off: any pick opens the dialog; "Custom..." opens it with nothing chosen yet. */
+const openLifetime = async (user: ReturnType<typeof userEvent.setup>, command: string): Promise<void> => {
+  await user.selectOptions(lifetimeSelect(command), 'custom');
+};
 
 describe('the actions are offered only where this machine can sign', () => {
-  it('a machine this machine signs for: a Delete and a Change lifetime button per row, each named with its command, and a checkbox per row', async () => {
+  it('a machine this machine signs for: a Delete button and a lifetime select per row (no pencil), each named with its command, and a checkbox per row', async () => {
     render(<Host />);
     await opened();
-    expect(screen.getByRole('button', { name: 'Delete echo a' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Change lifetime of echo a' })).toBeInTheDocument();
-    // The row delete is a red outline, never solid; the lifetime change is not a danger.
     expect(screen.getByRole('button', { name: 'Delete echo a' })).toHaveAttribute('data-dsl-button', 'danger-outline');
-    expect(screen.getByRole('button', { name: 'Change lifetime of echo a' })).not.toHaveAttribute('data-dsl-button', 'danger-outline');
+    expect(screen.queryByRole('button', { name: /^Change lifetime of / })).toBeNull();
+    const select = lifetimeSelect('echo b') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['2 calls', 'Once', '15 min', '1 hour', '1 day', 'Permanent', 'Custom...']);
+    expect(select).toHaveValue('current');
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(1);
   });
 
-  it('the edit and delete icons are the icon buttons of the Requests table: a tooltip that says what the action does (MACH-133)', async () => {
+  it('the lifetime select and the delete icon say what they do (MACH-133)', async () => {
     render(<Host />);
     await opened();
-    const edit = screen.getByRole('button', { name: 'Change lifetime of echo a' });
-    const del = screen.getByRole('button', { name: 'Delete echo a' });
-    expect(describedTip(edit)).toBe('Change how long this command stays allowed: you sign the new lifetime, the counters start again.');
-    expect(describedTip(del)).toBe('Withdraw this command: you sign the change, the machine then refuses it (or holds it for your answer).');
+    expect(lifetimeSelect('echo a')).toHaveAccessibleDescription('Change how long this command stays allowed: you sign the new lifetime, the counters start again.');
+    expect(describedTip(screen.getByRole('button', { name: 'Delete echo a' }))).toBe('Withdraw this command: you sign the change, the machine then refuses it (or holds it for your answer).');
   });
 
   it('a machine this machine cannot sign for (mode local, no admin key): no button, no checkbox, ONE line that says why and the terminal command', async () => {
@@ -187,7 +192,7 @@ describe('the actions are offered only where this machine can sign', () => {
     render(<Host />);
     await opened();
     expect(screen.queryByRole('button', { name: /^Delete / })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Change lifetime of / })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /^Change lifetime of / })).toBeNull();
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
     expect(screen.getAllByText(note)).toHaveLength(1);
   });
@@ -262,8 +267,7 @@ describe('delete one row', () => {
     await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
     await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     const line = within(await screen.findByRole('group', { name: 'Last change' })).getByRole('status');
-    expect(line).toHaveTextContent('Signed version 5 for desktop');
-    expect(line).toHaveTextContent('Installed on desktop (this machine)');
+    expect(line).toHaveTextContent('Signed v5 for desktop. Installed on desktop (this machine).');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(reads()).toBe(2));
   });
@@ -349,29 +353,31 @@ describe('change the lifetime', () => {
     await unlock();
     render(<Host />);
     await opened();
-    await user.click(screen.getByRole('button', { name: 'Change lifetime of echo b' }));
+    await openLifetime(user, 'echo b');
     const d = await screen.findByRole('dialog');
     expect(within(d).getByRole('heading')).toHaveTextContent('Change the lifetime of 1 allowed command on desktop?');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
     expect(await within(d).findByText(/2 calls.*->.*permanent/s)).toBeInTheDocument();
-    expect(within(d).getByRole('note')).toHaveTextContent(/Widens rights/);
+    expect(within(d).getByRole('note')).toHaveTextContent(/^Widens rights\.$/);
+    expect(d).not.toHaveTextContent('(widens)');
     await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults[1]).toEqual({ shell: 'sh', command: 'echo b' });
     expect(posted().policy.body).toMatchObject({ version: 5, baseVersion: 4 });
   });
 
-  it('a stricter lifetime is not flagged, and the counter restarting is said', async () => {
+  it('a stricter lifetime is not flagged, and no Once note or consequence sentence is repeated', async () => {
     const user = userEvent.setup();
     await unlock();
     render(<Host />);
     await opened();
-    await user.click(screen.getByRole('button', { name: 'Change lifetime of echo a' }));
+    await openLifetime(user, 'echo a');
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'once');
     expect(await within(d).findByText(/permanent.*->.*1 call/s)).toBeInTheDocument();
     expect(within(d).queryByRole('note')).toBeNull();
-    expect(within(d).getByText(/counters start again/)).toBeInTheDocument();
+    expect(within(d).queryByText(/counters start again/)).toBeNull();
+    expect(within(d).queryByText(/runs once/)).toBeNull();
     await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posted().policy.body.defaults[0]).toEqual({ shell: 'sh', command: 'echo a', limits: { maxCalls: 1, renewals: 1 } });
@@ -383,9 +389,9 @@ describe('change the lifetime', () => {
     await unlock();
     render(<Host />);
     await opened();
-    await user.click(screen.getByRole('button', { name: 'Change lifetime of echo a' }));
+    await openLifetime(user, 'echo a');
     const d = await screen.findByRole('dialog');
-    await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'custom');
+    expect(within(d).getByLabelText('How long is it allowed?')).toHaveValue('custom');
     await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
     expect(await within(d).findByText(/Enter a duration/)).toBeInTheDocument();
     expect(posts()).toEqual([]);
@@ -397,7 +403,7 @@ describe('change the lifetime', () => {
     await unlock();
     render(<Host />);
     await opened();
-    await user.click(screen.getByRole('button', { name: 'Change lifetime of echo b' }));
+    await openLifetime(user, 'echo b');
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
     await user.click(within(d).getByRole('button', { name: 'Sign and change lifetime' }));
@@ -413,7 +419,7 @@ describe('change the lifetime', () => {
     await unlock();
     render(<Host />);
     await opened();
-    await user.click(screen.getByRole('button', { name: 'Change lifetime of echo b' }));
+    await openLifetime(user, 'echo b');
     const d = await screen.findByRole('dialog');
     await user.selectOptions(within(d).getByLabelText('How long is it allowed?'), 'permanent');
     expect(within(d).queryByRole('checkbox', { name: /I understand/ })).toBeNull();
@@ -534,6 +540,112 @@ describe('batch editing with the shared table', () => {
   });
 });
 
+describe('MACH-338: a lifetime picked in the table starts the extension signature, with no dialog', () => {
+  resetExtensionRouteAfterEach();
+  const labels = (fake: FakeExtension): unknown[] => fake.received.map((m) => (m as { type: string; label?: string })).filter((m) => m.type === 'sign-many').map((m) => m.label);
+  const start = async (over: Partial<FakeExtension['behavior']> = {}) => {
+    const user = userEvent.setup();
+    const fake = await extensionFor(admin);
+    Object.assign(fake.behavior, over);
+    render(<Host />);
+    await opened();
+    return { user, fake };
+  };
+  const lastChange = async (): Promise<HTMLElement> => screen.findByRole('group', { name: 'Last change' });
+
+  it('signs and posts at once, names the action and the machine to the extension, and says the version signed', async () => {
+    const { user, fake } = await start();
+    await user.selectOptions(lifetimeSelect('echo a'), '1h');
+    expect(await lastChange()).toHaveTextContent('Signed v5 for desktop. Installed on desktop (this machine).');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posted().policy.body.defaults[0]?.limits?.expiresAt).toBeGreaterThan(NOW + 3500);
+    expect(labels(fake)).toEqual(['Change lifetime on desktop']);
+  });
+
+  it('while waiting: one line with Cancel, every select disabled, kept across a tab switch; Cancel posts nothing', async () => {
+    const { user } = await start({ popup: 'never' });
+    await user.selectOptions(lifetimeSelect('echo a'), 'once');
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(screen.getByText('Waiting for the extension...')).toBeInTheDocument();
+    await waitFor(() => expect(cancel).toBeEnabled());
+    expect(lifetimeSelect('echo b')).toBeDisabled();
+    await user.click(screen.getByRole('tab', { name: /^laptop/ }));
+    expect(screen.getByText('Waiting for the extension...')).toBeInTheDocument();
+    expect(lifetimeSelect('uptime')).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Waiting for the extension...')).toBeNull());
+    expect(lifetimeSelect('uptime')).toBeEnabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+
+  it('a Refuse in the extension window is one neutral line, not a dialog', async () => {
+    const { user } = await start({ popup: 'refuse' });
+    await user.selectOptions(lifetimeSelect('echo a'), 'once');
+    expect(await lastChange()).toHaveTextContent('Refused. Nothing was signed.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts()).toEqual([]);
+  });
+
+  it('Safer mode ON does not ask for the tick on this path', async () => {
+    window.localStorage.setItem('machine:requests:saferMode', 'on');
+    const { user } = await start();
+    await user.selectOptions(lifetimeSelect('echo b'), 'permanent');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a failure opens the dialog with the lifetime picked and the error', async () => {
+    postAnswer = new Error('the policy of "desktop" is at version 5: reload the page. Nothing was stored or sent');
+    const { user } = await start();
+    await user.selectOptions(lifetimeSelect('echo a'), '1d');
+    expect(await screen.findByText(/reload the page/)).toBeInTheDocument();
+    expect(within(screen.getByRole('dialog')).getByLabelText('How long is it allowed?')).toHaveValue('1d');
+    expect(screen.queryByText('Waiting for the extension...')).toBeNull();
+  });
+
+  it('a machine that cannot be read: the dialog keeps the offer to sign on the last verified copy', async () => {
+    readAnswer = () => ({ ok: true, read: false, target: { uuid: LAPTOP, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached (timeout): its policy cannot be read now', fix: 'start laptop and reload', notes: [], copy: { version: 2, current: laptop } });
+    const { user } = await start();
+    await user.click(screen.getByRole('tab', { name: /^laptop/ }));
+    await user.selectOptions(lifetimeSelect('df -h'), 'once');
+    expect(await screen.findByRole('button', { name: 'Sign on the last verified copy without reading laptop' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['not paired', { paired: false }],
+    ['outdated', { domains: undefined }],
+    ['not reporting previousPolicy', { previousPolicy: false }],
+  ])('an extension %s: the dialog, and nothing asked of the extension', async (_name, over) => {
+    const { user, fake } = await start(over);
+    await user.selectOptions(lifetimeSelect('echo a'), 'once');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(labels(fake)).toEqual([]);
+  });
+
+  it('"Custom..." opens the dialog', async () => {
+    const { user, fake } = await start();
+    await openLifetime(user, 'echo a');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(labels(fake)).toEqual([]);
+  });
+
+  it('a lifetime of the batch bar signs the same way', async () => {
+    const { user } = await start();
+    await user.click(screen.getByRole('checkbox', { name: 'Select row default|sh|echo a' }));
+    await user.click(within(screen.getByRole('toolbar', { name: 'Batch actions' })).getByRole('button', { name: 'Change lifetime: Once' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posted().policy.body.defaults[0]?.limits?.maxCalls).toBe(1);
+  });
+
+  it('a deletion names its own action to the extension', async () => {
+    const { user, fake } = await start();
+    await user.click(screen.getByRole('button', { name: 'Delete echo c' }));
+    await waitFor(() => expect(labels(fake)).toEqual(['Delete on desktop']));
+  });
+});
+
 describe('failures say the cause and the fix', () => {
   it('a policy that moved since the page was read: refused BEFORE the passphrase, in the dialog, with the fix; nothing signed', async () => {
     const user = userEvent.setup();
@@ -572,7 +684,7 @@ describe('failures say the cause and the fix', () => {
     await user.click(await screen.findByRole('button', { name: 'Delete df -h' }));
     await user.click(await screen.findByRole('button', { name: 'Sign and delete' }));
     const line = within(await screen.findByRole('group', { name: 'Last change' })).getByRole('alert');
-    expect(line).toHaveTextContent('Signed version 3 for laptop');
+    expect(line).toHaveTextContent('Signed v3 for laptop');
     expect(line).toHaveTextContent('machine admin resend --policy C:/cfg/policies/33.json');
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.url === 'GET /api/modules/machine/allowed').length).toBe(2));

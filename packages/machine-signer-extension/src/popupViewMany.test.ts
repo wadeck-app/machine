@@ -69,13 +69,15 @@ const rows = (root: HTMLElement): string[] => [...root.querySelectorAll<HTMLElem
 describe('sign-many in the popup: one short request, not a wall of text', () => {
   it('3 commands on 1 machine: the sentence, the one risk, the 3 commands, no internal marker, and ONE closed fold in the request', () => {
     const { root } = mount(base({ pending: manyPending() }));
-    expect(rows(root)).toEqual(['Allow 3 commands', 'Widens rights: check before you sign.', 'sh "uptime"', 'sh "df"', 'sh "ls"']);
+    expect(rows(root)).toEqual(['Allow 3 commands', 'Widens rights.', 'sh "uptime"', 'sh "df"', 'sh "ls"']);
     expect(q(root, '#pending').textContent).not.toMatch(/\[WIDENS\]|\| permanent|exact/);
     const folds = root.querySelectorAll('#pending details');
     expect(folds).toHaveLength(1);
     expect(folds[0]!.hasAttribute('open')).toBe(false);
     expect(folds[0]!.querySelector('summary')!.textContent).toBe('Details (4 documents)');
-    expect(root.querySelector('#pending h2')!.textContent).toBe('A page asks to sign');
+    // No "A page asks to sign" heading: the origin says who asks.
+    expect(root.querySelector('#pending h2')).toBeNull();
+    expect(q(root, '#pending .origin').textContent).toBe('From http://localhost:5173');
   });
 
   it('compared with the previous list: the changes, the unchanged ones counted and folded inside Details (MACH-338)', () => {
@@ -85,7 +87,7 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
       { kind: 'unchanged' as const, indent: 1, text: 'bash exact "df" | permanent (unchanged since version 8)', widens: false },
     ];
     const { root } = mount(base({ pending: manyPending({ headline: 'Adds no command, changes 1', commands: [{ text: 'Changed, 1 call -> permanent: bash "task new"', widens: true }], unchanged: 2, documents: 1, details: [{ title: 'Policy for machine 11111111', lines, notShown: [] }] }) }));
-    expect(rows(root)).toEqual(['Adds no command, changes 1', 'Widens rights: check before you sign.', 'Changed, 1 call -> permanent: bash "task new"', '2 unchanged, see Details']);
+    expect(rows(root)).toEqual(['Adds no command, changes 1', 'Widens rights.','Changed, 1 call -> permanent: bash "task new"', '2 unchanged, see Details']);
     const folded = q(root, '#fold-unchanged-0');
     expect(folded.hasAttribute('open')).toBe(false);
     expect(folded.querySelector('summary')!.textContent).toBe('2 unchanged lines');
@@ -139,10 +141,13 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
     expect(kids.indexOf('refuse')).toBeLessThan(kids.indexOf('fold-documents'));
   });
 
-  it('the page label (untrusted text) is in the Details fold, not in the short request', () => {
-    const { root } = mount(base({ pending: manyPending({ pageLabel: 'Allow on box' }) }));
-    expect(q(root, '#pending details .page-label').textContent).toBe('From the page, untrusted: Allow on box');
-    expect(rows(root).join('\n')).not.toContain('Allow on box');
+  it('the page label (untrusted text) is shown once, marked, apart from the sentence built by the extension', () => {
+    const { root } = mount(base({ pending: manyPending({ pageLabel: 'Change lifetime on box' }) }));
+    const labels = root.querySelectorAll('#pending .page-label');
+    expect(labels).toHaveLength(1);
+    expect(labels[0]!.textContent).toBe('From the page, untrusted: Change lifetime on box');
+    expect(labels[0]!.closest('details')).toBeNull();
+    expect(q(root, '#summary-headline').textContent).not.toContain('box');
   });
 
   it('while a request waits: no key id card, no "Keep unlocked for" next to it, both behind ONE closed fold', () => {

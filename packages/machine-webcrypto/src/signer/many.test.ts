@@ -50,8 +50,8 @@ describe('prepareMany: ONE short view for the whole action', () => {
   it('3 commands on 1 machine: one headline, the commands one per line, the documents only in the details', async () => {
     const w = await world();
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['orch status', 'orch logs', 'uptime'])), seal(0, U1, w.target.publicKey)]));
-    // One machine: its id is not in the sentence (it tells the reader nothing); the commands are "<shell> \"text\"", without the exact/typed marker or the lifetime.
-    expect(p.view.headline).toBe('Allow 3 commands');
+    // The machine is named even when there is one; the commands are "<shell> \"text\"", without the exact/typed marker or the lifetime.
+    expect(p.view.headline).toBe('Allow 3 commands on machine 11111111');
     expect(p.view.widens).toBe(true);
     expect(p.view.commands.map(c => c.text)).toEqual(['bash "orch status"', 'bash "orch logs"', 'bash "uptime"']);
     expect(p.view.moreCommands).toBe(0);
@@ -78,7 +78,7 @@ describe('prepareMany: ONE short view for the whole action', () => {
     const baseline = { ...policyFor(w, before), version: 7, baseVersion: 6 } as never;
     const next = policyFor(w, [...before.slice(0, 30), 'new one']);
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, next)]), { maxItemsPerSection: 5, baselineFor: () => ({ baseline }) });
-    expect(p.view.headline).toBe('Adds 1 command, removes 10');
+    expect(p.view.headline).toBe('Adds 1 command, removes 10 on machine 11111111');
     // Every change is on screen (the 10 removed too), never cut.
     expect(p.view.commands.map(c => c.text)).toEqual(['Added, permanent: bash "new one"', ...before.slice(30).map(c => `Removed: bash "${c}"`)]);
     expect(p.view.unchanged).toBe(30);
@@ -93,7 +93,7 @@ describe('prepareMany: ONE short view for the whole action', () => {
     (before['defaults'] as Array<Record<string, unknown>>)[0]!['limits'] = { maxCalls: 1 };
     const baseline = { ...before, version: 7, baseVersion: 6 } as never;
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'c', 'd']))]), { baselineFor: async () => ({ baseline }) });
-    expect(p.view.headline).toBe('Adds 1 command, changes 1, removes 1');
+    expect(p.view.headline).toBe('Adds 1 command, changes 1, removes 1 on machine 11111111');
     expect(p.view.commands).toEqual([
       { text: 'Changed, 1 call -> permanent: bash "a"', widens: true },
       { text: 'Added, permanent: bash "d"', widens: true },
@@ -140,7 +140,7 @@ describe('prepareMany: ONE short view for the whole action', () => {
     const w = await world();
     const list = signItem(NOTICE_RECIPIENTS_DOMAIN, { ...noticeRecipientsBody(), adminKeyId: w.adminKeyId });
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'b', 'c'])), list]));
-    expect(p.view.headline).toBe('Allow 3 commands');
+    expect(p.view.headline).toBe('Allow 3 commands on machine 11111111');
     expect(p.view.details).toHaveLength(2);
     const alone = await prepare(w, message(w, [list]));
     expect(alone.view.headline).toMatch(/Set who receives request notices/);

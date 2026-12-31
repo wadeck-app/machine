@@ -79,7 +79,7 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
                 </LabelledStack>
               )}
               {p.children}
-              {p.consequence !== undefined && (
+              {p.consequence !== undefined && p.consequence !== '' && (
                 <LabelledStack as="p" direction="block" testId="consequence">
                   <Text size="sm" text={p.consequence} />
                 </LabelledStack>
