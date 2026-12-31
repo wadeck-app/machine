@@ -1,6 +1,7 @@
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { retryRename } from '@wadeck-app/machine-core';
+// The file, not the package: the updater bundle imports this module and must not inline the whole of machine-core.
+import { retryRename } from '@wadeck-app/machine-core/src/renameRetry.js';
 
 /**
  * Write a file so that a crash never leaves a half-written one: temp file in the same folder, data flushed to the disk, then rename. The
