@@ -39,6 +39,8 @@ export interface FakeBehavior {
   protocols: number[] | undefined;
   /** The domains `status` reports: all of the page by default; undefined: a build older than the field (it reports no list). */
   domains: string[] | undefined;
+  /** Whether `status` reports `previousPolicy: true` (the build reads the previous list of a `sign-many` item, MACH-338): true by default; false: an older build. */
+  previousPolicy: boolean;
   /** Whether `status` reports `clockBound: true` (the build checks the dates of what it signs against its clock, MACH-240): true by default; false: an older build that does not send it. */
   clockBound: boolean;
   /** The domains the build really signs (anything else is answered `unknown-domain`, like an old build); undefined: the same as `domains`, or every domain when that is undefined too. */
@@ -92,13 +94,14 @@ export async function createFakeExtensionPort(options: { key?: FakeKey; behavior
     protocols: [1, 2],
     domains: [...SIGNER_DOMAINS],
     clockBound: true,
+    previousPolicy: true,
     signs: undefined,
     ...options.behavior,
   };
   const received: unknown[] = [];
   const shown: Array<PreparedSign | PreparedOperation | ShownMany> = [];
 
-  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}), ...(behavior.domains !== undefined ? { domains: behavior.domains } : {}), ...(behavior.clockBound ? { clockBound: true } : {}) });
+  const status = (): StatusReply => ({ v: SIGNER_PROTOCOL_VERSION, paired: behavior.paired, unlocked: behavior.paired && behavior.unlocked, keep: '5', keyId: id, ...(behavior.extVersion !== undefined ? { extVersion: behavior.extVersion } : {}), ...(behavior.protocols !== undefined ? { protocols: behavior.protocols } : {}), ...(behavior.domains !== undefined ? { domains: behavior.domains } : {}), ...(behavior.clockBound ? { clockBound: true } : {}), ...(behavior.previousPolicy ? { previousPolicy: true } : {}) });
 
   // What an OLD build does with a domain it does not know: the refusal of the real parser (messages.ts), same shape.
   const unknownDomain = (domain: string, field: string) => {

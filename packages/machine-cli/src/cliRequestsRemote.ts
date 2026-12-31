@@ -1,6 +1,6 @@
 import { recordPeerMode } from './peerModes.js';
 import { existsSync } from 'node:fs';
-import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetAliases, planSetEntries, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { REQUESTS_LIST_MAX_GROUPS, clockSkewProblem, planSetAliases, planSetEntries, splitOldRefusals, type AdminSetView, type PolicyBody, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { unlockAdminKeyRetry } from './passphraseRetry.js';
 import { askFailureText, noAdminKeyText } from './requestsRemoteText.js';
@@ -8,6 +8,7 @@ import { readPolicyRecord } from './adminAllow.js';
 import { nothingLeft, setBlockLines } from './allowSetBlock.js';
 import { platformOfShell } from './allowText.js';
 import { pendingText } from './cliRequests.js';
+import { readRequestsSettings } from './requestsSettings.js';
 import { connectionOf, makeWakeEnv, pinnedOf, resolveTrustedPeer, stderrSinks, targetFor, wakeSettingsFor, type TrustedPeer } from './cliWake.js';
 import { SELF_ADVICE } from './selfAdvice.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
@@ -31,6 +32,8 @@ interface PeerOutcome {
   error?: string;
   /** Why the peek was refused (`not-a-recipient`, `peer-too-old`, ...): the admin machine may then sign the list instead. */
   reason?: string;
+  /** Old refusals taken out of `answer.pending` (decision 212). */
+  oldRefusalsHidden?: { count: number; keepDays: number };
 }
 
 export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Promise<number> {
@@ -60,7 +63,10 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
 
   const haveAdminKey = existsSync(adminKeyFile(configDir));
   let self;
+  let keepDays: number;
   try {
+    // Read before any peer is asked: a damaged file is said before the passphrase.
+    keepDays = readRequestsSettings(configDir).refusedKeepDays;
     self = readMachine(configDir);
   } catch (e) {
     return fail((e as Error).message);
@@ -143,7 +149,17 @@ export async function runRemoteRequests(ctx: CommandContext, prompt: Prompt): Pr
     if (text.length > 0) {
       text.push('');
     }
-    text.push(...pendingText({ machine: { name: o.name, policyMode: a.policyMode }, adminKeyHere: true, full: args.full === true, summary: { waiting: a.waiting.map((w) => ({ ...w, since: w.since + (now - a.now), deadline: w.deadline + (now - a.now) })), pending: a.pending, pendingTotal: a.pendingTotal, allowedNow: a.allowedNow }, logPresent: true, now, where: o.name }));
+    // Old refusals are decided by THIS machine (decision 212), with the times of the peer moved onto this clock.
+    let pending = { pending: a.pending, pendingTotal: a.pendingTotal };
+    if (args.includeOld !== true) {
+      const split = splitOldRefusals(a, now, keepDays, now - a.now);
+      pending = { pending: split.pending, pendingTotal: split.pendingTotal };
+      if (split.hidden > 0) {
+        o.oldRefusalsHidden = { count: split.hidden, keepDays };
+        o.answer = { ...a, ...pending };
+      }
+    }
+    text.push(...pendingText({ machine: { name: o.name, policyMode: a.policyMode }, adminKeyHere: true, full: args.full === true, summary: { waiting: a.waiting.map((w) => ({ ...w, since: w.since + (now - a.now), deadline: w.deadline + (now - a.now) })), ...pending, allowedNow: a.allowedNow }, logPresent: true, now, where: o.name, ...(o.oldRefusalsHidden === undefined ? {} : { oldHidden: o.oldRefusalsHidden }) }));
     text.push(...allowSetsSection(ctx, o.name, o.uuid, a, now));
     // The clock of the peer is not the one used for the ages: a large gap is worth a line.
     const clockProblem = clockSkewProblem(o.name, a.now, now);

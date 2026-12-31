@@ -29,7 +29,7 @@ export interface RemotePage {
   offline?: { kind: 'unreachable' | 'asleep'; message: string; cacheAt?: number };
   waiting: Array<{ id: string; peerText: string; peer: string; shell: string; command: string; secondsLeft: number; askedText: string; askedSecondsAgo?: number; countText: string; nextCommand: string; nextWhere: string }>;
   denyNote: string;
-  pending: Array<{ peerText: string; peer: string; shell: string; command: string; countText: string; firstSeenText: string; lastSeenText: string; lastSeenAt?: number; nextCommand: string; nextWhere: string }>;
+  pending: Array<{ peerText: string; peer: string; shell: string; command: string; countText: string; firstSeenText: string; lastSeenText: string; lastSeenAt?: number; old?: true; nextCommand: string; nextWhere: string }>;
   pendingTotal: number;
   chainOk: boolean;
   chainText: string;

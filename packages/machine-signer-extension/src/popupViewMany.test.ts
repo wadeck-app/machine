@@ -26,6 +26,8 @@ function manyPending(over: Partial<SignManyPendingView> = {}): SignManyPendingVi
       { text: 'sh "ls"', widens: true },
     ],
     moreCommands: 0,
+    unchanged: 0,
+    noComparison: null,
     documents: 4,
     details: [detail('Policy for machine 11111111'), detail('Sealed policy copy for machine 11111111'), detail('Set who receives request notices'), detail('Sealed notice list copy for machine 11111111')],
     reasons: ['This action widens rights: check what is granted before you click Sign'],
@@ -74,6 +76,25 @@ describe('sign-many in the popup: one short request, not a wall of text', () => 
     expect(folds[0]!.hasAttribute('open')).toBe(false);
     expect(folds[0]!.querySelector('summary')!.textContent).toBe('Details (4 documents)');
     expect(root.querySelector('#pending h2')!.textContent).toBe('A page asks to sign');
+  });
+
+  it('compared with the previous list: the changes, the unchanged ones counted and folded inside Details (MACH-338)', () => {
+    const lines = [
+      { kind: 'title' as const, indent: 0, text: 'Policy for machine 11111111', widens: false },
+      { kind: 'unchanged' as const, indent: 1, text: 'bash exact "ver" | permanent (unchanged since version 8)', widens: false },
+      { kind: 'unchanged' as const, indent: 1, text: 'bash exact "df" | permanent (unchanged since version 8)', widens: false },
+    ];
+    const { root } = mount(base({ pending: manyPending({ headline: 'Adds no command, changes 1', commands: [{ text: 'Changed, 1 call -> permanent: bash "task new"', widens: true }], unchanged: 2, documents: 1, details: [{ title: 'Policy for machine 11111111', lines, notShown: [] }] }) }));
+    expect(rows(root)).toEqual(['Adds no command, changes 1', 'Widens rights: check before you sign.', 'Changed, 1 call -> permanent: bash "task new"', '2 unchanged, see Details']);
+    const folded = q(root, '#fold-unchanged-0');
+    expect(folded.hasAttribute('open')).toBe(false);
+    expect(folded.querySelector('summary')!.textContent).toBe('2 unchanged lines');
+    expect(folded.textContent).toContain('bash exact "ver"');
+  });
+
+  it('not compared: one line says why', () => {
+    const { root } = mount(base({ pending: manyPending({ noComparison: 'the previous policy sent by the page is for another machine' }) }));
+    expect(rows(root)[1]).toBe('Not compared with the previous list: the previous policy sent by the page is for another machine.');
   });
 
   it('a request that grants nothing says no risk line', () => {

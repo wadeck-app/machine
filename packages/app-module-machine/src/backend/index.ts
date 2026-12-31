@@ -26,7 +26,8 @@ import { registerNetworksRoutes } from './networksRoute.js'; // MACH-197
 import { registerAllowedRoute } from './allowedRoute.js';
 import { registerExtensionInstallRoute } from './extensionInstallRoute.js';
 import { registerDaemonStartRoute } from './daemonStartRoute.js';
-import { checkDenyReason, getErrorMessage, isRecord, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { checkDenyReason, getErrorMessage, isRecord, RequestsSettingsError, type ReadRequestsListAnswer } from '@wadeck-app/machine-core';
+import { readRefusedKeepDays } from './requestsSettings.js';
 import { errorBody } from './errorBody.js';
 import type { MachinesPage } from './machinesPage.js';
 import type { MachineRow } from '../commons/machinesState.js';
@@ -258,6 +259,9 @@ function failureOf(err: unknown): Failure {
   }
   if (err instanceof DaemonCommandError) {
     return errorBody(502, 'daemon_error', getErrorMessage(err));
+  }
+  if (err instanceof RequestsSettingsError) {
+    return errorBody(500, 'bad_settings', getErrorMessage(err));
   }
   if (err instanceof RequestsAnswerError) {
     return errorBody(502, 'daemon_error', getErrorMessage(err));
@@ -507,10 +511,11 @@ export default function register(ctx: ModuleContextLike): void {
         return reply.code(failure.status).send(failure);
       }
       const now = Math.floor(Date.now() / 1000);
-      const page = requestsPage(answer, now);
+      const keepDays = readRefusedKeepDays(configDir());
+      const page = requestsPage(answer, now, undefined, keepDays);
       // The sets that callers asked this machine for (allow-set-request.md): read apart, so that a daemon that does not know them never hides the requests (setsError says what to do).
       const sets = await loadSets({ call: (command, payload) => callDaemon(configDir(), command, undefined, payload), machine: page.machine, now });
-      return reply.code(200).send(requestsPage(answer, now, sets));
+      return reply.code(200).send(requestsPage(answer, now, sets, keepDays));
     } catch (err) {
       const failure = failureOf(err);
       return reply.code(failure.status).send(failure);
@@ -650,7 +655,7 @@ export default function register(ctx: ModuleContextLike): void {
   );
 
   /** What is kept here about a peer that did not answer (MACH-250). A daemon older than this module has nothing kept (no store): not an error. Any other failure to read it is told. */
-  const keptListing = async (peer: string, failure: { reason: string; message: string }): Promise<{ page?: unknown; note?: string }> => {
+  const keptListing = async (peer: string, failure: { reason: string; message: string }, keepDays: number): Promise<{ page?: unknown; note?: string }> => {
     let kept: unknown;
     try {
       kept = await callDaemon(configDir(), 'remoteRequestsKept', undefined, { peer });
@@ -660,18 +665,20 @@ export default function register(ctx: ModuleContextLike): void {
       }
       return { note: `what is kept here for it could not be read: ${failureOf(err).error}` };
     }
-    const page = await keptRemotePage({ kept: kept as KeptAnswer, failure, call: (c, p) => callDaemon(configDir(), c, undefined, p), nowSeconds: Math.floor(Date.now() / 1000) });
+    const page = await keptRemotePage({ kept: kept as KeptAnswer, failure, call: (c, p) => callDaemon(configDir(), c, undefined, p), nowSeconds: Math.floor(Date.now() / 1000), keepDays });
     return page === undefined ? {} : { page };
   };
 
   /** What both remote listings answer: the peer rows (with the statuses of its sets against the policy THIS machine signed for it), or the failure with its status. */
   const remoteListing = async (reply: ReplyLike, command: string, payload: unknown): Promise<unknown> => {
     try {
+      // Read before the peer is asked: a damaged settings file is told without contacting it.
+      const keepDays = readRefusedKeepDays(configDir());
       const answer = (await callDaemon(configDir(), command, REMOTE_TIMEOUT_MS, payload)) as { ok?: boolean; answer?: ReadRequestsListAnswer; reason?: string; message?: string };
       if (answer.ok === true && answer.answer !== undefined) {
         // The sets the peer reported: statuses against the policy THIS machine signed for it (nothing is asked when there is none).
         const sets = await remoteSets({ call: (c, p) => callDaemon(configDir(), c, undefined, p), machine: answer.answer.machine, answer: answer.answer });
-        return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets));
+        return reply.code(200).send(remoteRequestsPage(answer.answer, Math.floor(Date.now() / 1000), sets, keepDays));
       }
       const reason = typeof answer.reason === 'string' ? answer.reason : 'refused';
       const message = typeof answer.message === 'string' ? answer.message : 'the peer did not answer with a list';
@@ -679,7 +686,7 @@ export default function register(ctx: ModuleContextLike): void {
       // not replaced by a copy (the person must see it).
       if (reason === 'unreachable' || reason === 'no-answer') {
         const peer = (payload as { peer: string }).peer;
-        const keptPage = await keptListing(peer, { reason, message });
+        const keptPage = await keptListing(peer, { reason, message }, keepDays);
         if (keptPage.page !== undefined) {
           return reply.code(200).send(keptPage.page);
         }

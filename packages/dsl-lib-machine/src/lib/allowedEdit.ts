@@ -1,5 +1,6 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, parseLifetime, type EntryRef, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
+import { lifetimeWidens } from '@wadeck-app/machine-core/src/lifetime.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
 import { freshContext } from './policyReadFlow.js';
 import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
@@ -56,15 +57,7 @@ export interface EditPrepared {
 
 const hasLimits = (l: LifetimeLimits | undefined): boolean => l !== undefined && (l.maxCalls !== undefined || l.expiresAt !== undefined);
 
-/**
- * True when `after` lets the entry run for longer, for more calls, or for ever than `before`: one of the limits `before` had is gone or looser. A limit that
- * is new (permanent to limited) only restricts. Equal limits do not widen (the counter still starts again: the confirmation says so).
- */
-export function lifetimeWidens(before: LifetimeLimits | undefined, after: LifetimeLimits | undefined): boolean {
-  const calls = before?.maxCalls !== undefined && (after?.maxCalls === undefined || after.maxCalls > before.maxCalls);
-  const date = before?.expiresAt !== undefined && (after?.expiresAt === undefined || after.expiresAt > before.expiresAt);
-  return calls || date;
-}
+export { lifetimeWidens };
 
 const refsOf = (refs: EditRef[]): EntryRef[] => refs.map((r) => ({ index: r.index, shell: r.shell as EntryRef['shell'], text: r.text, ...(r.peerUuid === '' ? {} : { peer: r.peerUuid }) }));
 

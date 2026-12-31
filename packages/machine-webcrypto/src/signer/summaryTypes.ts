@@ -14,7 +14,8 @@ export interface SummaryPlaceholder {
 }
 export type SummarySegment = { kind: 'text'; text: string } | SummaryPlaceholder;
 
-export type LineKind = 'title' | 'field' | 'section' | 'entry' | 'detail' | 'note' | 'omitted' | 'not-shown';
+/** `unchanged`: an entry the previous policy already had; the window folds these. */
+export type LineKind = 'title' | 'field' | 'section' | 'entry' | 'detail' | 'note' | 'omitted' | 'not-shown' | 'unchanged';
 
 export interface SummaryLine {
   kind: LineKind;
@@ -25,6 +26,8 @@ export interface SummaryLine {
   widens: boolean;
   /** Entry lines of a typed command: the command cut into text and typed placeholders. */
   segments?: SummarySegment[];
+  /** Compared with a previous policy: this line is a change, said here in one short sentence (kind and old -> new first, the command last). */
+  change?: string;
 }
 
 export interface Summary {
@@ -57,6 +60,8 @@ export interface PolicyBaselineInfo {
   version: number;
   added: number;
   removed: number;
+  /** Entries kept with another lifetime or other limits. */
+  changed: number;
   unchanged: number;
   otherWidened: number;
 }
@@ -98,8 +103,8 @@ export class SummaryBuilder {
   readonly notShown: string[] = [];
   baseline: PolicyBaselineInfo | null | undefined;
 
-  add(kind: LineKind, indent: number, text: string, widens = false, segments?: SummarySegment[]): void {
-    this.lines.push(segments === undefined ? { kind, indent, text, widens } : { kind, indent, text, widens, segments });
+  add(kind: LineKind, indent: number, text: string, widens = false, segments?: SummarySegment[], change?: string): void {
+    this.lines.push({ kind, indent, text, widens, ...(segments === undefined ? {} : { segments }), ...(change === undefined ? {} : { change }) });
   }
 
   build(domain: SummaryDomain, widens: boolean): Summary {

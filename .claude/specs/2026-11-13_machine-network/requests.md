@@ -17,6 +17,7 @@ A request is a `run` frame that a target refused because the command is not allo
 - **Broken chain**: the verified prefix is trusted; later lines are returned with `verified: false`, never counted as pending, with the first bad line and a count of unreadable lines. The CLI warns on stderr and still lists. An entry without a usable time is counted (`skipped`), not hidden.
 - **Logging change**: the `no-policy` refusal now records `shell` and `command` (like `not-listed`, `expired`, `exhausted` already did). Both passed `verifyRequest` (known shell, 1 to 2048 printable ASCII). Output is never logged.
 - Everything displayed is printable ASCII and bounded (`printable`): an old or edited log cannot send a control sequence to a terminal or a page.
+- **Old refusals (decision 212)**: a refusal whose last report is older than `refusedKeepDays` is not listed and not counted. Setting: `<configDir>/requests-settings.json` `{"v":1,"refusedKeepDays":1}` (1 to 3650, default 1, local and unsigned); an invalid file is an error naming it and the fix. The viewing machine decides, for its own and peers' entries (`refusalAge.ts`). Page: one line "N refusals older than X day(s) hidden" with Show; CLI: `--include-old`. Waiting requests, allow sets and history are never filtered; `machine status` counts the same way.
 
 ## Remote view: options (decision 74)
 

@@ -47,6 +47,7 @@ sections:
     machines: $sources.machines.machines
     held: $sources.requests.waiting
     pending: $sources.requests.pending
+    refusedKeepDays: $sources.requests.refusedKeepDays
     allow: $sources.requests.allow
     remote: $sources.requests.remote
     notices: $sources.requests.notices

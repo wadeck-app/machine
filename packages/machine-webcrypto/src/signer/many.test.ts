@@ -78,18 +78,38 @@ describe('prepareMany: ONE short view for the whole action', () => {
     const baseline = { ...policyFor(w, before), version: 7, baseVersion: 6 } as never;
     const next = policyFor(w, [...before.slice(0, 30), 'new one']);
     const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, next)]), { maxItemsPerSection: 5, baselineFor: () => ({ baseline }) });
-    expect(p.view.headline).toBe('Adds 1 command');
-    expect(p.view.commands.map(c => c.text)).toEqual(['bash "new one"']);
-    // 25 unchanged and 10 removed are cut from the details, none of them is "more": nothing granted is hidden.
+    expect(p.view.headline).toBe('Adds 1 command, removes 10');
+    // Every change is on screen (the 10 removed too), never cut.
+    expect(p.view.commands.map(c => c.text)).toEqual(['Added, permanent: bash "new one"', ...before.slice(30).map(c => `Removed: bash "${c}"`)]);
+    expect(p.view.unchanged).toBe(30);
+    // 25 unchanged are cut from the details, none of them is "more": nothing granted is hidden.
     expect(p.view.moreCommands).toBe(0);
     expect(p.decision.requireFullView).toBe(false);
   });
 
-  it('the headline does not announce what is removed (a removal only restricts): the details have it', async () => {
+  it('the headline and the list say what is added, changed and removed (MACH-338)', async () => {
     const w = await world();
-    const baseline = { ...policyFor(w, ['a', 'b', 'c']), version: 7, baseVersion: 6 } as never;
-    const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'd']))]), { baselineFor: () => ({ baseline }) });
-    expect(p.view.headline).toBe('Adds 1 command');
+    const before = policyFor(w, ['a', 'b', 'c']);
+    (before['defaults'] as Array<Record<string, unknown>>)[0]!['limits'] = { maxCalls: 1 };
+    const baseline = { ...before, version: 7, baseVersion: 6 } as never;
+    const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, policyFor(w, ['a', 'c', 'd']))]), { baselineFor: async () => ({ baseline }) });
+    expect(p.view.headline).toBe('Adds 1 command, changes 1, removes 1');
+    expect(p.view.commands).toEqual([
+      { text: 'Changed, 1 call -> permanent: bash "a"', widens: true },
+      { text: 'Added, permanent: bash "d"', widens: true },
+      { text: 'Removed: bash "b"', widens: false },
+    ]);
+    expect(p.view.unchanged).toBe(1);
+    expect(p.view.noComparison).toBeNull();
+  });
+
+  it('without a previous policy it says why in one line; a first version needs none', async () => {
+    const w = await world();
+    const next = policyFor(w, ['a']);
+    const p = await prepare(w, message(w, [signItem(POLICY_DOMAIN, next)]), { baselineFor: () => ({ noBaselineReason: 'its signature does not verify' }) });
+    expect(p.view.noComparison).toBe('its signature does not verify');
+    const first = await prepare(w, message(w, [signItem(POLICY_DOMAIN, { ...next, version: 1, baseVersion: 0 })]), { baselineFor: () => ({ noBaselineReason: 'never signed' }) });
+    expect(first.view.noComparison).toBeNull();
   });
 
   it('says each distinct reason once, however many documents share it', async () => {

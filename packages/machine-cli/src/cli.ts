@@ -325,6 +325,8 @@ function parse(argv: string[]): Parsed {
       out.full = true;
     } else if (a === '--all-segments') {
       out.allSegments = true;
+    } else if (a === '--include-old') {
+      out.includeOld = true;
     } else if (a === '--wait') {
       out.wait = valueOf('--wait');
     } else if (a === '--allow-msys-paths') {

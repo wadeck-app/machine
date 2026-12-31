@@ -19,6 +19,7 @@ import {
 } from '@wadeck-app/machine-webcrypto';
 import { PortError, type ExtensionPort } from './port.js';
 import { domainWords } from './extensionCoverage.js';
+import { REFUSED_LINE } from '../adminFailure.js';
 import { signerRoute } from './signerRoute.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
@@ -99,7 +100,7 @@ export const REFUSAL_WORDS: Record<SignRefusalCode, string> = {
   'bad-signature': 'A document the page sent already signed has a signature that does not verify. Reload the page and build it again.',
   'clock-ahead': "The time of this request is more than 2 minutes ahead of the clock of the extension (the clock of the extension is the reference). Set the date and time of this computer to automatic (time sync), reload the page, then try again.",
   'clock-behind': 'The time of this request is more than 10 minutes older than the clock of the extension: it waited too long, or the clock of this computer moved. Reload the page and try again; if it happens again, set the date and time of this computer to automatic (time sync).',
-  declined: 'You refused it, or nobody answered in the extension window. Press the button again and click Sign in the extension window.',
+  declined: 'Press the button again, then click Sign or Refuse in the extension window.',
   busy: 'The extension is busy with another request: answer or close its window, then try again.',
   'origin-not-allowed': 'Add this address to the allowed pages of the extension, or reload the extension.',
   'not-paired': 'This extension is not paired with the admin key of this machine. Pair it from the Machine signer card of this page, then try again.',
@@ -117,8 +118,14 @@ function refusal(reply: Extract<SignReply, { ok: false }>, what = 'the request')
     return new SignerError('rejected', `The extension answered with a code this page does not know this answer for. Reload the page; if it happens again, update the machine module, then: ${UPDATE_FIX} ${NOTHING_SIGNED}${technical}`);
   }
   switch (reply.code) {
-    case 'declined':
-      return new SignerError('declined', `${NOTHING_SIGNED} The extension says: ${said} ${words}`);
+    case 'declined': {
+      if (said.startsWith('refused in the extension window')) {
+        return new SignerError('declined', REFUSED_LINE);
+      }
+      // What happened, once: without the extension's own "nothing was signed" and "Ask again ..." (both said here).
+      const what = said.replace(/:? nothing was signed/i, '').replace(/\.? Ask again.*$/s, '').replace(/\.$/, '');
+      return new SignerError('declined', `${NOTHING_SIGNED} ${what.charAt(0).toUpperCase()}${what.slice(1)}. ${words}`);
+    }
     case 'busy':
       return new SignerError('busy', `${words} ${NOTHING_SIGNED}`);
     case 'origin-not-allowed':
@@ -342,9 +349,12 @@ export function createExtensionBodySigner(port: ExtensionPort, identity: SignerI
       if (detection.state === 'present' && !(detection.status?.protocols ?? []).includes(SIGNER_PROTOCOL_VERSION_MANY)) {
         throw new SignerError('rejected', `The Machine signer extension${detection.status?.extVersion === undefined ? '' : ` (${detection.status.extVersion})`} is older than this page: it cannot sign several documents with one confirmation. ${UPDATE_FIX} ${NOTHING_SIGNED}`);
       }
+      // `previous` (the list signed before, what the extension compares against) is a field an older build refuses: sent only to one that says it reads it.
+      const reads = detection.state === 'present' && detection.status?.previousPolicy === true;
+      const sent = reads ? items : items.map((item) => (item.kind === 'sign' && item.previous !== undefined ? { kind: item.kind, domain: item.domain, body: item.body } : item));
       const r = (await ask(
         port,
-        { v: SIGNER_PROTOCOL_VERSION_MANY, type: 'sign-many', adminKeyId: identity.adminKeyId, items, ...(label !== undefined ? { label } : {}) },
+        { v: SIGNER_PROTOCOL_VERSION_MANY, type: 'sign-many', adminKeyId: identity.adminKeyId, items: sent, ...(label !== undefined ? { label } : {}) },
         identity.timeoutMs ?? SIGN_TIMEOUT_MS,
         'the sign-many request (one confirmation for every document of an action: it needs a newer build of the extension)',
       )) as { results?: unknown };

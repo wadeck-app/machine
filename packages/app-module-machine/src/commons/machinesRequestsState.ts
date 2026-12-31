@@ -206,6 +206,7 @@ export function listRequests(state: RequestsState, nowMs: number): RequestsStep<
       waiting,
       pending,
       pendingTotal: own.pendingTotal ?? pending.length,
+      refusedKeepDays: 1,
       notices: state.notices ?? [],
       expired: (state.expired ?? []).map((n) => ({ ...n, secondsLeft: 0 })),
       noticesError: '',

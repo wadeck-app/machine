@@ -91,7 +91,8 @@ describe('machine requests over a rotated log', () => {
     const r = await run(['requests', '--json']);
     expect(r.code).toBe(0);
     expect(r.err).toMatch(/\[info\] the audit log is cut into \d+ segments: this view covers the last 30 days \(\d+ of \d+ segments\); older refusals: machine requests --all-segments/);
-    const all = await run(['requests', '--all-segments', '--json']);
+    // The refusals of this log are old: `--include-old` lists them (decision 212).
+    const all = await run(['requests', '--all-segments', '--include-old', '--json']);
     expect(all.code).toBe(0);
     expect(all.err).not.toMatch(/\[info\] the audit log is cut/);
     expect((JSON.parse(all.out) as RequestsView).summary.pending[0]?.count).toBe(90);

@@ -22,6 +22,8 @@ export interface NoticeData {
   command: string;
   commandTruncated: boolean;
   state: 'held' | 'refused';
+  /** A refused one older than the days this machine keeps (decision 212). */
+  old?: true;
   secondsLeft: number | null;
   /** Epoch seconds, this machine's clock. */
   receivedAt: number;
@@ -152,6 +154,7 @@ export function mergeNotices(input: { notices: NoticeData[]; selfUuid: string | 
     const section = sections.get(n.machine) ?? { machine, rows: [] };
     sections.set(n.machine, section);
     section.rows.push({
+      ...(n.old ? { old: n.old } : {}),
       peerText: n.peerText,
       peer: n.peer,
       shell: n.shell,

@@ -33,6 +33,8 @@ export interface ConfirmSignBodyProps {
   extensionFolder: string | undefined;
   extensionIdentity: IdentitySource | undefined;
   needsPassphrase: boolean;
+  /** The extension is installed but not paired with this page: said above the passphrase field. */
+  unpaired: boolean;
   askEveryTime: boolean;
   /** The admin key is held unlocked in this page and the caller accepts it: no passphrase field. */
   unlocked: boolean;
@@ -114,6 +116,7 @@ export function ConfirmSignBody(p: ConfirmSignBodyProps) {
               {viaSetting && <ExtensionSignRow supported={p.extensionSigning} extensionFolder={p.extensionFolder} identity={p.extensionIdentity} />}
               {needsPassphrase && !unlocked && !viaSetting && (
                 <>
+                  {p.unpaired && <Notice variant="default" label="The signer extension is installed but not paired with this page, so the passphrase is asked here. Pair it from the Machine signer card to sign with the extension." />}
                   <PassphraseRow passphrase={p.passphrase} hint={p.hint} busy={busy} showKeep={!askEveryTime && !compact} />
                 </>
               )}

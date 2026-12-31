@@ -1,4 +1,4 @@
-import { allowCommand, assertInputDeclaration, type CallerAsk, clockSkewProblem, explainHistory, type HistoryEntry, type InputDeclaration, isRecord, localModeSetNotice, parseCallerAsk, parseWaitingRenewal, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
+import { allowCommand, DEFAULT_REFUSED_KEEP_DAYS, isOldRefusal, oldRefusalNotices, assertInputDeclaration, type CallerAsk, clockSkewProblem, explainHistory, type HistoryEntry, type InputDeclaration, isRecord, localModeSetNotice, parseCallerAsk, parseWaitingRenewal, type PendingGroup, type ReadRequestsListAnswer, type RequestsSummary, type WaitingRenewal, type WaitingRequest } from '@wadeck-app/machine-core';
 import { NO_SETS, type LoadedSets, type SetRow } from './allowSets.js';
 import { ageText } from './candidacies.js';
 import { historyTextTitle, shortHistorySentence } from '../commons/historySentence.js';
@@ -67,9 +67,13 @@ export interface NoticeRow {
   expansionNote?: string;
   /** What the entry replaced by the renewal stands for (read time, same table): shown in the details of the row. */
   renewalExpanded?: string;
+  /** A refused one whose last report is older than `refusedKeepDays` (decision 212): not counted, hidden by the page until asked. */
+  old?: true;
 }
 
 export interface PendingRow {
+  /** The last refusal is older than `refusedKeepDays` (decision 212): not counted, hidden by the page until asked. */
+  old?: true;
   peerText: string;
   peer: string;
   shell: string;
@@ -165,6 +169,8 @@ export interface RequestsPage {
   waiting: WaitingRow[];
   pending: PendingRow[];
   pendingTotal: number;
+  /** Days after which a refusal is hidden (requests-settings.json of this machine): the page says it on its "hidden" line. */
+  refusedKeepDays: number;
   /** Held and refused requests other machines reported, newest first. */
   notices: NoticeRow[];
   /** Held requests whose deadline passed without an end notice (decision 100): not live, no Allow or Deny, only Dismiss. Newest first. */
@@ -345,7 +351,12 @@ function noticesOf(answer: RequestsAnswerLike, now: number): { notices: NoticeRo
   return { notices: rows, expired, noticesError: messages.join(' ') };
 }
 
-export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSets = NO_SETS): RequestsPage {
+/** Old refusals (decision 212) are still sent, marked `old`: the page hides them until asked. */
+const markOld = <T>(rows: T[], isOld: (row: T) => boolean): T[] => rows.map((r) => (isOld(r) ? { ...r, old: true as const } : r));
+
+const markOldPending = (rows: PendingRow[], nowSeconds: number, keepDays: number): PendingRow[] => markOld(rows, (r) => isOldRefusal(r.lastSeenAt, nowSeconds, keepDays));
+
+export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSets = NO_SETS, keepDays: number = DEFAULT_REFUSED_KEEP_DAYS): RequestsPage {
   if (typeof answer === 'object' && answer !== null && (answer as { initialized?: unknown }).initialized === false) {
     throw new RequestsAnswerError(String((answer as { message?: unknown }).message ?? 'this machine is not initialized: run `machine setup <relay>`'));
   }
@@ -374,16 +385,19 @@ export function requestsPage(answer: unknown, nowSeconds: number, sets: LoadedSe
     allowNote = 'Only the admin machine can allow a command: it holds the admin key. Run the command shown in each row there (`machine admin allow`).';
   }
   const noticeParts = noticesOf(answer, nowSeconds);
+  noticeParts.notices = markOld(noticeParts.notices, oldRefusalNotices(noticeParts.notices, nowSeconds, keepDays).isOld);
+  const pending = markOldPending(summary.pending.map((g) => pendingRow(g, machine, nowSeconds)), nowSeconds, keepDays);
   return {
     machine: answer.self,
     policyMode: answer.policyMode,
     allow: { available: allowNote === '', machine: answer.self, note: allowNote, ...(answer.policyMode === 'local' ? { setNote: localModeSetNotice(answer.self.name) } : {}) },
     remote,
     // The menu number: what waits for the owner on this page. A live notice (a request held on another machine, reported here) is one of them; expired ones only offer Dismiss.
-    count: summary.waiting.length + summary.pending.length + noticeRowCount(noticeParts.notices) + sets.sets.length,
+    count: summary.waiting.length + pending.filter((p) => p.old !== true).length + noticeRowCount(noticeParts.notices.filter((n) => n.old !== true)) + sets.sets.length,
     waiting: summary.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds)),
-    pending: summary.pending.map((g) => pendingRow(g, machine, nowSeconds)),
+    pending,
     pendingTotal: summary.pendingTotal,
+    refusedKeepDays: keepDays,
     ...noticeParts,
     sets: sets.sets,
     setsError: sets.setsError,
@@ -434,7 +448,7 @@ export interface RemoteRequestsPage {
 }
 
 /** The answer of a peer to `requests-list`, as rows. The ages use the clock of THIS machine; the seconds left of a held request use the clock of the peer. */
-export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: number, sets: LoadedSets = NO_SETS): RemoteRequestsPage {
+export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: number, sets: LoadedSets = NO_SETS, keepDays: number = DEFAULT_REFUSED_KEEP_DAYS): RemoteRequestsPage {
   const machine = { name: answer.machine.name, policyMode: answer.policyMode };
   const notes: string[] = [];
   if (answer.truncated || answer.pendingTotal > answer.pending.length) {
@@ -447,16 +461,17 @@ export function remoteRequestsPage(answer: ReadRequestsListAnswer, nowSeconds: n
     notes.push(`${clockProblem}.`);
   }
   const allowNote = answer.policyMode === 'local' ? `${machine.name} manages its own allow list (policy mode local): an admin signature would be refused. Run the command shown in each row on ${machine.name} (\`machine policy allow\`, it asks the local passphrase).` : '';
+  const pending = markOldPending(answer.pending.map((g) => pendingRow(g, machine, nowSeconds, -skew)), nowSeconds, keepDays);
   return {
     machine: answer.machine,
     policyMode: answer.policyMode,
     allow: { available: allowNote === '', machine: answer.machine, note: allowNote, ...(answer.policyMode === 'local' ? { setNote: localModeSetNotice(machine.name) } : {}) },
-    count: answer.waiting.length + answer.pending.length + sets.sets.length,
+    count: answer.waiting.length + pending.filter((p) => p.old !== true).length + sets.sets.length,
     sets: sets.sets,
     setsError: sets.setsError,
     waiting: answer.waiting.map((w) => waitingRow(w, machine, answer.now, nowSeconds, -skew)),
     denyNote: `To deny a held request of ${machine.name} from this machine use the Deny button, or run \`machine requests ${machine.name} --deny <id>\` (this machine must be one of its notice recipients: \`machine admin notify-to\`).`,
-    pending: answer.pending.map((g) => pendingRow(g, machine, nowSeconds, -skew)),
+    pending,
     pendingTotal: answer.pendingTotal,
     chainOk: answer.chain.ok,
     chainText: answer.chain.ok ? '' : `The audit log of ${machine.name} is broken at line ${answer.chain.line}: what follows is not listed. Keep a copy of it on that machine for the investigation.`,

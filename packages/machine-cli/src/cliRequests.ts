@@ -1,11 +1,12 @@
 import { problemLine } from './problemLine.js';
 import { createDaemonClient } from '@wadeck-app/singleton-daemon-kit';
-import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, layoutSignedHere, openSetViews, parseSetView, shellQuote, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
+import { DEFAULT_HISTORY_LIMIT, DEFAULT_PENDING_LIMIT, HISTORY_KINDS, MAX_LIMIT, REQUESTS_LIST_MAX_SETS, layoutHistory, layoutRequests, layoutSignedHere, openSetViews, parseSetView, shellQuote, oldRefusalNotices, splitOldRefusals, type AdminSetView, type HistoryKind, type PolicyMode, type RequestsSummary, type StoredNotice, type WaitingRequest } from '@wadeck-app/machine-core';
 import { clockText, relativeText } from './humanTime.js';
 import { allowSetsLines } from './cliRequestsRemote.js';
 import { readAdminPin } from './admin.js';
 import { signedHereRows } from './signedHere.js';
 import { readAllowSets } from './allowSetsStore.js';
+import { readRequestsSettings } from './requestsSettings.js';
 import { loadNetwork } from './network.js';
 import { EXIT, type CommandContext } from './cliTypes.js';
 import { arityProblem, problem, usageFail } from './usageFail.js';
@@ -59,6 +60,8 @@ export interface PendingText {
   extraNote?: string;
   /** The local view: requests other machines reported (request-notices.md). */
   notices?: StoredNotice[];
+  /** Old refusals already taken out of `summary` and `notices` (decision 212). */
+  oldHidden?: { count: number; keepDays: number };
 }
 
 /** The listing of one machine (machine-core layoutRequests): header, WAITING, REFUSED, Notes. The same for `machine requests`, `<machine>` and `--all`. */
@@ -77,6 +80,7 @@ export function pendingText(v: PendingText): string[] {
     full: v.full === true,
     ...(v.extraNote !== undefined ? { extraNote: v.extraNote } : {}),
     ...(v.notices !== undefined ? { notices: v.notices } : {}),
+    ...(v.oldHidden !== undefined ? { oldHidden: v.oldHidden } : {}),
     age: relativeText,
     // Known for this machine only: a peer does not tell, the note then covers both.
     ...(local ? { targetPlatform: process.platform === 'win32' ? ('windows' as const) : ('posix' as const) } : {}),
@@ -112,7 +116,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   if (args.deny !== undefined) {
     return await runDeny(ctx, args.deny, args.reason);
   }
-  const detail = 'usage: machine requests [--limit <n>] | machine requests --history [--peer <machine>] [--since <30m|2h|3d|date>] [--event refused|run|session|document] [--limit <n>] [--json]';
+  const detail = 'usage: machine requests [--limit <n>] [--include-old] | machine requests --history [--peer <machine>] [--since <30m|2h|3d|date>] [--event refused|run|session|document] [--limit <n>] [--json]';
   if (rest.length > 0) {
     return usageFail(ctx, arityProblem('requests', '', undefined, rest[0], detail));
   }
@@ -120,6 +124,16 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
     const stray = args.since !== undefined ? '--since' : args.event !== undefined ? '--event' : args.peer !== undefined ? '--peer' : undefined;
     if (stray !== undefined) {
       return usageFail(ctx, problem(`${stray} only applies to \`machine requests --history\`.`, `machine requests --history ${stray} ${stray === '--since' ? args.since : stray === '--event' ? args.event : args.peer}`, detail));
+    }
+  } else if (args.includeOld === true) {
+    return usageFail(ctx, problem('--include-old only applies to the list of requests: the history always shows everything.', 'machine requests --history', detail));
+  }
+  let keepDays: number | undefined;
+  if (args.history !== true) {
+    try {
+      keepDays = readRequestsSettings(configDir).refusedKeepDays;
+    } catch (e) {
+      return fail((e as Error).message);
     }
   }
   let query: RequestsQuery;
@@ -162,7 +176,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   }
   // ROT-9: a rotated audit log is read over the last 30 days only; what was left out is said, never silent.
   if (answer.coverage !== undefined && answer.coverage.segmentsRead < answer.coverage.segmentsTotal) {
-    io.stderr(`[info] the audit log is cut into ${answer.coverage.segmentsTotal} segments: this view covers the last ${answer.coverage.windowDays ?? 30} days (${answer.coverage.segmentsRead} of ${answer.coverage.segmentsTotal} segments); older refusals: machine requests --all-segments\n`);
+    io.stderr(`[info] the audit log is cut into ${answer.coverage.segmentsTotal} segments: this view covers the last ${answer.coverage.windowDays ?? 30} days (${answer.coverage.segmentsRead} of ${answer.coverage.segmentsTotal} segments); older refusals: machine requests --all-segments --include-old\n`);
   }
   for (const p of answer.problems) io.stderr(`${problemLine(p)}\n`);
   if (answer.noticesError !== undefined) {
@@ -172,13 +186,25 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
   const limitation = answer.adminKeyHere
     ? 'this machine only: `machine requests <machine>` or `--all` asks the peers (admin passphrase)'
     : 'this machine only: the admin machine lists the others with `machine requests <machine>`';
-  if (args.history !== true) {
+  if (keepDays !== undefined) {
+    // Old refusals leave the list, the counts and the JSON (decision 212); `--include-old` keeps them.
+    let oldHidden: { count: number; keepDays: number } | undefined;
+    let notices = answer.notices;
+    if (args.includeOld !== true) {
+      const split = splitOldRefusals(summary, nowSeconds, keepDays);
+      const oldNotices = oldRefusalNotices(notices, nowSeconds, keepDays);
+      summary.pending = split.pending;
+      summary.pendingTotal = split.pendingTotal;
+      notices = notices.filter((n) => !oldNotices.isOld(n));
+      const count = split.hidden + oldNotices.hidden;
+      oldHidden = count > 0 ? { count, keepDays } : undefined;
+    }
     // The sets other machines asked THIS machine for (allow-set-request.md): read from allow-sets.json, listed so that the owner who sits here can decide them.
     const sets = localSets(ctx, nowSeconds);
     const setsText = sets === undefined ? [] : allowSetsLines(ctx, answer.self.name, loadNetwork(configDir, nowSeconds).policy, sets.views, sets.total, nowSeconds, answer.policyMode);
     // What this machine signed for the others (admin machine only), in the words of the page: Signed, Not delivered: <cause>, Installed.
     const signed = answer.adminKeyHere ? signedHere(ctx, nowSeconds) : [];
-    emit({ ...answer, ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }), ...(signed.length === 0 ? {} : { signedHere: signed }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices: answer.notices }), ...setsText, ...(signed.length === 0 ? [] : ['', ...layoutSignedHere(signed)])].join('\n')}\n`);
+    emit({ ...answer, notices, ...(oldHidden === undefined ? {} : { oldRefusalsHidden: oldHidden }), ...(sets === undefined || sets.views.length === 0 ? {} : { sets: sets.views, setsTotal: sets.total }), ...(signed.length === 0 ? {} : { signedHere: signed }) }, `${[...pendingText({ machine: { name: answer.self.name, policyMode: answer.policyMode }, adminKeyHere: answer.adminKeyHere, summary, logPresent: answer.logPresent, now: nowSeconds, where: 'this machine', full: args.full === true, extraNote: limitation, notices, ...(oldHidden === undefined ? {} : { oldHidden }) }), ...setsText, ...(signed.length === 0 ? [] : ['', ...layoutSignedHere(signed)])].join('\n')}\n`);
     return EXIT.ok;
   }
   emit(answer, `${layoutHistory({ machineName: answer.self.name, now: nowSeconds, history: summary.history, historyTotal: summary.historyTotal, logPresent: answer.logPresent, full: args.full === true, when: ago, limitation }).join('\n')}\n`);
@@ -188,7 +214,7 @@ export async function runRequests(ctx: CommandContext): Promise<number> {
 /** `machine requests --deny <id> [--reason <text>]`: the daemon that holds the request refuses it. Restricting, no signature; the answer names what was denied. */
 async function runDeny(ctx: CommandContext, id: string, reason: string | undefined): Promise<number> {
   const { args, rest, io, configDir, fail, emit } = ctx;
-  if (rest.length > 1 || args.history === true || args.limit !== undefined || args.since !== undefined || args.event !== undefined || args.peer !== undefined) {
+  if (rest.length > 1 || args.history === true || args.limit !== undefined || args.since !== undefined || args.event !== undefined || args.peer !== undefined || args.includeOld === true) {
     return usageFail(ctx, problem('--deny takes only the id (and --reason).', `machine requests${rest[0] === undefined ? '' : ` ${rest[0]}`} --deny ${id}`, 'the id is shown by `machine requests` (on the machine that holds it) or `machine requests <machine>`'));
   }
   if (rest.length === 1) {

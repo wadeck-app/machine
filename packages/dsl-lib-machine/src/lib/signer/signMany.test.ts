@@ -1,9 +1,9 @@
-import { generateSigningKeyPair, keyId, signNoticeRecipients as coreSignList, verifyInboxDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, keyId, signNoticeRecipients as coreSignList, signPolicy as coreSignPolicy,verifyInboxDocument, type SignedNoticeRecipients } from '@wadeck-app/machine-core';
 import { isRecord } from '@wadeck-app/machine-core/src/isRecord.js';
 import { DOCUMENT_DOMAIN_V2, MESSAGE_TYPES, POLICY_DOMAIN, POLICY_READ_DOMAIN, verifyBody } from '@wadeck-app/machine-webcrypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signAndSubmitAllow, signAndSubmitBatch, type AllowApi, type AllowContext } from '../allowFlow.js';
-import { recordAuditReport } from '../auditReports.testUtil.js';
+import { recordAuditReport, takeAuditReports } from '../auditReports.testUtil.js';
 import { createExtensionBodySigner } from './bodySigner.js';
 import { createFakeExtensionPort, type FakeExtension } from './fakePort.js';
 import type { ExtensionPort } from './port.js';
@@ -125,9 +125,29 @@ describe('Allow with the extension: ONE confirmation for the policy, its sealed 
     expect(posted).toEqual([]);
   });
 
+  it('MACH-338: a plain Refuse (here at the read) is one line and nothing is reported as a failure', async () => {
+    fake.behavior.popup = 'refuse';
+    takeAuditReports();
+    await expect(signAndSubmitAllow(api(), inbox(PEERS[0] as string, { selfUuid: SELF, current: null }), { shell: 'sh', command: 'uptime' }, null, NOW)).rejects.toMatchObject({ code: 'declined', message: 'Refused. Nothing was signed.' });
+    expect(takeAuditReports()).toEqual([]);
+  });
+
   it('no passphrase and no key material in any message sent', async () => {
     await signAndSubmitAllow(api(), inbox(PEERS[0] as string, { selfUuid: SELF, current: null }), { shell: 'sh', command: 'uptime' }, null, NOW);
     for (const m of fake.received) expect(JSON.stringify(m)).not.toMatch(/passphrase|privateKey/i);
+  });
+
+  it('MACH-338: the list signed before goes with the new one, so that the extension shows only the change', async () => {
+    const { current, ctx } = await signedSelf();
+    await signAndSubmitAllow(api(), ctx, { shell: 'sh', command: 'df' }, null, NOW);
+    expect((sentManies()[0] as { items: Array<{ previous?: unknown }> }).items[0]?.previous).toEqual(current);
+  });
+
+  it('MACH-338: an extension older than the field gets no `previous` (it would refuse the whole message)', async () => {
+    const { ctx } = await signedSelf();
+    fake.behavior.previousPolicy = false;
+    await signAndSubmitAllow(api(), ctx, { shell: 'sh', command: 'df' }, null, NOW);
+    expect((sentManies()[0] as { items: Array<{ previous?: unknown }> }).items[0]).not.toHaveProperty('previous');
   });
 
   it('the setting OFF is untouched: the extension is not asked', async () => {
@@ -136,6 +156,14 @@ describe('Allow with the extension: ONE confirmation for the policy, its sealed 
     expect(fake.received).toEqual([]);
   });
 });
+
+/** This machine's own policy, version 1 with one command, signed by the admin key the fake extension holds. */
+async function signedSelf() {
+  const pkcs8 = await storedKey();
+  const current = coreSignPolicy({ v: 1, target: SELF, version: 1, baseVersion: 0, adminKeyId: fake.keyId, issuedAt: NOW - 100, notBefore: NOW - 100, notAfter: NOW + 86_400, defaults: [{ shell: 'sh', command: 'uptime' }], peers: {} }, pkcs8);
+  const ctx = { ...inbox(SELF), toSelf: true, delivery: 'install', current } as AllowContext;
+  return { current, ctx };
+}
 
 async function storedKey(): Promise<Uint8Array> {
   // The fake holds a CryptoKey only: a stored list is signed by a throwaway admin and the fake is rebuilt around that admin key.

@@ -23,11 +23,12 @@ export interface RequestsLayoutBProps {
   expiredRows: ExpiredRow[];
   emptyMessage: string | undefined;
   badge: BadgeSources | undefined;
+  refusedKeepDays: number | undefined;
   onRefresh: ((source?: string) => Promise<void>) | undefined;
 }
 
 /** Layout B: the warnings of the machines about their own lists, then ONE table for everything that waits or was refused, then the expired notices. */
-export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems, setWarnings, pages, saferMode, machineFilter, reachability, expiredRows, emptyMessage, onRefresh, badge }: RequestsLayoutBProps) {
+export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems, setWarnings, pages, saferMode, machineFilter, reachability, expiredRows, emptyMessage, onRefresh, badge, refusedKeepDays }: RequestsLayoutBProps) {
   return (
     <>
       {setWarnings.map((w) => (
@@ -52,6 +53,7 @@ export function RequestsLayoutB({ selfUuid, rows, allow, refusedGroups, setItems
         machineFilter={machineFilter}
         reachability={reachability}
         {...(badge !== undefined ? { badge } : {})}
+        {...(refusedKeepDays !== undefined ? { refusedKeepDays } : {})}
         {...(emptyMessage !== undefined ? { emptyMessage } : {})}
         {...(onRefresh !== undefined ? { onRefresh } : {})}
       />

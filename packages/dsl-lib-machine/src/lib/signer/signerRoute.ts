@@ -5,7 +5,7 @@ import { PortError, type Detection, type ExtensionPort } from './port.js';
 import { appFetcher } from '../shellApi.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 
-// Which route signs: the page passphrase (today, the DEFAULT) or the signer extension (`signOnlyWithExtension`, default OFF). One module-level store, like
+// Which route signs: the page passphrase or the signer extension (`signOnlyWithExtension`: ON by default when the extension is installed and paired). One module-level store, like
 // adminKeyHolder, so every dialog and the key chip read the same answer. With the setting ON there is no fallback to the page passphrase: an absent extension
 // is a blocking notice (spec browser-signer-extension.md section 6).
 //
@@ -70,8 +70,11 @@ export interface RouteSnapshot {
   refusedDomains: string[];
 }
 
-let enabledSetting: boolean | null = null;
+/** undefined: not read from storage yet. */
+let enabledSetting: boolean | null | undefined;
 let port: ExtensionPort | null = null;
+/** A port was handed in (`setPort`): an extension stands behind it. */
+let portGiven = false;
 let scenarioCache: { key: string; port: ExtensionPort } | null = null;
 let detection: Detection | null = null;
 let checking = false;
@@ -98,15 +101,29 @@ function scenario(): ScenarioSigner | undefined {
   return typeof v === 'object' && v !== null && ((v as ScenarioSigner).mode === 'absent' || (v as ScenarioSigner).mode === 'present') ? (v as ScenarioSigner) : undefined;
 }
 
-function readSetting(): boolean {
-  if (enabledSetting === null) {
+/** What the person chose: '1' on, '0' off; null: never chose, the default applies. */
+function readSetting(): boolean | null {
+  if (enabledSetting === undefined) {
+    let stored: string | null = null;
     try {
-      enabledSetting = typeof window !== 'undefined' && window.localStorage.getItem(SETTING_KEY) === '1';
+      stored = typeof window === 'undefined' ? null : window.localStorage.getItem(SETTING_KEY);
     } catch {
-      enabledSetting = false;
+      // No storage: nothing was chosen.
     }
+    enabledSetting = stored === '1' ? true : stored === '0' ? false : null;
   }
   return enabledSetting;
+}
+
+/**
+ * ON by default when the extension is installed and paired. Before it answered: ON when it may be there (Chrome gives a page `chrome.runtime.sendMessage` only for
+ * an extension that accepts it), so that the passphrase field never shows by surprise. An extension that fails to answer counts as there: the dialog says why.
+ */
+function defaultEnabled(): boolean {
+  if (detection === null) {
+    return portGiven || (Reflect.get(globalThis, 'chrome') as ChromeLike | undefined)?.runtime?.sendMessage !== undefined;
+  }
+  return detection.state !== 'absent' && !(detection.state === 'present' && detection.status?.paired === false);
 }
 
 function publish(): void {
@@ -152,18 +169,14 @@ function scenarioPort(s: ScenarioSigner): ExtensionPort {
 }
 
 export const signerRoute = {
-  /** `signOnlyWithExtension` is on (a dev scenario forces it on). */
+  /** `signOnlyWithExtension` is on: what the person chose, else the default (`defaultEnabled`). A dev scenario forces it on. */
   enabled(): boolean {
-    return scenario() !== undefined || readSetting();
+    return scenario() !== undefined || (readSetting() ?? defaultEnabled());
   },
   setEnabled(on: boolean): void {
     enabledSetting = on;
     try {
-      if (on) {
-        window.localStorage.setItem(SETTING_KEY, '1');
-      } else {
-        window.localStorage.removeItem(SETTING_KEY);
-      }
+      window.localStorage.setItem(SETTING_KEY, on ? '1' : '0');
     } catch {
       // The setting still holds for this page; it is just not kept for the next one.
     }
@@ -181,6 +194,7 @@ export const signerRoute = {
   },
   setPort(next: ExtensionPort | null): void {
     port = next;
+    portGiven = next !== null;
     detection = null;
     publish();
   },
@@ -283,8 +297,9 @@ export const signerRoute = {
   },
   /** Back to the start state (setting off, no port, nothing detected). For tests. */
   reset(): void {
-    enabledSetting = null;
+    enabledSetting = undefined;
     port = null;
+    portGiven = false;
     scenarioCache = null;
     detection = null;
     checking = false;

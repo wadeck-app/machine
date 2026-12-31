@@ -569,3 +569,15 @@ No security change: each policy signature keeps its explicit click, the passphra
 - Approving a machine starts the extension signature by itself, with Cancel enabled.
 - During the 600 ms delay the Sign button says "(ready in a moment)"; an Enter pressed then is answered "Not signed", never dropped silently.
 - Not verified: a real Chrome popup.
+
+## 22. Default route, review of a change, Refuse (MACH-338, user test 2026-12-31)
+
+Supersedes 17.1 (default OFF), 18 ("Nothing a page sends is read", entry identity) and 19 (at most 8 lines) where they differ.
+
+- `machine.signOnlyWithExtension` is ON by default when the extension is installed and paired; a switch-off is stored (`'0'`). Before `status` answers, ON if the browser exposes `chrome.runtime.sendMessage`. Installed but unpaired: the passphrase field, with a line saying why.
+- A `sign-many` policy item may carry `previous` (`{ body, signature }`, the list signed before). Sent only to a build whose `status` says `previousPolicy: true`.
+- The extension trusts `previous` only if the pinned key verifies it and target, `adminKeyId` and `version == baseVersion` match; else its stored baseline. Sent and stored differing at the same version: no comparison.
+- With a comparison, every change is a line above the fold (added, removed, `old -> new` lifetime and limits); unchanged entries are folded and counted; no cap hides a change. A loosened lifetime or limit is marked widening.
+- Without one, the full listing and one line `Not compared with the previous list: <cause>.`
+- A deliberate Refuse is the single neutral line `Refused. Nothing was signed.`, not recorded as a failed admin action (decision 125 covers failures). Timeout and reset stay errors.
+- Residual: when the stored baseline was dropped on a conflict, a page may supply either of the two genuinely signed lists of that version; only the display is affected.

@@ -1,6 +1,6 @@
 import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeInput } from '@wadeck-app/machine-core/src/inputDeclaration.js';
-import { describeLimits } from '@wadeck-app/machine-core/src/lifetime.js';
+import { describeLimits, lifetimeWidens } from '@wadeck-app/machine-core/src/lifetime.js';
 import { describePlaceholder, splitTypedText } from '@wadeck-app/machine-core/src/placeholderText.js';
 import { DEFAULT_MAX_ITEMS, SummaryBuilder, esc, iso, plural, type Summary, type SummaryOptions, type SummarySegment } from './summaryTypes.js';
 import { POLICY_DOMAIN } from '../documents.js';
@@ -13,6 +13,9 @@ import { actorEntryText } from '@wadeck-app/machine-core/src/actorDefinition.js'
 // is added widens; what is unchanged or removed is listed apart. An entry is the same only if its canonical JSON is the same (a longer lifetime or another input is a new entry).
 
 type DenyEntry = NonNullable<PolicyBody['deny']>[number];
+
+/** Cap of a list when a policy names none. */
+const DEFAULT_CAP = 500;
 
 const commandsOf = (n: number): string => plural(n, 'command');
 
@@ -64,19 +67,23 @@ const textOf = (entry: PolicyEntry | DenyEntry): string => (entry.template !== u
 /** What an entry runs: its text with the aliases of ITS table replaced. Two entries with the same text but another alias text are not the same entry. */
 const expandedKey = (entry: PolicyEntry | DenyEntry, table: readonly CommandAlias[]): string => `${canonicalize(entry as unknown as Json)}\u0000${expansionOf(textOf(entry), table) ?? ''}`;
 
-function addEntry(out: SummaryBuilder, entry: PolicyEntry | DenyEntry, tail: string, widens: boolean, table: readonly CommandAlias[]): void {
+/** How a change line names its command: `bash "text"`. */
+const commandOf = (entry: PolicyEntry | DenyEntry): string => `${entry.shell} ${esc(textOf(entry))}`;
+
+function addEntry(out: SummaryBuilder, entry: PolicyEntry | DenyEntry, tail: string, widens: boolean, table: readonly CommandAlias[], change?: string, kind: 'entry' | 'unchanged' = 'entry'): void {
   const typed = entry.template !== undefined;
   const text = textOf(entry);
   const segments = typed ? textSegments(text) : undefined;
-  out.add('entry', 1, `${entry.shell} ${typed ? 'typed' : 'exact'} ${esc(text)} | ${tail}`, widens, segments);
+  out.add(kind, 1, `${entry.shell} ${typed ? 'typed' : 'exact'} ${esc(text)} | ${tail}`, widens, segments, change);
+  const detail = kind === 'entry' ? 'detail' : kind;
   // The full line the entry runs (for a typed entry: the template after expansion): an alias hides the real command behind a name.
   const expanded = expansionOf(text, table);
   if (expanded !== undefined) {
-    out.add('detail', 2, `expands to: ${esc(expanded)}`);
+    out.add(detail, 2, `expands to: ${esc(expanded)}`);
   }
   for (const seg of segments ?? []) {
     if (seg.kind === 'placeholder') {
-      out.add('detail', 2, `placeholder ${seg.text}: ${seg.accepts} (example: ${seg.example})`);
+      out.add(detail, 2, `placeholder ${seg.text}: ${seg.accepts} (example: ${seg.example})`);
     }
   }
 }
@@ -102,6 +109,7 @@ const keyOf = (entry: PolicyEntry | DenyEntry): string => canonicalize(entry as 
 interface Counters {
   added: number;
   removed: number;
+  changed: number;
   unchanged: number;
   otherWidened: number;
 }
@@ -118,35 +126,51 @@ function checkBaseline(body: PolicyBody, baseline: PolicyBody): void {
   }
 }
 
-/** One allow list against the same list of the baseline: added (widening, within the budget), removed, unchanged. */
-function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before: readonly PolicyEntry[], max: number, now: number, where: string, version: number, c: Counters, table: readonly CommandAlias[], oldTable: readonly CommandAlias[]): void {
+/** What identifies an entry whatever its lifetime: two entries with the same key differ by their limits only. */
+const withoutLimits = (entry: PolicyEntry, table: readonly CommandAlias[]): string => {
+  const { limits: _limits, ...rest } = entry;
+  return expandedKey(rest as PolicyEntry, table);
+};
+
+/**
+ * One allow list against the same list of the previous policy: added, changed (another lifetime or limits, old -> new), removed, unchanged. A change is never
+ * cut by the budget; only the unchanged entries are (they grant nothing new).
+ */
+function addAllowDiff(out: SummaryBuilder, list: readonly PolicyEntry[], before: readonly PolicyEntry[], max: number, now: number, where: string, peer: string | undefined, version: number, c: Counters, table: readonly CommandAlias[], oldTable: readonly CommandAlias[]): void {
   // An entry is the same only if it also RUNS the same: a retargeted alias makes every entry that uses it a new entry (added) and the old one a removed entry.
   const old = new Set(before.map(e => expandedKey(e, oldTable)));
   const kept = new Set(list.map(e => expandedKey(e, table)));
-  const added = list.filter(e => !old.has(expandedKey(e, table)));
   const same = list.filter(e => old.has(expandedKey(e, table)));
   const gone = before.filter(e => !kept.has(expandedKey(e, oldTable)));
+  const added: PolicyEntry[] = [];
+  const changed: Array<[PolicyEntry, PolicyEntry]> = [];
+  for (const entry of list.filter(e => !old.has(expandedKey(e, table)))) {
+    const at = gone.findIndex(g => withoutLimits(g, oldTable) === withoutLimits(entry, table));
+    if (at < 0) {
+      added.push(entry);
+    } else {
+      changed.push([gone.splice(at, 1)[0] as PolicyEntry, entry]);
+    }
+  }
   c.added += added.length;
+  c.changed += changed.length;
   c.unchanged += same.length;
   c.removed += gone.length;
   out.widenCount += added.length;
-  const text = (e: PolicyEntry): string => entryTail(e, now);
-  const shown = Math.min(added.length, max);
-  for (const entry of added.slice(0, shown)) addEntry(out, entry, text(entry), true, table);
-  const hidden = added.length - shown;
-  if (hidden > 0) {
-    out.omitted += hidden;
-    out.omittedWidening += hidden;
-    out.notShown.push(`${hidden} more added ${hidden === 1 ? 'command' : 'commands'} in ${where}`);
-    out.add('omitted', 1, `+${hidden} more added ${hidden === 1 ? 'command' : 'commands'} not shown (${hidden === 1 ? '1 of them is granted' : `${hidden} of them are granted`}): show the full list before signing`, true);
+  const forPeer = peer === undefined ? '' : ` for peer ${peer.slice(0, 8)}`;
+  for (const [was, entry] of changed) {
+    const widens = lifetimeWidens(was.limits, entry.limits);
+    if (widens) {
+      c.otherWidened += 1;
+      out.widenCount += 1;
+    }
+    const lifetimes = `${lifetimeText(was, now)} -> ${lifetimeText(entry, now)}`;
+    const rest = entryTail(entry, now).slice(lifetimeText(entry, now).length);
+    addEntry(out, entry, `${lifetimes}${rest} (changed since version ${version})`, widens, table, `Changed${forPeer}, ${lifetimes}: ${commandOf(entry)}`);
   }
-  for (const entry of gone.slice(0, max)) addEntry(out, entry, `${text(entry)} (removed since version ${version})`, false, oldTable);
-  if (gone.length > max) {
-    out.omitted += gone.length - max;
-    out.notShown.push(`${gone.length - max} more removed commands in ${where}`);
-    out.add('omitted', 1, `+${gone.length - max} more removed commands not shown (removals only restrict)`);
-  }
-  for (const entry of same.slice(0, max)) addEntry(out, entry, `${text(entry)} (unchanged since version ${version})`, false, table);
+  for (const entry of added) addEntry(out, entry, entryTail(entry, now), true, table, `Added${forPeer}, ${entryTail(entry, now)}: ${commandOf(entry)}`);
+  for (const entry of gone) addEntry(out, entry, `${entryTail(entry, now)} (removed since version ${version})`, false, oldTable, `Removed${forPeer}: ${commandOf(entry)}`);
+  for (const entry of same.slice(0, max)) addEntry(out, entry, `${entryTail(entry, now)} (unchanged since version ${version})`, false, table, undefined, 'unchanged');
   if (same.length > max) {
     out.omitted += same.length - max;
     out.notShown.push(`${same.length - max} more unchanged commands in ${where}`);
@@ -203,7 +227,7 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
   for (const a of table) {
     const was = before.get(a.name);
     if (was === undefined) {
-      out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (new since version ${v})`);
+      out.add('entry', 1, `<@${a.name}> = ${esc(a.text)} (new since version ${v})`, false, undefined, `Alias added: <@${a.name}> = ${esc(a.text)}`);
       // A definition added with the entries that use it (a set signed from the Requests page, #388): the text and the entries are read together. The entries carry their own WIDENS mark.
       const uses = aliasUses(body, a.name, oldTable, table);
       if (uses.length === 0) {
@@ -215,7 +239,7 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
     } else {
       // The text of an alias decides what every entry that writes it runs: a changed text widens even when no entry is listed (conservative).
       c.otherWidened += 1;
-      out.add('entry', 1, `<@${a.name}> CHANGED since version ${v}: was ${esc(was)}, now ${esc(a.text)}: every entry that writes <@${a.name}> now runs the new text`, true);
+      out.add('entry', 1, `<@${a.name}> CHANGED since version ${v}: was ${esc(was)}, now ${esc(a.text)}: every entry that writes <@${a.name}> now runs the new text`, true, undefined, `Alias changed: <@${a.name}> ${esc(was)} -> ${esc(a.text)}`);
       const uses = aliasUses(body, a.name, oldTable, table);
       if (uses.length === 0) {
         out.add('detail', 2, `no entry uses <@${a.name}> in this policy`);
@@ -226,7 +250,7 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
   const now = new Set(table.map(a => a.name));
   for (const a of oldTable) {
     if (!now.has(a.name)) {
-      out.add('entry', 1, `<@${a.name}> removed since version ${v} (it was ${esc(a.text)})`);
+      out.add('entry', 1, `<@${a.name}> removed since version ${v} (it was ${esc(a.text)})`, false, undefined, `Alias removed: <@${a.name}>`);
     }
   }
 }
@@ -237,7 +261,7 @@ function addAliasDiff(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBod
 function addReadsAndResets(out: SummaryBuilder, body: PolicyBody, max: number): void {
   if (body.reads !== undefined) {
     const { ids, digest } = body.reads;
-    out.add('note', 0, `Folds ${plural(ids.length, 'restriction')} the machine retained (read from it before signing; the machine drops them once it installs this list)`);
+    out.add('note', 0, `Folds ${plural(ids.length, 'restriction')} the machine retained (read from it before signing; the machine drops them once it installs this list)`, false, undefined, `Folds ${plural(ids.length, 'retained restriction')} (see Details)`);
     for (const id of ids.slice(0, max)) out.add('entry', 1, `restriction ${id}`);
     const hidden = ids.length - Math.min(ids.length, max);
     if (hidden > 0) {
@@ -248,7 +272,7 @@ function addReadsAndResets(out: SummaryBuilder, body: PolicyBody, max: number): 
     out.add('field', 0, `Digest of what was read ${digest}`);
   }
   if (body.resets !== undefined) {
-    out.add('note', 0, `Answers a reset of a damaged restriction store (token ${body.resets}): the machine drops every restriction it retained`);
+    out.add('note', 0, `Answers a reset of a damaged restriction store (token ${body.resets}): the machine drops every restriction it retained`, false, undefined, 'Resets the damaged restriction store: every retained restriction is dropped');
   }
 }
 
@@ -323,26 +347,35 @@ export function summarizePolicy(body: PolicyBody, options: SummaryOptions): Summ
 function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: PolicyBody, options: SummaryOptions, max: number): Summary {
   checkBaseline(body, baseline);
   const v = baseline.version;
-  const c: Counters = { added: 0, removed: 0, unchanged: 0, otherWidened: 0 };
+  const c: Counters = { added: 0, removed: 0, changed: 0, unchanged: 0, otherWidened: 0 };
   const table = body.aliases ?? NO_ALIASES;
   const oldTable = baseline.aliases ?? NO_ALIASES;
-  out.add('note', 0, `Compared with version ${v}, the last list signed in this extension for this machine (not the page's word): only what is added widens`);
+  out.add('note', 0, `Compared with version ${v}, a list signed by your admin key (checked by this extension, not the page's word): only what is added or loosened widens`);
+  const capBefore = baseline.maxEntriesPerList ?? DEFAULT_CAP;
+  const capNow = body.maxEntriesPerList ?? DEFAULT_CAP;
+  if (capBefore !== capNow) {
+    out.add('note', 0, `Cap of a list changed since version ${v}`, false, undefined, `Cap of a list: ${capBefore} -> ${capNow} entries`);
+  }
   addAliasDiff(out, body, baseline, c);
   out.add('section', 0, `Allowed for every peer without its own list (${commandsOf(body.defaults.length)})`);
   if (body.defaults.length === 0) {
     out.add('note', 1, '(empty: no command is allowed to a peer without its own list)');
   }
-  addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', v, c, table, oldTable);
+  addAllowDiff(out, body.defaults, baseline.defaults, max, options.now, 'the list for every peer', undefined, v, c, table, oldTable);
 
   const peerIds = Object.keys(body.peers).sort();
   const shownPeers = peerIds.slice(0, max);
   for (const id of shownPeers) {
     const list = body.peers[id] as PolicyEntry[];
+    const isNew = baseline.peers[id] === undefined;
     out.add('section', 0, `Own list for peer ${id} (${commandsOf(list.length)}): this peer gets ONLY this list`);
     if (list.length === 0) {
       out.add('note', 1, '(empty: this peer is allowed no command)');
     }
-    addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, v, c, table, oldTable);
+    addAllowDiff(out, list, baseline.peers[id] ?? [], max, options.now, `the list for peer ${id}`, id, v, c, table, oldTable);
+    if (isNew) {
+      out.add('note', 1, `Own list added since version ${v}`, false, undefined, `Own list added for peer ${id.slice(0, 8)}: it gets ONLY that list (${commandsOf(list.length)})`);
+    }
   }
   const hiddenPeers = peerIds.slice(shownPeers.length);
   if (hiddenPeers.length > 0) {
@@ -361,7 +394,7 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
       continue;
     }
     c.otherWidened += 1;
-    out.add('section', 0, `Own list of peer ${id} removed since version ${v}: this peer now gets the list for every peer (${commandsOf(body.defaults.length)})`, true);
+    out.add('section', 0, `Own list of peer ${id} removed since version ${v}: this peer now gets the list for every peer (${commandsOf(body.defaults.length)})`, true, undefined, `Own list removed for peer ${id.slice(0, 8)}: it now gets the list for every peer (${commandsOf(body.defaults.length)})`);
   }
 
   const deny = body.deny ?? [];
@@ -371,7 +404,11 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
   if (body.deny !== undefined || unblocked.length > 0) {
     const shown = Math.min(deny.length, max);
     out.add('section', 0, `Blocked on this machine (${commandsOf(deny.length)}), refused before any allow list is read`);
-    for (const entry of deny.slice(0, shown)) addEntry(out, entry, entry.reason === undefined ? 'no reason given' : `reason ${esc(entry.reason)}`, false, table);
+    const blockedBefore = new Set((baseline.deny ?? []).map(e => expandedKey(e, oldTable)));
+    const reason = (e: DenyEntry): string => (e.reason === undefined ? 'no reason given' : `reason ${esc(e.reason)}`);
+    // New blocks first: a change is never cut by the budget.
+    for (const entry of deny.filter(e => !blockedBefore.has(expandedKey(e, table)))) addEntry(out, entry, reason(entry), false, table, `Blocked, added: ${commandOf(entry)}`);
+    for (const entry of deny.slice(0, shown).filter(e => blockedBefore.has(expandedKey(e, table)))) addEntry(out, entry, reason(entry), false, table);
     const hidden = deny.length - shown;
     if (hidden > 0) {
       out.omitted += hidden;
@@ -381,7 +418,7 @@ function summarizeAgainst(out: SummaryBuilder, body: PolicyBody, baseline: Polic
     // Lifting a block is a widening: the command can run again if an allow entry matches it.
     for (const entry of unblocked) {
       c.otherWidened += 1;
-      addEntry(out, entry, `Unblocked since version ${v}: it is no longer refused first`, true, oldTable);
+      addEntry(out, entry, `Unblocked since version ${v}: it is no longer refused first`, true, oldTable, `Unblocked: ${commandOf(entry)}`);
     }
   }
   out.baseline = { version: v, ...c };

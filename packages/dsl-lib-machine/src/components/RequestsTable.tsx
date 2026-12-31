@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { DataTable, Notice, VerticalStack } from '@wadeck-app/dsl-ui';
+import { ButtonAction, DataTable, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { withActorSamples } from '../lib/actorSample.js';
 import { BAR_ALLOW_OFF, BAR_DENY_OFF } from '../lib/allowOffReason.js';
 import { BATCH_LIFETIME_MORE_OPTIONS, BATCH_LIFETIME_OPTIONS } from '../lib/lifetimeChoice.js';
@@ -52,14 +52,19 @@ export interface RequestsTableProps {
   initialState?: StateFilter;
   /** The lists of EVERY machine, whatever the machine filter: the figure next to "Requests" in the side menu is the number of rows they make once what the owner hid, answered or allowed here is taken out. Absent: no figure. */
   badge?: BadgeSources;
+  /** Days after which a refusal is hidden (decision 212), said on the "hidden" line. */
+  refusedKeepDays?: number;
   onRefresh?: (source?: string) => Promise<void>;
 }
+
+const oldLine = (count: number, days: number | undefined, shown: boolean): string =>
+  `${count} ${count === 1 ? 'refusal' : 'refusals'} older than ${days === undefined ? 'the kept days' : `${days} ${days === 1 ? 'day' : 'days'}`} ${shown ? 'shown' : 'hidden'}`;
 
 const NO_SETS: readonly AllowSetItem[] = [];
 // DataTable shows the chevron of a row (and opens `renderNode`) only when `expansion` is set: the node is not read, the open row is built by `renderNode`, for every row.
 const EXPANSION = { $type: 'SetEntries' } as const;
 
-export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh, badge }: RequestsTableProps) {
+export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, saferMode = false, machineFilter, reachability, emptyMessage = 'Nothing is waiting.', initialState = 'waiting', onRefresh, badge, refusedKeepDays }: RequestsTableProps) {
   const c = useRequestsTable({ selfUuid, held, allow, refused, sets, initialState, saferMode, onRefresh, badge });
   const narrow = useNarrowWindow();
   const refusedKeys =new Set(refused.flatMap((g) => g.rows.map((r) => refusedKey(g.machine.uuid, r))));
@@ -112,6 +117,23 @@ export function RequestsTable({ selfUuid, held, allow, refused, sets = NO_SETS, 
         }}
         filtersTop={<RequestsTableFilters c={c} machineFilter={machineFilter} />}
       />
+      {c.oldCount > 0 && (
+        <HorizontalStack gap="gap-2">
+          <Text size="sm" tone="muted" text={oldLine(c.oldCount, refusedKeepDays, c.showOld)} />
+          <ButtonAction
+            label={c.showOld ? 'Hide older' : 'Show older'}
+            variant="secondary"
+            size="xs"
+            onClick={() => {
+              // Refused rows are behind the Refused chip: showing them under "waiting" would show nothing.
+              if (!c.showOld && c.s.stateFilter === 'waiting') {
+                c.s.setStateFilter('refused');
+              }
+              c.setShowOld(!c.showOld);
+            }}
+          />
+        </HorizontalStack>
+      )}
       {asking !== null && <ActorAllow rows={asking} onClose={() => setAsking(null)} lifetimeId={c.lifetime.id} />}
       <RequestsDenyCard c={c} />
       <RequestsAllowDialogs c={c} saferMode={saferMode} refusedKeys={refusedKeys} />

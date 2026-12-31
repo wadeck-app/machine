@@ -551,7 +551,9 @@ export async function signDocumentsMany(key: { privateKey: AdminSigner }, plans:
     const at: Array<{ policy: number; document?: number; list?: number; listDocument?: number; stored?: SignedNoticeRecipients }> = [];
     for (const { context, policyBody, check } of plans) {
       const entry: (typeof at)[number] = { policy: items.length };
-      items.push({ kind: 'sign', domain: POLICY_DOMAIN, body: policyBody as unknown as Record<string, Json> });
+      // The list signed before goes with it: the extension verifies its admin signature itself and shows what changes (MACH-338).
+      const previous = context.current === null ? {} : { previous: context.current as unknown as { body: Record<string, Json>; signature: string } };
+      items.push({ kind: 'sign', domain: POLICY_DOMAIN, body: policyBody as unknown as Record<string, Json>, ...previous });
       if (context.delivery === 'inbox') {
         const targetKey = check.targetKey as string;
         entry.document = items.length;

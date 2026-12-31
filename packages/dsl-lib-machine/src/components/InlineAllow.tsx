@@ -14,6 +14,7 @@ import type { AllowDialogEvent } from './allowDialogEvent.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';
+import { ErrorNotice } from './ErrorNotice.js';
 import { MachineText } from './MachineText.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -170,7 +171,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     return (
       <VerticalStack gap="gap-1">
         <HorizontalStack gap="gap-2" align="items-center" wrap>
-          {phase.kind === 'failed' ? <Notice variant="danger" label={phase.message} /> : <MachineText text={phase.message} names={[machine.name]} />}
+          {phase.kind === 'failed' ? <ErrorNotice message={phase.message} /> : <MachineText text={phase.message} names={[machine.name]} />}
           <ButtonAction label="Close" variant="secondary" size="sm" onClick={onClose} />
         </HorizontalStack>
         {phase.kind === 'failed' && <AuditNoteLine note={phase.auditNote} />}

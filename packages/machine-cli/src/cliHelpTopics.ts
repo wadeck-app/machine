@@ -555,6 +555,8 @@ Getting started (one command per machine; the name of a machine is the computer 
                                      allows each (\`machine admin allow <this machine> ...\`, or \`machine policy allow ...\` in mode local).
                                      Read-only: reads this machine's audit.log (hash chain verified, a broken chain is a warning with its
                                      line), no daemon needed. A log cut into segments is read over the last 30 days unless --all-segments (said on stderr). A command the policy allows now is not listed. At most 100 groups (--limit)
+                                     A refusal whose last attempt is older than 1 day is neither listed nor counted (one line says how many): --include-old
+                                     lists them, also for <machine> and --all. Days: <config dir>/requests-settings.json {"v": 1, "refusedKeepDays": 1}
   requests [<machine>] --deny <id> [--reason <text>]
                                      refuse a request a peer holds (\`run --wait\`), at once; its caller reads the reason. Without a machine: run it
                                      on the machine that holds the request (its daemon must run). With <machine>: from a machine named in the

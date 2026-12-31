@@ -323,3 +323,53 @@ describe('machine requests --history: a failed admin action (decision 125)', () 
     expect(json.out).toContain('Allow on mac-m2 failed at derive: sh \\"git <name>\\": token 2 is not a valid fixed word [not-signable] (reported by the page)');
   });
 });
+
+describe('machine requests: old refusals (decision 212)', () => {
+  const seedOld = (): void => {
+    seed();
+    new FileAuditLog(join(dir, 'audit.log')).write(refusal(-2 * 86_400, 'old-command'));
+  };
+  const settings = (text: string): void => writeFileSync(join(dir, 'requests-settings.json'), text);
+
+  it('leaves them out of the list and the counts, and says how to see them', async () => {
+    seedOld();
+    const r = await run('requests');
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).not.toContain('old-command');
+    expect(r.out.split('\n')[0]).toBe('target (admin mode): nothing waiting, 2 refused (not allowed)');
+    expect(r.out).toContain('1 refusal older than 1 day hidden (--include-old shows it)');
+    const json = JSON.parse((await run('requests', '--json')).out) as { summary: { pendingTotal: number; pending: unknown[] }; oldRefusalsHidden: unknown };
+    expect(json.summary.pendingTotal).toBe(2);
+    expect(json.summary.pending).toHaveLength(2);
+    expect(json.oldRefusalsHidden).toEqual({ count: 1, keepDays: 1 });
+  });
+
+  it('--include-old lists everything', async () => {
+    seedOld();
+    const r = await run('requests', '--include-old');
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('old-command');
+    expect(r.out).not.toContain('hidden');
+  });
+
+  it('follows refusedKeepDays of requests-settings.json', async () => {
+    seedOld();
+    settings('{"v":1,"refusedKeepDays":3}');
+    expect((await run('requests')).out).toContain('old-command');
+  });
+
+  it('a damaged requests-settings.json is an error with the file and the fix', async () => {
+    seedOld();
+    settings('{"v":1,"refusedKeepDays":0}');
+    const r = await run('requests');
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('requests-settings.json');
+    expect(r.err).toMatch(/Fix:/);
+  });
+
+  it('--include-old only applies to the list of requests', async () => {
+    seedOld();
+    expect((await run('requests', '--history', '--include-old')).err).toContain('--include-old');
+    expect((await run('status', '--include-old')).err).toContain('--include-old only applies to `machine requests`');
+  });
+});

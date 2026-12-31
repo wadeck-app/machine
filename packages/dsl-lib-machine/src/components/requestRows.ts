@@ -72,6 +72,8 @@ export type PendingRequestRow = {
   lastSeenText: string;
   /** Epoch seconds of the last refusal (this page's clock): what the unified table sorts on and what a hidden request is compared with. Absent: an older module backend, or a notice that gave none. */
   lastSeenAt?: number;
+  /** The last refusal is older than the days this machine keeps (decision 212): not counted, hidden until asked. */
+  old?: true;
   /** The `machine admin allow ...` command that does the same from a terminal. */
   nextCommand: string;
   nextWhere: string;

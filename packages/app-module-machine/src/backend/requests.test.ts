@@ -479,3 +479,31 @@ describe('requestsPage: the stdin declaration of a refused row', () => {
     expect(page.pending[0]?.nextCommand).toContain('--stdin json');
   });
 });
+
+describe('old refusals (decision 212)', () => {
+  const DAY = 86_400;
+  const audit = lines([refusal(-3 * DAY, 'old-command'), refusal(-60, 'df -h')]);
+  const reported = (command: string, age: number) => ({ id: `n${command}`, machine: PEER, machineName: 'thinkcentre', peerName: 'laptop', peer: SELF, shell: 'sh', command, commandTruncated: false, state: 'refused', deadline: null, ts: NOW - age, receivedAt: NOW - age });
+
+  it('marks them and leaves them out of the count, for the local rows and the reported ones', () => {
+    const page = requestsPage(daemonAnswer(audit, { notices: [reported('old-notice', 2 * DAY), reported('new-notice', 60)] }), NOW);
+    expect(page.pending.map((p) => [p.command, p.old === true])).toEqual([['df -h', false], ['old-command', true]]);
+    expect(page.notices.map((n) => [n.command, n.old === true])).toEqual([['old-notice', true], ['new-notice', false]]);
+    expect(page.count).toBe(2);
+    expect(page.refusedKeepDays).toBe(1);
+  });
+
+  it('follows the number of days of this machine', () => {
+    const page = requestsPage(daemonAnswer(audit), NOW, undefined, 7);
+    expect(page.pending.some((p) => p.old === true)).toBe(false);
+    expect(page.count).toBe(2);
+    expect(page.refusedKeepDays).toBe(7);
+  });
+
+  it('judges the refusals of a peer on the clock of this machine', () => {
+    const summary = summarizeRequests(audit, { now: NOW, isAllowed: () => false });
+    const page = remoteRequestsPage({ type: 'requests-list', id: 'x', machine: { uuid: SELF, name: 'laptop' }, policyMode: 'admin', now: NOW, chain: { ok: true }, pendingTotal: 2, allowedNow: 0, truncated: false, waiting: [], pending: summary.pending }, NOW);
+    expect(page.pending.map((p) => p.old === true)).toEqual([false, true]);
+    expect(page.count).toBe(1);
+  });
+});

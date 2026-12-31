@@ -3,6 +3,7 @@ import { ButtonAction, HorizontalStack, Notice, Text, VerticalStack } from '@wad
 import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
 import { canRetryFromPage, outcomeOf } from '../lib/deliveryOutcome.js';
 import { AuditNoteLine } from './AuditNoteLine.js';
+import { ErrorNotice } from './ErrorNotice.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import type { MachineTableRow } from './MachinesTable.js';
 import { NoticeRecipientsForm } from './NoticeRecipientsForm.js';
@@ -72,7 +73,7 @@ export function NoticeRecipientsPanel({ rows = [], text = '', onRefresh }: Notic
   if (phase.kind === 'refused') {
     return (
       <VerticalStack gap="gap-2" data-testid="notice-recipients">
-        <Notice variant="danger" label={phase.message} />
+        <ErrorNotice message={phase.message} />
         <AuditNoteLine note={phase.auditNote ?? null} />
         <LabelledStack direction="block">
           <ButtonAction label="Close" variant="neutral" size="xs" onClick={flow.close} />

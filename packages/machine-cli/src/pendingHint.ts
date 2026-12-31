@@ -1,5 +1,7 @@
 // MACH-198: what is waiting for the owner's approval is listed by `machine requests --full`, a command family apart from `machine policy`.
 import { requestsAnswer } from './requestsView.js';
+import { splitOldRefusals } from '@wadeck-app/machine-core';
+import { readRequestsSettings } from './requestsSettings.js';
 // Every text that names an allow command says so with these words, so that nobody has to know the command exists.
 
 export const REQUESTS_FULL = 'machine requests --full';
@@ -27,7 +29,8 @@ export function waitingRequests(configDir: string, nowSeconds: number): { count:
     if (!a.ok) {
       return { warn: `[warn] the waiting requests cannot be counted: ${a.message}. \`${REQUESTS_FULL}\` shows the cause` };
     }
-    return { count: a.summary.waiting.length + a.summary.pendingTotal };
+    // Old refusals are not counted (decision 212), like in the list itself.
+    return { count: a.summary.waiting.length + splitOldRefusals(a.summary, nowSeconds, readRequestsSettings(configDir).refusedKeepDays).pendingTotal };
   } catch (e) {
     return { warn: `[warn] the waiting requests cannot be counted: ${(e as Error).message}. \`${REQUESTS_FULL}\` shows the cause` };
   }

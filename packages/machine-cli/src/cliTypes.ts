@@ -217,6 +217,8 @@ export interface Parsed {
   full?: true;
   /** `machine requests --all-segments`: read every retained segment of a rotated audit log, not only the last 30 days (audit-rotation.md ROT-9). */
   allSegments?: true;
+  /** `machine requests --include-old`: also list the refusals older than `refusedKeepDays` (requests-settings.json). */
+  includeOld?: true;
   /** `--allow-msys-paths`: sign or record a text that really names the Git for Windows folder (otherwise refused: Git Bash rewrote a "/path"). */
   allowMsysPaths?: boolean;
   /** `machine run --wait <duration>`: hold the request on the target up to this long when it is not allowed yet (hold-for-approval.md). */

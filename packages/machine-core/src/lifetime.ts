@@ -121,6 +121,16 @@ export function describeLimits(limits: LifetimeLimits | undefined, now: number, 
   return parts.join(', ');
 }
 
+/**
+ * True when `after` lets the entry run for longer, for more calls, or for ever than `before`: one of the limits `before` had is gone or looser. A limit that
+ * is new (permanent to limited) only restricts. Equal limits do not widen (the counter still starts again: the confirmation says so).
+ */
+export function lifetimeWidens(before: LifetimeLimits | undefined, after: LifetimeLimits | undefined): boolean {
+  const calls = before?.maxCalls !== undefined && (after?.maxCalls === undefined || after.maxCalls > before.maxCalls);
+  const date = before?.expiresAt !== undefined && (after?.expiresAt === undefined || after.expiresAt > before.expiresAt);
+  return calls || date;
+}
+
 /** True when two entries have the same lifetime (no limits equals no limits). */
 export function limitsEqual(a: LifetimeLimits | undefined, b: LifetimeLimits | undefined): boolean {
   return a?.maxCalls === b?.maxCalls && a?.expiresAt === b?.expiresAt;

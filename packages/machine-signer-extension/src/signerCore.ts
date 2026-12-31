@@ -35,6 +35,7 @@ import {
   type KeepOption,
   type KeepSetting,
   type PreparedOperation,
+  type Json,
   type SummaryDomain,
   type PageMessage,
   type SignDecision,
@@ -207,6 +208,35 @@ function chooseBaseline(st: StoredState, body: PolicyBody): BaselineChoice {
   return { baseline: kept.body };
 }
 
+/**
+ * What a policy of `sign-many` is compared with. `previous` comes from the page and is used ONLY if its signature verifies with the pinned key and it is this machine,
+ * this admin key and the version `body` is edited from. Otherwise the list signed here; otherwise nothing, with the reason.
+ */
+async function choosePrevious(st: StoredState, adminPublicKey: string, body: PolicyBody, previous: { body: Record<string, Json>; signature: string } | undefined): Promise<BaselineChoice> {
+  const kept = chooseBaseline(st, body);
+  if (previous === undefined) {
+    return kept;
+  }
+  const sent = previous.body as unknown as PolicyBody;
+  let problem: string | undefined;
+  if (!(await verifyBody(POLICY_DOMAIN, previous as never, adminPublicKey))) {
+    problem = 'the previous policy sent by the page does not verify with the admin key of this extension';
+  } else if (sent.target !== body.target) {
+    problem = 'the previous policy sent by the page is for another machine';
+  } else if (sent.adminKeyId !== body.adminKeyId) {
+    problem = 'the previous policy sent by the page names another admin key';
+  } else if (sent.version !== body.baseVersion) {
+    problem = `the previous policy sent by the page is version ${sent.version} but this one is edited from version ${body.baseVersion}`;
+  }
+  if (problem !== undefined) {
+    return kept.baseline === undefined ? { noBaselineReason: problem } : kept;
+  }
+  if (kept.baseline !== undefined && canonicalize(kept.baseline as unknown as Json) !== canonicalize(previous.body as Json)) {
+    return { noBaselineReason: `your admin key signed two different lists under version ${sent.version} (one here, one sent by the page), so it cannot tell which one the machine holds` };
+  }
+  return { baseline: sent };
+}
+
 const fail = (code: string, message: string): Refusal => ({ ok: false, code, message });
 
 /** What a page may know of the chosen window: the longest preset that is not longer (a page only knows the presets). */
@@ -336,9 +366,9 @@ export function createSignerCore(deps: SignerCoreDeps) {
     return null;
   }
 
-  /** The baselines come from the extension's own storage, never from the page. */
+  /** What a policy is compared with is chosen here: the extension's own storage, or a signed list the page sent and this verified (`choosePrevious`). */
   function manyOptions(st: StoredState, adminPublicKey: string, adminKeyId: string, now: number, maxItemsPerSection?: number) {
-    return { now, adminKeyId, adminPublicKey, baselineFor: (body: PolicyBody) => chooseBaseline(st, body), ...(maxItemsPerSection === undefined ? {} : { maxItemsPerSection }) };
+    return { now, adminKeyId, adminPublicKey, baselineFor: (body: PolicyBody, previous: Parameters<typeof choosePrevious>[3]) => choosePrevious(st, adminPublicKey, body, previous),...(maxItemsPerSection === undefined ? {} : { maxItemsPerSection }) };
   }
 
   function statusReply(st: StoredState, origin: string): StatusReply {
@@ -355,6 +385,7 @@ export function createSignerCore(deps: SignerCoreDeps) {
       domains: [...SIGNER_DOMAINS],
       // This build refuses a body dated outside the clock bound (`clockBound.ts`): an older build does not send the field and the page says so.
       clockBound: true,
+      previousPolicy: true,
     };
   }
 

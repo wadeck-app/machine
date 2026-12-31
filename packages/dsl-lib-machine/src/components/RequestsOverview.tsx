@@ -40,6 +40,8 @@ export interface RequestsOverviewProps {
   held?: HeldRequestRow[];
   /** The requests refused on THIS machine because the command is not allowed (`$sources.requests.pending`). */
   pending?: PendingRequestRow[];
+  /** Days after which a refusal is hidden (`$sources.requests.refusedKeepDays`): said on the "hidden" line. */
+  refusedKeepDays?: number;
   /** Whether Allow is offered for this machine (`$sources.requests.allow`). */
   allow?: Capability;
   /** Whether this machine may ask the others (`$sources.requests.remote`): the admin machine only. */
@@ -82,7 +84,7 @@ function sameSourceFailure(a: SourceError, b: SourceError): boolean {
  * @registryCategory composite
  * @registryTags requests allow hold policy admin machines
  */
-export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage, history, sourceErrors, onRefresh }: RequestsOverviewProps) {
+export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD, pending = NO_PENDING, allow, remote, notices = NO_NOTICES, noticesError = '', expired = NO_NOTICES, sets = NO_SETS, setsError = '', emptyMessage, history, sourceErrors, onRefresh, refusedKeepDays }: RequestsOverviewProps) {
   const saferMode = useSaferMode();
   const [chosen, setChosen] = useState<string[]>([]);
   const apiRef = useRef<AllowApi | null>(null);
@@ -134,7 +136,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
   // None chosen is every machine. In the row of the filters of the table it has the toolbar height (like the chips and the search).
   const machineFilter = <CompactMultiSelect size="sm" ariaLabel="Machine" placeholder="All machines" value={chosen} onChange={setChosen} options={options} />;
   // The state of the other machines (reading, slow, offline, unreachable) is told once, by the strip; when they were read is the tooltip of Refresh. Locked or not, the page pulls by itself (D-requests-peek): there is never an unlock line.
-  const heldPerMachine = Object.fromEntries(peers.map((p) => [p.uuid, data.rows.filter((r) => r.machine?.uuid === p.uuid).length + data.refusedGroups.filter((g) => g.machine.uuid === p.uuid).reduce((n, g) => n + g.rows.length, 0)]));
+  const heldPerMachine = Object.fromEntries(peers.map((p) => [p.uuid, data.rows.filter((r) => r.machine?.uuid === p.uuid).length + data.refusedGroups.filter((g) => g.machine.uuid === p.uuid).reduce((n, g) => n + g.rows.filter((r) => r.old !== true).length, 0)]));
   const network = useNetworkMachines({ peers, reachability: data.reachability, remoteState, held: heldPerMachine });
 
   // The failed sources of the page, each told by what it is. Where the requests were never read, nothing below is shown: empty lists would read as "nothing is waiting".
@@ -173,7 +175,7 @@ export function RequestsOverview({ self, machines = NO_MACHINES, held = NO_HELD,
       <NetworkStrip machines={network.machines} nowMs={network.nowMs} />
       <PeerFailureLines lines={peerFailureLines(data.failures.map((f) => ({ name: f.peer.name, uuid: f.peer.uuid, message: wakeCauses[f.peer.uuid] ?? f.message, ...(f.kept === undefined ? {} : { kept: f.kept.cacheAt === undefined ? {} : { asOf: agoText(Math.floor(Date.now() / 1000) - f.kept.cacheAt) } }) })), { self: self?.name ?? 'this machine', unlocked: remoteState.unlocked })} onRetry={(uuid) => (uuid === undefined ? remoteState.refresh() : remoteState.retry(uuid))} onWake={(uuid) => void wakeMachine(uuid)} waking={waking} wakeResults={wakeResults} retrying={remoteState.retrying} />
 
-      <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} badge={sourceErrors?.['requests'] !== undefined ? undefined : data.badge} />
+      <RequestsLayoutB selfUuid={self?.uuid} rows={data.rows} allow={allow} refusedGroups={data.refusedGroups} setItems={data.setItems} setWarnings={data.setWarnings} pages={pages} saferMode={saferMode.on} machineFilter={machineFilter} reachability={data.reachability} expiredRows={data.expiredRows} emptyMessage={data.holding.length > 0 ? `Reading the requests of ${data.holding.join(', ')}...` : emptyMessage} onRefresh={onRefresh} refusedKeepDays={refusedKeepDays} badge={sourceErrors?.['requests'] !== undefined ? undefined : data.badge} />
 
       {/* The audit log is the one of THIS machine: under a peer filter it would read as that peer's history, so it is not shown (the Machine filter says which machine the page is about). */}
       <RequestsHistory history={history} self={self} show={showSelf} />

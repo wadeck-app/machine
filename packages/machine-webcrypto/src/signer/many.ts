@@ -5,7 +5,7 @@ import { hex, sha256 } from '../keys.js';
 import { NOTICE_RECIPIENTS_DOMAIN, sealedNoticeRecipientsDocument, type SignedNoticeRecipients } from '../noticeRecipients.js';
 import { signBody, verifyBody } from '../signed.js';
 import { decide, type SignDecision } from './decide.js';
-import { parsePageMessage, type ManyItem, type ManyResult, type ManySealItem, type MessageRefusal, type SignManyPageMessage, type SignManyReply } from './messages.js';
+import { parsePageMessage, type ManyItem, type ManyResult, type ManySealItem, type ManySignItem,type MessageRefusal, type SignManyPageMessage, type SignManyReply } from './messages.js';
 import { summarize } from './summary.js';
 import { esc, type Summary, type SummaryLine } from './summaryTypes.js';
 
@@ -19,8 +19,15 @@ export interface ManyView {
   headline: string;
   /** Something signed here grants or extends a right. */
   widens: boolean;
-  /** The commands to read, one per line (`<shell> "text"`: no exact/typed marker, no lifetime), cut at COMMAND_CHARS with a visible mark, at most MAX_VISIBLE_COMMANDS. */
+  /**
+   * The lines to read above Sign, cut at COMMAND_CHARS with a visible mark. Compared with a previous policy: EVERY change (added, changed old -> new, removed), no
+   * limit. Without one: the granted commands (`<shell> "text"`), at most MAX_VISIBLE_COMMANDS.
+   */
   commands: Array<{ text: string; widens: boolean }>;
+  /** Entries the previous policy already had, not in `commands`. */
+  unchanged: number;
+  /** Why a policy is not compared with a previous one (one line); null when it is, or when it is the first version. */
+  noComparison: string | null;
   /** Granted commands that are not in `commands` (they are in the details): said, never silent. Never counts what does not change (unchanged, removed, blocked). */
   moreCommands: number;
   /** Signatures plus seals: the number in the fold `Details (N documents)`. */
@@ -51,8 +58,8 @@ export interface ManyOptions {
   now: number;
   adminKeyId: string;
   adminPublicKey: string;
-  /** The baseline of a policy: the extension's own storage, never the page. Default: none. */
-  baselineFor?: (body: PolicyBody) => BaselineChoice;
+  /** The previous policy to compare with: the extension's own storage, or a signed one the page sent (`previous`) that the caller VERIFIED. Default: none. */
+  baselineFor?: (body: PolicyBody, previous: ManySignItem['previous']) => BaselineChoice | Promise<BaselineChoice>;
   /** Items shown per list in the details. Default 30; `Infinity` for the full list. */
   maxItemsPerSection?: number;
 }
@@ -100,8 +107,16 @@ function headlinePart(summary: Summary, target: string, named: boolean): string 
     return `Allow ${commandsOf(summary.widenCount)}${where}`;
   }
   const parts = [b.added > 0 ? `Adds ${commandsOf(b.added)}` : 'Adds no command'];
-  if (b.otherWidened > 0) {
-    parts.push(`${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened`);
+  if (b.changed > 0) {
+    parts.push(`changes ${b.changed}`);
+  }
+  if (b.removed > 0) {
+    parts.push(`removes ${b.removed}`);
+  }
+  // A widening change is already counted in "changes": what is left are peer lists, blocks, aliases.
+  const other = b.otherWidened - summary.lines.filter(l => l.widens && l.change?.startsWith('Changed')).length;
+  if (other > 0) {
+    parts.push(`${other} other ${other === 1 ? 'right' : 'rights'} widened`);
   }
   return `${parts.join(', ')}${where}`;
 }
@@ -133,7 +148,10 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
   const otherTitles: string[] = [];
   const commands: ManyView['commands'] = [];
   let moreCommands = 0;
+  let unchanged = 0;
+  let noComparison: string | null = null;
   let widens = false;
+  const policies = m.items.filter(i => i.kind === 'sign' && i.domain === POLICY_DOMAIN).length;
   const titles: Array<string | undefined> = [];
   for (const item of m.items) {
     if (item.kind === 'seal') {
@@ -142,7 +160,7 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
       titles.push(undefined);
       continue;
     }
-    const choice = item.domain === POLICY_DOMAIN && options.baselineFor !== undefined ? options.baselineFor(item.body as unknown as PolicyBody) : {};
+    const choice = item.domain === POLICY_DOMAIN && options.baselineFor !== undefined ? await options.baselineFor(item.body as unknown as PolicyBody, item.previous) : {};
     const summary = summarize(item.domain, item.body, { now: options.now, ...(options.maxItemsPerSection === undefined ? {} : { maxItemsPerSection: options.maxItemsPerSection }), ...choice });
     const decision = decide(summary);
     decisions.push(decision);
@@ -151,15 +169,29 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
     titles.push(title);
     details.push({ title, lines: summary.lines, notShown: summary.notShown });
     if (item.domain === POLICY_DOMAIN) {
-      headlines.push({ summary, target: (item.body as { target: string }).target });
-      for (const line of summary.lines) {
-        if (line.kind !== 'entry' || !line.widens) {
-          continue;
+      const { target, baseVersion } = item.body as unknown as PolicyBody;
+      headlines.push({ summary, target });
+      const where = policies > 1 ? `[${short(target)}] ` : '';
+      if (summary.baseline === undefined || summary.baseline === null) {
+        if (baseVersion > 0 && choice.noBaselineReason !== undefined) {
+          noComparison = `${where}${choice.noBaselineReason}`;
         }
-        if (commands.length < MAX_VISIBLE_COMMANDS) {
-          commands.push({ text: cut(entryCommand(line.text)), widens: true });
-        } else {
-          moreCommands += 1;
+        for (const line of summary.lines) {
+          if (line.kind !== 'entry' || !line.widens) {
+            continue;
+          }
+          if (commands.length < MAX_VISIBLE_COMMANDS) {
+            commands.push({ text: cut(entryCommand(line.text)), widens: true });
+          } else {
+            moreCommands += 1;
+          }
+        }
+      } else {
+        unchanged += summary.baseline.unchanged;
+        for (const line of summary.lines) {
+          if (line.change !== undefined) {
+            commands.push({ text: cut(`${where}${line.change}`), widens: line.widens });
+          }
         }
       }
       // Only what is granted and not on screen: the unchanged, removed and blocked commands that are cut from the details are not "more commands" (MACH-106).
@@ -193,7 +225,7 @@ export async function prepareMany(message: SignManyPageMessage, options: ManyOpt
       message: m,
       canonical,
       digest,
-      view: { headline, widens, commands, moreCommands, documents: m.items.length, details },
+      view: { headline, widens, commands, moreCommands, unchanged, noComparison, documents: m.items.length, details },
       decision: { click: 'per-signature', requireFullView: omittedWidening > 0, reasons },
       pageLabel: label ?? null,
       now: options.now,

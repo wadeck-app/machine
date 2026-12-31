@@ -110,6 +110,11 @@ export interface ManySignItem {
   kind: 'sign';
   domain: SignerDomain;
   body: Record<string, Json>;
+  /**
+   * policy/v1 only: the signed policy this one is edited from, for the review of what changes. NOT trusted: the extension compares with it only after it verified
+   * the signature with its pinned key. Sent only to a build whose status says `previousPolicy` (an older one refuses an unknown field).
+   */
+  previous?: { body: Record<string, Json>; signature: string };
 }
 /**
  * A sealed inbox document the EXTENSION builds after it signed what it seals (its content depends on the signature, so a page cannot propose its body): the policy or the
@@ -186,6 +191,8 @@ export interface StatusReply {
   domains?: string[];
   /** `true` when this build checks the dates of what it signs against its own clock (`clock-ahead` / `clock-behind`). Optional: an older build does not send it, and the page reads that as NOT bounded, never as bounded. */
   clockBound?: boolean;
+  /** `true` when a policy item of `sign-many` may carry `previous` (the signed policy it is edited from). */
+  previousPolicy?: boolean;
 }
 
 export type ManyResult = { kind: 'signed'; signed: { body: Record<string, Json>; signature: string } } | { kind: 'sealed'; document: SignedDocument };
@@ -584,7 +591,7 @@ function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: M
     return refuse('wrong-type', path, `${path} must be an object: { kind: 'sign', domain, body } or { kind: 'seal', docKind, to, recipientIdentityPublicKey, of }`);
   }
   if (raw.kind === 'sign') {
-    const shape = checkShape(path, raw, ['kind', 'domain', 'body']);
+    const shape = checkShape(path, raw, ['kind', 'domain', 'body', ...('previous' in raw ? ['previous'] : [])]);
     if (shape !== undefined) {
       return shape;
     }
@@ -593,7 +600,18 @@ function parseManyItem(raw: unknown, index: number, adminKeyId: string, items: M
       return prefixed(index, parsed);
     }
     const m = parsed.message as SignPageMessage;
-    return { ok: true, item: { kind: 'sign', domain: m.domain, body: m.body } };
+    if (!('previous' in raw)) {
+      return { ok: true, item: { kind: 'sign', domain: m.domain, body: m.body } };
+    }
+    if (m.domain !== POLICY_DOMAIN) {
+      return refuse('unknown-field', `${path}.previous`, `${path}.previous is only for a policy: remove it`);
+    }
+    // Shape and size only: whether it can be compared with is decided by the extension (signature, machine, version), which says why when not.
+    const badShape = checkShape(`${path}.previous`, raw.previous, ['body', 'signature']) ?? walkBody(raw.previous, `${path}.previous`, 0, { bytes: 0 });
+    if (badShape !== undefined) {
+      return badShape;
+    }
+    return { ok: true, item: { kind: 'sign', domain: m.domain, body: m.body, previous: raw.previous as NonNullable<ManySignItem['previous']> } };
   }
   if (raw.kind !== 'seal') {
     return refuse('wrong-type', `${path}.kind`, `${path}.kind must be "sign" or "seal" (there is no raw signature)`);

@@ -388,3 +388,22 @@ describe('POST /wake (the person asked to wake one machine)', () => {
     expect(out.body.error).toBe(`because ${reason}`);
   });
 });
+
+describe('GET /requests: requests-settings.json (decision 212)', () => {
+  it('follows refusedKeepDays of this machine', async () => {
+    writeFileSync(join(configDir, 'requests-settings.json'), '{"v":1,"refusedKeepDays":7}');
+    await withDaemon({ requests: localAnswer() });
+    const out = await call(routes(), 'GET /requests');
+    expect(out.status).toBe(200);
+    expect(out.body.refusedKeepDays).toBe(7);
+  });
+
+  it('fails with the path of a damaged file and the fix', async () => {
+    writeFileSync(join(configDir, 'requests-settings.json'), '{"v":1,"refusedKeepDays":0}');
+    await withDaemon({ requests: localAnswer() });
+    const out = await call(routes(), 'GET /requests');
+    expect(out.status).toBe(500);
+    expect(out.body.kind).toBe('bad_settings');
+    expect(out.body.error).toContain(join(configDir, 'requests-settings.json'));
+  });
+});

@@ -2922,6 +2922,7 @@ export const RequestsOverviewEntry: ComponentRegistryEntry = {
 		const machines = coerceProp(resolveExpressionValue(node['machines'], ctx), 'RequestsOverview.machines', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['machines']
 		const held = coerceProp(resolveExpressionValue(node['held'], ctx), 'RequestsOverview.held', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['held']
 		const pending = coerceProp(resolveExpressionValue(node['pending'], ctx), 'RequestsOverview.pending', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['pending']
+		const refusedKeepDays = coerceProp(resolveExpressionValue(node['refusedKeepDays'], ctx), 'RequestsOverview.refusedKeepDays', 'primitive', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['refusedKeepDays']
 		const allow = coerceProp(resolveExpressionValue(node['allow'], ctx), 'RequestsOverview.allow', 'object', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['allow']
 		const remote = coerceProp(resolveExpressionValue(node['remote'], ctx), 'RequestsOverview.remote', 'object', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['remote']
 		const notices = coerceProp(resolveExpressionValue(node['notices'], ctx), 'RequestsOverview.notices', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['notices']
@@ -2933,7 +2934,7 @@ export const RequestsOverviewEntry: ComponentRegistryEntry = {
 		const history = coerceProp(resolveExpressionValue(node['history'], ctx), 'RequestsOverview.history', 'array', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['history']
 		const sourceErrors = coerceProp(resolveExpressionValue(node['sourceErrors'], ctx) ?? ctx['$sourceErrors'], 'RequestsOverview.sourceErrors', 'object', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['sourceErrors']
 		const onRefresh = coerceProp(resolveExpressionValue(node['onRefresh'], ctx) ?? ctx['$refresh'], 'RequestsOverview.onRefresh', 'function', false) as import('../components/RequestsOverview.js').RequestsOverviewProps['onRefresh']
-		return <RequestsOverview self={self} machines={machines} held={held} pending={pending} allow={allow} remote={remote} notices={notices} noticesError={noticesError} expired={expired} sets={sets} setsError={setsError} emptyMessage={emptyMessage} history={history} sourceErrors={sourceErrors} onRefresh={onRefresh} />
+		return <RequestsOverview self={self} machines={machines} held={held} pending={pending} refusedKeepDays={refusedKeepDays} allow={allow} remote={remote} notices={notices} noticesError={noticesError} expired={expired} sets={sets} setsError={setsError} emptyMessage={emptyMessage} history={history} sourceErrors={sourceErrors} onRefresh={onRefresh} />
 	},
 }
 // ─── All entries ──────────────────────────────────────────────────────────────
@@ -3280,4 +3281,4 @@ NetworksPanelEntry.knownKeys = [];
 NoticeRecipientsPanelEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["onRefresh","rows","text"] : [];
 PageInfoTipEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["label","text"] : [];
 PassphraseSignerEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["keyFileUrl","onSigned","onUnlocked","readKeyFile","registration","unlockSeconds"] : [];
-RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","remote","self","sets","setsError","sourceErrors"] : [];
+RequestsOverviewEntry.knownKeys = process.env.NODE_ENV !== 'production' ? ["allow","emptyMessage","expired","held","history","machines","notices","noticesError","onRefresh","pending","refusedKeepDays","remote","self","sets","setsError","sourceErrors"] : [];

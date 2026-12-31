@@ -88,7 +88,7 @@ describe('the baseline of a policy summary', () => {
     const s = await setup();
     await s.signIt(s.body(8, 7));
     const { pending } = await s.ask(s.body(9, 8, ['a1', 'a2', 'a3']));
-    expect(pending!.summary.baseline).toEqual({ version: 8, added: 3, removed: 0, unchanged: 4, otherWidened: 0 });
+    expect(pending!.summary.baseline).toEqual({ version: 8, added: 3, removed: 0, changed: 0, unchanged: 4, otherWidened: 0 });
     expect(pending!.summary.lines.filter(l => l.widens)).toHaveLength(3);
     expect(pending!.decision.requireFullView).toBe(false);
   });

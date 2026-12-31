@@ -226,8 +226,11 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       return `${title}: grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'} (no baseline: showing everything)`;
     }
     const machine = (title.match(/machine ([0-9a-f]{8})/) ?? [])[1] ?? 'this machine';
-    const other = b.otherWidened === 0 ? '' : `; ${b.otherWidened} other ${b.otherWidened === 1 ? 'right' : 'rights'} widened (a peer list dropped, a block lifted, a command alias changed or an actor defined or changed)`;
-    return `Adds ${b.added} ${b.added === 1 ? 'command' : 'commands'} on machine ${machine}, removes ${b.removed}, ${b.unchanged} unchanged (compared with version ${b.version} signed here)${other}`;
+    // A widening change is counted in "changes": what is left are peer lists, blocks, aliases.
+    const left = b.otherWidened - sum.lines.filter(l => l.widens && l.change?.startsWith('Changed')).length;
+    const other = left <= 0 ? '' : `; ${left} other ${left === 1 ? 'right' : 'rights'} widened (a peer list dropped, a block lifted, a command alias changed or an actor defined or changed)`;
+    const changes = b.changed === 0 ? '' : `, changes ${b.changed}`;
+    return `Adds ${b.added} ${b.added === 1 ? 'command' : 'commands'} on machine ${machine}${changes}, removes ${b.removed}, ${b.unchanged} unchanged (compared with version ${b.version} signed here)${other}`;
   }
 
   // A long summary (a policy of 100+ commands) must not be a wall: one headline from the structured summary, the full text in a fold (closed from SUMMARY_OPEN_MAX lines).
@@ -240,6 +243,10 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
     const title = sum.lines.find(l => l.kind === 'title')?.text ?? sum.domain;
     const grants = sum.baseline === undefined ? (sum.widens ? `grants ${sum.widenCount} ${sum.widenCount === 1 ? 'item' : 'items'}` : 'grants nothing') : '';
     wrap.append(el(doc, 'p', { class: 'summary-headline', id: 'summary-headline' }, headline(sum, title, grants)));
+    // Every change above the fold: the full text may be closed.
+    for (const line of sum.lines) if (line.change !== undefined) {
+      wrap.append(el(doc, 'p', { class: `many-line command${line.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, line.change));
+    }
     const total = sum.lines.length + sum.notShown.length;
     wrap.append(fold('fold-summary', `Full text (${total} lines)`, total <= SUMMARY_OPEN_MAX, drawSummary(view)));
     return wrap;
@@ -301,12 +308,18 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       // ONE short request for the whole action: the origin (above), one sentence of what changes, the one risk (widening), the commands one per line (wrapped whole), each distinct reason
       // once; the technical documents (policy, sealed copies, lists) and the page label (untrusted text) sit in ONE closed fold. Sign and Refuse come BEFORE the fold so they are on screen.
       box.append(el(doc, 'p', { class: 'many-line summary-headline', id: 'summary-headline' }, p.headline));
+      if (p.noComparison !== null) {
+        box.append(el(doc, 'p', { class: 'many-line reason' }, `Not compared with the previous list: ${p.noComparison}.`));
+      }
       if (p.widens) {
         box.append(el(doc, 'p', { class: 'many-line risk widens' }, 'Widens rights: check before you sign.'));
       }
       for (const c of p.commands) box.append(el(doc, 'p', { class: `many-line command${c.widens ? ' widens' : ''}`, style: 'white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 0 12px;font-family:ui-monospace,monospace;' }, c.text));
       if (p.moreCommands > 0) {
         box.append(el(doc, 'p', { class: 'many-line more' }, `+${p.moreCommands} more ${p.moreCommands === 1 ? 'command' : 'commands'}, see Details`));
+      }
+      if (p.unchanged > 0) {
+        box.append(el(doc, 'p', { class: 'many-line more' }, `${p.unchanged} unchanged, see Details`));
       }
       for (const reason of p.reasons.slice(1)) box.append(el(doc, 'p', { class: 'many-line reason' }, reason));
       if (p.requireFullView) {
@@ -317,9 +330,17 @@ export function createPopup(doc: Document, root: HTMLElement, actions: PopupActi
       if (p.pageLabel !== null) {
         documents.append(el(doc, 'p', { class: 'page-label' }, 'From the page, untrusted: ', p.pageLabel));
       }
-      for (const d of p.details) {
+      for (const [i, d] of p.details.entries()) {
         documents.append(el(doc, 'div', { class: 'line title' }, d.title));
-        for (const line of d.lines.slice(1)) documents.append(el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text));
+        const row = (line: (typeof d.lines)[number]): HTMLElement => el(doc, 'div', { class: `line ${line.kind}${line.widens ? ' widens' : ''}`, style: `padding-left:${(line.indent + 1) * 16}px;white-space:pre-wrap;` }, line.widens ? '[WIDENS] ' : '', line.text);
+        for (const line of d.lines.slice(1)) if (line.kind !== 'unchanged') {
+          documents.append(row(line));
+        }
+        // What the previous list already had is folded and counted, so that what changes is not buried under it.
+        const same = d.lines.filter(line => line.kind === 'unchanged');
+        if (same.length > 0) {
+          documents.append(fold(`fold-unchanged-${i}`, `${same.length} unchanged ${same.length === 1 ? 'line' : 'lines'}`, false, ...same.map(row)));
+        }
         for (const note of d.notShown) documents.append(el(doc, 'div', { class: 'line not-shown', style: 'padding-left:16px;' }, `Not shown: ${note}`));
       }
       box.append(fold('fold-documents', `Details (${p.documents} ${p.documents === 1 ? 'document' : 'documents'})`, false, documents));

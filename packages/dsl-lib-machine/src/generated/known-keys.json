@@ -236,9 +236,9 @@
     "uses": [
       "AuditNoteLine",
       "ButtonAction",
+      "ErrorNotice",
       "HorizontalStack",
       "LabelledStack",
-      "Notice",
       "NoticeRecipientsForm",
       "OutcomeDialog",
       "Text",
@@ -299,6 +299,7 @@
       "noticesError",
       "onRefresh",
       "pending",
+      "refusedKeepDays",
       "remote",
       "self",
       "sets",

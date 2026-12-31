@@ -31,6 +31,8 @@ export interface RequestsLayoutInput {
   pending: PendingGroup[];
   pendingTotal: number;
   allowedNow: number;
+  /** Refusals left out of `pending` and `notices` because they are old (refusalAge.ts): said in one line with the flag that shows them. */
+  oldHidden?: { count: number; keepDays: number };
   logPresent: boolean;
   /** Show the whole command (wrapped) and the exact allow command of every row. */
   full: boolean;
@@ -403,6 +405,11 @@ export function layoutRequests(raw: RequestsLayoutInput): string[] {
   }
   if (input.allowedNow > 0) {
     lines.push('', fit(`  ${input.allowedNow} earlier ${plural(input.allowedNow, 'request is', 'requests are')} allowed now and not listed`));
+  }
+
+  const hidden = input.oldHidden;
+  if (hidden !== undefined && hidden.count > 0) {
+    lines.push('', fit(`  ${hidden.count} ${plural(hidden.count, 'refusal', 'refusals')} older than ${hidden.keepDays} ${plural(hidden.keepDays, 'day', 'days')} hidden (--include-old shows ${plural(hidden.count, 'it', 'them')})`));
   }
 
   const footer = notes(input);

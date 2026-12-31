@@ -17,6 +17,8 @@ export interface KeptPageInput {
   call: LoadSetsInput['call'];
   /** This machine's clock, epoch seconds. */
   nowSeconds: number;
+  /** `refusedKeepDays` of this machine (decision 212). */
+  keepDays?: number;
 }
 
 const tag = (rows: SetRow[], provenanceOf: (id: string) => SetProvenance | undefined): SetRow[] =>
@@ -82,6 +84,6 @@ export async function keptRemotePage(input: KeptPageInput): Promise<(RemoteReque
     ...tag(fromSent.sets, (id) => sentViews.find((s) => s.view.id === id)?.provenance),
   ];
   const setsError = [fromRead.setsError, fromSent.setsError].filter((e) => e !== '').join(' ');
-  const page = remoteRequestsPage(base, nowSeconds, { sets, setsError });
+  const page = remoteRequestsPage(base, nowSeconds, { sets, setsError }, input.keepDays);
   return { ...page, notes: [...page.notes, ...notes], offline: { kind: offlineKindOf(input.failure.message) === 'asleep' ? 'asleep' : 'unreachable', message: input.failure.message, ...(cache === undefined ? {} : { cacheAt: cache.at }) } };
 }

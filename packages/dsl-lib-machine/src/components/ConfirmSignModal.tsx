@@ -113,6 +113,8 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
   const viaSetting = route.enabled && needsPassphrase;
   const viaExtension = viaSetting && extensionSigning;
   const extensionReady = viaExtension && extensionUsableIn(route);
+  // The default is off for an extension that is not paired: the passphrase field then says why (never a silent fallback, MACH-338).
+  const unpaired = extensionSigning && needsPassphrase && !route.enabled && route.detection?.state === 'present' && route.detection.status?.paired === false;
   useEffect(() => {
     if (viaExtension && route.detection === null && !route.checking) {
       void signerRoute.check();
@@ -160,6 +162,7 @@ export function ConfirmSignModal({ title, titleContent, summary, consequence, fo
       extensionSigning={extensionSigning}
       extensionFolder={extensionFolder}
       extensionIdentity={extensionIdentity}
+      unpaired={unpaired}
       needsPassphrase={needsPassphrase}
       askEveryTime={askEveryTime}
       unlocked={unlocked}

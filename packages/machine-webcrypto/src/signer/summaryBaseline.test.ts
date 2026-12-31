@@ -20,7 +20,7 @@ const widening = (s: ReturnType<typeof sum>) => s.lines.filter(l => l.widens);
 describe('summary of a policy against a baseline', () => {
   it('adding 3 commands: only these 3 lines widen, the rest is "unchanged since version 8"', () => {
     const s = sum(next(b => b.defaults.push({ shell: 'sh', command: 'a1' }, { shell: 'sh', command: 'a2' }, { shell: 'sh', command: 'a3' })));
-    expect(s.baseline).toEqual({ version: 8, added: 3, removed: 0, unchanged: 4, otherWidened: 0 });
+    expect(s.baseline).toEqual({ version: 8, added: 3, removed: 0, changed: 0, unchanged: 4, otherWidened: 0 });
     expect(s.widens).toBe(true);
     expect(s.widenCount).toBe(3);
     expect(widening(s).map(l => l.text)).toEqual(['sh exact "a1" | permanent', 'sh exact "a2" | permanent', 'sh exact "a3" | permanent']);
@@ -41,10 +41,9 @@ describe('summary of a policy against a baseline', () => {
     expect(s.widens).toBe(false);
   });
 
-  it('a longer lifetime or a changed input is a NEW entry (added) and the old one is removed', () => {
-    const s = sum(next(b => { b.defaults[1] = { ...b.defaults[1], limits: { maxCalls: 5, expiresAt: NOW + 90 * 86_400, renewals: 2 } } as never; }));
-    expect(s.baseline).toMatchObject({ added: 1, removed: 1 });
-    expect(s.widens).toBe(true);
+  it('another lifetime is a CHANGE of the same entry, not an added and a removed one', () => {
+    const s = sum(next(b => { b.defaults[1] = { ...b.defaults[1], limits: { maxCalls: 500, expiresAt: NOW + 900 * 86_400, renewals: 2 } } as never; }));
+    expect(s.baseline).toMatchObject({ added: 0, removed: 0, changed: 1 });
   });
 
   it('an entry moved from the default list to a peer list is added for that peer', () => {
@@ -70,11 +69,11 @@ describe('summary of a policy against a baseline', () => {
     expect(added.widens).toBe(false);
   });
 
-  it('beyond the budget only ADDED commands are widening and force the full view', () => {
+  it('the budget never cuts a change: 40 added commands are all listed', () => {
     const many = Array.from({ length: 40 }, (_, i) => ({ shell: 'sh' as const, command: `c${i}` }));
     const s = summarize(POLICY_DOMAIN, next(b => b.defaults.push(...many)), { now: NOW, baseline: base() });
-    expect(s.omittedWidening).toBe(10);
-    expect(s.complete).toBe(false);
+    expect(s.omittedWidening).toBe(0);
+    expect(widening(s)).toHaveLength(40);
   });
 
   it('without a baseline everything is shown as granted and the note says why', () => {

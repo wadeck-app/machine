@@ -1165,3 +1165,30 @@ describe('MACH-232: the set and what it holds are ONE tick', () => {
     expect(boxes().alias('npm')).not.toBeChecked();
   });
 });
+
+describe('refusals older than the kept days (decision 212)', () => {
+  const figures: unknown[] = [];
+  const record = (e: Event) => figures.push((e as CustomEvent).detail);
+  beforeEach(() => { figures.length = 0; window.addEventListener('app-core:entry-indicator', record); });
+  afterEach(() => window.removeEventListener('app-core:entry-indicator', record));
+
+  const groups = [{ ...OWN, rows: [refused('df -h', 300), refused('free -m', 200_000, { old: true })] }];
+  const withOld = () => props({ refused: groups, refusedKeepDays: 1, initialState: undefined, badge: { held: [], refused: groups, sets: [] } });
+
+  it('are not listed nor counted; one line says so and Show lists them', async () => {
+    render(<RequestsTable {...withOld()} />);
+    expect(screen.getByText('1 refusal older than 1 day hidden')).toBeInTheDocument();
+    expect(screen.getByText('Nothing is waiting. 1 refused is behind the Refused filter.')).toBeInTheDocument();
+    expect((figures.at(-1) as { indicator: unknown }).indicator).toEqual({ count: 1 });
+    await userEvent.click(screen.getByRole('button', { name: 'Show older' }));
+    expect(commandsInOrder().join(' ')).toContain('free -m');
+    expect((figures.at(-1) as { indicator: unknown }).indicator).toEqual({ count: 1 });
+    await userEvent.click(screen.getByRole('button', { name: 'Hide older' }));
+    expect(commandsInOrder().join(' ')).not.toContain('free -m');
+  });
+
+  it('says nothing when none is old', () => {
+    render(<RequestsTable {...props({ refused: [{ ...OWN, rows: [refused('df -h', 300)] }] })} />);
+    expect(screen.queryByText(/older than/)).toBeNull();
+  });
+});
