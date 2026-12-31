@@ -6,6 +6,8 @@ import type { PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import { readMachine } from './identity.js';
+import { updateConnection } from './connectionsStore.js';
+import { logSettingsFile } from './log/logSettings.js';
 import { policyReadCommand } from './policyReadViaDaemon.js';
 import type { openPeerSession } from './requestsViaDaemon.js';
 import { policyRecordFile, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
@@ -107,5 +109,36 @@ describe('the daemon forwards the read the browser signed', () => {
     expect(await run({ peer: 'laptop', request: await request({ source: uuid }) }, never)).toMatchObject({ ok: false, reason: 'source-mismatch' });
     const other = signPolicyRead(newPolicyRead({ source: selfUuid, target: uuid, now: nowS() }), (await import('@wadeck-app/machine-core')).generateSigningKeyPair().privateKeyPkcs8);
     expect(await run({ peer: 'laptop', request: other }, never)).toMatchObject({ ok: false, reason: 'bad-signature' });
+  });
+});
+
+describe('MACH-260: the next action of an unreachable target says what the wake setup allows', () => {
+  const down = (async () => ({ ok: false, reason: 'unreachable', message: 'down' })) as unknown as typeof openPeerSession;
+  const configure = () => updateConnection(a, uuid, () => ({ type: 'ping-if-not-reachable-magic-packet', wake: { mac: 'aa:bb:cc:dd:ee:ff' } }));
+  const fix = async () => ((await run({ peer: 'laptop', request: await request() }, down)) as { fix: string }).fix;
+
+  it('wake configured: it never asks the person to start the machine and reload', async () => {
+    configure();
+    const text = await fix();
+    expect(text).toMatch(/check that laptop is powered and on the network, then sign again/);
+    expect(text).not.toMatch(/reload/);
+  });
+
+  it('not configured: names how to configure it', async () => {
+    expect(await fix()).toMatch(/start laptop, then sign again.*machine peer connect laptop --wake-mac/);
+  });
+
+  it('left aside (log-settings.json): says why it is not woken', async () => {
+    configure();
+    writeFileSync(logSettingsFile(a), JSON.stringify({ v: 1, leftAside: ['laptop'] }));
+    const text = await fix();
+    expect(text).toMatch(/laptop is left aside/);
+    expect(text).toContain(logSettingsFile(a));
+  });
+
+  it('a damaged log-settings.json: the cause is told', async () => {
+    configure();
+    writeFileSync(logSettingsFile(a), '{ broken');
+    expect(await fix()).toMatch(/log-settings\.json/);
   });
 });

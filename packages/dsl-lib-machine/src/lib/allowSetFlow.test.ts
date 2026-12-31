@@ -55,7 +55,8 @@ function stubApi(answers: { get?: Record<string, unknown>; post?: Record<string,
       return a;
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) {
+      // `/wake`: asked before a policy read (MACH-260, covered by policyReadFlow.test.ts), not a document.
+      if (recordAuditReport(path, body) || path === '/wake') {
         return { ok: true };
       }
       sent.push({ method: 'POST', path, body });

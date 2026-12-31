@@ -6,6 +6,7 @@ import { UnlockedKeyBar } from './UnlockedKeyBar.js';
 import { ExtensionWaitHint } from './ExtensionWaitHint.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
 import { ErrorNotice } from './ErrorNotice.js';
+import { useWakingText } from './useWakingText.js';
 import type { IdentitySource } from './ExtensionPairPanel.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
@@ -59,13 +60,14 @@ export interface ConfirmSignBodyProps {
 
 export function ConfirmSignBody(p: ConfirmSignBodyProps) {
   const { busy, viaSetting, viaExtension, needsPassphrase, askEveryTime, unlocked, compact, shown } = p;
+  const waking = useWakingText();
   return (
     <LabelledStack ref={p.attachBody} direction="block" testId="sign-body" {...(busy && p.minHeightPx > 0 ? { minHeightPx: p.minHeightPx } : {})}>
     <VerticalStack gap="gap-3">
       {/* While busy the form is replaced by ONE status line. The fields stay MOUNTED (plain `hidden`, not unmounted): the caller took the passphrase already, and the focus effect of useSignSubmit refocuses the field after an error. */}
       {busy && (
         <LabelledStack direction="block" testId="busy-line">
-          <Spinner size="sm" label={viaExtension ? 'Waiting for the extension window...' : p.busyLabel} />
+          <Spinner size="sm" label={waking ?? (viaExtension ? 'Waiting for the extension window...' : p.busyLabel)} />
         </LabelledStack>
       )}
       {busy && viaExtension && <ExtensionWaitHint />}

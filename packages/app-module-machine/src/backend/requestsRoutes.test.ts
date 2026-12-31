@@ -375,6 +375,12 @@ describe('POST /wake (the person asked to wake one machine)', () => {
     expect(out.body).toMatchObject({ ok: true, woke: true });
   });
 
+  it('MACH-260: forwards ifConfigured, the question the page asks before it signs', async () => {
+    const seen = await withDaemon({ wakePeer: { ok: true, peer: { uuid: PEER, name: 'laptop' }, woke: false, address: '', skipped: true } });
+    await call(routes(), 'POST /wake', { headers: header, body: { machine: 'laptop', ifConfigured: true } });
+    expect(seen).toEqual([{ command: 'wakePeer', body: { peer: 'laptop', ifConfigured: true } }]);
+  });
+
   it.each([
     ['unknown-peer', 404],
     ['no-wake-setup', 409],

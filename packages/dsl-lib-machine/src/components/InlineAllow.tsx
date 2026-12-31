@@ -16,6 +16,7 @@ import { InlineAllowForm } from './InlineAllowForm.js';
 import { MachineName } from './MachineName.js';
 import { ErrorNotice } from './ErrorNotice.js';
 import { MachineText } from './MachineText.js';
+import { useWakingText } from './useWakingText.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 type Phase =
@@ -50,6 +51,7 @@ export interface InlineAllowProps {
  */
 export function InlineAllow({ row, machine, choice, autoSign = false, api, onEvent, onClose, onDone, onAlreadyAllowed }: InlineAllowProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
+  const waking = useWakingText();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The target could not be read (MACH-174): the card says why and, when a copy is held here, offers the explicit choice to sign on it.
@@ -165,7 +167,7 @@ export function InlineAllow({ row, machine, choice, autoSign = false, api, onEve
     return <Notice variant="default" label="Checking the current policy..." />;
   }
   if (phase.kind === 'signing') {
-    return <Notice variant="default" label="Signing..." />;
+    return <Notice variant="default" label={waking ?? 'Signing...'} />;
   }
   if (phase.kind === 'info' || phase.kind === 'failed') {
     return (

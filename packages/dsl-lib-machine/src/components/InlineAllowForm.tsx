@@ -13,6 +13,7 @@ import type { IdentitySource } from './ExtensionPairPanel.js';
 import { ExtensionSignRow } from './ExtensionSignRow.js';
 import { ErrorNotice } from './ErrorNotice.js';
 import { useSignerRoute } from './useSignerRoute.js';
+import { useWakingText } from './useWakingText.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 
 // The form of an Allow made in place (no modal): the lifetime, the key hint, the admin passphrase, one consequence sentence, Sign and allow / Cancel. It is NOT a
@@ -59,6 +60,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
   const [localError, setLocalError] = useState<string | null>(null);
   const passphrase = useRef<FieldSecretHandle>(null);
   const route = useSignerRoute();
+  const waking = useWakingText();
   const viaExtension = route.enabled;
   const extensionReady = viaExtension && extensionUsableIn(route);
   const { unlocked: heldHere } = useAdminKey();
@@ -149,7 +151,7 @@ export function InlineAllowForm({ label, consequence, hint, defaultKind = 'once'
         </>
       )}
       {/* The unlock of the key takes seconds: say what is happening, not only a spinner on the button. */}
-      {busy && <Notice variant="default" label={viaExtension ? 'Waiting for the extension window to confirm.' : unlocked ? 'Signing...' : 'Signing: unlocking the key can take a few seconds.'} />}
+      {busy && <Notice variant="default" label={waking ?? (viaExtension ? 'Waiting for the extension window to confirm.' : unlocked ? 'Signing...' : 'Signing: unlocking the key can take a few seconds.')} />}
       {shown !== null && <ErrorNotice message={shown} />}
       {shown !== null && localError === null && <AuditNoteLine note={errorNote} />}
       <HorizontalStack gap="gap-2" align="items-stretch" justify="justify-end">

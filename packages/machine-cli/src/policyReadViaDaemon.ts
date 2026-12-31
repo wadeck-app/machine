@@ -7,11 +7,13 @@ import { loadNetwork } from './network.js';
 import { copyOfTarget, fetchVerifiedBase, type CacheChange } from './policyBase.js';
 import { sendSignedPolicyRead } from './policyReadRemote.js';
 import { openPeerSession } from './requestsViaDaemon.js';
+import { wakeAdvice } from './wakeViaDaemon.js';
 
 // What the daemon does for the page when it is about to change the policy of ANOTHER machine (MACH-174 D1, policy-read-from-target.md): it forwards a `policy-read` request
 // that the BROWSER signed with the admin key to the target, verifies the answer with the very function of the CLI (`fetchVerifiedBase`: signature, target, version, mode,
 // restore) and answers the page with the base. The daemon holds no admin key and signs nothing. A target that cannot ANSWER (unreachable, an older build) is not an error: it is
-// a state the page offers a choice for, with the last verified copy held here. No wake is attempted (the daemon never wakes).
+// a state the page offers a choice for, with the last verified copy held here. This command wakes nothing: the page asks `wakePeer`
+// BEFORE it signs the read (MACH-260; a read lives 30 s, a wake window up to 90 s).
 
 export type PolicyReadPageAnswer =
   | {
@@ -119,6 +121,6 @@ export async function policyReadCommand(configDir: string, payload: unknown, now
   const { copy, notes } = copyOfTarget(configDir, target, pin.adminPublicKey);
   const rehearse = `or sign on the last verified copy (${copy === undefined ? 'none held here: version 0, empty' : `version ${copy.body.version}`}) without reading ${target.name}: it refuses the document if its policy moved, then run \`machine admin policy refresh ${target.name}\` and sign again`;
   return fetched.reason === 'unreachable'
-    ? { ok: true, read: false, target, reason: 'unreachable', message: `${target.name} cannot be reached (${unreachable ?? fetched.cause}): its policy cannot be read now`, fix: `start ${target.name} and reload, ${rehearse}`, notes, copy: { version: copy?.body.version ?? 0, current: copy ?? null } }
+    ? { ok: true, read: false, target, reason: 'unreachable', message: `${target.name} cannot be reached (${unreachable ?? fetched.cause}): its policy cannot be read now`, fix: `${wakeAdvice(configDir, peer).next}, ${rehearse}`, notes, copy: { version: copy?.body.version ?? 0, current: copy ?? null } }
     : { ok: true, read: false, target, reason: 'peer-too-old', message: `${target.name} runs a build that cannot tell its policy (it does not know the policy-read message)`, fix: `update it with \`machine cli update\` on that machine, ${rehearse}`, notes, copy: { version: copy?.body.version ?? 0, current: copy ?? null } };
 }

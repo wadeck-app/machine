@@ -25,7 +25,8 @@ function api(): AllowApi {
       throw new Error(`unexpected GET ${path}`);
     },
     async post(path: string, body: unknown) {
-      if (recordAuditReport(path, body)) {
+      // `/wake`: asked before a policy read (MACH-260, covered by policyReadFlow.test.ts), not a document.
+      if (recordAuditReport(path, body) || path === '/wake') {
         return { ok: true };
       }
       // MACH-174: the page reads the policy of another machine first (the read is signed by the extension too).

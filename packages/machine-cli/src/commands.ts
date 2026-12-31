@@ -393,11 +393,11 @@ export function makeCommands(configDir: string, version: string | (() => string)
       return remoteRequestsCommand(configDir, payload, now());
     },
 
-    /** The Wake button of the Requests page (MACH-250): the same wake as `machine wake <machine>` for ONE peer, only when the person clicks. The daemon never wakes by itself. */
+    /** The Wake button of the Requests page (MACH-250): the same wake as `machine wake <machine>` for ONE peer, on the Wake click, or before the page signs a policy read (MACH-260, `ifConfigured`). */
     async wakePeer(payload?: unknown): Promise<WakePeerAnswer> {
       const answer = await wakePeerCommand(configDir, payload, now(), { ...(hooks.wake !== undefined ? { wake: hooks.wake } : {}), ...(hooks.allowLoopbackPeers === true ? { allowLoopbackPeers: true } : {}) });
       // The machine answered: the reachability the page and `machine list` read is refreshed now, not at the next round of the probe.
-      if (answer.ok) {
+      if (answer.ok && answer.skipped !== true) {
         await reachability?.refreshPeer(answer.peer.uuid);
       }
       return answer;

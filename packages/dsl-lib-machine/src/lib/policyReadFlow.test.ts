@@ -1,8 +1,9 @@
 import { encryptAdminKey, generateSigningKeyPair, keyId, signPolicy as coreSignPolicy, verifyPolicyRead, type PolicyBody, type SignedPolicy } from '@wadeck-app/machine-core';
 import { unlockAdminKey, type UnlockedAdminKey } from '@wadeck-app/machine-webcrypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AllowApi, AllowContext } from './allowFlow.js';
-import { ReadUnavailableError, freshContext } from './policyReadFlow.js';
+import { BatchReadUnavailableError, ReadUnavailableError, WAKING_SHOWN_AFTER_MS, freshContext, freshContexts } from './policyReadFlow.js';
+import { wakingStore } from './wakingStore.js';
 
 // MACH-174 D2: what the page does with the key it holds BEFORE it builds a change of another machine: sign a policy-read, ask the daemon, use the verified base.
 
@@ -39,11 +40,10 @@ describe('freshContext', () => {
     const out = await freshContext(api, key, other(), { onCopy: false });
     expect(out.context.current).toEqual(fresh);
     expect(out.notes).toEqual(['the copy held here (version 2) was replaced by the one read (version 5)']);
-    expect(api.posts).toHaveLength(1);
-    expect(api.posts[0]?.path).toBe('/policy-read');
-    expect(api.posts[0]?.body.machine).toBe(PEER);
+    expect(api.posts.map((p) => p.path)).toEqual(['/wake', '/policy-read']);
+    expect(api.posts[1]?.body.machine).toBe(PEER);
     // The document that left the page is a policy-read the daemon (core) accepts, signed by the admin key, naming this machine and the target.
-    const { body, signature } = api.posts[0]?.body.request;
+    const { body, signature } = api.posts[1]?.body.request;
     expect(body).toMatchObject({ source: SELF, target: PEER });
     expect(verifyPolicyRead({ body, signature }, { adminPublicKey: admin.publicKey, selfUuid: PEER, peerUuid: SELF, now: NOW })).toMatchObject({ ok: true });
   });
@@ -93,5 +93,59 @@ describe('freshContext', () => {
 
   it('refuses an answer that is not a policy-read answer', async () => {
     await expect(freshContext(apiAnswering({ ok: true, nope: 1 }), key, other(), { onCopy: false })).rejects.toThrow(/unexpected answer.*update the machine module/s);
+  });
+});
+
+describe('MACH-260: the page has sleeping targets woken BEFORE it signs their read, so the person signs once', () => {
+  const asleep = () => ({ ok: true, read: false, target: { uuid: PEER, name: 'laptop' }, reason: 'unreachable', message: 'laptop cannot be reached (timeout): its policy cannot be read now', fix: 'check that laptop is powered and on the network, then sign again', notes: [], copy: { version: 2, current: signedBase(2) } });
+  const read = () => ({ ok: true, read: true, version: 5, current: signedBase(5), notes: [] });
+
+  function scripted(script: (path: string) => unknown) {
+    const posts: Array<{ path: string; body: any }> = [];
+    const api: AllowApi = { elevate: async () => undefined, get: async () => { throw new Error('no GET expected'); }, post: async (path, body) => { posts.push({ path, body }); return script(path); } };
+    return { api, posts };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('asks for the wake, shows the machine as waking while it takes long, then signs one read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const shown: string[][] = [];
+    const { api, posts } = scripted((path) => {
+      if (path === '/wake') {
+        shown.push(wakingStore.names());
+        vi.advanceTimersByTime(WAKING_SHOWN_AFTER_MS);
+        shown.push(wakingStore.names());
+        return { ok: true };
+      }
+      return read();
+    });
+    const out = await freshContext(api, key, other(), { onCopy: false });
+    expect(out.context.current?.body.version).toBe(5);
+    expect(posts.map((p) => p.path)).toEqual(['/wake', '/policy-read']);
+    expect(posts[0]?.body).toEqual({ machine: PEER, ifConfigured: true });
+    // Not said of a machine that answers at once.
+    expect(shown).toEqual([[], ['laptop']]);
+    expect(wakingStore.names()).toEqual([]);
+  });
+
+  it('the wake window ends with no answer: one plain failure with the cause and the next action, the copy still offered', async () => {
+    const { api, posts } = scripted((path) => {
+      if (path === '/wake') throw new Error('laptop did not answer within 60 s');
+      return asleep();
+    });
+    const error = await freshContext(api, key, other(), { onCopy: false }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ReadUnavailableError);
+    expect((error as Error).message).toMatch(/laptop did not wake: laptop did not answer within 60 s\. Nothing was signed\. Check that laptop is powered/);
+    expect(error).toMatchObject({ canSignOnCopy: true, copyVersion: 2 });
+    expect(posts.map((p) => p.path)).toEqual(['/wake', '/policy-read']);
+  });
+
+  it('a batch asks for every machine to read before the first signature', async () => {
+    const SECOND = '33333333-3333-4333-8333-333333333333';
+    const { api, posts } = scripted((path) => (path === '/wake' ? { ok: true } : read()));
+    await freshContexts(api, key, [other(), other({ target: { uuid: SECOND, name: 'desk' } })], { copyFor: new Set() });
+    expect(posts.map((p) => p.path)).toEqual(['/wake', '/wake', '/policy-read', '/policy-read']);
+    expect(posts.slice(0, 2).map((p) => p.body.machine)).toEqual([PEER, SECOND]);
   });
 });

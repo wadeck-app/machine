@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LocalInterface } from '@wadeck-app/machine-core';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { makeCommands } from './commands.js';
 import { startMachineDaemon } from './daemonEntry.js';
 import type { InboxTimer } from './inboxLoop.js';
+import { logSettingsFile } from './log/logSettings.js';
 import { cli, provision } from './testing.js';
 import type { WakeSender } from './wakeSender.js';
 
@@ -91,6 +92,37 @@ describe('wakePeer (daemon command behind the Wake button)', () => {
     if (!r.ok) {
       expect(r.message).toMatch(/magic packet|Wake-on-LAN/i);
     }
+    expect(world.packets.length).toBeGreaterThan(0);
+  });
+});
+
+// MACH-260: the page asks before it signs a policy read, with `ifConfigured`: only a machine with a usable wake setup that is not left aside is touched.
+describe('wakePeer ifConfigured (before the page signs, MACH-260)', () => {
+  const ask = (world: ReturnType<typeof fakeWake>, refreshed: string[] = []) =>
+    makeCommands(a, 'e2e', undefined, undefined, { ask: () => ({ machines: [], intervalSeconds: 30 }), settled: async () => undefined, stop: () => undefined, refreshPeer: async (uuid: string) => (refreshed.push(uuid), true) }, { wake: world.wake, allowLoopbackPeers: true }).wakePeer({ peer: 'laptop', ifConfigured: true });
+
+  it('no wake setup: nothing to do, not a failure, the machine is not contacted', async () => {
+    const world = fakeWake(false);
+    const refreshed: string[] = [];
+    expect(await ask(world, refreshed)).toMatchObject({ ok: true, woke: false, skipped: true });
+    expect(world.packets).toEqual([]);
+    expect(refreshed).toEqual([]);
+  });
+
+  it('left aside (log-settings.json): nothing is sent and the machine is not contacted', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1', '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    writeFileSync(logSettingsFile(a), JSON.stringify({ v: 1, leftAside: ['laptop'] }));
+    const world = fakeWake(false);
+    const refreshed: string[] = [];
+    expect(await ask(world, refreshed)).toMatchObject({ ok: true, skipped: true });
+    expect(world.packets).toEqual([]);
+    expect(refreshed).toEqual([]);
+  });
+
+  it('configured and asleep: the wake is tried, and no answer is a failure with the cause', async () => {
+    await cli(a, ['peer', 'connect', 'laptop', '--address', '127.0.0.1:1', '--wake-mac', 'aa:bb:cc:dd:ee:01']);
+    const world = fakeWake(false);
+    expect(await ask(world)).toMatchObject({ ok: false, reason: 'no-answer' });
     expect(world.packets.length).toBeGreaterThan(0);
   });
 });

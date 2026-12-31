@@ -27,6 +27,8 @@ export function requestsRoutes(seed: RequestsState, clock: () => number = Date.n
     [key('GET /requests')]: () => run((s) => listRequests(s, clock()), READ_MS),
     [key('GET /machines')]: () => run((s) => requestsMachines(s), READ_MS),
     [key('GET /admin-key')]: () => run((s) => requestsAdminKey(s), READ_MS),
+    // Asked before that read (MACH-260): a scenario wakes nothing, never the real backend.
+    [key('POST /wake')]: () => ({ status: 200, body: { ok: true, woke: false } }),
     // The read of the policy of a target before a change of it (MACH-174): the answer of the daemon, per scenario state.
     [key('POST /policy-read')]: (req) => run((s) => policyRead(s, req.body), PULL_MS),
     [key('POST /requests/remote')]: (req) => run((s) => remoteRequests(s, req.body, clock()), PULL_MS),

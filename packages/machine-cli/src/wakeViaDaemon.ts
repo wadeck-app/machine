@@ -2,6 +2,7 @@ import { resolveMachineRef, getErrorMessage } from '@wadeck-app/machine-core';
 import { pinnedOf, realInterfaces, realSleep } from './cliWake.js';
 import type { WakeIo } from './cliTypes.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
+import { logSettingsFile, readLogSettings } from './log/logSettings.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { networkAliasMap } from './aliasesStore.js';
@@ -12,17 +13,39 @@ import { WakeStateError } from './wakeState.js';
 import { WakeAuditError } from './wakeAudit.js';
 import { createWakeSender } from './wakeSender.js';
 
-// The Wake button of the Requests page (MACH-250). The daemon and the page never wake by themselves (a wake is a packet on the network, so only a person asks for it); this runs the same wake as
-// `machine wake <machine>` for ONE peer, when the person clicks. The wake settings are the ones of `machine peer connect --wake-mac`: nothing is guessed, a machine with none is refused with the fix.
+// The Wake button of the Requests page (MACH-250), also asked by the page itself before it signs a policy read, with `ifConfigured` (MACH-260). Never asked by a background read; this runs
+// the same wake as `machine wake <machine>` for ONE peer. The wake settings are the ones of `machine peer connect --wake-mac`: nothing is guessed, a machine with none is refused with the fix.
 
 export type WakePeerAnswer =
-  | { ok: true; peer: { uuid: string; name: string }; /** False: the machine already answered, no packet was sent. */ woke: boolean; address: string }
+  | { ok: true; peer: { uuid: string; name: string }; /** False: the machine already answered, no packet was sent. */ woke: boolean; address: string; /** `ifConfigured` and nothing to do (no usable wake setup, or left aside): the machine was not contacted. */ skipped?: true }
   | { ok: false; reason: string; message: string };
 
 const fail = (reason: string, message: string): WakePeerAnswer => ({ ok: false, reason, message });
 
+/** Whether the page may wake `peer` by itself, and the next action to say when it cannot be read. A machine left aside (log-settings.json) is never woken. */
+export function wakeAdvice(configDir: string, peer: { peerId: string; name: string }): { wake: boolean; next: string } {
+  const manual = `start ${peer.name}, then sign again`;
+  try {
+    if (readLogSettings(configDir).leftAside.includes(peer.name)) {
+      return { wake: false, next: `${peer.name} is left aside in ${logSettingsFile(configDir)}, so it is never woken automatically: ${manual}` };
+    }
+    const config = readConnections(configDir).peers[peer.peerId]?.wake;
+    if (config === undefined) {
+      return { wake: false, next: `${manual} (to let this machine wake it next time: \`machine peer connect ${peer.name} --wake-mac aa:bb:cc:dd:ee:ff\`)` };
+    }
+    const settings = settingsFromConfig(peer.name, config);
+    if (!settings.ok) {
+      return { wake: false, next: `${manual} (its wake setup cannot be used: ${settings.message} Fix: ${settings.fix})` };
+    }
+    return { wake: true, next: `check that ${peer.name} is powered and on the network, then sign again` };
+  } catch (e) {
+    // A damaged settings file: nothing is woken on a guess, the cause is told with the failure.
+    return { wake: false, next: `${manual} (it is not woken automatically: ${(e as Error).message})` };
+  }
+}
+
 export async function wakePeerCommand(configDir: string, payload: unknown, now: number, deps: { wake?: Partial<WakeIo>; allowLoopbackPeers?: boolean } = {}): Promise<WakePeerAnswer> {
-  const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown }) : {};
+  const p = typeof payload === 'object' && payload !== null ? (payload as { peer?: unknown; ifConfigured?: unknown }) : {};
   if (typeof p.peer !== 'string') {
     return fail('bad-payload', 'expected {"peer": "<machine>"}');
   }
@@ -35,6 +58,9 @@ export async function wakePeerCommand(configDir: string, payload: unknown, now: 
   const peer = network.directory.find(resolved.uuid);
   if (resolved.uuid === self.uuid || peer === undefined) {
     return fail('unknown-peer', `"${p.peer}" is not a trusted peer of this machine: see \`machine list\``);
+  }
+  if (p.ifConfigured === true && !wakeAdvice(configDir, peer).wake) {
+    return { ok: true, peer: { uuid: peer.peerId, name: peer.name }, woke: false, address: '', skipped: true };
   }
   let connection;
   try {

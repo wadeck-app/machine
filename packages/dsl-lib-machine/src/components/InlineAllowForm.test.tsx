@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { adminKeyHolder } from '../lib/adminKeyHolder.js';
+import { wakingStore } from '../lib/wakingStore.js';
 import { InlineAllowForm } from './InlineAllowForm.js';
 
 // The inline Allow form and the held admin key (decision 92).
@@ -97,5 +98,13 @@ describe('InlineAllowForm: progress while signing', () => {
   it('not busy: no status line', () => {
     render(<InlineAllowForm {...props} hint="a hint" onSubmit={vi.fn()} />);
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('MACH-260: while the page wakes the machine, the status line says so', () => {
+    const done = wakingStore.begin('laptop');
+    const view = render(<InlineAllowForm {...props} busy onSubmit={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Waking laptop...');
+    view.unmount();
+    done();
   });
 });

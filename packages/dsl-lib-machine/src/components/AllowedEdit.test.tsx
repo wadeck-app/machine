@@ -130,6 +130,10 @@ beforeEach(() => {
     if (url === 'GET /api/modules/machine/admin-key') {
       return { file: keyFile };
     }
+    // MACH-260: the wake asked before the read (covered by policyReadFlow.test.ts).
+    if (url === 'POST /api/modules/machine/wake') {
+      return { ok: true };
+    }
     if (url === 'POST /api/modules/machine/policy-read') {
       return readAnswer !== undefined ? readAnswer() : { ok: true, read: true, target: { uuid: LAPTOP, name: 'laptop' }, version: laptop.body.version, highestSeen: laptop.body.version, current: laptop, notes: [], cache: { change: 'none' } };
     }

@@ -638,12 +638,13 @@ export default function register(ctx: ModuleContextLike): void {
         return reply.code(refusal.status).send(errorBody(refusal.status, 'module_header', refusal.error));
       }
       const body = typeof req === 'object' && req !== null ? (req as { body?: unknown }).body : undefined;
-      const machine = typeof body === 'object' && body !== null ? (body as { machine?: unknown }).machine : undefined;
+      const { machine, ifConfigured } = typeof body === 'object' && body !== null ? (body as { machine?: unknown; ifConfigured?: unknown }) : {};
       if (typeof machine !== 'string' || machine.length === 0 || machine.length > 64) {
         return reply.code(400).send(errorBody(400, 'bad_request', 'expected {"machine": "<name or uuid>"}: the machine to wake'));
       }
       try {
-        const answer = (await callDaemon(configDir(), 'wakePeer', WAKE_TIMEOUT_MS, { peer: machine })) as { ok?: boolean; reason?: string; message?: string };
+        // `ifConfigured` (MACH-260): asked by the page before it signs; a machine with nothing to wake is then not a failure.
+        const answer = (await callDaemon(configDir(), 'wakePeer', WAKE_TIMEOUT_MS, { peer: machine, ...(ifConfigured === true ? { ifConfigured: true } : {}) }))as { ok?: boolean; reason?: string; message?: string };
         if (answer.ok === true) {
           return reply.code(200).send(answer);
         }

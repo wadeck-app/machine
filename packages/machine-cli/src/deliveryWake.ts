@@ -9,7 +9,7 @@ import { getErrorMessage } from '@wadeck-app/machine-core';
 // Wake-on-LAN for the DELIVERY of a signed document (MACH-155, decision 62 extended): `machine admin allow`, `share-key`, `revoke`, ... hand the document to a
 // sleeping target over the direct channel; with a wake setup (the same rules, settings and `--wake` / `--no-wake` as `machine run`) the target is woken first and the
 // direct channel is tried again once it answers. When it still does not answer, the document goes to the relay inbox as before and the person is told it was only LEFT there.
-// The daemon and the page never wake: only a command line registers this (cli.ts), for the length of one command.
+// The daemon's page deliveries do not use this: only a command line registers it (cli.ts), for the length of one command. The page wakes before its policy read (MACH-260).
 
 export type DeliveryWake = NonNullable<DirectDeliveryDeps['wake']>;
 
