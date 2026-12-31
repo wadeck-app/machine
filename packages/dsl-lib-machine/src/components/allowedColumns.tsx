@@ -95,7 +95,8 @@ export function lifetimeColumn(pick: (row: AllowedEntryData, kind: LifetimeKind)
       <CompactSelect
         size="sm"
         value="current"
-        options={[{ value: 'current', label: r.lifetimeText }, ...LIFETIME_SELECT_OPTIONS]}
+        // No limit already: "Permanent" would change nothing.
+        options={[{ value: 'current', label: r.lifetimeText }, ...LIFETIME_SELECT_OPTIONS.filter((o) => r.limited || o.value !== 'permanent')]}
         onChange={(v) => {
           if (v !== 'current') {
             pick(r, v as LifetimeKind);

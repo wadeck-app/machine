@@ -176,6 +176,8 @@ describe('the actions are offered only where this machine can sign', () => {
     const select = lifetimeSelect('echo b') as HTMLSelectElement;
     expect(Array.from(select.options).map((o) => o.textContent)).toEqual(['2 calls', 'Once', '15 min', '1 hour', '1 day', 'Permanent', 'Custom...']);
     expect(select).toHaveValue('current');
+    // An entry with no limit is not offered "Permanent" again: the list would read "permanent, Permanent".
+    expect(Array.from((lifetimeSelect('echo a') as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['permanent', 'Once', '15 min', '1 hour', '1 day', 'Custom...']);
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(1);
   });
 

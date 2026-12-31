@@ -164,7 +164,7 @@ export function subscribePendingExtensionAsks(listener: () => void): () => void 
 export function cancelPendingExtensionAsks(): void {
   const cancel = [...pendingAsks];
   for (const reject of cancel) {
-    reject(new SignerError('cancelled', `Cancelled: the page stopped waiting for the extension. ${NOTHING_SIGNED} Nothing was posted. If the extension window opens later, close it. Press the button again to retry.`));
+    reject(new SignerError('cancelled', `Cancelled: the page stopped waiting for the extension. ${NOTHING_SIGNED} Nothing was posted. If the extension window opens later, close it. To retry, start the change again.`));
   }
 }
 

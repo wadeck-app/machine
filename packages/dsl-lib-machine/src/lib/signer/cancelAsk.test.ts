@@ -41,6 +41,8 @@ describe('cancelling the wait for the extension', () => {
     expect((e as SignerError).code).toBe('cancelled');
     expect((e as SignerError).message).toMatch(/Nothing was signed/);
     expect((e as SignerError).message).toMatch(/nothing was posted/i);
+    // The ask may come from a select as well as from a button (MACH-338): the way to retry names neither.
+    expect((e as SignerError).message).toMatch(/To retry, start the change again\.$/);
     expect(hasPendingExtensionAsks()).toBe(false);
   });
 

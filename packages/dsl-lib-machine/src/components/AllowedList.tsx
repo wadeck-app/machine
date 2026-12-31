@@ -1,17 +1,10 @@
 import { ButtonAction, HorizontalStack, Notice, type SortDir, Tabs, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import { useMemo, useRef, useState } from 'react';
-import { loadContext, shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
-import { auditNoteOf, NOT_ATTEMPTED, reportAdminFailure } from '../lib/adminFailure.js';
-import { failedEdit, type EditAction, type EditOutcome } from '../lib/allowedEdit.js';
-import { lifetimeInput, type LifetimeChoice } from '../lib/lifetimeChoice.js';
-import { ReadUnavailableError } from '../lib/policyReadFlow.js';
-import { cancelPendingExtensionAsks, SignerError } from '../lib/signer/bodySigner.js';
-import { extensionReadyIn } from '../lib/signer/extensionReady.js';
-import { signerRoute } from '../lib/signer/signerRoute.js';
-import { AllowedEditDialog, refOf, type EditFailure } from './AllowedEditDialog.js';
+import { shellAllowApi, type AllowApi } from '../lib/allowFlow.js';
+import { cancelPendingExtensionAsks } from '../lib/signer/bodySigner.js';
+import { AllowedEditDialog } from './AllowedEditDialog.js';
 import { AllowedMachineBlock, matches } from './AllowedMachineBlock.js';
-import { usePendingExtensionAsk } from './usePendingExtensionAsk.js';
-import { useSignEdit } from './useSignEdit.js';
+import { useAllowedEdits } from './useAllowedEdits.js';
 import type { SourceError } from '../lib/loadFailure.js';
 import { SourceFailureNotice } from './SourceFailureNotice.js';
 import { useSaferMode } from './useSaferMode.js';
@@ -119,17 +112,6 @@ const NOT_READ = 'The list of allowed commands is not available and the page rep
 /** The tab label: name and entries (the entries that match the search while one is typed), and a word when the policy could not be read. */
 const labelOf = (m: AllowedMachineData, count: number): string => `${m.name} (${count})${m.problem === '' ? '' : ' - unreadable policy'}`;
 
-/** The edit whose dialog is open. */
-interface Editing {
-  machine: string;
-  action: EditAction['kind'];
-  rows: AllowedEntryData[];
-  choice?: LifetimeChoice;
-  failure?: EditFailure;
-}
-
-const STILL_WAITING = 'Still waiting for the extension on the previous change: nothing more was changed. Click Sign or Refuse in its window, or press Cancel, then pick again.';
-
 /**
  * The Allowed page: the commands approved for each machine, the same lists `machine allowed <machine>` prints. One tab per machine, one table per tab. The page
  * (allowed.yaml) reads the route, polls it, owns the search field and the Refresh button; this component shows what it is given.
@@ -145,73 +127,10 @@ export function AllowedList({ data, sourceErrors, search = '', loading = false, 
   // Most recent use first; kept here so that the choice survives a change of tab and a re-read.
   const [sortCol, setSortCol] = useState('lastUsedSort');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
-  // What the last change did (signed, delivered or not), kept until the next one.
-  const [outcome, setOutcome] = useState<EditOutcome | null>(null);
   const api = useRef<AllowApi | null>(null);
   api.current ??= shellAllowApi();
   const safer = useSaferMode();
-  // The dialog and the signature started from the table live here: a change of tab unmounts the block of a machine, not them.
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const [pending, setPending] = useState(false);
-  const pendingRef = useRef(false);
-  const canCancel = usePendingExtensionAsk();
-  const signEdit = useSignEdit(api.current);
-
-  const onEdited = (done: EditOutcome): void => {
-    setOutcome(done);
-    // The list is the daemon's own again (a signed change is recorded here even when its delivery failed).
-    void onRefresh?.('allowed');
-  };
-
-  // Picking a lifetime starts the extension signature; whatever that path cannot do opens the dialog.
-  const signDirect = async (machine: AllowedMachineData, rows: AllowedEntryData[], choice: LifetimeChoice): Promise<void> => {
-    const client = api.current as AllowApi;
-    const open = (failed?: EditFailure): void => setEditing({ machine: machine.uuid, action: 'lifetime', rows, choice, ...(failed !== undefined ? { failure: failed } : {}) });
-    const refs = rows.map(refOf);
-    try {
-      if (signerRoute.enabled() && signerRoute.snapshot().detection === null) {
-        await signerRoute.check();
-      }
-      const route = signerRoute.snapshot();
-      const resolution = lifetimeInput(choice);
-      // Only an extension that shows what changes replaces the dialog.
-      if (!extensionReadyIn(route) || route.detection?.state !== 'present' || route.detection.status?.previousPolicy !== true || !resolution.ok) {
-        open();
-        return;
-      }
-      const context = await loadContext(client, machine.uuid);
-      onEdited(await signEdit({ context, machine, refs, action: { kind: 'lifetime', lifetime: resolution.flags }, passphrase: null }));
-    } catch (e) {
-      const message = (e as Error).message;
-      // A choice of the person (Cancel, Refuse, no PIN) is a neutral line, not a failure.
-      if ((e instanceof SignerError && e.code === 'cancelled') || NOT_ATTEMPTED.test(message)) {
-        setOutcome({ tone: 'default', text: message });
-        return;
-      }
-      // The signing flow has reported its own failures; what failed before it is reported here (one audit line, decision 125).
-      const auditNote = auditNoteOf(e) ?? (await reportAdminFailure(client, failedEdit({ target: machine }, 'lifetime', refs), e, 'derive'));
-      open({ message, auditNote: auditNote ?? null, unavailable: e instanceof ReadUnavailableError ? e : null });
-    }
-  };
-
-  const begin = (machine: AllowedMachineData, action: EditAction['kind'], rows: AllowedEntryData[], choice?: LifetimeChoice): void => {
-    if (pendingRef.current) {
-      setOutcome({ tone: 'warning', text: STILL_WAITING });
-      return;
-    }
-    // Custom without its value yet: the dialog asks it.
-    if (action !== 'lifetime' || choice === undefined || (choice.kind === 'custom' && choice.customText === '')) {
-      setEditing({ machine: machine.uuid, action, rows, ...(choice !== undefined ? { choice } : {}) });
-      return;
-    }
-    pendingRef.current = true;
-    setPending(true);
-    setOutcome(null);
-    void signDirect(machine, rows, choice).finally(() => {
-      pendingRef.current = false;
-      setPending(false);
-    });
-  };
+  const { outcome, onEdited, editing, setEditing, pending, canCancel, begin } = useAllowedEdits(api.current, onRefresh);
   const editedMachine = editing === null ? undefined : data?.machines.find((m) => m.uuid === editing.machine);
 
   const failure = sourceErrors?.['allowed'];

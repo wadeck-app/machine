@@ -90,7 +90,7 @@ export function ExtensionStatus(_props: ExtensionStatusProps) {
     <VerticalStack gap="gap-1" data-testid="extension-status">
       <HorizontalStack gap="gap-2" align="items-center" wrap>
         <Text size="sm" text="Signer extension" />
-        <Badge label={badge.label} variant={badge.variant} tone="subtle" focusable {...(badge.title !== undefined ? { title: badge.title } : unpaired ? { title: 'Press Pair, then confirm in the extension window.' } : {})} />
+        <Badge label={badge.label} variant={badge.variant} tone="subtle" {...(badge.title !== undefined ? { title: badge.title, focusable: true } : unpaired ? { title: 'Press Pair, then confirm in the extension window.', focusable: true } : {})} />
         {unpaired && outdated && <Text tone="warning" size="sm" text="Outdated extension: update it first, then pair." />}
         {unpaired && <ButtonAction label="Pair" variant="primary" size="sm" disabled={pairing} onClick={pair} />}
         <Switch label="Sign with the extension" size="sm" checked={enabled} onChange={(on) => signerRoute.setEnabled(on)} />
