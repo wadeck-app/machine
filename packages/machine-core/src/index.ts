@@ -1225,6 +1225,7 @@ export {
   type PurgeReason,
   type StoredFile,
 } from './attachments.js';
+export { BLOB_CHUNK_BYTES, type BlobAbsent, type BlobChunk, type BlobGet, parseBlobAbsent, parseBlobChunk, parseBlobGet } from './attachmentWire.js';
 export { getErrorMessage } from './errors.js';
 export { isRecord, parseJsonObject } from './isRecord.js';
 export { type ActorDefinition, actorEntryText, actorNameProblem, parseActors, withActor } from './actorDefinition.js';

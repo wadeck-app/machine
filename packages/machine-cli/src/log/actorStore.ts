@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { getErrorMessage, isRecord, parseActors, parseJsonObject, withActor, type ActorDefinition, type ActorQueueState } from '@wadeck-app/machine-core';
+import { getErrorMessage, isRecord, parseActors, parseAttachments, parseJsonObject,withActor, type ActorDefinition, type ActorQueueState } from '@wadeck-app/machine-core';
 import { withFileLock, writeFileAtomic } from '../fsutil.js';
 
 // The queue of each actor, one file per actor: <configDir>/actors/<actor>.json. Written atomically; read strictly (same rule as logStores.ts):
@@ -89,9 +89,9 @@ function checkState(raw: unknown, actor: string): ActorQueueState {
   }
   let previous = -1;
   for (const [i, value] of items.entries()) {
-    const m = object(value, ['id', 'index', 'command', 'stdin', 'at', 'author', 'catchup'], `items[${i}]`);
-    const valid = isText(m['id']) && isText(m['command']) && isOptional(m['stdin'], 'string') && typeof m['at'] === 'number' && isText(m['author']) && typeof m['catchup'] === 'boolean';
-    ensure(valid, `items[${i}] is not { id, index, command, stdin?, at, author, catchup }`);
+    const m = object(value, ['id', 'index', 'command', 'stdin', 'at', 'author', 'catchup', 'attachments'], `items[${i}]`);
+    const valid = isText(m['id']) && isText(m['command']) && isOptional(m['stdin'], 'string') && typeof m['at'] === 'number' && isText(m['author']) && typeof m['catchup'] === 'boolean' && (m['attachments'] === undefined || parseAttachments(m['attachments']).ok);
+    ensure(valid, `items[${i}] is not { id, index, command, stdin?, at, author, catchup, attachments? }`);
     const index = m['index'];
     ensure(isCount(index) && index > previous && index <= (lastIndex as number), `items[${i}].index must increase and not exceed "lastIndex"`);
     previous = index as number;

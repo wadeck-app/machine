@@ -62,6 +62,15 @@ describe('startMachineDaemon', () => {
   });
 });
 
+describe('the attachment store at start', () => {
+  it('a corrupt blobs/index.json stops the start, naming the file', async () => {
+    initMachine(dir, 'desktop');
+    mkdirSync(join(dir, 'blobs'));
+    writeFileSync(join(dir, 'blobs', 'index.json'), 'garbage');
+    await expect(startMachineDaemon(dir, { port: 0, peerPort: 0, peerHost: '127.0.0.1', version: 'v' })).rejects.toThrow(/blobs.index\.json/);
+  });
+});
+
 describe('the daemon port file (what orch reads to know the daemon is alive)', () => {
   const portFile = () => join(dir, 'daemon.port.json');
 

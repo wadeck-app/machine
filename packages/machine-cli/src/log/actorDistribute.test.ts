@@ -13,7 +13,7 @@ describe('a message to an actor, submitted by the SDK command', () => {
     const c = makeTestCluster(3, {
       reports: true,
       extraAppliers: (id) => ({
-        cmd: cmdApplier({ configDir: 'unused-by-this-path', self: { uuid: id, name: id }, policy: () => ({}) as PolicyBody, policyMode: () => 'admin', usage: { count: () => 0, record: () => undefined }, audit: { write: () => undefined }, now: () => 1_000_000, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: { enqueue: (_actor, message) => void queued.set(id, message) } }),
+        cmd: cmdApplier({ configDir: 'unused-by-this-path', self: { uuid: id, name: id }, policy: () => ({}) as PolicyBody, policyMode: () => 'admin', usage: { count: () => 0, record: () => undefined }, audit: { write: () => undefined }, now: () => 1_000_000, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, blobs: { addRef: () => undefined }, actors: { enqueue:(_actor, message) => void queued.set(id, message) } }),
       }),
     });
     const cmds = distributeCommands({ service: () => c.m('m1').node, awaits: () => c.m('m1').awaits, settings: () => c.settings, precheck: () => ({ refused: [], unknown: [] }) });

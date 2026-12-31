@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, fsyncSync,mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { type FileRef, isRecord, isSha256, MAX_ATTACHMENT_BYTES, type PurgeInput, purgePlan, type PurgePlan, type StoredFile } from '@wadeck-app/machine-core';
 import { renameWithRetry, withFileLock, writeFileAtomic } from '../fsutil.js';
@@ -167,6 +167,35 @@ export class BlobStore {
     index.set(sha256, entry);
     this.mkdir();
     this.write(index);
+  }
+
+  /** Up to `length` bytes of a file this machine holds complete and lists in its index; undefined otherwise. What a peer may read. */
+  readChunk(sha256: string, offset: number, length: number): { size: number; data: Buffer } | undefined {
+    const file = this.path(sha256);
+    if (!this.read().has(sha256) || !existsSync(file)) {
+      return undefined;
+    }
+    const fd = openSync(file, 'r');
+    try {
+      const size = fstatSync(fd).size;
+      const data = Buffer.alloc(Math.min(length, Math.max(0, size - offset)));
+      let done = 0;
+      while (done < data.length) {
+        const count = readSync(fd, data, done, data.length - done, offset + done);
+        if (count === 0) {
+          throw new BlobError(`${file} ended before its size of ${size} bytes: it is being changed by another program`);
+        }
+        done += count;
+      }
+      return { size, data };
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  /** Throws away what was received of a file whose holder turned out to be wrong. */
+  dropPart(sha256: string): void {
+    rmSync(this.partPath(sha256), { force: true });
   }
 
   /** Bytes already received: where a fetch resumes. */

@@ -59,7 +59,7 @@ const cluster = () => {
         host = createActorHost({ configDir: join(dir, id), self: { name: id }, policy, policyMode: () => 'admin', usage, audit, now: () => 1_000_000, settle: (p, o) => c.m(id).node.settleDeferred(p, o), log: (line) => void c.logs.push(line) });
         hosts.set(id, host);
       }
-      return { cmd: cmdApplier({ configDir: join(dir, id), self: { uuid: id, name: id }, policy, policyMode: () => 'admin', usage, audit, now: () => 1_000_000, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: host }) };
+      return { cmd: cmdApplier({ configDir: join(dir, id), self: { uuid: id, name: id }, policy, policyMode: () => 'admin', usage, audit, now: () => 1_000_000, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: host, blobs: { addRef: () => undefined } }) };
     },
   });
   const cmds = distributeCommands({ service: () => c.m('m1').node, awaits: () => c.m('m1').awaits, settings: () => c.settings, precheck: () => ({ refused: [], unknown: [] }) });

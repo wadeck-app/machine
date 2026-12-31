@@ -103,7 +103,12 @@ import {
   type SignedRevocation,
   type Shell,
   type SigningKeyPair, getErrorMessage,
+  BLOB_CHUNK_BYTES,
+  parseBlobGet,
+  type BlobAbsent,
+  type BlobChunk,
 } from '@wadeck-app/machine-core';
+import type { BlobStore } from './blobs/blobStore.js';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { DEFAULT_MAX_FRAME_BYTES, listenForPeers, type ListenOptions, type PeerListener, type PeerSession } from '@wadeck-app/machine-transport';
 import type { PeerRecord } from './directory.js';
@@ -196,8 +201,13 @@ export interface AuditSink {
   write(entry: Record<string, Json>): void;
 }
 
+/** `blob-get` frames per peer and minute (attachments.md section 4): 600 chunks of 512 KiB. */
+export const MAX_BLOB_GETS_PER_MINUTE = 600;
+
 export interface PeerServiceDeps {
   self: MachineIdentity;
+  /** The `blob-get` frame (attachments.md section 4): attachment files of this machine, for a registered peer. Absent: it is an unknown message, as with an older build. */
+  blobs?: Pick<BlobStore, 'readChunk'>;
   /** The introduction window of the daemon (introductionService.ts): what the listener does with a client key that is not registered. Absent: such a key is refused, as always. */
   onUnknownPeer?: ListenOptions['onUnknownPeer'];
   onRegisteredKnock?: ListenOptions['onRegisteredKnock'];
@@ -386,7 +396,7 @@ type Announce = (outcome: NoticeOutcome, failure?: HoldFailure) => void;
 type HoldOutcome = { kind: 'decision'; decision: AllowedDecision; announce: Announce } | { kind: 'answer'; answer: PeerAnswer } | { kind: 'dropped' };
 
 /** What the service sends: the answer of a `run`, or the answer of a `requests-list` (read-only, decision 74).*/
-type ServiceAnswer = PeerAnswer | ReturnType<typeof buildCarryStored> | ReturnType<typeof buildCarryDoc> | ReturnType<typeof carryHaveFor> | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | AppMessageAnswer | { type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
+type ServiceAnswer = PeerAnswer | ReturnType<typeof buildCarryStored> | ReturnType<typeof buildCarryDoc> | ReturnType<typeof carryHaveFor> | RequestsListAnswer | PolicyReadAnswer | OpStatusAnswer | AllowSetAck | AllowSetResolveAck | AppMessageAnswer | BlobChunk | BlobAbsent |{ type: 'notice-ack'; id: string } | { type: 'deny-ack'; id: string } | { type: 'deliver-ack'; id: string; outcome: 'installed' | 'already-installed'; peerNow: number };
 
 
 interface SyncState {
@@ -1502,6 +1512,34 @@ class PeerService {
     }
   }
 
+  private readonly blobLimiter = new PeerRateLimiter(MAX_BLOB_GETS_PER_MINUTE, 'blob-get-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
+
+  /** `blob-get` (attachments.md section 4): one request, one chunk. Every registered peer is a recipient of every attachment; the peer was re-checked for this frame. */
+  private blobFrame(session: PeerSession, message: unknown, blobs: NonNullable<PeerServiceDeps['blobs']>): ServiceAnswer {
+    if (this.blobLimiter.hit(session.peerId)) {
+      return { type: 'refused', reason: 'rate-limited', message: `too many blob-get from this machine (limit ${MAX_BLOB_GETS_PER_MINUTE} per minute): try again in a minute` };
+    }
+    const get = parseBlobGet(message);
+    if (get === undefined) {
+      return this.refuse(session, undefined, 'bad-blob', 'expected { type: "blob-get", v: 1, sha256: 64 lowercase hex, offset }: the peer runs an incompatible version');
+    }
+    let chunk: ReturnType<typeof blobs.readChunk>;
+    try {
+      chunk = blobs.readChunk(get.sha256, get.offset, BLOB_CHUNK_BYTES);
+    } catch (e) {
+      // the cause names local paths: it stays in the log of this machine
+      this.problem(`attachment ${get.sha256} could not be read for a peer (${(e as Error).message})`);
+      return this.refuse(session, undefined, 'cannot-serve', 'this machine could not read its attachment store: see the log of its daemon');
+    }
+    if (chunk === undefined) {
+      return { type: 'blob-absent', v: 1, sha256: get.sha256 };
+    }
+    if (get.offset + chunk.data.length === chunk.size) {
+      this.recordQuiet({ event: 'attachment-served', source: session.peerId, sha256: get.sha256, size: chunk.size });
+    }
+    return { type: 'blob-chunk', v: 1, sha256: get.sha256, offset: get.offset, size: chunk.size, data: chunk.data.toString('base64') };
+  }
+
   private readonly deliverLimiter = new PeerRateLimiter(MAX_DELIVERS_PER_MINUTE, 'document-delivery-rate-limited', () => this.deps.now(), (e) => this.recordQuiet(e));
 
   /** The refusal of a delivery: audited (never silent), with the cause and the fix for the sender. The document itself is never logged. */
@@ -1757,6 +1795,9 @@ class PeerService {
     }
     if (deps.appMessages && kind === APP_MESSAGE_FRAME_TYPE) {
       return this.appMessageFrame(session, message, deps.appMessages);
+    }
+    if (deps.blobs && kind === 'blob-get') {
+      return this.blobFrame(session, message, deps.blobs);
     }
     if (deps.documents && kind === 'deliver-document') {
       return this.deliverFrame(session, message, deps.documents);

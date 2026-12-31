@@ -1,6 +1,6 @@
 # File attachments on distributed messages (MACH-347)
 
-**Status:** DESIGN v1.0 2026-12-31. Nothing built. Plan: `.claude/plans/2026-12-31_machine-attachments.md`. Consumer need: task tool, 10 MB per file, 10 files per message (today 53 files, 6 MB, max 880 KB).
+**Status:** DESIGN v1.0 2026-12-31. Built: core rules, store, serve/fetch, log body, `done`, purge. Not built: actor delivery, prefetch, send surface (the daemon does not fetch yet). Plan: `.claude/plans/2026-12-31_machine-attachments.md`. Consumer need: task tool, 10 MB per file, 10 files per message (today 53 files, 6 MB, max 880 KB).
 
 ## 1. Decided by the user
 
@@ -55,7 +55,7 @@ Two frames on the existing authenticated channel, not app-messages (those are ca
 
 **Lost** (only when the head; no reachable machine holds a missing file) and either:
 1. every registered machine was reached in this round and answered `blob-absent`, or
-2. the message is older than this machine's `attachmentKeepDays` and at least one machine answered `blob-absent` (or it has no peer).
+2. the message is older than this machine's `attachmentKeepDays` and at least one machine answered `blob-absent` (or it has no peer: then only this age rule applies).
 
 An unreachable machine or one that answers `unknown-message` (older build) is not an "absent".
 
@@ -88,7 +88,9 @@ So: add optional `done` to `log-fetch` and `log-entries`.
 2. Size: before an ingest or a fetch, evict oldest ref `at` first until the new bytes fit under `attachmentStoreMaxBytes` (`.part` files count at declared size).
 3. No ref and no pin for 1 h (failed submit): deleted.
 
-Pinned files alone never exceed the cap: the submit is refused, or the fetch waits (`blocked attachments`). The sweep runs at daemon start, before each ingest and fetch, on `done` received, on queue change.
+"Oldest" = the newest ref `at` of a file, else its arrival date. The same hash declared with another size is an error: the command fails.
+
+Pinned files alone never exceed the cap: the submit is refused, or the fetch waits (`blocked attachments`). When pinned plus incoming bytes exceed the cap, nothing is evicted. The sweep runs at daemon start, before each ingest and fetch, on `done` received, on queue change.
 
 ## 7. Settings
 
@@ -119,7 +121,7 @@ Pinned files alone never exceed the cap: the submit is refused, or the fetch wai
 | queue (block) | `attachments` -> outcome `actor-blocked` | files, machines asked and their answers; fix: wake a holder, update it, raise the cap, or `skip` |
 | outcome | `attachment-lost` (new in `OUTCOME_CODES`) | names, sizes, "no machine holds it any more"; fix: send the message again with the file |
 
-A receiver whose cap is below the message total blocks (`attachments`) until raised or skipped. Audit: `attachment-fetched`, `attachment-served`, `attachment-rejected`, `attachment-lost`, `attachment-purged` with id, sha256, size, peer; never names or content.
+A receiver whose cap is below the message total blocks (`attachments`) until raised or skipped. Audit: `attachment-fetched`, `attachment-served`, `attachment-rejected`, `attachment-lost`, `attachment-purged` with sha256, size and, where there is one, the peer (the fetch frames carry no message id); never names or content.
 
 ## 10. Security
 

@@ -34,7 +34,7 @@ const body = (over: Partial<PolicyBody> = {}): PolicyBody =>
   ({ v: 7, target: 'self', version: 1, baseVersion: 0, adminKeyId: 'k', issuedAt: 0, notBefore: 0, notAfter: 9e9, defaults: [{ shell: SHELL, command: 'task create', actor: 'task' }], peers: {}, ...over }) as unknown as PolicyBody;
 const cmd: AppliedCommand = { index: 7, proposalId: 'pid-1', origin: 'peer', proposer: 'peer', self: 'self', at: 100, catchup: false, topic: 'cmd', args: { text: 'task create', actor: 'task' } };
 const applier = () =>
-  cmdApplier({ configDir: dir, self: { uuid: 'self', name: 'laptop' }, policy: () => policy, policyMode: () => 'admin', usage: { count: () => 0, record: () => undefined }, audit: { write: () => undefined }, now: () => 100, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: host });
+  cmdApplier({ configDir: dir, self: { uuid: 'self', name: 'laptop' }, policy: () => policy, policyMode: () => 'admin', usage: { count: () => 0, record: () => undefined }, audit: { write: () => undefined }, now: () => 100, nameOf: (u) => u, isKnownMachine: () => true, idempotent: () => false, actors: host, blobs: { addRef: () => undefined } });
 const define = (script: string): void => updateActor(dir, 'task', [process.execPath.replaceAll('\\', '/'), join(dir, script).replaceAll('\\', '/')]);
 const until = async (ready: () => boolean): Promise<void> => {
   for (let i = 0; i < 500 && !ready(); i++) await new Promise((r) => setTimeout(r, 10));

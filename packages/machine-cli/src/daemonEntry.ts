@@ -58,6 +58,8 @@ import { reloadingOutbox, type DroppableOutbox } from './outboxShared.js';
 import { pruneWake, readWake } from './outboxWake.js';
 import { createQueueEventSink } from './queueEventSink.js';
 import { createIntroductionService, type IntroductionService } from './introductionService.js';
+import { createBlobSweeper } from './blobs/blobSweeper.js';
+import { BlobStore } from './blobs/blobStore.js';
 import { actorCommands, createActorHost, watchActors } from './log/actorDaemon.js';
 import type { ActorHost } from './log/actorHost.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
@@ -513,16 +515,35 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     syncAllow = (): void => {
       syncAllowViews({ selfName: self.name, policy: () => network().policy, peers: () => network().directory.machines(), send: (to, payload) => sendAppMessage(senderDeps(), { to, topic: ALLOW_SYNC_TOPIC, payload }), log }).catch((e: unknown) => log(`[warn] allow-sync: ${(e as Error).message}`));
     };
+    // Attachments (attachments.md section 6): the store of this machine and its purge. Every registered machine counts, left-aside ones included.
+    const blobs = new BlobStore(configDir, now);
+    const sweeper = createBlobSweeper({
+      configDir,
+      store: blobs,
+      applied: () => logNode?.appliedUpTo() ?? 0,
+      peers: () => network().directory.machines().map((m) => m.uuid),
+      // `logSettings` is set below, before the first sweep
+      settings: () => (logSettings as () => LogSettings)(),
+      audit: (entry) => audit.write({ ts: new Date(now() * 1000).toISOString(), ...entry }),
+      log,
+    });
     // The ordered log (log/): eight topics (the 7 of the log and log-outcome) with their OWN handlers (not the inbox-keeping one), all implied by enrolment (no manifest entry). A corrupt log file throws here, naming it.
-    const daemonLog = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record) });
+    const daemonLog = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record), files: sweeper });
     logNode = daemonLog;
     logSettings = daemonLog.logSettings;
+    // a corrupt blobs/index.json or log/files-done.json stops the start here, naming the file
+    sweeper.start();
     awaitTracker = daemonLog.awaits;
     stopAwaitTimer = startAwaitTimer(daemonLog.awaits, daemonLog.logSettings, log);
     // The replicated alias commands (topic `cmd`, D-LOG-12): expanded with the signed aliases of THIS machine, checked against ITS allow list for the proposer of the slot, launched like `machine run`.
-    actorHost = createActorHost({ configDir, self, policy: () => network().policy, policyMode: () => network().policyMode, usage, audit: peerAudit, now, settle: (id, outcome) => daemonLog.settleDeferred(id, outcome), log });
+    actorHost = createActorHost({ configDir, self, policy: () => network().policy, policyMode: () => network().policyMode, usage, audit: peerAudit, now, settle: (id, outcome) => {
+      // a queue changed: what it held back may be purged now. Deferred: told from inside the queue step
+      setImmediate(sweeper.sweep);
+      return daemonLog.settleDeferred(id, outcome);
+    }, log });
     registerCmdApplier(logNode, {
       actors: actorHost,
+      blobs,
       configDir,
       self: { uuid: self.uuid, name: self.name },
       policy: () => network().policy,
@@ -555,6 +576,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       {
         self,
         appMessages,
+        blobs,
         onUnknownPeer: (info) => introduction?.onUnknownPeer(info),
         onRegisteredKnock: (info) => introduction?.onRegisteredKnock(info),
         // A registered peer that connects or speaks is a contact trigger of the outbox flusher (rate limited per peer, nothing is dialed unless a message waits for it).

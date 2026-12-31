@@ -1,4 +1,5 @@
 import type { ActorDeliveryLine, ActorLine, ActorResult } from './actorProtocol.js';
+import type { Attachment } from './attachments.js';
 
 export type { ActorDeliveryLine, ActorLine, ActorResult } from './actorProtocol.js';
 
@@ -16,6 +17,8 @@ export interface ActorMessage {
   at: number;
   author: string;
   catchup: boolean;
+  /** Files of the message (attachments.md); not yet part of the delivery line. */
+  attachments?: Attachment[];
 }
 
 export type ActorBlockCode = 'failed' | 'attempts-exhausted' | 'actor-undefined' | 'not-allowed';

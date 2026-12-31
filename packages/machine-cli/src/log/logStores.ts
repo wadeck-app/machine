@@ -6,7 +6,7 @@ import { withFileLock, writeFileAtomic } from '../fsutil.js';
 // File-backed stores of the ordered log under <configDir>/log/ (implementations of the machine-core store interfaces). Every write is writeFileAtomic under withFileLock
 // (flushed before the rename: a voter that loses a promise can contradict itself). A file that cannot be read or has an unexpected shape STOPS the caller, naming the
 // file: it is never replaced by an empty one (pattern appMessageDedupe.ts). The interfaces are async, the I/O is synchronous and short.
-// Layout: voter/<slot>.json, counter.json, decided/<index>.json, applied.json, pending.json. v1 keeps everything forever (no compaction).
+// Layout: voter/<slot>.json, counter.json, decided/<index>.json, applied.json, pending.json, files-done.json. v1 keeps everything forever (no compaction).
 
 export const logDir = (configDir: string): string => join(configDir, 'log');
 
@@ -198,6 +198,29 @@ export class FileAppliedStore implements AppliedStore {
   }
   write(state: AppliedState): void {
     writeJson(this.file, { v: 1, ...state });
+  }
+}
+
+// ---- the attachment messages each peer reported finished (attachments.md section 6) ----
+
+/** By machine uuid: the last `done` that machine sent. */
+export class FileFilesDoneStore {
+  private readonly file: string;
+  constructor(configDir: string) {
+    this.file = join(logDir(configDir), 'files-done.json');
+  }
+  read(): Record<string, number> {
+    return (
+      readStrict(this.file, 'how far each machine has finished the messages with attachments', (raw) => {
+        if (!isObject(raw) || raw['v'] !== 1 || !isObject(raw['done']) || !Object.values(raw['done']).every((d) => Number.isSafeInteger(d) && (d as number) >= 0)) {
+          throw new Error('unexpected shape');
+        }
+        return raw['done'] as Record<string, number>;
+      }) ?? {}
+    );
+  }
+  write(done: Record<string, number>): void {
+    writeJson(this.file, { v: 1, done });
   }
 }
 

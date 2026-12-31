@@ -6,7 +6,7 @@ import type { DroppableOutbox } from '../outboxShared.js';
 import type { MachineIdentity } from '../identity.js';
 import type { Network } from '../network.js';
 import { LOG_TOPICS, type Json } from '@wadeck-app/machine-core';
-import { createLogService, type LogNode, type LogResult, type LogStatus, type LogWire } from './logService.js';
+import { createLogService, type LogNode, type LogResult, type LogServiceDeps,type LogStatus, type LogWire } from './logService.js';
 import { DEFAULT_LOG_SETTINGS, readLogSettings, type LogSettings } from './logSettings.js';
 import { type DivergentSince, FileAppliedStore,FileCounterStore, FileDecidedStore, FilePendingStore, FileVoterStore } from './logStores.js';
 
@@ -28,6 +28,8 @@ export interface DaemonLogOptions {
   log: (line: string) => void;
   /** The audit log of the daemon: the lines of the awaited calls (rejected and conflicting outcomes, unreachable machines). */
   audit: (record: Record<string, Json>) => void;
+  /** `done` of the attachment messages (attachments.md section 6), sent and received with the catch-up. */
+  files?: LogServiceDeps['files'];
   /** Tests: the settings (default: log-settings.json of the config directory, read again every 5 s). */
   settings?: () => LogSettings;
 }
@@ -145,6 +147,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
         .directory.machines()
         .filter((m) => settings().leftAside.includes(m.name))
         .map((m) => m.uuid),
+    ...(o.files === undefined ? {} : { files: o.files }),
     peers: peerIds,
     probe,
     resolveKey: originKeyResolver(o.self, o.network),

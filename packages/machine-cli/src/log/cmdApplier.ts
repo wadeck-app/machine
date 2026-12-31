@@ -1,4 +1,5 @@
-import { actorNameProblem, authorizeInShells, isRecord, type ActorMessage, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import { actorNameProblem, authorizeInShells, getErrorMessage, isRecord, parseAttachments, type ActorMessage, type Attachment, type PolicyBody, type PolicyMode, type Shell } from '@wadeck-app/machine-core';
+import type { BlobStore } from '../blobs/blobStore.js';
 import type { Json } from '@wadeck-app/machine-core';
 import { runCommand, type RunOptions, type RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { inputRefusal, type AuditSink, type UsageStore } from '../peerService.js';
@@ -43,6 +44,8 @@ export interface CmdApplierDeps {
   idempotent: () => boolean;
   /** The queues of the actors (actorHost.ts): a message is stored there, never run here. */
   actors: { enqueue: (actor: string, message: ActorMessage) => void };
+  /** The attachment store: which message needs which file (attachments.md section 5). The files are not waited for. */
+  blobs: Pick<BlobStore, 'addRef'>;
   platform?: 'windows' | 'posix';
   /** The shells tried, in order, for the allow check (an alias command carries no shell: the first shell with an allowing entry is used). Default: this platform's. */
   shells?: Shell[];
@@ -54,12 +57,12 @@ export interface CmdApplierDeps {
 const refuse = (why: string, fix: string, detail: ApplyDetail): ApplyFailure => new ApplyFailure(`${why}. Fix: ${fix}`, detail);
 
 /** The body of a `cmd` command, or the problem. */
-function readBody(args: unknown): { text: string; stdin?: string; actor?: string } | string {
+function readBody(args: unknown): { text: string; stdin?: string; actor?: string; attachments?: Attachment[] } | string {
   if (!isRecord(args)) {
     return 'it is not an object';
   }
   const o = args;
-  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin' && k !== 'actor') {
+  for (const k of Object.keys(o)) if (k !== 'text' && k !== 'stdin' && k !== 'actor' && k !== 'attachments') {
     return `unknown field "${k}"`;
   }
   if (typeof o['text'] !== 'string' || o['text'].length === 0) {
@@ -71,7 +74,15 @@ function readBody(args: unknown): { text: string; stdin?: string; actor?: string
   if (o['actor'] !== undefined && actorNameProblem(o['actor']) !== undefined) {
     return `"actor": ${actorNameProblem(o['actor'])}`;
   }
-  return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }), ...(o['actor'] === undefined ? {} : { actor: o['actor'] as string }) };
+  const parsed = o['attachments'] === undefined ? undefined : parseAttachments(o['attachments']);
+  if (parsed !== undefined && !parsed.ok) {
+    return parsed.reason;
+  }
+  const attachments = parsed?.attachments ?? [];
+  if (attachments.length > 0 && o['actor'] === undefined) {
+    return 'attachments need an "actor": submit with --actor <name>';
+  }
+  return { text: o['text'], ...(o['stdin'] === undefined ? {} : { stdin: o['stdin'] as string }), ...(o['actor'] === undefined ? {} : { actor: o['actor'] as string }), ...(attachments.length === 0 ? {} : { attachments }) };
 }
 
 export function cmdApplier(deps: CmdApplierDeps): LogApplier {
@@ -103,7 +114,15 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           throw refuse(`the body is above cmdMaxInputBytes ${max} of log-settings.json: the message was not queued`, 'raise cmdMaxInputBytes in log-settings.json on this machine, or send a smaller body', { code: 'not-allowed-here' });
         }
         // Persisted before the cursor moves; the allow check is made at delivery (a message waits for the signature it lacks). A throw records the failure.
-        deps.actors.enqueue(body.actor, { id: cmd.proposalId, index: cmd.index, command: body.text, ...(body.stdin === undefined ? {} : { stdin: body.stdin }), at: cmd.at, author: cmd.proposer, catchup: cmd.catchup });
+        // The refs first: a message is never queued without them. Replaying them is harmless (one ref per index).
+        for (const a of body.attachments ?? []) {
+          try {
+            deps.blobs.addRef(a.sha256, a.size, { index: cmd.index, at: cmd.at });
+          } catch (e) {
+            throw refuse(`the command at index ${cmd.index} was not queued: ${getErrorMessage(e)}`, 'fix the cause named there, then send the message again with its files', { code: 'applier-threw' });
+          }
+        }
+        deps.actors.enqueue(body.actor, { id: cmd.proposalId, index: cmd.index, command: body.text, ...(body.stdin === undefined ? {} : { stdin: body.stdin }), at: cmd.at, author: cmd.proposer, catchup: cmd.catchup, ...(body.attachments === undefined ? {} : { attachments: body.attachments }) });
         return { kind: 'deferred', reason: `queued for actor "${body.actor}". Read it with: machine distribute status` };
       }
       const policy = deps.policy();

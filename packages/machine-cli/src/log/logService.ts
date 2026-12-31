@@ -109,6 +109,11 @@ export interface LogServiceDeps {
   awaits?: Pick<AwaitTracker, 'receiveOutcome'> & Partial<Pick<AwaitTracker, 'start' | 'decided' | 'fail' | 'read'>>;
   /** Uuids of the machines this one leaves aside (log.leftAside): in the sleepers of an awaited call with the code `left-aside`. */
   asideMachines?: () => string[];
+  /**
+   * Attachments (attachments.md section 6): `done` rides on `log-fetch` and `log-entries`, optional both ways (an older build ignores it and sends none).
+   * `done(applied)` is what this machine reports, `peerDone` is told what a peer reported (it must not throw).
+   */
+  files?: { done: (applied: number) => number; peerDone: (uuid: string, done: number) => void };
   /** The other registered machines. */
   peers: () => string[];
   /** The other machines that answer a FRESH probe now (the cached reachability can be 30 s stale). */
@@ -540,8 +545,9 @@ export class LogNode implements LogService {
       }
       case 'log-fetch': {
         need(typeof m['rid'] === 'string' && wholeSlot(m['from']), topic, 'expected { rid, from }');
+        this.learnDone(origin, m['done']);
         const { entries, last } = await this.page(m['from'] as number);
-        this.reply(origin, 'log-entries', { rid: m['rid'] as string, last, entries: entries as unknown as Json });
+        this.reply(origin, 'log-entries', { rid: m['rid'] as string, last, entries: entries as unknown as Json, ...this.filesDone() });
         return;
       }
       case 'log-entries': {
@@ -551,6 +557,7 @@ export class LogNode implements LogService {
           need(isObject(e) && wholeSlot(e['index']) && isCertificate(e['certificate']) && isValue(e['value']), topic, 'an entry is not { index, value, certificate }');
           await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue, true);
         }
+        this.learnDone(origin, m['done']);
         this.settle(m['rid'] as string, origin, m);
         return;
       }
@@ -569,6 +576,17 @@ export class LogNode implements LogService {
       }
       default:
         throw new Error(`log: unknown topic "${topic}"`);
+    }
+  }
+
+  private filesDone(): { done?: number } {
+    return this.deps.files === undefined ? {} : { done: this.deps.files.done(this.applied.applied) };
+  }
+
+  /** The `done` of a catch-up message, when it has a usable one. */
+  private learnDone(origin: string, done: unknown): void {
+    if (typeof done === 'number' && Number.isSafeInteger(done) && done >= 0) {
+      this.deps.files?.peerDone(origin, done);
     }
   }
 
@@ -712,7 +730,7 @@ export class LogNode implements LogService {
       let answered = false;
       for (let round = 0; round < 1000; round++) {
         const from = (await this.deps.stores.decided.last()) + 1;
-        const reply = (await this.request(peer, 'log-fetch', { from })) as { last?: number } | undefined;
+        const reply = (await this.request(peer, 'log-fetch', { from, ...this.filesDone() })) as { last?: number } | undefined;
         if (reply === undefined) {
           break;
         }

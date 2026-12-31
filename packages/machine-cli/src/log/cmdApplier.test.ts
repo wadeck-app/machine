@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PolicyBody, PolicyEntry, Shell } from '@wadeck-app/machine-core';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
+import { BlobStore } from '../blobs/blobStore.js';
 import type { AppliedCommand } from '../distributeTypes.js';
 import { cmdApplier, type CmdApplierDeps } from './cmdApplier.js';
 import type { ApplyFailure } from './logService.js';
@@ -52,6 +53,11 @@ const deps = (over: Partial<CmdApplierDeps> = {}): CmdApplierDeps => ({
   nameOf: (u) => (u === PROPOSER ? 'desktop' : u),
   isKnownMachine: (u) => u === PROPOSER || u === ORIGIN || u === SELF,
   idempotent: () => idempotent,
+  blobs: {
+    addRef: () => {
+      throw new Error('no command of this suite has attachments');
+    },
+  },
   actors: {
     enqueue: () => {
       throw new Error('no command of this suite is a message to an actor');
@@ -287,6 +293,45 @@ describe('log-settings.json limits of the alias command', () => {
       writeFileSync(logSettingsFile(dir), JSON.stringify({ v: 1, ...bad }));
       expect(() => readLogSettings(dir)).toThrow(/log-settings\.json cannot be used/);
     }
+  });
+});
+
+describe('replicated alias command: attachments (attachments.md sections 3 and 5)', () => {
+  const file = { name: 'a.txt', size: 3, sha256: 'a'.repeat(64) };
+  const withFiles = (attachments: unknown, actor: string | null = 'task') => cmd('task create', { args: { text: 'task create', ...(actor === null ? {} : { actor }), attachments } });
+  const wired = () => {
+    const queued: unknown[] = [];
+    const store = new BlobStore(dir, () => 1);
+    return { queued, store, over: { blobs: store, actors: { enqueue: (_a: string, m: unknown) => void queued.push(m) } } };
+  };
+
+  it('records a ref per file and queues the message with its attachments', async () => {
+    const w = wired();
+    await apply(withFiles([file]), w.over);
+    expect(w.queued).toMatchObject([{ id: 'pid-1', attachments: [file] }]);
+    expect(w.store.entries()).toMatchObject([{ sha256: file.sha256, size: 3, refs: [{ index: 7, at: 1766620800 }] }]);
+  });
+
+  it('fails the command on an invalid descriptor, and queues and records nothing', async () => {
+    const w = wired();
+    await expect(apply(withFiles([file, { ...file, name: '../x' }]), w.over)).rejects.toThrow(/invalid attachment name/);
+    expect(w.queued).toEqual([]);
+    expect(w.store.entries()).toEqual([]);
+  });
+
+  it('refuses attachments without an actor', async () => {
+    const w = wired();
+    await expect(apply(withFiles([file], null), w.over)).rejects.toThrow(/actor/);
+    expect(w.store.entries()).toEqual([]);
+  });
+
+  it('fails the command when a known hash is declared with another size', async () => {
+    const w = wired();
+    w.store.addRef(file.sha256, 4, { index: 1, at: 1 });
+    const failure = await apply(withFiles([file]), w.over).catch((e: unknown) => e as ApplyFailure);
+    expect(failure).toMatchObject({ detail: { code: 'applier-threw' } });
+    expect((failure as ApplyFailure).message).toMatch(/declared 3 bytes.*send the message again/s);
+    expect(w.queued).toEqual([]);
   });
 });
 
