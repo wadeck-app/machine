@@ -80,7 +80,7 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   skewBoundSeconds: 120,
   maxAttempts: 30,
   requestLifetimeSeconds: 120,
-  // decisions are pushed and a gap is fetched at once: this periodic check only covers a lost last message
+  // no timer: minimum delay between two catch-ups started by the contacts of one peer. Decisions are pushed and a gap is fetched at once, this only covers a lost last message
   catchUpMinIntervalMs: 5 * 60_000,
   pageBytes: 12_000,
   // 64 KiB of stdin with every byte escaped in JSON, plus the text and the actor

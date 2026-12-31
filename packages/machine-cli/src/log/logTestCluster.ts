@@ -34,6 +34,8 @@ export interface TestCluster {
   ids: string[];
   machines: Map<string, TestMachine>;
   asleep: Set<string>;
+  /** Awake but too slow for the probe: left out of every reached set, messages to and from them are still delivered. */
+  slow: Set<string>;
   /** Tests: the clock of every service (epoch seconds) and their settings (mutable). */
   clock: { seconds: number };
   settings: LogSettings;
@@ -64,6 +66,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
     ids,
     machines,
     asleep,
+    slow: new Set<string>(),
     sent: [],
     logs: [],
     reports: [],
@@ -119,7 +122,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
       stores,
       wire,
       peers: () => ids.filter((x) => x !== id),
-      probe: async () => ids.filter((x) => x !== id && !asleep.has(x)),
+      probe: async () => ids.filter((x) => x !== id && !asleep.has(x) && !cluster.slow.has(x)),
       resolveKey: (u) => keys.get(u)?.publicKey,
       now: () => cluster.clock.seconds,
       settings: () => settings,

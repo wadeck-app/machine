@@ -88,7 +88,7 @@ describe('a warning about a machine whose name cannot be read', () => {
 });
 
 describe('decided command and a machine that is off', () => {
-  it('nothing is sent to the machine outside R (no decide), and it converges with log-fetch when it starts', async () => {
+  it('the decide sent to a machine outside R is lost, and it converges with log-fetch when it starts', async () => {
     const c = makeTestCluster(3, { startAll: false });
     c.sleep('m3');
     c.m('m1').node.start();
@@ -99,11 +99,23 @@ describe('decided command and a machine that is off', () => {
       ids.push(id);
       await waitFor(() => c.m('m1').node.result(id).state === 'done' && c.m('m2').node.result(id).state === 'done', `${n} done on m1 and m2`);
     }
-    expect(c.sent.filter((s) => s.topic === 'log-decide' && s.to === 'm3')).toEqual([]);
-    expect(c.sent.some((s) => s.topic === 'log-decide' && s.to === 'm2')).toBe(true);
+    // only the decision is tried on m3 (best effort): no vote request reaches out to a machine outside R
+    expect([...new Set(c.sent.filter((s) => s.from === 'm1' && s.to === 'm3').map((s) => s.topic))].filter((t) => t !== 'log-fetch')).toEqual(['log-decide']);
 
     await c.wake('m3');
     await waitFor(() => ids.every((id) => c.m('m3').node.result(id).state === 'done'), 'm3 caught up by fetch');
     expect(c.m('m3').applied.map((x) => x.index)).toEqual([1, 2]);
+  });
+
+  it('a machine that missed the probe but is awake gets the decide at once, verifies it and applies it, outside R', async () => {
+    const c = makeTestCluster(3);
+    c.slow.add('m3');
+    // m3 is caught up before the command exists: only the decide can bring it the entry
+    await c.m('m3').node.askPeers(['m1', 'm2']);
+    const { id } = await c.m('m1').node.submit({ topic: 'demo', args: { n: 'A' } });
+    await waitFor(() => c.m('m3').node.result(id).state === 'done', 'm3 applied from the decide');
+    expect((await c.m('m3').stores.decided.get(1))!.certificate).toMatchObject({ reached: ['m1', 'm2'] });
+    expect(c.m('m3').applied.map((x) => [x.index, x.catchup])).toEqual([[1, false]]);
+    expect(c.sent.filter((s) => s.to === 'm3' && (s.topic === 'log-prepare' || s.topic === 'log-accept'))).toEqual([]);
   });
 });

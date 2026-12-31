@@ -27,8 +27,8 @@ describe('ordered log service, in-process cluster over a fake network', () => {
     expect(orderOf(c, 'm1')).toEqual(['A', 'B', 'C']);
     expect(orderOf(c, 'm2')).toEqual(['A', 'B', 'C']);
     expect(c.m('m3').applied).toEqual([]);
-    // nothing was sent to the sleeper for quorum: only the start-up fetch (no decide: logBestEffort.test.ts)
-    expect(c.sent.filter((s) => s.to === 'm3' && s.topic !== 'log-fetch')).toEqual([]);
+    // nothing was sent to the sleeper for quorum (the lost decide is best effort: logBestEffort.test.ts)
+    expect(c.sent.filter((s) => s.to === 'm3' && s.topic !== 'log-fetch' && s.topic !== 'log-decide')).toEqual([]);
 
     await c.wake('m3');
     await waitFor(() => ids.every((id) => c.m('m3').node.result(id).state === 'done'), 'm3 caught up');

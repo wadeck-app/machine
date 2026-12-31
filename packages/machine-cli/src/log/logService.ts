@@ -1127,11 +1127,19 @@ export class LogNode implements LogService {
     }
   }
 
-  /** Tells the machines of R (they answered a probe seconds ago) to save them a fetch; the others catch up with log-fetch when they wake, nothing is queued for them. */
+  /**
+   * Sends the decision to R first, then to the other peers (one may be awake and only too slow for the probe). Best effort, not awaited, never a wake, nothing queued:
+   * a machine that misses it catches up with log-fetch.
+   */
   private announce(slot: number, certificate: Certificate, value: SlotValue): void {
     const body = { slot, certificate: certificate as unknown as Json, value: value as unknown as Json };
-    for (const to of certificate.reached.filter((m) => m !== this.deps.self.uuid)) {
-      this.send(to, 'log-decide', body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`[warn] log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${getErrorMessage(e)}`));
+    for (const to of new Set([...certificate.reached, ...this.deps.peers()])) {
+      if (to === this.deps.self.uuid) {
+        continue;
+      }
+      // outside R a failure is the normal case of a machine that is off: said, but not as a warning
+      const level = certificate.reached.includes(to) ? '[warn]' : '[info]';
+      this.send(to, 'log-decide', body, this.deps.settings().requestLifetimeSeconds).catch((e) => this.deps.log(`${level} log: the decision of slot ${slot} was not sent to ${this.name(to)}: ${getErrorMessage(e)}`));
     }
   }
 }
