@@ -66,6 +66,10 @@ export interface LogSettings {
   awaitMaxRejectsPerSender: number;
   /** Concurrent held `distributeWatch` requests; the next one is refused `too-many-watchers` (`log.awaitMaxWatchers`, 1 to 10000). */
   awaitMaxWatchers: number;
+  /** Attachments (attachments.md section 7): a file a machine still waits for is kept at most this many days (1 to 3650). */
+  attachmentKeepDays: number;
+  /** Size cap of the attachment store <configDir>/blobs, in bytes (0 to 100 GiB). */
+  attachmentStoreMaxBytes: number;
 }
 
 export const DEFAULT_LOG_SETTINGS: LogSettings = {
@@ -97,6 +101,8 @@ export const DEFAULT_LOG_SETTINGS: LogSettings = {
   outcomeLifetimeSeconds: 86_400,
   awaitMaxRejectsPerSender: 100,
   awaitMaxWatchers: 64,
+  attachmentKeepDays: 30,
+  attachmentStoreMaxBytes: 200 * 1024 * 1024,
 };
 
 const MAX = 30 * 24 * 3600 * 1000;
@@ -150,8 +156,10 @@ export function readLogSettings(configDir: string): LogSettings {
     if (value === undefined) {
       continue;
     }
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > MAX) {
-      throw unusable(file, `field "${key}" must be a whole number from 0 to ${MAX}`);
+    // a size in bytes goes past the bound of the durations
+    const max = key === 'attachmentStoreMaxBytes' ? 100 * 1024 * 1024 * 1024 : MAX;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) {
+      throw unusable(file, `field "${key}" must be a whole number from 0 to ${max}`);
     }
     out[key] = value;
   }
@@ -193,6 +201,7 @@ export function readLogSettings(configDir: string): LogSettings {
     ['outcomeLifetimeSeconds', 1, MAX / 1000],
     ['awaitMaxRejectsPerSender', 1, 1_000_000],
     ['awaitMaxWatchers', 1, 10_000],
+    ['attachmentKeepDays', 1, 3650],
   ];
   for (const [key, min, max] of ranges) {
     if ((out[key] as number) < min || (out[key] as number) > max) {

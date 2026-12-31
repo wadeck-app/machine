@@ -1207,6 +1207,24 @@ export {
   OUTCOME_CODES,
   type OutcomeReportInput,
 } from './awaitOutcomeWire.js';
+export {
+  type Attachment,
+  attachmentNameProblem,
+  type BlobAnswer,
+  type FileRef,
+  filesDone,
+  isSha256,
+  lostVerdict,
+  MAX_ATTACHMENT_BYTES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  parseAttachments,
+  type ParsedAttachments,
+  type PurgeInput,
+  purgePlan,
+  type PurgePlan,
+  type PurgeReason,
+  type StoredFile,
+} from './attachments.js';
 export { getErrorMessage } from './errors.js';
 export { isRecord, parseJsonObject } from './isRecord.js';
 export { type ActorDefinition, actorEntryText, actorNameProblem, parseActors, withActor } from './actorDefinition.js';
