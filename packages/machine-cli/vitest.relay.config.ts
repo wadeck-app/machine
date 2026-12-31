@@ -7,8 +7,8 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     restoreMocks: true,
-    // At most 4 test workers: the machine is the user's working desktop (user order 2026-12-11, relayed by claude-owner).
-    maxWorkers: 4,
+    // Local runs use 2 workers: the machine is the user's working desktop (user rule 2026-12-31). CI is not capped.
+    maxWorkers: process.env.CI ? undefined : 2,
     setupFiles: ['./vitest.setup.ts'],
     include: ['src/relayIntegration/**/*.relaytest.ts'],
     // One file at a time: each one starts a real relay server and in-process daemons, and the machine is a working desktop.
