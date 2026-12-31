@@ -187,7 +187,7 @@ const until = async (what: string, ready: () => boolean | Promise<boolean>): Pro
 /** `distributeSubmit` on m1 with files of the given contents, sources in the config folder of m1. */
 async function submit(c: TestCluster, m1: Node, contents: Buffer[]) {
   const files = createBlobSubmit({ configDir: m1.dir, store: m1.store, sweeper: m1.sweeper, settings: () => DEFAULT_LOG_SETTINGS, lost: async () => [] });
-  const commands = distributeCommands({ service: () => c.m('m1').node, awaits: () => c.m('m1').awaits, settings: () => c.settings, precheck: () => ({ refused: [], unknown: [] }), files: () => files });
+  const commands = distributeCommands({ service: () => c.m('m1').node, awaits: () => c.m('m1').awaits, settings: () => c.settings, precheck: () => ({ refused: [], unknown: [] }), files: () => files, support: () => ({ refusal: async () => undefined }) });
   const sources = contents.map((content, i) => {
     const path = join(m1.dir, `source-${i}.bin`);
     writeFileSync(path, content);

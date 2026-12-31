@@ -21,12 +21,14 @@ let dir: string;
 let store: BlobStore;
 let submitted: Array<Record<string, unknown>>;
 let maxBytes: number;
+let unsupported: { message: string; fix: string } | undefined;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'blob-submit-'));
   store = new BlobStore(dir, () => NOW);
   submitted = [];
   maxBytes = 1000;
+  unsupported = undefined;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -46,7 +48,7 @@ function commands() {
     },
     result: () => ({ state: 'pending' as const }),
   };
-  const distribute = distributeCommands({ service: () => service, awaits: () => undefined, settings, precheck: () => ({ refused: [], unknown: [] }), files: () => files });
+  const distribute = distributeCommands({ service: () => service, awaits: () => undefined, settings, precheck: () => ({ refused: [], unknown: [] }), files: () => files, support: () => ({ refusal: async () => unsupported }) });
   return { ...distribute, blobStatus: files.status };
 }
 
@@ -72,6 +74,16 @@ describe('submit with attachments', () => {
 
   it('refuses attachments without an actor', async () => {
     await refused([{ path: file('a', 'a') }], 'attachments-need-actor', /--actor/, { actor: undefined });
+  });
+
+  it('refuses when a target is not proven to support attachments, copying nothing', async () => {
+    unsupported = { message: 'mac-m2 is not known to support attachments. Nothing was submitted.', fix: 'machine cli update' };
+    await refused([{ path: file('a', 'a') }], 'attachments-unsupported', /mac-m2.*machine cli update/);
+  });
+
+  it('does not ask about support for a message without files', async () => {
+    unsupported = { message: 'x', fix: 'y' };
+    expect(await commands().distributeSubmit({ protocol, text: 'task create', actor: 'task' })).toMatchObject({ ok: true });
   });
 
   it.each([

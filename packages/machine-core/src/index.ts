@@ -1209,7 +1209,10 @@ export {
 } from './awaitOutcomeWire.js';
 export {
   type Attachment,
+  ATTACHMENT_SUPPORT_LEVEL,
   attachmentNameProblem,
+  attachmentSupportRefusal,
+  saysAttachmentSupport,
   type BlobAnswer,
   type FileRef,
   filesDone,

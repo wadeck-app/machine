@@ -224,6 +224,28 @@ export class FileFilesDoneStore {
   }
 }
 
+// ---- the peers that said they support attachments ----
+
+export class FileAttachmentSupportStore {
+  private readonly file: string;
+  constructor(configDir: string) {
+    this.file = join(logDir(configDir), 'attachment-support.json');
+  }
+  read(): string[] {
+    return (
+      readStrict(this.file, 'the machines that said they support attachments', (raw) => {
+        if (!isObject(raw) || raw['v'] !== 1 || !Array.isArray(raw['peers']) || !raw['peers'].every((p) => typeof p === 'string')) {
+          throw new Error('unexpected shape');
+        }
+        return raw['peers'] as string[];
+      }) ?? []
+    );
+  }
+  write(peers: string[]): void {
+    writeJson(this.file, { v: 1, peers });
+  }
+}
+
 // ---- the proposals submitted on this machine and not yet applied here ----
 
 export interface PendingRecord {

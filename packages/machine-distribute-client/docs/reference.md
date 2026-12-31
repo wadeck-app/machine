@@ -78,7 +78,7 @@ Per machine:
 
 ## Attachments
 
-`path` is resolved against the caller's cwd; `name` defaults to the basename. At most 10 regular files of 10 MiB each. The daemon copies them before `onSubmitted`, so the sources may be deleted from then on. A daemon below protocol 1.1.0 rejects with `DaemonTooOldError` and nothing is submitted; a refused file rejects with `AttachmentError`. What the actor receives: [tool integration rules](https://github.com/wadeck-app/machine/blob/main/docs/tool-integration-rules.md#actors).
+`path` is resolved against the caller's cwd; `name` defaults to the basename. At most 10 regular files of 10 MiB each. The daemon copies them before `onSubmitted`, so the sources may be deleted from then on. A daemon below protocol 1.1.0 rejects with `DaemonTooOldError` and nothing is submitted; a refused file rejects with `AttachmentError`. So does a target machine not yet known to support attachments (`attachments-unsupported`, see [troubleshooting](troubleshooting.md)); a sleeping machine that once said it does passes. What the actor receives: [tool integration rules](https://github.com/wadeck-app/machine/blob/main/docs/tool-integration-rules.md#actors).
 
 ## `result(id, options?)`
 
@@ -106,7 +106,7 @@ All extend `MachineDistributeError { code, message, fix, id? }`.
 | `DaemonTooOldError` | `daemon-too-old` | no |
 | `SdkTooOldError` | `sdk-too-old` | no |
 | `NotAllowedError` | `not-allowed` | no |
-| `AttachmentError` | `attachments-need-actor`, `attachment-invalid`, `attachments-too-large`, `attachment-store-full` | no |
+| `AttachmentError` | `attachments-need-actor`, `attachment-invalid`, `attachments-too-large`, `attachment-store-full`, `attachments-unsupported` | no |
 | `CommandTooLargeError`, `InvalidCommandError` | `command-too-large`, `invalid-command` | no |
 | `StartingError` | `starting` | no (on submit) |
 | `NotDecidedError` | `not-decided` | yes: outcome unknown |

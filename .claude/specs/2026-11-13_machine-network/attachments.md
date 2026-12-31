@@ -121,6 +121,7 @@ Pinned files alone never exceed the cap: the submit is refused, or the fetch wai
 | submit | `attachment-invalid` | path and reason (missing, not a file, unreadable, name, over 10 MiB, over 10 files) |
 | submit | `attachments-too-large` | total bytes, limit, `attachmentStoreMaxBytes` and file path |
 | submit | `attachment-store-full` | pinned bytes, the queues holding them; `skip`, `retry` or raise the setting |
+| submit | `attachments-unsupported` | the unproven machines; update, wake, revoke or `leftAside` (section 12) |
 | queue (block) | `attachments` -> outcome `actor-blocked` | files, machines asked and their answers; fix: wake a holder, update it, raise the cap, or `skip` |
 | outcome | `attachment-lost` (new in `OUTCOME_CODES`) | names, sizes, "no machine holds it any more"; fix: send the message again with the file |
 
@@ -145,13 +146,25 @@ A receiver whose cap is below the message total blocks (`attachments`) until rai
 
 | Older machine | Behaviour |
 |---|---|
-| Receiver | refuses the body (`unknown field "attachments"`): failed and divergent; never runs without the files. Update every machine before the first attachment |
+| Receiver before build 707 | refuses the body (`unknown field "attachments"`): failed, never replayed, divergent until `--acknowledge`. The sender refuses the submit (below) |
+| Receiver build 707 (partial release) | accepts the message and would deliver it to the actor without files. The sender refuses the submit (below) |
 | Sender daemon | CLI/SDK refuse before submit (`blobStatus`) |
 | Holder | `blob-get` answered `unknown-message`: not an "absent"; block reason says `machine cli update` |
 | Peer not sending `done` | its files are kept until age or size |
 | Voter, carrier | unchanged |
 | Existing actor | ignores the new `attachments` field of the line: it must be updated to read it |
 | `log-settings.json` with the new keys | rejected by an older build (strict fields): remove them before downgrading |
+
+### Sender refusal (`attachments-unsupported`)
+
+| Point | Rule |
+|---|---|
+| Proof | `attachments: 1` on `log-fetch` and `log-entries` (older builds ignore it). `done` is no proof: build 707 sends it |
+| Record | `log/attachment-support.json`, per peer, latest message wins (a downgrade removes it); a sleeping peer keeps its last value |
+| Targets | the machines of this machine's log: registered, non-revoked, not in `leftAside` |
+| At submit with files | unproven targets are asked for a catch-up once (never woken); any still unproven refuses, before a file is copied |
+| Never updatable | `machine admin revoke`, or `leftAside` on the sender; a left-aside machine that later fetches the log still fails on the message |
+| Not covered | a sender daemon of build 708 does not check; a machine registered on a peer but not on the sender is not a target |
 
 ## 13. Chosen by default (not decided by the user)
 
@@ -164,6 +177,6 @@ A receiver whose cap is below the message total blocks (`attachments`) until rai
 7. Settings in `log-settings.json`, no CLI setter.
 8. The actor gets the store path (no per-message copy, no original file name on disk).
 9. Fetch never wakes a machine.
-10. No capability check of peers before a send.
+10. Peers are checked before a send (section 12, asked by the user 2026-12-31). No force flag.
 11. No web page view.
 12. Left-aside machines still hold back the purge.

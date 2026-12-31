@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type AcceptReply, type Ballot, buildOutcomeBody, checkCommandOrigin, type CounterStore, type DecidedEntry, type DecidedStore, type DecisionCertificate, decodeOutcomeBody, getErrorMessage, isRecord, type Json, LOG_TOPICS, OrderedLog, type PrepareReply, Proposer, randomizedBackoffMs, signCommand, type SlotValue, TOPIC_PATTERN, type Transport, Voter, type VoterStore } from '@wadeck-app/machine-core';
+import { type AcceptReply, ATTACHMENT_SUPPORT_LEVEL, saysAttachmentSupport, type Ballot,buildOutcomeBody, checkCommandOrigin, type CounterStore, type DecidedEntry, type DecidedStore, type DecisionCertificate, decodeOutcomeBody, getErrorMessage, isRecord, type Json, LOG_TOPICS, OrderedLog, type PrepareReply, Proposer, randomizedBackoffMs, signCommand, type SlotValue, TOPIC_PATTERN, type Transport, Voter, type VoterStore } from '@wadeck-app/machine-core';
 import type { AwaitTracker } from './awaitTracker.js';
 import type { LogSettings } from './logSettings.js';
 import type { AppliedOutcome, AppliedState, AppliedStore, DivergentSince, PendingRecord, PendingStore } from './logStores.js';
@@ -114,6 +114,8 @@ export interface LogServiceDeps {
    * `done(applied)` is what this machine reports, `peerDone` is told what a peer reported (it must not throw).
    */
   files?: { done: (applied: number) => number; peerDone: (uuid: string, done: number) => void };
+  /** Told on every `log-fetch` and `log-entries` of a peer whether it says it supports attachments (it must not throw). */
+  support?: (uuid: string, supports: boolean) => void;
   /** The other registered machines. */
   peers: () => string[];
   /** The other machines that answer a FRESH probe now (the cached reachability can be 30 s stale). */
@@ -500,6 +502,11 @@ export class LogNode implements LogService {
     void this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${getErrorMessage(e)}`));
   }
 
+  /** Catches up with these machines now, whatever the rate limit of the contacts; resolves when each answered or did not. Never wakes one. */
+  async askPeers(uuids: readonly string[]): Promise<void> {
+    await Promise.all(uuids.map((uuid) => this.catchUpFrom(uuid).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(uuid)} failed: ${getErrorMessage(e)}`))));
+  }
+
   /** Resolves when the apply loop has nothing more to do (tests, stop). */
   async applyIdle(): Promise<void> {
     while (this.applying !== undefined) await this.applying;
@@ -549,8 +556,9 @@ export class LogNode implements LogService {
       case 'log-fetch': {
         need(typeof m['rid'] === 'string' && wholeSlot(m['from']), topic, 'expected { rid, from }');
         this.learnDone(origin, m['done']);
+        this.deps.support?.(origin, saysAttachmentSupport(m['attachments']));
         const { entries, last } = await this.page(m['from'] as number);
-        this.reply(origin, 'log-entries', { rid: m['rid'] as string, last, entries: entries as unknown as Json, ...this.filesDone() });
+        this.reply(origin, 'log-entries', { rid: m['rid'] as string, last, entries: entries as unknown as Json, attachments: ATTACHMENT_SUPPORT_LEVEL, ...this.filesDone() });
         return;
       }
       case 'log-entries': {
@@ -561,6 +569,7 @@ export class LogNode implements LogService {
           await this.learn(e['index'] as number, e['certificate'] as Certificate, e['value'] as SlotValue, true);
         }
         this.learnDone(origin, m['done']);
+        this.deps.support?.(origin, saysAttachmentSupport(m['attachments']));
         this.settle(m['rid'] as string, origin, m);
         return;
       }
@@ -733,7 +742,7 @@ export class LogNode implements LogService {
       let answered = false;
       for (let round = 0; round < 1000; round++) {
         const from = (await this.deps.stores.decided.last()) + 1;
-        const reply = (await this.request(peer, 'log-fetch', { from, ...this.filesDone() })) as { last?: number } | undefined;
+        const reply = (await this.request(peer, 'log-fetch', { from, attachments: ATTACHMENT_SUPPORT_LEVEL, ...this.filesDone() })) as { last?: number } | undefined;
         if (reply === undefined) {
           break;
         }

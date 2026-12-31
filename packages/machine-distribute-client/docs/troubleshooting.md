@@ -11,6 +11,7 @@ Every rejection carries `message` (cause) and `fix`. When `id` is set the comman
 | `attachments-need-actor` | `attachments` without `actor` | Add `actor` |
 | `attachment-invalid` | A file is missing, not regular, unreadable, over 10 MiB, over 10 files, or its name is refused | Fix the file named in `message` |
 | `attachments-too-large`, `attachment-store-full` | Over `attachmentStoreMaxBytes`, or queued messages fill the store | Follow `fix`: raise the setting or `machine distribute skip` |
+| `attachments-unsupported` | A machine named in `message` never said it supports attachments: older release, or not heard from since its update | `machine cli update` on it; if it sleeps, `machine wake <machine>`; send again. Never updatable: `machine admin revoke <machine>`, or `leftAside` in the sender's `log-settings.json`. Nothing was submitted |
 | `precheck-failed` | A file of the pre-check is unreadable | Fix the file named in `message` |
 | `command-too-large`, `invalid-command` | Over the size limit, or not printable ASCII | Put the data in `stdin`, or send a reference (an id) |
 | `invalid-request` | A field of the request is wrong (for example `stdin` is not text) | Fix the call |

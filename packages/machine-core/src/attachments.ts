@@ -6,6 +6,22 @@ import { isRecord } from './isRecord.js';
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_NAME_BYTES = 255;
+/** Sent as `attachments` on `log-fetch` and `log-entries`: this build delivers the files of a message (spec section 12). */
+export const ATTACHMENT_SUPPORT_LEVEL = 1;
+/** What a peer sent in that field. Positive knowledge only: absent is "not supported". */
+export const saysAttachmentSupport = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= ATTACHMENT_SUPPORT_LEVEL;
+
+/** The refusal of a submit with files when `unproven` (names of target machines) is not empty. `settingsFile`: the log-settings.json of the sender. */
+export function attachmentSupportRefusal(unproven: readonly string[], settingsFile: string): { message: string; fix: string } | undefined {
+  if (unproven.length === 0) {
+    return undefined;
+  }
+  const names = unproven.join(', ');
+  return {
+    message: `not known to support attachments: ${names}. A machine on a release without them records the message as failed and stays divergent. Nothing was submitted.`,
+    fix: `run \`machine cli update\` on ${names}; wake a sleeping one (\`machine wake <machine>\`), then send again. A machine that can never be updated: \`machine admin revoke <machine>\` on the admin machine, or add its name to "leftAside" in ${settingsFile} (it leaves the log of this machine, and fails on this message if it ever fetches it)`,
+  };
+}
 /** A file that no message references and nothing pins is what a failed submit left (spec section 6). */
 const ORPHAN_SECONDS = 3600;
 const DAY_SECONDS = 86_400;

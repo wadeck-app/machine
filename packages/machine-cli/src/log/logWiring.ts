@@ -1,6 +1,7 @@
 import type { PeerToReach } from '../peerConnect.js';
 import type { AppMessageHandlers } from '../appMessageHandlers.js';
 import { QUEUED_REASONS, sendAppMessage, type AppMessageSenderDeps } from '../appMessageSend.js';
+import { type AttachmentSupport, createAttachmentSupport } from './attachmentSupport.js';
 import { AwaitTracker, FileAwaitStore } from './awaitTracker.js';
 import type { DroppableOutbox } from '../outboxShared.js';
 import type { MachineIdentity } from '../identity.js';
@@ -60,7 +61,7 @@ export function originKeyResolver(self: Pick<MachineIdentity, 'uuid'> & { identi
 }
 
 /** Throws, naming the file, when a store or log-settings.json is corrupt: the daemon does not start with an empty log. */
-export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitTracker; logSettings: () => LogSettings } {
+export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitTracker; logSettings: () => LogSettings; support: AttachmentSupport } {
   let cached: { at: number; settings: LogSettings } = { at: Date.now(), settings: readLogSettings(o.configDir) };
   const settings =
     o.settings ??
@@ -134,7 +135,10 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
       }
     },
   };
-  const service = createLogService({
+  const nameOf = (uuid: string): string => (uuid === o.self.uuid ? o.self.name : (o.network().directory.find(uuid)?.name ?? uuid));
+  const support = createAttachmentSupport({ configDir: o.configDir, targets: peerIds, ask: (uuids) => service.askPeers(uuids), nameOf, log: o.log });
+  const service: LogNode = createLogService({
+    support: support.heard,
     self: { uuid: o.self.uuid, privateKeyPkcs8: o.self.identity.privateKeyPkcs8 },
     stores: { voter: new FileVoterStore(o.configDir), counter: new FileCounterStore(o.configDir), decided: new FileDecidedStore(o.configDir), applied: new FileAppliedStore(o.configDir), pending: new FilePendingStore(o.configDir) },
     wire,
@@ -151,7 +155,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
     peers: peerIds,
     probe,
     resolveKey: originKeyResolver(o.self, o.network),
-    nameOf: (uuid) => (uuid === o.self.uuid ? o.self.name : (o.network().directory.find(uuid)?.name ?? uuid)),
+    nameOf,
     now: o.now,
     settings,
     random: Math.random,
@@ -161,7 +165,7 @@ export function createDaemonLog(o: DaemonLogOptions): LogNode & { awaits: AwaitT
   // The handlers are registered BY CODE (hard rule 3). They need no message-rights entry: enrolment implies the 8 log topics, log-outcome included (D-LOG-13, D-LOG-OUTCOME-IMPLIED).
   for (const topic of LOG_TOPICS) o.handlers.register(topic, (m) => service.handle(m.topic, m.origin, m.payload));
   // `logSettings`: the re-reading settings above (a damaged file keeps the last valid ones and says so), for the daemon commands and the awaited-call timer
-  return Object.assign(service, { awaits, logSettings: settings });
+  return Object.assign(service, { awaits, logSettings: settings, support });
 }
 
 // ---- the local commands of the daemon (the CLI reaches them through the daemon-kit client: loopback HTTP + bearer token, like every other verb) ----

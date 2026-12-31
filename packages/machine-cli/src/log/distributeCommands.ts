@@ -1,6 +1,7 @@
 import type { Attachment, AwaitMachineOutcome, DistributePrediction } from '@wadeck-app/machine-core';
 import type { BlobSubmit } from '../blobs/blobSubmit.js';
 import { COMMAND_MAX, refusalOf } from '../distributePrecheck.js';
+import type { AttachmentSupport } from './attachmentSupport.js';
 import type { AwaitTracker } from './awaitTracker.js';
 import { checkProtocol, DISTRIBUTE_ACCEPTS, DISTRIBUTE_PROTOCOL, type DistributeErrorCode, type DistributePhase } from './distributeProtocol.js';
 import { CMD_TOPIC, type LogNode } from './logService.js';
@@ -51,6 +52,8 @@ export interface DistributeCommandsDeps {
   precheck: (text: string, actor?: string) => DistributePrediction;
   /** The attachment store (blobs/blobSubmit.ts); undefined while the daemon starts. */
   files?: () => Pick<BlobSubmit, 'prepare'> | undefined;
+  /** Which targets support attachments (attachmentSupport.ts); undefined while the daemon starts: a submit with files then waits, it is never sent unchecked. */
+  support?: () => Pick<AttachmentSupport, 'refusal'> | undefined;
 }
 
 const refuse = (code: DistributeErrorCode, message: string, fix: string): DistributeRefusal => ({ ok: false, code, message, fix });
@@ -111,8 +114,18 @@ export function distributeCommands(deps: DistributeCommandsDeps): { distributeSu
       let release = (): void => undefined;
       if (p['attachments'] !== undefined) {
         const files = deps.files?.();
-        if (files === undefined) {
+        const support = deps.support?.();
+        if (files === undefined || support === undefined) {
           return starting();
+        }
+        let unsupported;
+        try {
+          unsupported = await support.refusal();
+        } catch (e) {
+          return refuse('precheck-failed', getErrorMessage(e), 'fix the file named above, then run the call again');
+        }
+        if (unsupported !== undefined) {
+          return refuse('attachments-unsupported', unsupported.message, unsupported.fix);
         }
         const prepared = files.prepare(p['attachments'], actor as string);
         if (!prepared.ok) {

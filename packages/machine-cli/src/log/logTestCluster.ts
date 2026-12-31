@@ -54,7 +54,7 @@ export interface TestCluster {
   restart: (id: string) => void;
 }
 
-export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier>; reports?: boolean; envelope?: boolean; files?: (id: string) => LogServiceDeps['files'] } = {}): TestCluster {
+export function makeTestCluster(n: number, options: { settings?: Partial<LogSettings>; startAll?: boolean; seeds?: number[]; extraAppliers?: (id: string) => Record<string, LogApplier>; reports?: boolean; envelope?: boolean; files?: (id: string) => LogServiceDeps['files']; support?: (id: string) => LogServiceDeps['support'] } = {}): TestCluster {
   const ids = Array.from({ length: n }, (_, i) => `m${i + 1}`);
   const keys = new Map<string, SigningKeyPair>(ids.map((id) => [id, generateSigningKeyPair()]));
   const settings: LogSettings = { ...DEFAULT_LOG_SETTINGS, replyTimeoutMs: 400, backoffMinMs: 1, backoffMaxMs: 15, ...options.settings };
@@ -127,6 +127,7 @@ export function makeTestCluster(n: number, options: { settings?: Partial<LogSett
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       log: (line) => void cluster.logs.push(`${id}: ${line}`),
       ...(options.files?.(id) === undefined ? {} : { files: options.files(id)! }),
+      ...(options.support?.(id) === undefined ? {} : { support: options.support(id)! }),
       ...(options.reports === true
         ? {
             awaits: machines.get(id)!.awaits,

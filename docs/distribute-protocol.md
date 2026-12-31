@@ -68,6 +68,7 @@ Daemon-kit loopback HTTP, `POST /<command>`, bearer token from `<configDir>/heal
 | `attachments-need-actor` | add `actor` |
 | `attachment-invalid` | path and reason, the limits |
 | `attachments-too-large`, `attachment-store-full` | `attachmentStoreMaxBytes` and its file; for a full store, the queues holding it and `machine distribute skip` |
+| `attachments-unsupported` | the machines not known to support attachments; `machine cli update`, `machine wake`, `machine admin revoke` or `leftAside` |
 | `submit-failed` | `machine status`, retry |
 | `unknown-await` | `machine distribute result <id>` |
 | `too-many-watchers` | `log.awaitMaxWatchers` |

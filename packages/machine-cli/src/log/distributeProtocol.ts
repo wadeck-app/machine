@@ -7,7 +7,7 @@ export const DISTRIBUTE_ACCEPTS = '>=1.0.0 <2.0.0';
 const SERVED_MAJOR = 1;
 
 /** Every `code` of a refused request (`ok: false`). */
-export const DISTRIBUTE_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers', 'attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full'] as const;
+export const DISTRIBUTE_ERROR_CODES = ['protocol-missing', 'protocol-invalid', 'sdk-too-old', 'daemon-too-old', 'starting', 'invalid-request', 'invalid-command', 'command-too-large', 'not-allowed', 'precheck-failed', 'submit-failed', 'unknown-await', 'too-many-watchers', 'attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full', 'attachments-unsupported'] as const;
 export type DistributeErrorCode = (typeof DISTRIBUTE_ERROR_CODES)[number];
 
 /** The `phase` of a watch answer. */

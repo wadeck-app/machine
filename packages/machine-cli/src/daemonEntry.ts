@@ -68,6 +68,7 @@ import { logSettingsFile } from './log/logSettings.js';
 import type { ActorHost } from './log/actorHost.js';
 import { registerCmdApplier } from './log/cmdApplier.js';
 import { readLogSettings } from './log/logSettings.js';
+import type { AttachmentSupport } from './log/attachmentSupport.js';
 import type { LogNode } from './log/logService.js';
 import { createDaemonLog, logCommands } from './log/logWiring.js';
 import type { AwaitTracker } from './log/awaitTracker.js';
@@ -178,6 +179,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
   // Attachments (attachments.md): the fetch of the files queued messages wait for, and the files of a submit.
   let blobFeeder: BlobFeeder | undefined;
   let blobSubmit: BlobSubmit | undefined;
+  let attachmentSupport: AttachmentSupport | undefined;
   let stopLogSettingsWatch: (() => void) | undefined;
   // A change of the policy or of actors.json may allow or define what a blocked queue waits for. Deferred: it is told from inside a read of the policy.
   const wakeActors = (): void =>
@@ -313,6 +315,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
       },
       precheck: (text, actor) => precheckOnDisk(configDir, text, actor),
       files: () => blobSubmit,
+      support: () => attachmentSupport,
     }),
     // the attachment store: asked by `machine status` and, before any submit with files, by the CLI and the SDK
     blobStatus: async (payload?: unknown): Promise<BlobStatusAnswer> =>
@@ -553,6 +556,7 @@ export async function startMachineDaemon(configDir: string, options: DaemonStart
     // The ordered log (log/): eight topics (the 7 of the log and log-outcome) with their OWN handlers (not the inbox-keeping one), all implied by enrolment (no manifest entry). A corrupt log file throws here, naming it.
     const daemonLog = createDaemonLog({ configDir, self, now, network, senderDeps, connect: connectPeer, handlers: appHandlers, log, audit: (record) => audit.write(record), files: sweeper });
     logNode = daemonLog;
+    attachmentSupport = daemonLog.support;
     logSettings = daemonLog.logSettings;
     // a corrupt blobs/index.json or log/files-done.json stops the start here, naming the file
     sweeper.start();

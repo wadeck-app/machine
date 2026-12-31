@@ -477,7 +477,7 @@ describe('a message with attachments', () => {
     expect(d.requests.map((q) => q.command)).toEqual(['actorStatus', 'blobStatus']);
   });
 
-  it.each(['attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full'])('the refusal %s is an AttachmentError with the cause and the fix', async (code) => {
+  it.each(['attachments-need-actor', 'attachment-invalid', 'attachments-too-large', 'attachment-store-full', 'attachments-unsupported'])('the refusal %s is an AttachmentError with the cause and the fix', async (code) => {
     const d = await start({ ...scripted([finalAnswer(1)], () => refusal(code)), actorStatus: () => queues, blobStatus: () => store });
     const e = await failure(machine(d).distribute('report', { actor: 'task', attachments: [{ path: 'notes.txt' }] }));
     expect(e).toBeInstanceOf(AttachmentError);
