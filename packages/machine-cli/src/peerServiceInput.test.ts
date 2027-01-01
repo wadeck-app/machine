@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { HoldTable, applyPolicy, generateSigningKeyPair, inputDigest, keyId, newRequest, signPolicy, signRequest, type InputDeclaration, type Json, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
+import { GENESIS_HASH, HoldTable, appendAudit, applyPolicy, summarizeRequests, generateSigningKeyPair,inputDigest, keyId, newRequest, signPolicy, signRequest, type InputDeclaration, type Json, type PolicyBody, type PolicyEntry } from '@wadeck-app/machine-core';
 import type { RunOptions, RunResult } from '@wadeck-app/machine-exec/src/run.js';
 import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runOnPeer, startPeerListener, type PeerAnswer, type PeerServiceDeps } from './peerService.js';
+import { isListed } from './requestsView.js';
 
 // A payload on stdin (stdin-input.md, decision 114): the target checks, in order, that the entry declares an input, the size and the hash of the signed request,
 // the whitelist union and the format, then writes the payload to the pipe of the command and records only its size and hash.
@@ -97,7 +98,7 @@ async function world(entries: PolicyEntry[]) {
     session.send({ type: 'run', request: signRequest(body, a.privateKeyPkcs8), ...(travels !== undefined ? { input: Buffer.from(travels).toString('base64') } : {}) });
     return (await session.next()) as PeerAnswer;
   };
-  return { a, audit, runs, table, setPolicy, connect, run, sendRaw, now, counts, helds, refuseds, ends };
+  return { a, audit, runs, table, setPolicy, policy: () => policy, connect, run, sendRaw, now, counts, helds, refuseds, ends };
 }
 
 describe('an entry that declares an input', () => {
@@ -414,6 +415,23 @@ describe('the caller declares the input as a rule', () => {
     const w = await world([entry(undefined)]);
     const s = await w.connect();
     expect(await w.run(s, payload, { decl: DECL })).toMatchObject({ type: 'refused', reason: 'input-not-allowed' });
+  });
+
+  // MACH-146: the refusal of a LISTED command reaches the Requests page as a row whose Allow signs the declaration; the signed entry ends the row.
+  it('that refusal is a pending row of the audit log until an entry with the declaration is signed', async () => {
+    const w = await world([entry(undefined)]);
+    const s = await w.connect();
+    await w.run(s, payload, { decl: DECL });
+    let prev = GENESIS_HASH;
+    const lines = w.audit.map((e, seq) => {
+      const appended = appendAudit({ prevHash: prev, seq, entry: e });
+      prev = appended.hash;
+      return appended.line;
+    });
+    const pending = () => summarizeRequests(lines, { now: w.now.value, isAllowed: (peer, shell, command, input) => isListed(w.policy(), peer, shell, command, w.now.value, 'admin', input) }).pending;
+    expect(pending()).toMatchObject([{ peer: A, command: COMMAND, reason: 'input-not-allowed', inputDecl: DECL }]);
+    w.setPolicy([entry(DECL)]);
+    expect(pending()).toEqual([]);
   });
 
   it.each([

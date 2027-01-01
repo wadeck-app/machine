@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { authorize, expiredNotices as expiredNoticesOf, hasAliasMarker, isUuid, readExpansion, readRenewalExpansion, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type ReadNotice, type RequestsSummary, type StoredNotice, getErrorMessage } from '@wadeck-app/machine-core';
+import { authorize, declarationCoverProblem, type InputDeclaration, expiredNotices as expiredNoticesOf, hasAliasMarker, isUuid, readExpansion, readRenewalExpansion, resolveMachineRef, summarizeRequests, visibleNotices, type HistoryKind, type CommandAlias, type PolicyBody, type PolicyMode, type ReadNotice, type RequestsSummary, type StoredNotice, getErrorMessage } from '@wadeck-app/machine-core';
 import { readPolicyRecord } from './adminAllow.js';
 import { adminKeyFile, adminPinFile, readAdminPin } from './admin.js';
 import { readNoticeRecipients } from './noticeRecipientsStore.js';
@@ -110,13 +110,18 @@ export type RequestsAnswer = { initialized: false; message: string } | { initial
 /**
  * Is the command on the list that applies to this peer (its own list, else the defaults)? A listed command that is expired or exhausted
  * counts as listed: renewing it is not a new request. No policy: nothing is listed.
+ * With `input` (the stdin rule of a caller refused `input-not-allowed`), an exact entry that matches must also cover it. A typed entry stays "listed": it is matched
+ * before the exact entry an Allow would add, so that Allow could not fix the refusal.
  */
-export function isListed(policy: PolicyBody | undefined, peer: string, shell: string, command: string, now: number, mode: PolicyMode): boolean {
+export function isListed(policy: PolicyBody | undefined, peer: string, shell: string, command: string, now: number, mode: PolicyMode, input?: InputDeclaration): boolean {
   if (policy === undefined) {
     return false;
   }
   // Runs on the target: the platform decides the reserved device names, exactly as when the command arrives.
   const decision = authorize(policy, peer, { shell: shell as never, command }, now, () => 0, mode, undefined, process.platform === 'win32' ? 'windows' : 'posix');
+  if (input !== undefined && decision.allowed && decision.template === undefined) {
+    return decision.entry.input !== undefined && declarationCoverProblem(decision.entry.input, input) === undefined;
+  }
   // An alias that is unknown or malformed is never "listed": nothing can be allowed for it until the alias is defined (the refusal says how).
   return decision.allowed || (decision.reason !== 'not-listed' && decision.reason !== 'invalid-request' && decision.reason !== 'unknown-alias' && decision.reason !== 'invalid-alias');
 }
@@ -213,7 +218,7 @@ export function requestsAnswer(configDir: string, query: RequestsQuery, now: num
   const summarized = summarizeRequests(lines, {
     now,
     ...(read.start !== undefined ? { startSeq: read.start.seq, startPrev: read.start.prev } : {}),
-    isAllowed: (source, shell, command) => isListed(network.policy, source, shell, command, now, network.policyMode),
+    isAllowed: (source, shell, command, input) => isListed(network.policy, source, shell, command, now, network.policyMode, input),
     nameOf: (uuid) => names.get(uuid),
     ...(query.pendingLimit !== undefined ? { pendingLimit: query.pendingLimit } : {}),
     history: {

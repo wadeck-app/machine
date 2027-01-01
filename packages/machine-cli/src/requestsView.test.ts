@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { generateSigningKeyPair, keyId, signNoticeRecipients, type PolicyBody } from '@wadeck-app/machine-core';
+import { generateSigningKeyPair, keyId, signNoticeRecipients, type InputDeclaration, type PolicyBody } from '@wadeck-app/machine-core';
 import { installNoticeRecipients, noticeRecipientsFile } from './noticeRecipientsStore.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { initMachine } from './identity.js';
@@ -159,6 +159,17 @@ describe('isListed', () => {
   });
   it('uses ONLY the own list of a peer that has one', () => {
     expect(isListed(policy({ peers: { [PEER]: [] } }), PEER, 'sh', 'ls', NOW, 'admin')).toBe(false);
+  });
+  it('with the declaration of a caller: listed only when the entry that matches covers it (MACH-146)', () => {
+    const decl: InputDeclaration = { format: 'json', maxBytes: 1024, chars: ['letters', 'json'] };
+    const listed = (input?: typeof decl) => isListed(policy({ defaults: [{ ...entry, ...(input !== undefined ? { input } : {}) }] }), PEER, 'sh', 'ls', NOW, 'admin', decl);
+    expect(listed()).toBe(false);
+    expect(listed({ ...decl, maxBytes: 512 })).toBe(false);
+    expect(listed(decl)).toBe(true);
+  });
+  it('with a declaration, a typed entry counts as listed: an Allow adds an exact entry that the typed one shadows, so a row could not fix it', () => {
+    const typed = { shell: 'sh' as const, template: 'ls <dir:name>' };
+    expect(isListed(policy({ v: 2, defaults: [typed] }), PEER, 'sh', 'ls src', NOW, 'admin', { format: 'text', maxBytes: 10, chars: ['letters'] })).toBe(true);
   });
   it('is true for a listed command that expired or is exhausted: renewing is not a new request', () => {
     expect(isListed(policy({ defaults: [{ ...entry, limits: { expiresAt: NOW - 1 } }] }), PEER, 'sh', 'ls', NOW, 'admin')).toBe(true);

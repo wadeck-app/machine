@@ -345,6 +345,28 @@ describe('summarizeRequests: the stdin declaration of a refused request', () => 
     expect(bad.pending).toHaveLength(1);
     expect(bad.pending[0]).not.toHaveProperty('inputDecl');
   });
+  // MACH-146: the command IS listed and its entry was signed without the stdin declaration (or with a narrower one).
+  it('an input-not-allowed refusal with a declaration makes a row while the policy does not cover the declaration, and none once it does', () => {
+    const lines = log([withInput(0, { reason: 'input-not-allowed' })]);
+    const asked: unknown[] = [];
+    const notCovered = summarizeRequests(lines, base({ isAllowed: (_p, _s, _c, input) => (asked.push(input), input === undefined) }));
+    expect(asked).toEqual([decl]);
+    expect(notCovered.pending[0]).toMatchObject({ command: 'task serve -p ab6b11a2 --stdio', reason: 'input-not-allowed', inputDecl: decl });
+    const covered = summarizeRequests(lines, base({ isAllowed: () => true }));
+    expect(covered.pending).toEqual([]);
+    expect(covered.allowedNow).toBe(1);
+  });
+  it('an input-not-allowed refusal without a declaration makes no row and leaves an existing one alone: there is no rule to sign', () => {
+    const bare = refused(5, THINK, { command: 'task serve -p ab6b11a2 --stdio', reason: 'input-not-allowed', input: { bytes: 12, sha256: SHA } });
+    expect(summarizeRequests(log([bare]), base()).pending).toEqual([]);
+    const r = summarizeRequests(log([withInput(0, { reason: 'input-not-allowed' }), bare]), base());
+    expect(r.pending[0]).toMatchObject({ count: 1, inputDecl: decl });
+  });
+  it('asks the policy about a not-listed group without its declaration, as before', () => {
+    const asked: unknown[] = [];
+    summarizeRequests(log([withInput(0)]), base({ isAllowed: (_p, _s, _c, input) => (asked.push(input), false) }));
+    expect(asked).toEqual([undefined]);
+  });
   it('carries no payload data: only the declaration is copied from the line', () => {
     const r = summarizeRequests(log([withInput(0)]), base());
     expect(JSON.stringify(r.pending[0])).not.toContain(SHA);

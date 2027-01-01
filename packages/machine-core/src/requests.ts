@@ -18,7 +18,10 @@ export const DEFAULT_HISTORY_LIMIT = 50;
 export const MAX_LIMIT = 1000;
 const MAX_TEXT = 2048;
 
-/** Refusals of a request that the admin (or the owner) could still allow: the command is not on the list, or there is no list. */
+/**
+ * Refusals of a request that the admin (or the owner) could still allow: the command is not on the list, or there is no list. `input-not-allowed` (the command IS listed,
+ * its entry does not accept the stdin) is pending too, but only with a declared rule: see summarizeRequests.
+ */
 const PENDING_REASONS: readonly string[] = ['not-listed', 'no-policy'];
 
 export const HISTORY_KINDS = ['run', 'refused', 'session', 'document'] as const;
@@ -33,7 +36,7 @@ export interface PendingGroup {
   /** Epoch seconds. */
   firstSeen: number;
   lastSeen: number;
-  /** Reason of the last refusal: `not-listed` or `no-policy`. */
+  /** Reason of the last refusal that made or updated the group: `not-listed`, `no-policy` or `input-not-allowed`. */
   reason: string;
   /**
    * Set by the target when `command` uses command aliases (command-aliases.md section 5): the FULL line they stand for, computed from the signed table of the policy in
@@ -198,8 +201,11 @@ export interface HistoryFilter {
 export interface SummarizeOptions {
   /** Epoch seconds: a held request whose deadline passed is not waiting any more. */
   now: number;
-  /** Does the policy in force allow this command for this peer now? (false when there is no policy) */
-  isAllowed: (peer: string, shell: string, command: string) => boolean;
+  /**
+   * Does the policy in force allow this command for this peer now? (false when there is no policy). `input` is given for a group refused `input-not-allowed`:
+   * the answer is then true only when the policy accepts that stdin rule too.
+   */
+  isAllowed: (peer: string, shell: string, command: string, input?: InputDeclaration) => boolean;
   nameOf?: (uuid: string) => string | undefined;
   pendingLimit?: number;
   history?: HistoryFilter;
@@ -449,11 +455,13 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
     }
     rows.push(row);
 
-    if (verified && event === 'refused' && reason !== undefined && PENDING_REASONS.includes(reason) && peer !== undefined && shell !== undefined && command !== undefined) {
+    // The rule the caller declared (read like a held one: only with a payload, an invalid one is dropped); the latest refusal decides what the Allow of the row signs.
+    const inputDecl = parseHeldInput(entry['input']) === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
+    // Without a declared rule an Allow has nothing to add to a listed command (never derived from the payload): no row.
+    const pendingReason = reason !== undefined && (PENDING_REASONS.includes(reason) || (reason === 'input-not-allowed' && inputDecl !== undefined));
+    if (verified && event === 'refused' && reason !== undefined && pendingReason && peer !== undefined && shell !== undefined && command !== undefined) {
       const key = `${peer}\u0000${shell}\u0000${command}`;
       const group = groups.get(key);
-      // The rule the caller declared (read like a held one: only with a payload, an invalid one is dropped); the latest refusal decides what the Allow of the row signs.
-      const inputDecl = parseHeldInput(entry['input']) === undefined ? undefined : parseHeldDeclaration(entry['inputDecl']);
       if (group === undefined) {
         groups.set(key, { peer, ...nameOf(peer), shell, command, count: 1, firstSeen: at, lastSeen: at, reason, ...(inputDecl !== undefined ? { inputDecl } : {}) });
       } else {
@@ -474,7 +482,7 @@ export function summarizeRequests(lines: readonly string[], options: SummarizeOp
 
   let allowedNow = 0;
   const open = [...groups.values()].filter((g) => {
-    if (!options.isAllowed(g.peer, g.shell, g.command)) {
+    if (!options.isAllowed(g.peer, g.shell, g.command, g.reason === 'input-not-allowed' ? g.inputDecl : undefined)) {
       return true;
     }
     allowedNow += 1;

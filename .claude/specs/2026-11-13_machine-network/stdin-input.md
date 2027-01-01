@@ -84,7 +84,13 @@ A request refused and never held (no `--wait`, or a refusal after the hold) carr
 | `requests-list` `pending[]` group | optional `inputDecl` (latest refusal of the group decides); an invalid one is refused loudly (`the stdin declaration of a refused request`) |
 | page `PendingRow`, `machine requests` allow line | `inputDecl`, `declarationFlags` in the allow line, `Accepts stdin` badge |
 
-Compatibility: no frame version, optional keys. An older admin machine ignores the group key (signs no declaration, as before); an older notice recipient refuses the frame (unknown field), as for a held notice. Reasons that make a group are still `not-listed` and `no-policy` only: an `input-not-allowed` refusal makes no row.
+Compatibility: no frame version, optional keys. An older admin machine ignores the group key (signs no declaration, as before); an older notice recipient refuses the frame (unknown field), as for a held notice. 
+Groups are made by `not-listed`, `no-policy`, and `input-not-allowed` refusals that carry `inputDecl` (command listed, entry without the declaration or narrower):
+
+- The row stays until the matching entry covers the declaration. Its Allow is the usual admin-signed one: it replaces the entry, declaration and lifetime included.
+- No row without a declaration (the caller passed no `--stdin-format` / `--stdin-chars`): nothing to sign, and the rule is never derived from the payload.
+- No row when a typed entry matches: it shadows the exact entry an Allow would add. The owner edits the typed entry.
+- No request notice is sent for it (`NOTIFIED_REASONS` unchanged): the admin sees the row when it reads the machine.
 
 ## `machine run --json`: one document for every outcome (D5)
 
