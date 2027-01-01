@@ -69,6 +69,28 @@ describe('the merged timeline', () => {
     expect(page.items.find((e) => e.outcome === 'refused')).toMatchObject({ reason: 'not-listed', command: 'rm x' });
   });
 
+  it('shows the end of a message to an actor (no completed line: actor-done, actor-blocked) with its log index', () => {
+    const toActor = (at: number, id: string, index: number): Record<string, Json> => ({ ...accepted(at, DESK.uuid, id, `task ${id}`), actor: 'task', via: 'ordered-log', index });
+    const end = (at: number, id: string, result: string): Record<string, Json> => ({ ts: iso(at), event: 'actor-done', id, actor: 'task', result });
+    const blocked = (at: number, id: string): Record<string, Json> => ({ ts: iso(at), event: 'actor-blocked', id, actor: 'task', code: 'failed' });
+    const page = run({
+      audit: [
+        toActor(1, 'a', 11), end(2, 'a', 'applied'),
+        toActor(3, 'r', 12), end(4, 'r', 'refused'),
+        toActor(5, 'i', 13), end(6, 'i', 'ignored'),
+        toActor(7, 's', 14), blocked(8, 's'), end(9, 's', 'skipped'),
+        toActor(10, 'l', 15), end(11, 'l', 'lost'),
+        toActor(12, 'f', 16), blocked(13, 'f'),
+        toActor(14, 'y', 17), blocked(15, 'y'), end(16, 'y', 'applied'),
+        toActor(17, 'w', 18),
+      ],
+    });
+    const seen = page.items.map((e) => [e.index, e.outcome, e.reason ?? e.cause]).reverse();
+    expect(seen).toEqual([[11, 'ran', undefined], [12, 'refused', 'actor'], [13, 'refused', 'ignored'], [14, 'refused', 'skipped'], [15, 'error', 'attachment-lost'], [16, 'error', 'actor blocked: failed'], [17, 'ran', undefined], [18, 'unfinished', undefined]]);
+    expect(page.items.at(-1)).toMatchObject({ actor: 'task', command: 'task a' });
+    expect(page.items.at(-1)?.exitCode).toBeUndefined();
+  });
+
   it('a denied received request carries the owner text of the Deny as its cause (printable, bounded); a control character of an edited log line is replaced, never shown', () => {
     const page = run({
       audit: [

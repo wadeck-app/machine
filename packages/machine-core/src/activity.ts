@@ -61,6 +61,10 @@ export interface ActivityEvent {
   detail?: string;
   /** Received: the line a command alias of the command stood for when it ran (the `expanded` of the audit line `accepted`). Absent when the command used no alias. */
   expanded?: string;
+  /** Received: the actor the message went to. Such a run has no exit code and no run time. */
+  actor?: string;
+  /** Received: the slot of the command in the replicated log. */
+  index?: number;
   /** `admin-failed` only: the one line of the failure (what, where, step, command, cause, who reported it), the same text in `machine log`, `machine requests --history` and the page. */
   summary?: string;
   /** Sent: the command was cut in the log. */
@@ -292,27 +296,51 @@ export function classifyAuditLine(line: string): 'row' | 'other' | 'damaged' {
   return (event === 'accepted' || event === 'refused' || event === 'admin-action-failed' || event === 'admin-policy-signed') && !Number.isNaN(atMsOf(parsed.entry)) ? 'row' : 'other';
 }
 
+/** The audit events that end an accepted request: a command (`completed`, `failed`) or a message to an actor (`actor-done`, `actor-blocked`). */
+export const isCompletionEvent = (kind: string | undefined): boolean => kind === 'completed' || kind === 'failed' || kind === 'actor-done' || kind === 'actor-blocked';
+
+/** What became of an accepted request, from its completion entry. */
+function endOf(done: Record<string, unknown> | undefined): { outcome: string; reason?: string; cause?: string } {
+  if (done === undefined) {
+    return { outcome: 'unfinished' };
+  }
+  switch (done['event']) {
+    case 'completed':
+      return { outcome: 'ran' };
+    case 'actor-blocked':
+      return { outcome: 'error', cause: `actor blocked: ${str(done['code'], 64) ?? 'unknown'}` };
+    case 'actor-done': {
+      const result = str(done['result'], 64) ?? 'unknown';
+      if (result === 'applied') {
+        return { outcome: 'ran' };
+      }
+      return result === 'lost' ? { outcome: 'error', cause: 'attachment-lost' } : { outcome: 'refused', reason: result === 'refused' ? 'actor' : result };
+    }
+    default: {
+      const cause = str(done['error'], 300);
+      return { outcome: 'error', ...(cause !== undefined ? { cause } : {}) };
+    }
+  }
+}
+
 /**
- * The row of one received request: its `accepted` or `refused` entry, and the `completed` / `failed` entry of the same id when there is one.
+ * The row of one received request: its `accepted` or `refused` entry, and the completion entry of the same id when there is one.
  * The ONE builder of a received row: the pages of `machine log` and its live follow mode (activityFollow.ts) both use it.
  */
 export function receivedRowEvent(entry: Record<string, unknown>, kind: 'accepted' | 'refused', atMs: number, done: Record<string, unknown> | undefined, self: { uuid: string; name: string }, nameOf: (uuid: string) => string | undefined): ActivityEvent {
   const id = str(entry['id']);
   const peer = str(entry['source']);
   const peerName = peer === undefined ? undefined : nameOf(peer);
-  const reason = str(entry['reason']);
-  let outcome: string;
-  if (kind === 'refused') {
-    outcome = reason === 'denied' ? 'denied' : 'refused';
-  } else if (done === undefined) {
-    outcome = 'unfinished';
-  } else {
-    outcome = done['event'] === 'completed' ? 'ran' : 'error';
-  }
+  const refusal = str(entry['reason']);
+  const end = kind === 'refused' ? { outcome: refusal === 'denied' ? 'denied' : 'refused', ...(refusal !== undefined ? { reason: refusal } : {}) } : endOf(done);
+  const { outcome } = end;
+  const reason = 'reason' in end ? end.reason : undefined;
   const exitCode = done?.['exitCode'];
   const durationMs = done?.['durationMs'];
   // A denied request keeps the owner's text of the Deny (the `note` of the refused line, written by the target): printable and bounded like any shown text.
-  const error = done?.['event'] === 'failed' ? str(done['error'], 300) : outcome === 'denied' ? str(entry['note'], 300) : undefined;
+  const error = outcome === 'denied' ? str(entry['note'], 300) : 'cause' in end ? end.cause : undefined;
+  const actor = str(entry['actor'], 100);
+  const index = entry['index'];
   return {
     ts: new Date(atMs).toISOString(),
     atMs,
@@ -326,7 +354,9 @@ export function receivedRowEvent(entry: Record<string, unknown>, kind: 'accepted
     ...(id !== undefined ? { id } : {}),
     ...(outcome === 'ran' && (typeof exitCode === 'number' || exitCode === null) ? { exitCode } : {}),
     ...(done?.['timedOut'] === true ? { timedOut: true } : {}),
-    ...(kind === 'refused' && reason !== undefined ? { reason } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+    ...(actor !== undefined ? { actor } : {}),
+    ...(typeof index === 'number' && Number.isSafeInteger(index) ? { index } : {}),
     ...(error !== undefined ? { cause: error } : {}),
     ...(outcome === 'ran' && typeof durationMs === 'number' ? { durationMs, execMs: durationMs } : {}),
     verified: true,
@@ -416,7 +446,7 @@ function* auditStream(lines: Iterable<string>, self: { uuid: string; name: strin
     const { entry } = parsed;
     const kind = str(entry['event']);
     const id = str(entry['id']);
-    if ((kind === 'completed' || kind === 'failed') && id !== undefined) {
+    if (isCompletionEvent(kind) && id !== undefined) {
       if (!completions.has(id)) {
         completions.set(id, entry);
       }

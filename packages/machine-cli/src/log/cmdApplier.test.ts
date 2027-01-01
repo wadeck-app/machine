@@ -71,6 +71,34 @@ const deps = (over: Partial<CmdApplierDeps> = {}): CmdApplierDeps => ({
 });
 const apply = (c: AppliedCommand, over: Partial<CmdApplierDeps> = {}) => Promise.resolve(cmdApplier(deps(over)).apply(c));
 
+describe('replicated alias command: a command that does not run is audited as refused, with its slot', () => {
+  const line = (reason: string, command = '<@tool> push build.done') => ({ ts: '2025-12-25T00:00:00.000Z', event: 'refused', source: PROPOSER, id: 'pid-1', reason, command, via: 'ordered-log', index: 7 });
+  const cases: Array<[string, AppliedCommand, Partial<CmdApplierDeps>, Record<string, unknown>]> = [
+    ['not allowed', cmd('<@tool> push x'), {}, line('not-listed', '<@tool> push x')],
+    ['unknown alias', cmd('<@nope> push'), {}, line('unknown-alias', '<@nope> push')],
+    ['no policy', cmd('<@tool> push build.done'), { policy: () => undefined }, line('no-policy')],
+    ['unknown proposer', cmd('<@tool> push build.done'), { isKnownMachine: () => false }, line('unknown-proposer')],
+    ['input not declared', cmd('<@tool> push build.done', {}, 'body'), {}, line('input-not-allowed')],
+  ];
+  it.each(cases)('%s', async (_name, c, over, expected) => {
+    await expect(apply(c, over)).rejects.toThrow();
+    expect(audit).toEqual([{ ...expected, ts: expect.any(String) }]);
+    expect(runs).toEqual([]);
+  });
+
+  it('a body that is not a command has no command to show', async () => {
+    await expect(apply({ ...cmd('x'), args: 7 })).rejects.toThrow(/is not/);
+    expect(audit).toEqual([{ ts: expect.any(String), event: 'refused', source: PROPOSER, id: 'pid-1', reason: 'invalid-command', via: 'ordered-log', index: 7 }]);
+  });
+
+  it('an audit log that cannot be written is said with the refusal, never swallowed', async () => {
+    const write = () => {
+      throw new Error('disk full');
+    };
+    await expect(apply(cmd('<@tool> push x'), { audit: { write } })).rejects.toThrow(/not allowed here.*audit log could not be written \(disk full\).*Fix:/s);
+  });
+});
+
 describe('replicated alias command: allow check', () => {
   it('expands the alias with this node table, matches the PROPOSER own list, launches the expanded line and gives the context in the environment', async () => {
     const r = await apply(cmd('<@tool> push build.done', { catchup: true }));

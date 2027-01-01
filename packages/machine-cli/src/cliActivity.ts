@@ -27,6 +27,10 @@ export const nameOf = (m: { name?: string | undefined; uuid?: string | undefined
 
 /** The RESULT column: what became of the request. The exit code, the run time and the wait have their own columns. */
 export function resultText(e: ActivityEvent): string {
+  return e.index === undefined ? outcomeText(e) : `${outcomeText(e)} #${e.index}`;
+}
+
+function outcomeText(e: ActivityEvent): string {
   if (e.outcome === 'refused') {
     return `refused (${e.reason ?? 'unknown'})`;
   }
@@ -54,7 +58,7 @@ export function resultText(e: ActivityEvent): string {
 
 /** The EXIT column: the number, or why there is none; a dash when no command ran. */
 export function exitText(e: ActivityEvent): string {
-  if (e.outcome !== 'ran') {
+  if (e.outcome !== 'ran' || e.actor !== undefined) {
     return '-';
   }
   if (e.timedOut === true) {

@@ -84,6 +84,14 @@ function sent(minutesAgo: number, over: Partial<RunLogEntry> = {}): RunLogEntry 
   return { v: 1, ts: new Date((NOW - minutesAgo * 60) * 1000).toISOString(), runId: `run-${minutesAgo}`, from: SELF, to: PEER, shell: 'sh', command: 'ls -l', truncated: false, waitMode: 'default', onRefusal: 'wait', waitSeconds: 600, waitedSeconds: 0, outcome: 'ran', exitCode: 0, durationMs: 1500, ...over };
 }
 
+describe('a message applied by an actor', () => {
+  it('is a success with its log index, no exit and no "killed"', () => {
+    const e = { ts: new Date(NOW * 1000).toISOString(), atMs: NOW * 1000, direction: 'received', from: PEER, to: SELF, shell: 'sh', command: 'task create', outcome: 'ran', actor: 'task', index: 995, verified: true };
+    const page = activityPage({ initialized: true, ok: true, self: SELF, now: NOW, page: { ...buildActivity({ self: SELF, sources: { sentLines: () => [], auditLines: () => [] }, nameOf: () => undefined, filter: {} }), items: [e], total: 1 }, runLog: { damagedLines: 0, recounted: [] }, auditDamagedLines: 0, auditLogFile: 'audit.log', machines: [] }, NOW);
+    expect(page.rows[0]).toMatchObject({ resultText: 'ran #995', tone: 'success', exitText: '-', exitTone: 'none', exitTitle: 'Applied by actor task: there is no exit code', ranTitle: 'Applied by actor task: there is no run time' });
+  });
+});
+
 /** What the daemon answers: the real reader of machine-core over a few sent runs (the run log, newest line first). */
 function daemonAnswer(entries: RunLogEntry[], filter: ActivityFilter = {}): unknown {
   const lines = [...entries].sort((a, b) => Date.parse(a.ts) + a.durationMs - (Date.parse(b.ts) + b.durationMs)).map((e) => JSON.stringify(e)).reverse();

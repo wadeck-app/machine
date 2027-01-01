@@ -89,6 +89,16 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
   const platform = deps.platform ?? (process.platform === 'win32' ? 'windows' : 'posix');
   const shells: Shell[] = deps.shells ?? (platform === 'windows' ? ['cmd', 'ps'] : ['sh', 'bash', 'ps']);
   const run = deps.run ?? runCommand;
+  // A command that ends before its `accepted` line would have no row in `machine log`: it is audited as refused. No `shell`: a line with one opens a
+  // request waiting for an Allow (requests.ts), which a replicated command cannot use (the log does not replay it).
+  const audited = (cmd: AppliedCommand, reason: string, command: string | undefined, failure: ApplyFailure): ApplyFailure => {
+    try {
+      deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'refused', source: cmd.proposer, id: cmd.proposalId, reason, ...(command === undefined ? {} : { command }), via: 'ordered-log', index: cmd.index });
+      return failure;
+    } catch (e) {
+      return new ApplyFailure(`${failure.message} (and the audit log could not be written (${getErrorMessage(e)}): \`machine log\` does not show this command. Fix: fix the disk or the permissions of the audit log of this machine)`, failure.detail);
+    }
+  };
   return {
     // Declared by the owner of this machine in log-settings.json (cmdIdempotent): a stand-in for a per-entry declaration of the plugin.
     get idempotent(): boolean {
@@ -102,16 +112,16 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       }
       const body = readBody(cmd.args);
       if (typeof body === 'string') {
-        throw refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape', { code: 'applier-threw' });
+        throw audited(cmd, 'invalid-command', undefined, refuse(`the command at index ${cmd.index} is not { "text": "<alias command>", "stdin"?: "<text>" } (${body})`, 'submit it with machine distribute -- <command>; a command written by another program must use this shape', { code: 'applier-threw' }));
       }
       const proposerName = deps.nameOf(cmd.proposer);
       if (!deps.isKnownMachine(cmd.proposer)) {
-        throw refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it', { code: 'not-allowed-here' });
+        throw audited(cmd, 'unknown-proposer', body.text, refuse(`the proposer ${cmd.proposer} is not a machine registered here (its allow list is unknown), so the command at index ${cmd.index} was not run`, 'register that machine on this one (machine peer import, or the admin approval), then submit the command again: the log does not replay it', { code: 'not-allowed-here' }));
       }
       if (body.actor !== undefined) {
         const max = readLogSettings(deps.configDir).cmdMaxInputBytes;
         if (body.stdin !== undefined && Buffer.byteLength(body.stdin) > max) {
-          throw refuse(`the body is above cmdMaxInputBytes ${max} of log-settings.json: the message was not queued`, 'raise cmdMaxInputBytes in log-settings.json on this machine, or send a smaller body', { code: 'not-allowed-here' });
+          throw audited(cmd, 'input-too-large', body.text, refuse(`the body is above cmdMaxInputBytes ${max} of log-settings.json: the message was not queued`, 'raise cmdMaxInputBytes in log-settings.json on this machine, or send a smaller body', { code: 'not-allowed-here' }));
         }
         // Persisted before the cursor moves; the allow check is made at delivery (a message waits for the signature it lacks). A throw records the failure.
         // The refs first: a message is never queued without them. Replaying them is harmless (one ref per index).
@@ -119,7 +129,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
           try {
             deps.blobs.addRef(a.sha256, a.size, { index: cmd.index, at: cmd.at });
           } catch (e) {
-            throw refuse(`the command at index ${cmd.index} was not queued: ${getErrorMessage(e)}`, 'fix the cause named there, then send the message again with its files', { code: 'applier-threw' });
+            throw audited(cmd, 'not-queued', body.text, refuse(`the command at index ${cmd.index} was not queued: ${getErrorMessage(e)}`, 'fix the cause named there, then send the message again with its files', { code: 'applier-threw' }));
           }
         }
         deps.actors.enqueue(body.actor, { id: cmd.proposalId, index: cmd.index, command: body.text, ...(body.stdin === undefined ? {} : { stdin: body.stdin }), at: cmd.at, author: cmd.proposer, catchup: cmd.catchup, ...(body.attachments === undefined ? {} : { attachments: body.attachments }) });
@@ -128,7 +138,7 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       const policy = deps.policy();
       const mode = deps.policyMode();
       if (policy === undefined) {
-        throw new ApplyFailure(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`, { code: 'not-allowed-here' });
+        throw audited(cmd, 'no-policy', body.text, new ApplyFailure(`not run here: ${noPolicyMessage(mode === 'local' ? 'local' : 'admin', deps.self.name)}`, { code: 'not-allowed-here' }));
       }
 
       // The same decision function as a request of a peer: expansion with the signed table of THIS node, deny list, the list of the PROPOSER, limits. The first shell that allows it.
@@ -137,12 +147,12 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const r = judged.refusal;
         const fixAllow = mode === 'local' ? `machine policy allow --peer ${proposerName} --shell ${shells[0] as string} -- ${body.text}` : `on the admin machine: machine admin allow ${deps.self.name} --shell ${shells[0] as string} -- ${body.text} (the proposer ${proposerName} must be covered by the list that applies to it on this machine; the same entry is needed on every machine that applies this command)`;
         if (r.reason === 'unknown-alias' || r.reason === 'invalid-alias') {
-          throw new ApplyFailure(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`, { code: 'alias-unknown' });
+          throw audited(cmd, r.reason, body.text, new ApplyFailure(`not run here: ${r.message.replace(/\. Nothing was held$/, '')}`, { code: 'alias-unknown' }));
         }
         if (r.reason === 'invalid-request') {
-          throw refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters', { code: 'not-allowed-here' });
+          throw audited(cmd, r.reason, body.text, refuse(`not run here: ${r.message}`, 'submit a command of 1 to 2048 printable ASCII characters', { code: 'not-allowed-here' }));
         }
-        throw refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow, { code: 'not-allowed-here' });
+        throw audited(cmd, r.reason, body.text, refuse(`not allowed here: "${body.text}" is not allowed for the proposer ${proposerName} on ${deps.self.name} (${r.message})`, fixAllow, { code: 'not-allowed-here' }));
       }
       const { decision, shell } = judged;
 
@@ -152,17 +162,17 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
         const settings = readLogSettings(deps.configDir);
         stdin = Buffer.from(body.stdin, 'utf8');
         if (stdin.length > settings.cmdMaxInputBytes) {
-          throw refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`, { code: 'not-allowed-here' });
+          throw audited(cmd, 'input-too-large', body.text, refuse(`the body is ${stdin.length} bytes, above cmdMaxInputBytes ${settings.cmdMaxInputBytes} of log-settings.json: the command was not run`, `raise cmdMaxInputBytes in log-settings.json on this machine, or submit a smaller body (a reference instead of the data)`, { code: 'not-allowed-here' }));
         }
         const refused = inputRefusal(decision.entry, stdin, undefined);
         if (refused !== undefined) {
-          throw refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`, { code: 'not-allowed-here' });
+          throw audited(cmd, refused.reason, body.text, refuse(`not run here: ${refused.message}`, `on the admin machine: machine admin allow ${deps.self.name} --stdin text|json --stdin-chars <families> -- ${body.text}`, { code: 'not-allowed-here' }));
         }
       } else {
         // No body: still refused when the field list of the entry requires a field.
         const refused = inputRefusal(decision.entry, undefined);
         if (refused !== undefined) {
-          throw refuse(`not run here: ${refused.message}`, 'submit the command again with a JSON body that holds the required fields', { code: 'not-allowed-here' });
+          throw audited(cmd, refused.reason, body.text, refuse(`not run here: ${refused.message}`, 'submit the command again with a JSON body that holds the required fields', { code: 'not-allowed-here' }));
         }
       }
       const settings = readLogSettings(deps.configDir);

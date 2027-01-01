@@ -314,6 +314,18 @@ describe('createSentFollower', () => {
   });
 });
 
+describe('createAuditFollower: a message to an actor', () => {
+  it('ends the running row on actor-done, and keeps the command after a block so that a later actor-done still names it', () => {
+    const w = chain();
+    const f = createAuditFollower({ self: SELF, nameOf: names, file: '/cfg/audit.log', nowMs: () => T0 });
+    f.feed(w({ ts: at(0), event: 'accepted', source: PEER, id: 'm1', shell: 'sh', command: 'task create', actor: 'task', index: 995 }));
+    const [blocked] = events(f.feed(w({ ts: at(1), event: 'actor-blocked', id: 'm1', actor: 'task', code: 'failed' })));
+    expect(blocked).toMatchObject({ outcome: 'error', command: 'task create', index: 995 });
+    const [done] = events(f.feed(w({ ts: at(2), event: 'actor-done', id: 'm1', actor: 'task', result: 'applied' })));
+    expect(done).toMatchObject({ outcome: 'ran', command: 'task create', index: 995, actor: 'task', from: { name: 'desktop' } });
+  });
+});
+
 describe('createAuditFollower: a failed admin action (decision 125)', () => {
   it('is a row of its own with the command, the reason and the one-line summary', () => {
     const w = chain();

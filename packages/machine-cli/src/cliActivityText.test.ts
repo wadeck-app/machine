@@ -48,6 +48,14 @@ describe('machine log', () => {
     expect(Math.max(...l.map((x) => x.length))).toBeLessThanOrEqual(100);
   });
 
+  it('a message applied by an actor: ran with its log index, and no exit (never "killed")', async () => {
+    const log = new FileAuditLog(join(b, 'audit.log'));
+    log.write({ ts: new Date().toISOString(), source: readMachine(a).uuid, event: 'accepted', id: 'm1', shell: 'sh', command: 'task create', actor: 'task', via: 'ordered-log', index: 995 });
+    log.write({ ts: new Date().toISOString(), event: 'actor-done', id: 'm1', actor: 'task', result: 'applied' });
+    const r = await run(b, ['log']);
+    expect(r.out).toMatch(/task create +ran #995 +- +- +-/);
+  });
+
   it('a broken audit chain: [warn] cause, Fix with the file, the rest in the log', async () => {
     const log = new FileAuditLog(join(b, 'audit.log'));
     for (const id of ['r1', 'r2']) {

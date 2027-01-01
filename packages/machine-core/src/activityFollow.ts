@@ -1,5 +1,5 @@
 import { auditLineHashOk } from './audit.js';
-import { adminFailedRowEvent, atMsOf, clean, parseAuditLine, policySignedRowEvent, receivedRowEvent, sentEvent, str, type ActivityEvent } from './activity.js';
+import { adminFailedRowEvent, atMsOf, clean, isCompletionEvent, parseAuditLine, policySignedRowEvent, receivedRowEvent, sentEvent, str, type ActivityEvent } from './activity.js';
 import { parseRunLogLine } from './runLog.js';
 
 // The pure part of `machine log --follow` (run-log.md): what to read next from a log that is polled, and what each new line shows. No I/O: the
@@ -284,9 +284,12 @@ export function createAuditFollower(options: AuditFollowerOptions): AuditFollowe
             pending.set(id, { entry, atMs });
           }
         }
-      } else if ((kind === 'completed' || kind === 'failed') && id !== undefined) {
+      } else if (isCompletionEvent(kind) && id !== undefined) {
         const accepted = pending.get(id);
-        pending.delete(id);
+        // a blocked actor can be retried: its later `actor-done` needs the same acceptance
+        if (kind !== 'actor-blocked') {
+          pending.delete(id);
+        }
         event = receivedRowEvent(accepted?.entry ?? {}, 'accepted', atMs, entry, options.self, options.nameOf);
       } else if (kind === 'admin-action-failed') {
         event = adminFailedRowEvent(entry, atMs, options.self);

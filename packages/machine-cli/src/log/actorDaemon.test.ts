@@ -104,6 +104,15 @@ describe('a message to an actor', () => {
     expect(settled.at(-1)).toMatchObject(['pid-1', { state: 'blocked', code: 'actor-blocked', blockedOn: 'pid-1', unavailable: true, reason: expect.stringContaining('no session open') }]);
   });
 
+  it('writes a failure of the actor to the audit log, once, without the text of the actor', async () => {
+    writeFileSync(join(dir, 'fail.cjs'), CHILD.replace("result: 'applied'", "result: 'failed', reason: 'secret text'"));
+    define('fail.cjs');
+    await applier().apply(cmd);
+    await until(() => settled.some(([, o]) => o.state === 'blocked'));
+    await applier().apply({ ...cmd, index: 8, proposalId: 'pid-2' });
+    expect(audit.filter((a) => a['event'] === 'actor-blocked')).toEqual([{ ts: expect.any(String), event: 'actor-blocked', id: 'pid-1', actor: 'task', code: 'failed' }]);
+  });
+
   it('is applied again after a crash: the queue drops a slot it already holds', () => {
     expect(applier().idempotentFor?.(cmd.args)).toBe(true);
     expect(applier().idempotentFor?.({ text: 'task create' })).toBe(false);

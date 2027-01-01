@@ -89,6 +89,11 @@ const REFUSED: Record<string, (who: string) => string | { text: string; tone: To
   ambiguous: () => 'the id matches several waiting requests',
   'notice-store-unavailable': () => 'this machine cannot store request notices',
   'allow-sets-unavailable': () => 'this machine cannot keep sets of commands',
+  // a replicated command (`machine distribute`) that did not run here (cmdApplier.ts)
+  'unknown-proposer': () => 'the machine that submitted the command is not registered here',
+  'invalid-command': () => 'the entry of the replicated log is not a command',
+  'invalid-request': () => 'the request is not well formed',
+  'not-queued': () => 'the message could not be queued for its actor',
 };
 
 /** Reasons of a document delivery. */

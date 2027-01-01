@@ -106,8 +106,19 @@ export function createActorHost(deps: ActorDaemonDeps): ActorHost {
   const settle = (id: string, outcome: Parameters<LogNode['settleDeferred']>[1]): void =>
     void deps.settle(id, outcome).catch((e) => deps.log(`[warn] actor: the outcome of ${id} was not recorded (${getErrorMessage(e)}). Fix the cause named there; \`machine distribute status\` still shows the queue`));
 
+  // a blocked head is told again at each change of its queue: one audit line per failed delivery
+  const auditedBlocks = new Set<string>();
+
   const onStep = (actor: string, step: ActorQueueStep): void => {
     const { removed, state } = step;
+    const failed = state.head.block?.code;
+    const failedId = state.items[0]?.id;
+    // only after a delivery: a block of the gate (no definition, not allowed) has no `accepted` line to end
+    if (failedId !== undefined && (failed === 'failed' || failed === 'attempts-exhausted') && !auditedBlocks.has(`${failedId}:${state.head.attempts}`)) {
+      auditedBlocks.add(`${failedId}:${state.head.attempts}`);
+      // the code only: the reason of an actor is its own text and stays out of the audit log
+      audit({ event: 'actor-blocked', id: failedId, actor, code: failed });
+    }
     if (removed !== undefined) {
       audit({ event: 'actor-done', id: removed.id, actor, result: removed.result });
       if (removed.result === 'lost') {

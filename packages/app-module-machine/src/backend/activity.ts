@@ -105,6 +105,10 @@ export interface ActivityPageModel {
 }
 
 function resultText(e: ActivityEvent): string {
+  return e.index === undefined ? outcomeText(e) : `${outcomeText(e)} #${e.index}`;
+}
+
+function outcomeText(e: ActivityEvent): string {
   if (e.outcome === 'refused') {
     return `refused (${e.reason ?? 'unknown reason'})`;
   }
@@ -129,7 +133,7 @@ function toneOf(e: ActivityEvent): ActivityTone {
     return e.reason === 'installed' || e.reason === 'acknowledged' ? 'success' : e.reason === 'failed' ? 'danger' : 'warning';
   }
   if (e.outcome === 'ran') {
-    return e.exitCode === 0 && e.timedOut !== true ? 'success' : 'warning';
+    return e.actor !== undefined || (e.exitCode === 0 && e.timedOut !== true) ? 'success' : 'warning';
   }
   if (WARNING_OUTCOMES.includes(e.outcome)) {
     return 'warning';
@@ -141,6 +145,9 @@ function exitOf(e: ActivityEvent): { text: string; tone: ExitTone; title: string
   if (e.outcome !== 'ran') {
     return { text: '-', tone: 'none', title: 'No command ran' };
   }
+  if (e.actor !== undefined) {
+    return { text: '-', tone: 'none', title: `Applied by actor ${e.actor}: there is no exit code` };
+  }
   if (e.timedOut === true) {
     return { text: 'timed out', tone: 'fail', title: runStoppedByLimitText(e.to.name) };
   }
@@ -151,6 +158,9 @@ function exitOf(e: ActivityEvent): { text: string; tone: ExitTone; title: string
 }
 
 function ranOf(e: ActivityEvent): { text: string; derived: boolean; title: string } {
+  if (e.actor !== undefined && e.outcome === 'ran') {
+    return { text: '-', derived: false, title: `Applied by actor ${e.actor}: there is no run time` };
+  }
   if (e.execMs === undefined) {
     return { text: '-', derived: false, title: e.outcome === 'ran' ? 'The run time was not recorded and cannot be derived' : 'No command ran' };
   }
