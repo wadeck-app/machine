@@ -70,6 +70,8 @@ const scriptedPin = (pin: string) => (n: number): Buffer => {
 };
 /** The PIN as a whole word: a 4-digit number may otherwise hide in a port or a time. */
 const wholeWord = (pin: string): RegExp => new RegExp(`(?<![0-9])${pin}(?![0-9])`);
+/** The text without key ids, fingerprints, public keys and other random tokens: a fresh key may spell the PIN by chance. */
+const withoutRandomTokens = (text: string): string => text.replace(/(?:[0-9A-F]{4}-){7}[0-9A-F]{4}|[A-Za-z0-9_-]{22,}/g, '<token>');
 const wrongPin = (right: string): string => (right === '0000' ? '0001' : '0000');
 const openWindow = (minutes?: number) => service.open(minutes === undefined ? {} : { minutes });
 const pinOf = (answer: Awaited<ReturnType<typeof openWindow>>): string => {
@@ -171,7 +173,7 @@ describe('a candidate knocks', () => {
   });
 
   it('the right PIN and a good candidacy: pending, listed for the approver with its address, audited without any PIN', async () => {
-    await boot();
+    await boot(a, { pin: '7316' });
     const pin = pinOf(await openWindow());
     const { first } = await candidate(pin);
     expect(first).toMatchObject({ type: 'candidacy-result', status: 'pending' });
@@ -181,8 +183,8 @@ describe('a candidate knocks', () => {
     expect(list[0]?.observedIp).toMatch(/127\.0\.0\.1/);
     const accepted = audits.find((e) => e['event'] === 'introduction-accepted');
     expect(accepted).toMatchObject({ name: 'newbox', hostname: 'newbox.lan' });
-    expect(JSON.stringify(audits)).not.toContain(pin);
-    expect(JSON.stringify(logs)).not.toContain(pin);
+    expect(withoutRandomTokens(JSON.stringify(audits))).not.toMatch(wholeWord(pin));
+    expect(withoutRandomTokens(JSON.stringify(logs))).not.toMatch(wholeWord(pin));
   });
 
   it('a wrong PIN is counted, audited with its address and a reason code, and costs the stranger nothing it could read', async () => {
@@ -210,8 +212,7 @@ describe('a candidate knocks', () => {
     expect(service.candidacies()).toEqual([]);
     expect(service.decide({ id: 'x', reject: true })).toMatchObject({ ok: false, reason: 'no-window' });
     for (const text of [JSON.stringify(audits), log, JSON.stringify(service.status())]) {
-      expect(text).not.toMatch(wholeWord(pin));
-      for (const wrong of ['0000', '1111', '2222']) expect(text).not.toMatch(wholeWord(wrong));
+      for (const secret of [pin, '0000', '1111', '2222']) expect(withoutRandomTokens(text)).not.toMatch(wholeWord(secret));
     }
   });
 
@@ -274,7 +275,7 @@ describe('a candidate knocks', () => {
     const id = service.candidacies()[0]?.id as string;
     expect(service.decide({ id, approval: { v: 1 } })).toEqual({ ok: true });
     const everything = [JSON.stringify(audits), logs.join('\n'), JSON.stringify(service.status()), JSON.stringify(service.close()), JSON.stringify(service.candidacies())].join('\n');
-    expect(everything).not.toMatch(wholeWord(pin));
+    expect(withoutRandomTokens(everything)).not.toMatch(wholeWord(pin));
   });
 
   it('a candidacy whose key is not the TLS key is refused with its cause and nothing is stored', async () => {
@@ -399,12 +400,12 @@ describe('the decision of the approver', () => {
   });
 
   it('the status carries the candidate (name, address, connected) and never a PIN', async () => {
-    await boot();
+    await boot(a, { pin: '7316' });
     const pin = pinOf(await openWindow());
     await candidate(pin);
     const status = JSON.stringify(service.status());
     expect(status).toMatch(/newbox/);
-    expect(status).not.toContain(pin);
+    expect(withoutRandomTokens(status)).not.toMatch(wholeWord(pin));
   });
 });
 
@@ -659,7 +660,7 @@ describe('the event feed of the window (live lines of `machine admin invite`, au
       { kind: 'accepted', attempt: undefined, name: 'newbox' },
     ]);
     for (const e of feed()) expect(String(e['address'])).toMatch(/^127\.0\.0\.1/);
-    expect(JSON.stringify(feed())).not.toMatch(wholeWord(pin));
+    expect(withoutRandomTokens(JSON.stringify(feed()))).not.toMatch(wholeWord(pin));
     // reading from a cursor returns only what is newer
     const last = (service.status(0) as { lastEvent?: number }).lastEvent as number;
     expect(feed(last)).toEqual([]);
@@ -683,7 +684,7 @@ describe('the event feed of the window (live lines of `machine admin invite`, au
     expect(audits.find((e) => e['event'] === 'introduction-scanned')).toEqual({ event: 'introduction-scanned', address: '192.168.1.31' });
     expect(audits.filter((e) => e['event'] === 'introduction-connected')).toEqual([{ event: 'introduction-connected', address: expect.stringMatching(/^127\.0\.0\.1/) }, { event: 'introduction-connected', address: expect.stringMatching(/^127\.0\.0\.1/) }]);
     expect(audits.find((e) => e['event'] === 'introduction-failed')).toMatchObject({ reason: 'bad-proof', cause: 'wrong-pin', attempt: 1 });
-    expect(JSON.stringify(audits)).not.toMatch(wholeWord(pin));
+    expect(withoutRandomTokens(JSON.stringify(audits))).not.toMatch(wholeWord(pin));
   });
 
   it('a connection that closes after a partial proof is the cause connection-closed', async () => {
@@ -716,7 +717,7 @@ describe('every refusal of an open window leaves an audit line, a live line and 
     expect(refusedAudit()[0]).toMatchObject({ reason: 'slot-taken', address: expect.stringMatching(/^127\.0\.0\.1/) });
     expect(feed().find((e) => e['kind'] === 'refused')).toMatchObject({ refusal: 'slot-taken' });
     expect(logs.join('\n')).toMatch(/introduction: connection from 127\.0\.0\.1.* refused: another machine holds the only slot/);
-    expect(JSON.stringify(audits)).not.toMatch(wholeWord(pin));
+    expect(withoutRandomTokens(JSON.stringify(audits))).not.toMatch(wholeWord(pin));
   });
 
   it('per-address cap: a third connection waiting for a PIN from one address is refused with its reason', async () => {
