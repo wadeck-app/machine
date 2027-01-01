@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NetworkInterfacesShape } from '@wadeck-app/machine-core';
 import { daemonCall } from './adminInvite.js';
 import { startMachineDaemon, type RunningDaemon } from './daemonEntry.js';
@@ -138,8 +138,12 @@ describe('revoked peers at the daemon wiring', () => {
     expect(await refresh()).toMatchObject({ ok: true, peers: 1 });
     const revoked = await cliRaw(a, ['admin', 'revoke', 'laptop'], async () => passphrase, { ask: async () => 'y' });
     expect(revoked.code, revoked.err).toBe(0);
-    // The daemon caches its network for 5 s (real clock): wait for it to expire.
-    await new Promise((r) => setTimeout(r, 5500));
-    expect(await status()).toMatchObject({ ok: true, peers: 0 });
-  }, 20_000);
+    // The daemon caches its network for 5 s (Date.now): move the date past it. Only Date is faked, the timers and the sockets stay real.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 5500 });
+    try {
+      expect(await status()).toMatchObject({ ok: true, peers: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
