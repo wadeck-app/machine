@@ -872,6 +872,27 @@ export function entryExpansion(entry: { template?: string; command?: string }, a
   return r.ok ? { text: r.text, uses: r.uses } : undefined;
 }
 
+/**
+ * A typed entry IS the asked typed text (`line`, aliases expanded): the same template whatever its labels (`canonicalEntry`, by which an Allow skips a duplicate).
+ * The one rule of every reader of an allow set: one that compared the texts would ask for a signature that changes nothing, for ever.
+ */
+export function isSameTyped(entry: PolicyEntry, shell: Shell, line: string, aliases: readonly CommandAlias[] = NO_ALIASES): boolean {
+  if (entry.shell !== shell || !isTyped(entry) || entryExpansion(entry, aliases) === undefined) {
+    return false;
+  }
+  let asked: Template;
+  try {
+    asked = parseTemplate(line, shell);
+  } catch (e) {
+    // A line that is no valid template (an alias of the manifest can expand to one) is the same as no entry: it keeps waiting.
+    if (e instanceof TemplateError) {
+      return false;
+    }
+    throw e;
+  }
+  return canonicalEntry(shell, { kind: 'typed', template: templateOf(entry, aliases) }) === canonicalEntry(shell, { kind: 'typed', template: asked });
+}
+
 /** The parsed template of a typed entry, parsed on its EXPANDED text (cached: a policy is asserted when it is loaded, so this does not fail on a loaded policy). */
 function templateOf(entry: TypedEntry, aliases: readonly CommandAlias[] = NO_ALIASES): Template {
   const text = entryExpansion(entry, aliases)?.text ?? entry.template;

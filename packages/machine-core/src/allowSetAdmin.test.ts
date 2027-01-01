@@ -59,6 +59,14 @@ describe('planSetEntries: the status of every entry', () => {
     expect(plan.map((p) => p.pickable)).toEqual([false, true]);
   });
 
+  it('a typed text is already-allowed under other labels (the signer skips it as a duplicate), not under another type', () => {
+    const m = manifestOf([entry({ text: 'flow show <e:name> --json' }), entry({ id: 'other', text: 'flow show <e:name(dot)> --json' })]);
+    const policy = policyOf([{ shell: 'sh', template: 'flow show <flowId:name> --json' }]);
+    const plan = planSetEntries(m.entries, [], policy, NOW, 'posix');
+    expect(plan.map((p) => p.status)).toEqual(['already-allowed', 'new']);
+    expect(nextPolicyBodyMany(policy, ctx, [entryFromText('flow show <e:name> --json', 'sh')])).toMatchObject({ changed: false });
+  });
+
   it('the same text allowed with another input rule is different and can be picked (the target says different too); the same rule is already-allowed', () => {
     const stdin = { format: 'json', chars: ['letters', 'digits', 'space', 'punct'], max: '64k' };
     const other = manifestOf([entry({ id: 'o', text: 'flow other', stdin: { format: 'text', chars: ['letters'], max: '8k' } })]).entries[0]?.stdin;

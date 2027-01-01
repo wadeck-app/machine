@@ -4,7 +4,7 @@ import type { LifetimeInput } from './lifetime.js';
 import type { ManifestEntry } from './manifest.js';
 import { expandAliases, type CommandAlias } from './commandAlias.js';
 import { effectiveTable, newProposals, proposalConflicts, usedProposals } from './aliasProposal.js';
-import { entryExpansion, entryMatches, entryText, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
+import { entryExpansion, entryMatches, isSameTyped, isTyped, matchDeny, type PolicyBody, type Shell } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { hasAngleBracket } from './template.js';
 import type { Platform } from './typedParams.js';
@@ -113,7 +113,7 @@ export function planSetEntries(entries: readonly ManifestEntry[], declined: read
     }
     const list = current?.defaults ?? [];
     // An exact text is covered by an exact entry or by a typed entry that accepts it (`entryMatches`, the matcher of `authorize`); a typed text only by the same template.
-    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: asked }, platform, current?.aliases) : x.shell === e.shell && isTyped(x) && (entryExpansion(x, table)?.text ?? entryText(x)) === line));
+    const same = list.filter((x) => (exact ? entryMatches(x, { shell: e.shell, command: asked }, platform, current?.aliases) : isSameTyped(x, e.shell, line, table)));
     // An entry says either "run this" or "message actor X": the same text cannot be both, so the signature would be refused.
     const other = same.find((x) => x.actor !== e.actor);
     if (other !== undefined && !same.some((x) => x.actor === e.actor)) {

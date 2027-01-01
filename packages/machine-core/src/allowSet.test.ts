@@ -17,6 +17,7 @@ import {
   manifestToWire,
   newAllowSetRequest,
   newAllowSetWithdraw,
+  openSetViews,
   parseAllowSetAck,
   parseAllowSetNotice,
   parseAllowSetsData,
@@ -672,7 +673,10 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     { name: 'the exact entry is in force', manifest: entry(), policy: [{ shell: 'sh', command: 'flow status' }], state: 'already-allowed' },
     { name: 'a typed entry of the policy covers the exact text', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'already-allowed' },
     { name: 'the same template is in force', manifest: entry({ text: TYPED }), policy: [{ shell: 'sh', template: TYPED }], state: 'already-allowed' },
-    { name: 'a template that is not in the policy waits', manifest: entry({ text: TYPED }), policy: [{ shell: 'sh', template: 'flow show <flowId:name> --yaml' }], state: 'waiting' },
+    // MACH-372: labels name nothing, the signer skips such a duplicate: the state says the same.
+    { name: 'the same template with other labels is in force', manifest: entry({ text: 'flow show <e:name> --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'already-allowed' },
+    { name: 'the same words with another type wait', manifest: entry({ text: 'flow show <flowId:name(dot)> --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'waiting' },
+    { name: 'a template that is not in the policy waits',manifest: entry({ text: TYPED }), policy: [{ shell: 'sh', template: 'flow show <flowId:name> --yaml' }], state: 'waiting' },
     { name: 'a typed entry that does not accept the value does not cover the exact text', manifest: entry({ text: 'flow show a/b --json' }), policy: [{ shell: 'sh', template: TYPED }], state: 'waiting' },
     { name: 'a typed entry of another shell does not cover it', manifest: entry({ text: 'flow show abc --json' }), policy: [{ shell: 'bash', template: TYPED }], state: 'waiting' },
     { name: 'an exact entry of another shell is different, naming the shell', manifest: entry(), policy: [{ shell: 'bash', command: 'flow status' }], state: 'different', note: /bash/ },
@@ -792,6 +796,20 @@ describe('entry states of the target (already-allowed, different, renew-needed, 
     const bad = JSON.parse(JSON.stringify(created.data));
     bad.sets[0].already = [3];
     expect(() => parseAllowSetsData(bad)).toThrow(/already/);
+  });
+
+  it('a set whose last entry is signed under other labels (also through a command alias) leaves the waiting list', () => {
+    const aliases = [{ name: 'flow', text: '/usr/bin/flow' }];
+    const manifest = manifestOf([entry({ text: '<@flow> show <e:name(dot)> --json' }), entry({ id: 'b', text: '<@flow> cancel <e:name(dot)>' })], { aliases });
+    const before = policyOf([{ shell: 'sh', template: '<@flow> show <f:name(dot)> --json' }], { v: 6, aliases });
+    const created = submit(empty(), { manifest, ctx: ctxOf(before) });
+    if (created.kind !== 'ack') {
+      throw new Error('expected ack');
+    }
+    expect(created.ack.entries.map((e) => e.state)).toEqual(['already-allowed', 'waiting']);
+    const after = { ...before, defaults: [...before.defaults, { shell: 'sh' as const, template: '/usr/bin/flow cancel <id:name(dot)>' }] };
+    expect(openSetViews(created.data, ctxOf(before), 10).total).toBe(1);
+    expect(openSetViews(created.data, ctxOf(after), 10)).toEqual({ total: 0, views: [] });
   });
 
   it('a set grants nothing: the policy is never modified by the computation of the states', () => {

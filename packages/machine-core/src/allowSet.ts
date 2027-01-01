@@ -6,7 +6,7 @@ import { checkDenyReason } from './hold.js';
 import { describeInput, inputEqual, type InputDeclaration } from './inputDeclaration.js';
 import { ALIAS_LINE_MAX, ALIAS_MAX_USES, aliasNameProblem, expandAliases, type CommandAlias } from './commandAlias.js';
 import { effectiveTable, newProposals, proposalConflictMessage, proposalConflicts, type ProposalConflict } from './aliasProposal.js';
-import { authorize, effectiveList, entryExpansion, entryKey, entryText, isTyped, type PolicyBody, type PolicyEntry } from './policy.js';
+import { authorize, effectiveList, entryKey, isSameTyped, type PolicyBody, type PolicyEntry } from './policy.js';
 import { unallowableCommand } from './policyEdit.js';
 import { isUuid } from './reference.js';
 import { signDocument } from './signed.js';
@@ -839,7 +839,7 @@ function policyState(item: Item, ctx: EntryContext): PolicyReading {
   let renew: { what: 'expired' | 'exhausted'; maxCalls?: number } | undefined;
   for (const entry of entries) {
     // Matching on the expansion both ways: the same template written with or without the alias is the same entry.
-    if (entry.shell !== item.shell || entry.actor !== item.actor || !isTyped(entry) || (entryExpansion(entry, table)?.text ?? entryText(entry)) !== line) {
+    if (entry.actor !== item.actor || !isSameTyped(entry, item.shell, line, table)) {
       continue;
     }
     if (entry.limits?.expiresAt !== undefined && ctx.now > entry.limits.expiresAt) {
