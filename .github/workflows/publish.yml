@@ -65,6 +65,10 @@ jobs:
               if: failure()
               run: node packages/machine-cli/ci/scripts/annotate-failure.mjs "tests (ubuntu-latest)" "${{ runner.temp }}/tests.log"
 
+            # Last step on purpose: only the end of a job log is readable with the CI tools (MACH-373)
+            - name: Slowest test files
+              run: node packages/machine-cli/ci/scripts/slowest-tests.mjs "${{ runner.temp }}/tests.log"
+
     # Builds the package once. Publish uploads these very files (the artifact), after packed-smoke tested them, so what is tested is
     # what is published and the version cannot differ between the jobs. Runs on pull requests too: a broken package is found before the merge.
     build-packages:
