@@ -7,7 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --bail=1",
-    "build": "node scripts/build.mjs"
+    "build:unpacked": "node scripts/build.mjs"
   },
   "dependencies": {
     "@wadeck-app/machine-webcrypto": "*"

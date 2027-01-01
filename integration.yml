@@ -1,0 +1,6 @@
+# Checks of the integration gate of the mini factory; read from main, so a branch cannot change its own checks.
+checks:
+  - npm run build
+  - npm run typecheck
+  - npm run test
+  - npm run violations -- --base origin/main
