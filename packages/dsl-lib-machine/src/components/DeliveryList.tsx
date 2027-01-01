@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Badge, ButtonAction, CodeBlock, Collapsible, HorizontalStack, Notice, Text, VerticalStack } from '@wadeck-app/dsl-ui';
 import type { DeliveryMachine, DeliveryState } from '../lib/approvalResult.js';
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
+import { useWakingText } from './useWakingText.js';
 
 // What a dialog shows of a delivery of documents (admin-ui.md, "Result and progress UX"): one short line per machine (state, one reason, one next action), "Retry delivery"
 // when the delivery can be sent again without the passphrase, the raw report of the CLI folded in "Details", and the terminal command folded as the last resort (with
@@ -64,6 +65,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
   const [retrying, setRetrying] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
+  const waking = useWakingText();
   // A second click while the first retry runs must not send twice (the button is disabled, this covers the render before it).
   const running = useRef(false);
 
@@ -122,6 +124,7 @@ export function DeliveryList({ machines, text, said, retryCommand, retryNote, on
           <Text tone="muted" size="sm" text={retryCommand !== undefined && retryCommand !== '' ? RETRY_HELP_WITH_COMMAND : RETRY_HELP} />
         </HorizontalStack>
       )}
+      {retrying && waking !== undefined && <Notice variant="default" label={waking} />}
       {problem !== undefined && <Notice variant="danger" label={problem} />}
       <Collapsible title="Details">
         <CodeBlock wrap copyable={false} ariaLabel="Raw report" text={withoutCommand(text, retryCommand, onRetry === undefined ? SAID_BELOW : SAID_BELOW_WITH_RETRY)} />

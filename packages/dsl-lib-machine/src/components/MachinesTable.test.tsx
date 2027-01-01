@@ -259,7 +259,10 @@ describe('Revoke', () => {
     const before = calls.length;
     await userEvent.click(within(dialog).getByRole('button', { name: 'Retry delivery' }));
     expect(await within(dialog).findByText('server took the documents.')).toBeInTheDocument();
-    expect(calls.slice(before)).toEqual([{ url: 'POST /api/modules/machine/delivery-retry', body: { uuid: LAPTOP.uuid }, headers: { 'x-machine-module': '1' } }]);
+    expect(calls.slice(before)).toEqual([
+      { url: 'POST /api/modules/machine/wake', body: { machine: SERVER.uuid, ifConfigured: true }, headers: { 'x-machine-module': '1' } },
+      { url: 'POST /api/modules/machine/delivery-retry', body: { uuid: LAPTOP.uuid }, headers: { 'x-machine-module': '1' } },
+    ]);
     expect(within(dialog).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
   }, 60_000);
 

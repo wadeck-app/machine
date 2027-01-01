@@ -35,6 +35,9 @@ export function useOfflineRetry(api: AllowApi, result: AllowResult, onDelivered:
     retryOfflineAllow(api, result)
       .then((outcome) => {
         setLast(outcome);
+        if (outcome.kind === 'still-offline') {
+          setProblem(outcome.notWoken);
+        }
         if (outcome.kind === 'delivered') {
           onDelivered(outcome);
         }

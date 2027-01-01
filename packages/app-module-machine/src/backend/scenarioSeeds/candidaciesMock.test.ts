@@ -40,6 +40,7 @@ describe('the routes of the Candidacies page', () => {
         'POST /candidacies/:id/reject',
         'POST /approve-distribute',
         'POST /delivery-retry',
+        'POST /wake',
         'POST /admin-action-failed',
         'POST /approval-codes',
         'GET /admin-login',

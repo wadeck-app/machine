@@ -5,6 +5,7 @@ import { outcomeOf } from '../lib/deliveryOutcome.js';
 import { offlineDetails, offlineFailure, offlineLine } from '../lib/deliverySummary.js';
 import { DetailedNotice } from './DetailedNotice.js';
 import { useOfflineRetry } from './useOfflineRetry.js';
+import { useWakingText } from './useWakingText.js';
 
 // The notice of the row of an Allow that was signed but not delivered (variant B of the Requests page, #334): ONE plain line ("thinkcentre is offline: signed, not delivered"), the button
 // Retry delivery, Dismiss, and everything technical (the cause, the address, the exact command, the policy version, `machine allowed <name>`) in the Details fold, once. Still offline after
@@ -28,6 +29,7 @@ export function RowDeliveryNotice({ api, result, onDelivered, onDismiss }: RowDe
     }
   });
   const dismiss = { label: 'Dismiss', onClick: onDismiss };
+  const waking = useWakingText();
 
   if (last?.kind === 'delivered') {
     const attention = outcomeOf(last.distribution, false).attention;
@@ -47,6 +49,7 @@ export function RowDeliveryNotice({ api, result, onDelivered, onDismiss }: RowDe
   return (
     <>
       <DetailedNotice variant="warning" label={line} {...(!restarted ? { next: offlineFailure(result).next } : {})} details={details.join('\n')} {...(action !== undefined ? { action } : {})} secondaryAction={dismiss} />
+      {running && waking !== undefined && <Notice variant="default" label={waking} />}
       {problem !== undefined && <Notice variant="danger" label={problem} />}
       {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
     </>

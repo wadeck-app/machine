@@ -8,7 +8,7 @@ import { postDeliveryRetry } from './deliveryRetry.js';
 
 export type OfflineRetryOutcome =
   | { kind: 'delivered'; distribution: PageDistribution }
-  | { kind: 'still-offline'; distribution: PageDistribution; names: string[] }
+  | { kind: 'still-offline'; distribution: PageDistribution; names: string[]; notWoken?: string }
   | { kind: 'nothing-retained'; message: string; command?: string };
 
 /** The terminal command the daemon put in the offline sentence ("... or run `machine admin resend --policy <file>` ..."). Undefined from an older daemon: the page does not invent a path. */
@@ -30,7 +30,8 @@ const isNothingRetained = (e: unknown): boolean =>
 export async function retryOfflineAllow(api: AllowApi, result: AllowResult): Promise<OfflineRetryOutcome> {
   let answer;
   try {
-    answer = await postDeliveryRetry(api, result.target.uuid);
+    // The Allow was not delivered and nobody holds it: the target itself must be awake.
+    answer = await postDeliveryRetry(api, result.target.uuid, [{ ...result.target, state: 'offline', code: 'unreachable', reason: '', next: '' }]);
   } catch (e) {
     if (isNothingRetained(e)) {
       const command = offlineRetryCommand(result);
@@ -41,5 +42,6 @@ export async function retryOfflineAllow(api: AllowApi, result: AllowResult): Pro
   const retry = answer.retry;
   const distribution = distributionOf(answer, '', retry, [], '');
   const names = (answer.stillOffline ?? []).map((m) => m.name);
-  return names.length > 0 ? { kind: 'still-offline', distribution, names } : { kind: 'delivered', distribution };
+  const woken = answer.notWoken === undefined ? {} : { notWoken: answer.notWoken };
+  return names.length > 0 ? { kind: 'still-offline', distribution, names, ...woken } : { kind: 'delivered', distribution };
 }

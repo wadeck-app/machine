@@ -422,7 +422,7 @@ describe('ApproveCandidacyPanel: the approval', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
     expect(await screen.findByText(/1 machine took the documents/)).toBeInTheDocument();
     // Only the uuid went to the daemon, no key file was read and no passphrase asked again.
-    expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
+    expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/wake', body: { machine: PEER.uuid, ifConfigured: true } }, { method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
     expect(screen.queryByRole('button', { name: 'Retry delivery' })).toBeNull();
     expect(screen.queryByRole('button', { name: /details/i })).toBeNull();
     expect(colouredBoxes()).toEqual([]);

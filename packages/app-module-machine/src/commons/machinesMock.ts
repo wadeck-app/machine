@@ -32,6 +32,8 @@ export function machinesRoutes(seed: MachinesState): MockRoutes {
     [key('POST /aliases')]: (req) => run((s) => aliasesApply(s, req.body as AliasesRequest), WRITE_MS),
     [key('GET /notice-recipients-context')]: () => run((s) => noticeRecipientsContext(s), READ_MS),
     [key('POST /notice-recipients')]: (req) => run((s) => noticeRecipientsApply(s, req.body as NoticeRecipientsRequest), WRITE_MS),
+    // Asked before that retry (MACH-361): a scenario wakes nothing, never the real backend.
+    [key('POST /wake')]: () => ({ status: 200, body: { ok: true, woke: false } }),
     [key('POST /delivery-retry')]: (req) => run((s) => retryDelivery(s, req.body), WRITE_MS),
     // A failed admin action reported by the page (decision 125): the real route writes an audit line, a scenario writes nothing and says ok.
     [key('POST /admin-action-failed')]: (req) => adminActionFailedAnswer(req.body),

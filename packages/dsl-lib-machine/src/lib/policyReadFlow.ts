@@ -125,10 +125,10 @@ export const WAKING_SHOWN_AFTER_MS = 1000;
  * MACH-260: asked BEFORE the reads are signed (with the extension every signature is a click): the daemon returns at once for a machine that answers, is left aside or has no
  * wake setup, else it wakes it and answers when it is up. Returns why the wake failed, by uuid: it is told only if the machine then cannot be read.
  */
-async function wakeTargets(api: AllowApi, contexts: readonly AllowContext[]): Promise<Map<string, string>> {
+export async function wakeTargets(api: AllowApi, targets: ReadonlyArray<{ uuid: string; name: string }>): Promise<Map<string, string>> {
   const failed = new Map<string, string>();
   await Promise.all(
-    contexts.map(async ({ target }) => {
+    targets.map(async (target) => {
       let done: (() => void) | undefined;
       const shown = setTimeout(() => (done = wakingStore.begin(target.name)), WAKING_SHOWN_AFTER_MS);
       try {
@@ -154,7 +154,7 @@ async function readAll(api: AllowApi, key: { privateKey: AdminSigner }, contexts
       throw label(c, e as Error);
     }
   });
-  const notWoken = await wakeTargets(api, contexts);
+  const notWoken = await wakeTargets(api, contexts.map((c) => c.target));
   const bodies = contexts.map((c, i) => newPolicyReadBody({ source: sources[i] as string, target: c.target.uuid, now: Math.floor(Date.now() / 1000) }));
   const signer = key.privateKey;
   let requests: unknown[];

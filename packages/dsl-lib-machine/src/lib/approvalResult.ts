@@ -16,6 +16,8 @@ export interface DeliveryMachine {
   next: string;
   /** The printable cause (why a machine refused the document), when the daemon gives it. Absent: the raw report holds it. */
   cause?: string;
+  /** The machines that SAID they hold a document for it: it is stored, the target gets it when it is back. Absent when nobody holds one. */
+  heldBy?: string[];
 }
 
 /** The raw report for the folded "Details": every line once, in order (the CLI repeats a sentence for each machine). */

@@ -136,7 +136,8 @@ async function signAndRevokeNow(api: AllowApi, context: RevokeContext, passphras
     return { name: revoked.name, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.
-  return { name: revoked.name, distribution, retryDelivery: async () => distributionOf(await postDeliveryRetry(api, revoked.uuid), revoked, retry, []) };
+  let last = distribution;
+  return { name: revoked.name, distribution, retryDelivery: async () => (last = distributionOf(await postDeliveryRetry(api, revoked.uuid, last.machines), revoked, retry, [])) };
 }
 
 /** The report of the daemon as the dialog shows it; `buildNotes` are the documents the page could not build (they stay failures: only a signature can make them). */

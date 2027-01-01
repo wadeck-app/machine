@@ -247,5 +247,6 @@ async function signAndRenameNow(api: AllowApi, context: RenameContext, typedName
     return { oldName, newName, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.
-  return { oldName, newName, distribution, retryDelivery: async () => distributionOf(await postDeliveryRetry(api, machine.uuid), said, retry, [], standsNote) };
+  let last = distribution;
+  return { oldName, newName, distribution, retryDelivery: async () => (last = distributionOf(await postDeliveryRetry(api, machine.uuid, last.machines), said, retry, [], standsNote)) };
 }

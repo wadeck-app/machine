@@ -25,6 +25,6 @@ describe('readDeliveryAnswer: stillOffline (#279)', () => {
 describe('postDeliveryRetry: the answer carries stillOffline', () => {
   it('is returned with the machines', async () => {
     const api: AllowApi = { elevate: async () => undefined, get: async () => ({}), post: async () => answer({ stillOffline: [{ uuid: U, name: 'laptop' }] }) };
-    expect((await postDeliveryRetry(api, U)).stillOffline).toEqual([{ uuid: U, name: 'laptop' }]);
+    expect((await postDeliveryRetry(api, U, [])).stillOffline).toEqual([{ uuid: U, name: 'laptop' }]);
   });
 });

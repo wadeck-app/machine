@@ -277,6 +277,10 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
       get: async () => ({}),
       post: async (path, body) => {
         sent.push({ path, body });
+        // MACH-361: the wake asked before the retry takes none of the scripted answers.
+        if (path === '/wake') {
+          return { ok: true };
+        }
         const next = queue.shift();
         if (next instanceof Error) {
           throw next;
@@ -304,8 +308,8 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
     const onDelivered = vi.fn();
     render(<RequestProgressCard {...props(offline(), { api, onDelivered })} />);
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
-    expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: 'u' } }]);
     expect(await within(card()).findByText(/thinkcentre took the policy/)).toBeInTheDocument();
+    expect(sent).toEqual([{ path: '/wake', body: { machine: 'u', ifConfigured: true } }, { path: '/delivery-retry', body: { uuid: 'u' } }]);
     expect(onDelivered).toHaveBeenCalledTimes(1);
     expect(within(card()).queryByRole('button', { name: 'Retry delivery' })).toBeNull();
   });
@@ -349,7 +353,7 @@ describe('Retry delivery of a policy Allow to an OFFLINE machine (#279)', () => 
     expect(onDelivered).not.toHaveBeenCalled();
     await userEvent.click(within(card()).getByRole('button', { name: 'Retry delivery' }));
     expect(await within(card()).findByText(/thinkcentre took the policy/)).toBeInTheDocument();
-    expect(sent).toHaveLength(2);
+    expect(sent.filter((s) => s.path === '/delivery-retry')).toHaveLength(2);
     expect(onDelivered).toHaveBeenCalledTimes(1);
   });
 

@@ -259,6 +259,8 @@ export function introductionRoutes(seed: IntroductionSeedName, clock: () => numb
     [key('GET /approve-context/:uuid')]: (req) => step((s) => approveContext(s, req.params['uuid'] ?? ''), READ_MS),
     [key('POST /approval-codes')]: (req) => step((s) => keepApprovalCode(s, req.body as ApprovalCodeRequest), READ_MS),
     [key('POST /approve-distribute')]: (req) => step((s) => distribute(s, req.body as DistributeRequest), WRITE_MS),
+    // Asked before that retry (MACH-361): a scenario wakes nothing, never the real backend.
+    [key('POST /wake')]: () => ({ status: 200, body: { ok: true, woke: false } }),
     [key('POST /delivery-retry')]: (req) => step((s) => retryDelivery(s, req.body), WRITE_MS),
   };
 }

@@ -4,6 +4,7 @@ import type { AllowApi, AllowResult } from '../lib/allowFlow.js';
 import { outcomeOf } from '../lib/deliveryOutcome.js';
 import { OutcomeView } from './OutcomeView.js';
 import { useOfflineRetry } from './useOfflineRetry.js';
+import { useWakingText } from './useWakingText.js';
 
 // "Retry delivery" of a policy Allow whose target was offline (#279): the daemon retained the signed policy in memory. ONE notice says the fact and the fix (what is wrong,
 // what to do), ONE row names the machine with the Offline Badge and holds the buttons. Still offline after a retry: the same notice says "still offline" (the fact is never
@@ -21,6 +22,7 @@ export interface OfflineRetryPanelProps {
 export function OfflineRetryPanel({ api, result, onDelivered, onClose }: OfflineRetryPanelProps) {
   const { last, running, problem, copyNote, retry, copy } = useOfflineRetry(api, result, () => onDelivered());
   const name = result.target.name;
+  const waking = useWakingText();
 
   const frame = (content: React.ReactNode, actions: React.ReactNode) => (
     <VerticalStack gap="gap-2">
@@ -67,6 +69,7 @@ export function OfflineRetryPanel({ api, result, onDelivered, onClose }: Offline
           )}
         </HorizontalStack>
       </HorizontalStack>
+      {running && waking !== undefined && <Notice variant="default" label={waking} />}
       {problem !== undefined && <Notice variant="danger" label={problem} />}
       {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
     </VerticalStack>

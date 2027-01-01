@@ -67,6 +67,7 @@ describe('the approval routes of Add a machine on mock data', () => {
         'POST /approval-codes',
         'POST /approve-distribute',
         'POST /delivery-retry',
+        'POST /wake',
       ]
         .map(full)
         .sort(),

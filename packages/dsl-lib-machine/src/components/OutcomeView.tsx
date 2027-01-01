@@ -3,6 +3,7 @@ import { Badge, ButtonAction, CodeBlock, Collapsible, Notice, Text, VerticalStac
 import { getErrorMessage } from '@wadeck-app/machine-core/src/errors.js';
 import { LabelledStack } from './forks/LabelledStack.js';
 import type { OutcomeDialogProps } from './OutcomeDialog.js';
+import { useWakingText } from './useWakingText.js';
 
 export interface OutcomeViewProps extends Omit<OutcomeDialogProps, 'title'> {
   /** Puts the content and the buttons in their frame (a Dialog, a panel). */
@@ -15,6 +16,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
   // A second click while the first retry runs must not send twice (the button is disabled, this covers the render before it).
   const running = useRef(false);
+  const waking = useWakingText();
 
   const retry = async (): Promise<void> => {
     if (onRetry === undefined || running.current) {
@@ -72,6 +74,7 @@ export function OutcomeView({ outcome, text, retryCommand, commandNote, onRetry,
             ))}
           </VerticalStack>
         )}
+        {retrying && waking !== undefined && <Notice variant="default" label={waking} />}
         {problem !== undefined && <Notice variant="danger" label={problem} />}
         {copyNote !== undefined && <Text tone={copyNote.ok ? 'success' : 'danger'} size="sm" text={copyNote.text} />}
         {children}

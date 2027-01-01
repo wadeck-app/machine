@@ -26,6 +26,10 @@ const stub = (...posts: Array<unknown | Error>) => {
     get: async () => ({}),
     post: async (path, body) => {
       sent.push({ path, body });
+      // MACH-361: the wake asked before the retry takes none of the scripted answers.
+      if (path === '/wake') {
+        return { ok: true };
+      }
       const next = queue.shift();
       if (next instanceof Error) {
         throw next;
@@ -57,7 +61,7 @@ describe('RowDeliveryNotice', () => {
     mount(api, { onDelivered });
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
     expect(await screen.findByText('thinkcentre took the policy.')).toBeInTheDocument();
-    expect(sent).toEqual([{ path: '/delivery-retry', body: { uuid: 'u' } }]);
+    expect(sent).toEqual([{ path: '/wake', body: { machine: 'u', ifConfigured: true } }, { path: '/delivery-retry', body: { uuid: 'u' } }]);
     expect(onDelivered).toHaveBeenCalledTimes(1);
   });
 
@@ -70,7 +74,7 @@ describe('RowDeliveryNotice', () => {
     expect(onDelivered).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
     expect(await screen.findByText('thinkcentre took the policy.')).toBeInTheDocument();
-    expect(sent).toHaveLength(2);
+    expect(sent.filter((s) => s.path === '/delivery-retry')).toHaveLength(2);
     expect(onDelivered).toHaveBeenCalledTimes(1);
   });
 
@@ -102,5 +106,24 @@ describe('RowDeliveryNotice', () => {
   it('shows Details open nowhere by default (the fold is closed)', () => {
     mount(stub().api);
     expect(within(screen.getByText('Details').closest('div') as HTMLElement).queryByText(/Cause:/)).toBeNull();
+  });
+});
+
+describe('RowDeliveryNotice: the sleeping target is woken before the retry (MACH-361)', () => {
+  it('says "Waking <machine>..." while the retry wakes it, and the cause when it did not wake', async () => {
+    let refuse: (e: Error) => void = () => undefined;
+    const { api, sent } = stub();
+    const post = api.post;
+    api.post = async (path, body) => {
+      await post(path, body);
+      return path === '/wake' ? new Promise((_, reject) => (refuse = reject)) : answer('offline');
+    };
+    mount(api);
+    await userEvent.click(screen.getByRole('button', { name: 'Retry delivery' }));
+    expect(await screen.findByText('Waking thinkcentre...', undefined, { timeout: 3000 })).toBeInTheDocument();
+    refuse(new Error('thinkcentre did not answer within 60 s'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('thinkcentre did not wake: thinkcentre did not answer within 60 s');
+    expect(screen.queryByText('Waking thinkcentre...')).toBeNull();
+    expect(sent.map((s) => s.path)).toEqual(['/wake', '/delivery-retry']);
   });
 });

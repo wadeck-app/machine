@@ -150,5 +150,6 @@ async function signAndChangeAliasNow(api: AllowApi, context: AliasesContext, cha
     return { ...base, distribution };
   }
   // The daemon holds what is left (in memory) and sends it again; the passphrase is not asked again.
-  return { ...base, distribution, retryDelivery: async () => distributionOf(await postDeliveryRetry(api, ALIASES_SUBJECT_UUID), said, retry, [], standsNote) };
+  let last = distribution;
+  return { ...base, distribution, retryDelivery: async () => (last = distributionOf(await postDeliveryRetry(api, ALIASES_SUBJECT_UUID, last.machines), said, retry, [], standsNote)) };
 }

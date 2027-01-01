@@ -75,6 +75,8 @@ export function candidaciesRoutes(seed: CandidaciesState, clock: () => number, o
     [key('POST /candidacies/:id/approve')]: (req) => run((s) => approveCandidacy(s, req.params['id'] ?? '', req.body as ApproveRequest), SLOW_MS),
     [key('POST /candidacies/:id/reject')]: (req) => run((s) => rejectCandidacy(s, req.params['id'] ?? '', nameOf(req.body)), WRITE_MS),
     [key('POST /approve-distribute')]: (req) => run((s) => distribute(s, req.body as DistributeRequest), SLOW_MS),
+    // Asked before that retry (MACH-361): a scenario wakes nothing, never the real backend.
+    [key('POST /wake')]: () => ({ status: 200, body: { ok: true, woke: false } }),
     [key('POST /delivery-retry')]: (req) => run((s) => retryDelivery(s, req.body), WRITE_MS),
     // A failed admin action reported by the page (decision 125): the real route writes an audit line, a scenario writes nothing and says ok.
     [key('POST /admin-action-failed')]: (req) => adminActionFailedAnswer(req.body),

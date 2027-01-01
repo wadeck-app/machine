@@ -273,7 +273,7 @@ async function signAndApproveNow(api: AllowApi, context: ApproveContext, row: Ap
   // The state moves with each attempt: a first `failed` that becomes `partial` (the daemon now holds what is left) is retried through the daemon from then on.
   let current = distribution;
   const retryDelivery = async (): Promise<ApproveDistribution> => {
-    current = current.status === 'failed' ? await deliver() : distributionOf(await postDeliveryRetry(api, uuid), [], retry);
+    current = current.status === 'failed' ? await deliver() : distributionOf(await postDeliveryRetry(api, uuid, current.machines), [], retry);
     return current;
   };
   return { finalCode: built.finalCode, message, distribution, retryDelivery };

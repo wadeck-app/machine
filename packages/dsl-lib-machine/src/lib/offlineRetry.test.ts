@@ -26,7 +26,7 @@ describe('retryOfflineAllow', () => {
   it('posts exactly {uuid} of the target and says delivered when the machine took the policy', async () => {
     const a = api(async () => body('delivered'));
     const out = await retryOfflineAllow(a, result());
-    expect(a.sent).toEqual([{ path: '/delivery-retry', body: { uuid: U } }]);
+    expect(a.sent).toEqual([{ path: '/wake', body: { machine: U, ifConfigured: true } }, { path: '/delivery-retry', body: { uuid: U } }]);
     expect(out.kind).toBe('delivered');
     if (out.kind === 'delivered') {
       expect(out.distribution.status).toBe('delivered');

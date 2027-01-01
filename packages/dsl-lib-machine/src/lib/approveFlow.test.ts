@@ -347,7 +347,8 @@ describe('signAndApprove: one passphrase, one unlock, the key locked before the 
     expect(result.distribution.status).toBe('partial');
     const before = api.sent.length;
     const again = await (result.retryDelivery as () => Promise<unknown>)();
-    expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
+    // MACH-361: the machine nobody holds a document for is woken first; the one the relay holds is not.
+    expect(api.sent.slice(before)).toEqual([{ method: 'POST', path: '/wake', body: { machine: PEER.uuid, ifConfigured: true } }, { method: 'POST', path: '/delivery-retry', body: { uuid: CANDIDATE.uuid } }]);
     expect(again).toMatchObject({ status: 'delivered', machines: [DELIVERED_SERVER, INBOX_LAPTOP], retryCommand: `machine admin resend ${CANDIDATE.uuid}` });
   });
 
