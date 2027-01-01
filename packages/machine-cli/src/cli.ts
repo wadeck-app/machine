@@ -501,8 +501,10 @@ function parse(argv: string[]): Parsed {
       // The command as typed without the passphrase: it is asked at the prompt (an argument would stay in the shell history and in the process list).
       throw new UsageError('a passphrase is never taken from the command line.', `machine ${own.filter((x, j) => j !== i && !(a === '--passphrase' && j === i + 1)).join(' ')}`);
     } else if (a.startsWith('--')) {
-      // A candidacy id is 128 random bits in base64url: one in 4096 starts with "--". After `admin approve` it is kept as the id; the command refuses it when no pending candidacy matches.
-      if (out.positional[0] === 'admin' && out.positional[1] === 'approve' && out.positional.length === 2 && /^--[A-Za-z0-9_-]+$/.test(a)) {
+      // Candidacy and key copy ids are 128 random bits in base64url: one in 4096 starts with "--". Where an id is expected it is kept as the id; the command refuses it when nothing pending matches.
+      const [group, verb, action] = out.positional;
+      const expectsId = group === 'admin' && ((verb === 'approve' && out.positional.length === 2) || (verb === 'key' && (action === 'accept' || action === 'reject') && out.positional.length === 3));
+      if (expectsId && /^--[A-Za-z0-9_-]+$/.test(a)) {
         out.optionLike.push(a);
         out.positional.push(a);
       } else {

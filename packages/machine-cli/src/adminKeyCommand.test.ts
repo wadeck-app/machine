@@ -254,6 +254,14 @@ describe('machine admin key reject', () => {
     expect(auditLines(laptop)).toContain('admin-key-copy-rejected');
   });
 
+  // A copy id is random base64url: one in 4096 starts with "--" and must not be read as an option.
+  it.each(['accept', 'reject'])('%s reads an id starting with "--" as an id, not as an option', async (action) => {
+    await arrive();
+    const r = await cli(laptop, ['admin', 'key', action, '--AbCdEfGh0123456789_-']);
+    expect(r.err).not.toContain('unknown option');
+    expect(r.code).toBe(1);
+  });
+
   it('an unknown id is an error naming the codes that wait, and removes nothing', async () => {
     const id = await arrive();
     const r = await cli(laptop, ['admin', 'key', 'reject', 'zzzzzzzz']);
