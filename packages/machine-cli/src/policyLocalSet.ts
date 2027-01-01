@@ -24,7 +24,7 @@ import { platformOfShell } from './allowText.js';
 import { clockText, relativeText } from './humanTime.js';
 import { exportMachineInfo, installPolicy, loadNetwork, activePolicyState } from './network.js';
 import { readPolicyMode } from './policyMode.js';
-import { confirm, unlockLocalKey, type LocalIo } from './policyLocal.js';
+import { auditLocalPolicy, confirm, unlockLocalKey, type LocalIo } from './policyLocal.js';
 
 // MACH-168: a machine in policy mode `local` decides the sets of commands that callers asked of it (`machine batch-allow`), ON that machine, with its OWN policy key:
 //   `machine policy allow-set <set-id> (--entries <numbers> | --all-entries) [--aliases <names>] [--times | --for | --until]`: ONE review screen (every entry in full, the same screen as
@@ -158,6 +158,7 @@ export async function runLocalAllowSet(configDir: string, o: LocalAllowSetOption
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
   o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
+  await auditLocalPolicy(configDir, o, signed, network.policy, self);
 
   // ----- The mark: the entries that were not picked are declined (restricting; the policy above is what allows). A failure here is loud: the policy IS signed.
   let marked = false;

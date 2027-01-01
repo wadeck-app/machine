@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -126,6 +126,10 @@ describe('machine batch-allow towards a target in policy mode local', () => {
     expect(policy?.defaults.map((e) => e.command)).toEqual(['cmd one', 'cmd three']);
     expect(policy?.defaults.every((e) => e.limits?.expiresAt !== undefined)).toBe(true);
     expect(loadNetwork(b, nowSeconds()).problems).toEqual([]);
+    // MACH-168: one audit line of the signed policy, written through the running daemon.
+    const audited = readFileSync(join(b, 'audit.log'), 'utf8').split('\n').filter((l) => l.includes('"admin-policy-signed"') && l.includes(`"target":"${readMachine(b).uuid}"`));
+    expect(audited).toHaveLength(1);
+    expect(audited[0]).toContain('"added":2');
 
     // The caller reads: entries 1 and 3 allowed, entry 2 declined, the set partial.
     const status = await statusOf(a, 'laptop', address);

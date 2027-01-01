@@ -224,6 +224,40 @@ describe('machine policy allow (mode local)', () => {
   });
 });
 
+describe('audit line of a locally signed policy (MACH-168)', () => {
+  const signedLines = (): string[] => (existsSync(join(b, 'audit.log')) ? readFileSync(join(b, 'audit.log'), 'utf8') : '').split('\n').filter((l) => l.includes('"admin-policy-signed"'));
+
+  it('`policy allow`, `block` and `cmd-alias` each leave one admin-policy-signed line, with no passphrase or command in it, shown by `machine log`', async () => {
+    await enable();
+    const before = signedLines().length;
+    const uuid = readMachine(b).uuid;
+    expect((await allow(['--', 'whoami'])).code).toBe(0);
+    const block = await cli(b, ['policy', 'block', '--', 'hostname'], typed([LOCAL_PASS]), { ask: yes });
+    expect(block.code, block.err).toBe(0);
+    const alias = await cli(b, ['policy', 'cmd-alias', 'set', 'tool', 'tool-bin'], typed([LOCAL_PASS]), { ask: yes });
+    expect(alias.code, alias.err).toBe(0);
+    const lines = signedLines().slice(before);
+    expect(lines).toHaveLength(3);
+    for (const [i, line] of lines.entries()) {
+      expect(line).toContain(`"target":"${uuid}"`);
+      expect(line).toContain(`"version":${i + 1}`);
+      expect(line).toContain('"delivery":"installed"');
+      expect(line).not.toContain(LOCAL_PASS);
+      expect(line).not.toMatch(/whoami|hostname|tool-bin/);
+    }
+    const log = await cli(b, ['log']);
+    expect(log.code, log.err).toBe(0);
+    expect(log.out).toMatch(/laptop -> laptop +- +policy v1 +policy signed/);
+  });
+
+  it('nothing signed (answer no) leaves no line', async () => {
+    await enable();
+    const before = signedLines().length;
+    expect((await allow(['--', 'whoami'], no, [])).code).toBe(1);
+    expect(signedLines()).toHaveLength(before);
+  });
+});
+
 describe('machine policy allow (mode admin)', () => {
   it('refuses to edit with the two ways out, and does not ask anything', async () => {
     const r = await cli(b, ['policy', 'allow', '--', 'whoami'], typed([]), { ask: async () => { throw new Error('no question expected'); } });

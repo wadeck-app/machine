@@ -31,8 +31,10 @@ import {
   type PolicyBody,
   type PolicyEntry,
   type Shell,
+  type SignedPolicy,
   type SigningKeyPair,
 } from '@wadeck-app/machine-core';
+import { auditSignedPolicy, policyAuditVia } from './policyAuditCli.js';
 import { PASSPHRASE_ATTEMPTS, askHint, withPassphraseRetry, WrongPassphraseError, type PassphraseIo, type Prompt } from './admin.js';
 import { unchangedMessage } from './adminAllow.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
@@ -199,6 +201,14 @@ async function askLocalPassphrase(io: LocalIo & PassphraseIo, hint: string | und
 
 /** Where the files of the local line go when it is left: renamed next to themselves, never deleted, never reused. */
 const archived = (file: string, id: string): string => `${file}.archived-${id.slice(0, 8)}`;
+
+/** The `admin-policy-signed` audit line of a policy signed here with the local key (MACH-168), as the admin commands leave (MACH-149). A line that cannot be written is a warning: the policy IS installed. */
+export async function auditLocalPolicy(configDir: string, o: Pick<LocalIo, 'warn'>, signed: SignedPolicy, previous: PolicyBody | undefined, self: { uuid: string; name: string }): Promise<void> {
+  const warning = await auditSignedPolicy({ signed, previous, target: self, delivery: 'installed' }, policyAuditVia({ configDir }));
+  if (warning !== undefined) {
+    o.warn(`[warn] ${warning}\n`);
+  }
+}
 
 export interface EnableResult {
   keyId: string;
@@ -461,6 +471,7 @@ export async function runLocalAllow(configDir: string, o: LocalAllowOptions): Pr
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
   o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
+  await auditLocalPolicy(configDir, o, signed, network.policy, self);
   // The shell is part of the exact entry and the caller may run another platform: the peer types it (decision 71).
   if (o.mode === 'allow') {
     // For a typed entry the hint shows a command the validator accepts.
@@ -549,6 +560,7 @@ export async function runLocalBlock(configDir: string, o: LocalBlockOptions): Pr
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
   o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
+  await auditLocalPolicy(configDir, o, signed, network.policy, self);
   const stored = storedWithBlocksNote(configDir, body, 'local');
   if (stored !== '') {
     o.say(stored);
@@ -618,5 +630,6 @@ export async function runLocalCmdAlias(configDir: string, o: LocalCmdAliasOption
   const signed = signPolicy(body, pair.privateKeyPkcs8, 'local');
   installPolicy(configDir, signed, { now: o.now() });
   o.say('[ok] installed on this machine; the daemon applies it within seconds\n');
+  await auditLocalPolicy(configDir, o, signed, network.policy, self);
   return { kind: 'signed', version: body.version, keyId: mode.localKeyId, aliases: commandAliasView(body) };
 }
