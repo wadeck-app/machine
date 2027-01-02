@@ -1,4 +1,4 @@
-import { composePolicy, denyText, entryExpansion, entryText, tryKeyId, type FoldWrite, type PolicyBody, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { composePolicy, denyText, entryExpansion, entryText, tryKeyId, type FoldWrite, type PolicyBody, type PolicyEntry,type SignedPolicyOp } from '@wadeck-app/machine-core';
 import { createNodeStoreEnv, createNodeStoreFs } from './storeFs.js';
 import { readWriteOps, type WriteAdmitCtx } from './writeAdmit.js';
 
@@ -55,6 +55,25 @@ export function applyConvergentWrites(configDir: string, layers: PolicyLayers, w
     return undefined;
   }
   return composed.body;
+}
+
+/**
+ * MACH-381: the entries of `removed` that the default list would STILL hold once `next` (a whole policy about to be signed for THIS machine) is installed, because a
+ * retained allow write is applied on top of it. A store or a composition that cannot be read throws: a removal is never reported done on a guess.
+ */
+export function entriesKeptByWrites(configDir: string, layers: PolicyLayers, who: WriteWho, next: PolicyBody, removed: readonly PolicyEntry[]): PolicyEntry[] {
+  const line = readWriteOps(writeAdmitCtx(configDir, who));
+  if (line.kind === 'refused') {
+    throw new Error(`${line.message}. Nothing was signed`);
+  }
+  if (line.state.writes.length === 0) {
+    return [];
+  }
+  const composed = composePolicy(next, layers.retained, line.state.writes.map((w) => w.write), { target: who.selfUuid, adminKeyId: next.adminKeyId, now: who.now });
+  if (!composed.ok) {
+    throw new Error(`the allow writes of this machine cannot be applied on the new policy (${composed.reason}: ${composed.message}). Nothing was signed`);
+  }
+  return removed.filter((r) => composed.body.defaults.some((e) => e.shell === r.shell && (entryText(e) === entryText(r) || entryExpansion(e, next.aliases ?? [])?.text === entryExpansion(r, next.aliases ?? [])?.text)));
 }
 
 /** The check of an admission: would these winning writes still give a policy? (a problem defers the op, nothing is written). */

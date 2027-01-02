@@ -1,4 +1,4 @@
-import { buildPolicyOp, OP_DEFAULT_WINDOW_SECONDS, POLICY_OP_LEVEL, restrictionItems, signPolicyOp, type RestrictionRequest, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { buildPolicyOp, OP_DEFAULT_WINDOW_SECONDS, POLICY_OP_LEVEL, restrictionItems, signPolicyOp, type OpItem, type RestrictionRequest,type SignedPolicyOp } from '@wadeck-app/machine-core';
 import type { Prompt } from './admin.js';
 import { adminRelayAccess, adminMachineUuid, distributePolicyOp, formatForCli } from './distribute.js';
 import { currentDeliveryWake } from './deliveryWake.js';
@@ -39,6 +39,11 @@ export interface RestrictionOpInput {
   withSession: SessionRunner | undefined;
   /** Tests only: replaces the delivery of the signed op. */
   distributeOp?: typeof distributePolicyOp | undefined;
+  /**
+   * A removal whose entries were named from a READ of the target (`--index`, a command alias) on a target that takes allow writes (MACH-381): the items are given, the
+   * key is already unlocked, and no capability is asked (the caller established it). A whole policy cannot remove a written command, so there is no fallback here.
+   */
+  read?: { items: OpItem[]; pair: Awaited<ReturnType<typeof unlockAdminKeyRetry>> } | undefined;
 }
 
 export type RestrictionOpOutcome =
@@ -66,45 +71,52 @@ export async function tryRestrictionOp(configDir: string, o: RestrictionOpInput)
     o.say(`[info] ${why}: this change goes as a whole policy, built on a read of "${target.name}"\n`);
     return { kind: 'whole-policy', ...extra };
   };
-  if (o.unsupported !== undefined) {
-    return whole(o.unsupported);
-  }
-  if (o.withSession === undefined) {
-    return whole('no way to reach the machine was given to this command');
-  }
-  const built = restrictionItems(o.request);
-  // A text that is wrong whatever the target says is reported by the whole-policy path with its own words (the same refusal as before).
-  if (!built.ok) {
-    return built.reason === 'invalid' ? { kind: 'whole-policy' } : whole(built.message);
-  }
-
-  const capability = await ensureOpsCapability(configDir, { target, withSession: o.withSession, now: o.now() });
-  if (capability.kind === 'unreachable') {
-    return { kind: 'whole-policy', unreachable: capability.error };
-  }
-  if (capability.kind === 'not-capable') {
-    // A build that predates restrictions is the normal case of a network being updated: the whole policy goes as it always did, the fact is for the command log (decision 62).
-    if (capability.reason === 'peer-too-old') {
-      o.detail?.(`${target.name} does not know restrictions (older build): this change goes as a whole policy. ${capability.message}`);
-      return { kind: 'whole-policy' };
+  let items: OpItem[];
+  if (o.read !== undefined) {
+    items = o.read.items;
+  } else {
+    if (o.unsupported !== undefined) {
+      return whole(o.unsupported);
     }
-    return whole(capability.message);
+    if (o.withSession === undefined) {
+      return whole('no way to reach the machine was given to this command');
+    }
+    const built = restrictionItems(o.request);
+    // A text that is wrong whatever the target says is reported by the whole-policy path with its own words (the same refusal as before).
+    if (!built.ok) {
+      return built.reason === 'invalid' ? { kind: 'whole-policy' } : whole(built.message);
+    }
+
+    const capability = await ensureOpsCapability(configDir, { target, withSession: o.withSession, now: o.now() });
+    if (capability.kind === 'unreachable') {
+      return { kind: 'whole-policy', unreachable: capability.error };
+    }
+    if (capability.kind === 'not-capable') {
+      // A build that predates restrictions is the normal case of a network being updated: the whole policy goes as it always did, the fact is for the command log (decision 62).
+      if (capability.reason === 'peer-too-old') {
+        o.detail?.(`${target.name} does not know restrictions (older build): this change goes as a whole policy. ${capability.message}`);
+        return { kind: 'whole-policy' };
+      }
+      return whole(capability.message);
+    }
+    items = built.items;
   }
 
   const at = o.now();
-  const body = buildPolicyOp({ target: target.uuid, adminKeyId: o.adminKeyId, signer: exportMachineInfo(configDir).uuid, now: at, items: built.items });
-  o.say(`${itemLines(o.request, built.items).join('\n')}\n`);
+  const body = buildPolicyOp({ target: target.uuid, adminKeyId: o.adminKeyId, signer: exportMachineInfo(configDir).uuid, now: at, items });
+  o.say(`${(o.read !== undefined ? items.map((i) => `- remove ${i.shell}  ${JSON.stringify(i.text)}`) : itemLines(o.request, items)).join('\n')}\n`);
+  const signedHow = o.read !== undefined ? `sent as a restriction, not as a whole policy: ${target.name} takes allows signed without a read, and a whole policy does not remove those` : `signed WITHOUT reading ${target.name}`;
   o.say(
-    `[info] signed WITHOUT reading ${target.name}: it is applied as soon as ${target.name} receives it, valid until ${clockText(body.notAfter, at)} (${relativeText(body.notAfter, at)}); after that a new one is signed. \`machine admin policy ops ${target.name}\` shows what ${target.name} reports\n`,
+    `[info] ${signedHow}: it is applied as soon as ${target.name} receives it, valid until ${clockText(body.notAfter, at)} (${relativeText(body.notAfter, at)}); after that a new one is signed. \`machine admin policy ops ${target.name}\` shows what ${target.name} reports\n`,
   );
-  if (o.request.kind === 'remove') {
+  if (o.request.kind === 'remove' && o.read === undefined) {
     o.say(`[info] nothing was read: the entry is matched by its text on ${target.name} (an equivalent text, as an alias expands to, is matched too); if ${target.name} holds none, the restriction is kept and has no effect now\n`);
   }
-  o.detail?.(`restriction op ${body.id} for "${target.name}" (${target.uuid}): ${built.items.length} item(s), window ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days, level ${POLICY_OP_LEVEL}`);
+  o.detail?.(`restriction op ${body.id} for "${target.name}" (${target.uuid}): ${items.length} item(s), window ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days, level ${POLICY_OP_LEVEL}`);
 
   let answer: string;
   try {
-    answer = await o.ask(`${o.verb} this on "${target.name}": sign a restriction WITHOUT reading ${target.name} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days) and send it? [y/N] `);
+    answer = await o.ask(`${o.verb} this on "${target.name}": sign a restriction${o.read !== undefined ? '' : ` WITHOUT reading ${target.name}`} (valid ${OP_DEFAULT_WINDOW_SECONDS / 86_400} days) and send it? [y/N] `);
   } catch (e) {
     if (e instanceof PromptTimeoutError) {
       throw e;
@@ -115,7 +127,7 @@ export async function tryRestrictionOp(configDir: string, o: RestrictionOpInput)
     throw new Error('not confirmed: the restriction was not confirmed. Nothing was signed or sent');
   }
 
-  const pair = await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say));
+  const pair = o.read?.pair ?? (await unlockAdminKeyRetry(configDir, o.prompt, asLines(o.say)));
   o.say('Signing...\n');
   const signed: SignedPolicyOp = signPolicyOp(body, pair.privateKeyPkcs8);
   // Written BEFORE the delivery: `machine admin policy ops` asks the target about it and sends it again when the target does not know it.

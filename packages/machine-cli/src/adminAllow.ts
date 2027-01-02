@@ -2,7 +2,7 @@ import { guardAdminTarget } from './adminTargetGuard.js';
 import { existsSync } from 'node:fs';
 import { pendingNotice, readPolicyRecord, takeRecordNotices } from './policyRecord.js';
 import { prepareEditBase, type PreparedBase, type SessionRunner } from './editBase.js';
-import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage } from '@wadeck-app/machine-core';
+import { blockedList, checkPolicySize, commandAliasView, commandForHint, type BlockedEntryView, type InputDeclaration, isTyped, nextPolicyBody, nextPolicyBodyPruneExpired, nextPolicyBodyRemoveMany, nextPolicyBodySetMaxEntries, entryText, parseTemplate, resolveMachineRef, resolveRunShell, resolveTargetShell, signPolicy, templateExamples, type LifetimeInput, type PolicyBody, type PolicyEdit, type PolicyEditEntries, type PolicyEntry, type Shell, type SignedPolicy, getErrorMessage, entryExpansion, hasAliasMarker, looksLikePlaceholder, OP_MAX_ITEMS, SHELLS, type OpItem } from '@wadeck-app/machine-core';
 import { adminKeyFile, readAdminPin, type Prompt } from './admin.js';
 import { confirmYes, ConfirmRefusedError } from './confirmYes.js';
 import { asLines, unlockAdminKeyRetry } from './passphraseRetry.js';
@@ -16,13 +16,15 @@ import { buildAllowEntry, entryLine, expansionLines, expandedText, inputSummary,
 import { refuseUnsafePathTokens, unsafeTypedWarnings } from './allowSafety.js';
 import { adminRelayAccess, type distributePolicy, type distributePolicyOp } from './distribute.js';
 import { ConnectionsError, readConnections } from './connectionsStore.js';
-import { exportMachineInfo, installPolicy, loadNetwork } from './network.js';
+import { currentPolicyLayers, exportMachineInfo, installPolicy, loadNetwork } from './network.js';
+import { ensureWritesCapability } from './opsCapabilityProbe.js';
+import { entriesKeptByWrites } from './policyWrites.js';
 import { clockText, relativeText } from './humanTime.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
 import { UnresolvedReferenceError } from './adminRevoke.js';
 import { networkAliasMap } from './aliasesStore.js';
-import { readOpsCapability } from './opsCapabilityStore.js';
+import { readOpsCapability, writesCapabilityOf } from './opsCapabilityStore.js';
 
 // `machine admin allow` (decision 54): the next policy of ONE machine, built from the current one, shown as a difference, confirmed,
 // signed with the admin passphrase and sent like `admin sign-policy` does. The admin signature, the human y/N and the
@@ -132,6 +134,24 @@ function removeMany(current: PolicyBody | undefined, ctx: { target: string; admi
     return { kind: 'bad-index', message: `there is no entry number ${missing.join(', ')} in the list of "${name}" (it holds ${list.length} ${list.length === 1 ? 'entry' : 'entries'}): nothing to remove, nothing was signed. \`machine admin allow ${reference} --list\` numbers the entries\n` };
   }
   return { kind: 'ok', edit: nextPolicyBodyRemoveMany(current, ctx, indexes.map((index) => ({ index, shell: (list[index - 1] as PolicyEntry).shell, text: entryText(list[index - 1] as PolicyEntry) }))) };
+}
+
+/**
+ * The items of the restriction that removes what a whole-policy removal would have removed (MACH-381), on the default list only (`scope: list`, as the edit). A command
+ * alias that matches no entry read still gives items for its expansion: the command may come from an allow signed without a read, which a read does not list.
+ */
+function removalItems(edit: PolicyEdit, command: string | undefined, shell: Shell | undefined, aliases: NonNullable<PolicyBody['aliases']>): OpItem[] {
+  const item = (s: Shell, text: string, expanded: string): OpItem => ({ list: 'defaults', shell: s, text, action: 'remove', expanded, scope: 'list' });
+  if (edit.changed) {
+    return edit.removed.map((e) => item(e.shell, entryText(e), entryExpansion(e, aliases)?.text ?? entryText(e)));
+  }
+  if (edit.reason !== 'not-allowed' || command === undefined || !hasAliasMarker(command)) {
+    return [];
+  }
+  return (shell === undefined ? SHELLS : [shell]).flatMap((s) => {
+    const expanded = entryExpansion(looksLikePlaceholder(command) ? { template: command } : { command }, aliases)?.text;
+    return expanded === undefined ? [] : [item(s, command, expanded)];
+  });
 }
 
 /** What every edit of the policy of ONE machine starts from (`admin allow`, `admin block`): the admin key, the target, and the policy it is edited from. */
@@ -256,6 +276,8 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
   const command = o.mode === 'prune' || o.mode === 'max-entries' ? '' : (o.command ?? '');
   // A removal is a RESTRICTION: for a target known to hold ops it is one signed op with no read (hybrid decision); anything an op cannot carry goes on as a whole policy, said.
   let unreachable: string | undefined;
+  // MACH-381: an allow signed without a read is applied ON TOP of every later whole policy, so on a target that takes those a removal must be a restriction op too.
+  let writesTarget = false;
   if (o.mode === 'remove' && !toSelf) {
     const attempt = await tryRestrictionOp(configDir, {
       reference: o.reference,
@@ -278,6 +300,21 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
       return attempt;
     }
     unreachable = attempt.unreachable;
+    writesTarget = writesCapabilityOf(configDir, target.uuid, target.name).capable;
+    if (!writesTarget && unreachable === undefined && o.withSession !== undefined) {
+      const capability = await ensureWritesCapability(configDir, { target, withSession: o.withSession, now: o.now() });
+      writesTarget = capability.kind === 'capable';
+      if (capability.kind === 'unreachable') {
+        unreachable = capability.error;
+      }
+    }
+    if (!writesTarget && unreachable !== undefined) {
+      (o.warn ?? o.say)(`[warn] ${target.name} cannot be reached, so it is not known whether it holds allows signed without a read: a whole policy does not remove those. \`machine admin allow ${o.reference} --remove -- <command>\` (by text) removes them once ${target.name} was reached\n`);
+    }
+    if (writesTarget && o.out !== undefined) {
+      const named = o.command === undefined ? '<command>' : commandForHint(o.command);
+      throw new Error(`--out writes a whole policy, and a whole policy does not remove a command that "${target.name}" got from an allow signed without a read (it is applied on top): nothing was signed. Run \`machine admin allow ${o.reference} --remove -- ${named}\` (by text, without --out): it signs one restriction and sends it`);
+    }
   }
   // Only an added entry has a shell to choose; `remove` takes every shell unless --shell narrows it. The placeholder below is never read for `remove`, `list`, `prune`.
   const shell: Shell = o.mode === 'allow' ? chooseTargetShell(configDir, { verb: 'allow', reference: o.reference, shell: o.shell, say: o.say, warn: o.warn }, target, toSelf) : (o.shell ?? 'sh');
@@ -362,6 +399,47 @@ export async function runAllow(configDir: string, o: AllowOptions): Promise<Allo
     editContext,
     entry !== undefined ? { kind: 'allow', entry, ...(o.renew === true ? { renew: true } : {}) } : { kind: 'remove', ...(o.index !== undefined ? { index: o.index } : { command }), ...(o.shell !== undefined ? { shell: o.shell } : {}) },
   );
+  if (writesTarget && prepared !== undefined) {
+    const items = removalItems(edit, o.mode === 'remove' && o.index === undefined && o.indexes === undefined ? command : undefined, o.shell, aliases);
+    if (items.length > OP_MAX_ITEMS) {
+      throw new Error(`${items.length} entries to remove and one restriction holds at most ${OP_MAX_ITEMS}: nothing was signed. Name at most ${OP_MAX_ITEMS} in one --index, then run \`machine admin allow ${o.reference} --list\` again (the numbers move)`);
+    }
+    if (items.length > 0) {
+      for (const n of notes) o.say(`${n}\n`);
+      if (edit.changed && edit.peersWithOwnList.length > 0) {
+        o.say(`[warn] these peers have their own list and are NOT affected by this change: ${edit.peersWithOwnList.map(nameOf).join(', ')}\n`);
+      }
+      const attempt = await tryRestrictionOp(configDir, {
+        reference: o.reference,
+        target,
+        adminKeyId: pin.adminKeyId,
+        request: { kind: 'remove', command, shell: o.shell },
+        read: { items, pair: prepared.pair },
+        verb: 'Remove',
+        prompt: o.prompt,
+        ask: o.ask,
+        say: o.say,
+        warn: o.warn,
+        detail: o.detail,
+        now: o.now,
+        client: o.client,
+        withSession: o.withSession,
+        distributeOp: o.distributeOp,
+      });
+      if (attempt.kind === 'signed-op') {
+        return attempt;
+      }
+    }
+  }
+  // MACH-381, this machine: the allow writes held here are known exactly, and no restriction op is signed for the machine that signs.
+  if (toSelf && o.mode === 'remove' && edit.changed) {
+    const { layers, who } = currentPolicyLayers(configDir, o.now());
+    const kept = entriesKeptByWrites(configDir, layers, who, edit.body, edit.removed);
+    if (kept.length > 0) {
+      const runs = kept.map((e) => `\`machine admin allow ${target.name} --remove --shell ${e.shell} -- ${commandForHint(entryText(e))}\``).join(', ');
+      throw new Error(`this removal would not work: this machine got ${kept.map((e) => JSON.stringify(entryText(e))).join(', ')} from an allow signed without a read, which is applied on top of any whole policy: nothing was signed. On another admin machine run ${runs}`);
+    }
+  }
   if (!edit.changed) {
     // A removal that changed nothing says why on stderr; a repeated allow (nothing to remove) stays on `say`.
     (edit.reason === 'already-allowed' ? o.say : (o.warn ?? o.say))(unchangedMessage(edit, `"${target.name}"`, o.index !== undefined ? undefined : command, o.index, o.now(), `machine admin allow ${o.reference} --remove`));

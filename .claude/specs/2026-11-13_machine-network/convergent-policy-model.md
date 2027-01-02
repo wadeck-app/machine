@@ -45,6 +45,18 @@ Section 7 lists what follows from them when they break (consequences, not object
 - **Built restriction ops stay compatible** if `at = issuedAt`, ties go to the restriction, and `covered`/`id-conflict` stay for ids. What changes: a retained remove stops being permanent (it is dropped after `R` unless the legacy base still holds the key, tested).
 - **`reads`/`covered` interplay:** `covered` (ids a policy dropped) has no job for command keys; kept for the legacy path.
 
+**Removal while writes exist (MACH-381, built).** A whole policy is the base layer and every retained put is applied on top: omitting a command does not remove it. `machine admin allow --remove`:
+
+| Case | Behaviour |
+|---|---|
+| By text | restriction op, as before |
+| `--index`, command alias (`<@name>`), target takes writes | target read, then ONE restriction op (`scope: list`) for the entries named; never a whole policy. At most 32 entries per run |
+| `--out`, target takes writes | refused before signing, names the removal by text |
+| This machine is the target and a retained put would keep a removed entry | refused before signing, names the removal by text from another admin machine (which signs an op) |
+| Target unreachable, writes unknown | whole policy on the copy, with a `[warn]` that signed allows are not removed by it |
+
+Not covered: the Allowed page (`allowedEdit.ts`), `admin cmd-alias rm` removing entries, and `admin sign-policy` still sign whole policies that do not remove a written command. A read of a target does not list written commands, so they have no `--index`.
+
 ## 5. Limits, renewals, expiry
 
 - Limits and an entry's own expiry are payload of the winning write: widening limits is a newer `put` and wins by time, not by strictness. Two concurrent puts with different limits: the later wins (earlier designs kept the stricter; not kept, simpler, Q2).
