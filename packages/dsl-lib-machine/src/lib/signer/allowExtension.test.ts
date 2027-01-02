@@ -71,6 +71,13 @@ describe('Allow with the extension (signOnlyWithExtension ON)', () => {
     expect(posted).toEqual([]);
   });
 
+  it('an extension without clockBound (older build) is never asked to sign, whatever button led here: refused with the update step', async () => {
+    fake.behavior.clockBound = false;
+    await expect(allow()).rejects.toThrow(/older than this page.*wrong date.*chrome:\/\/extensions.*Nothing was signed/s);
+    expect(fake.received.map((m) => (m as { type: string }).type).filter((t) => t !== 'status')).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
   it('the user refuses in the popup: nothing posted, the extension reason is in the message', async () => {
     fake.behavior.popup = 'refuse';
     fake.behavior.refuseReason = 'I did not ask for this';

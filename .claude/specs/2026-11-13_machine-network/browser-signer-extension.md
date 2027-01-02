@@ -454,6 +454,9 @@ NOT done: any run in Chrome (E5); the sign-only hint is still in page localStora
 - Page (`ExtensionStatus`, pure `classifyExtensionVersion`): same = "Paired" (version in the tooltip); older (date, then counter), same number with other sources, a non-CalVer version or none reported = badge "Outdated" (warning, both versions or the reason in the tooltip) and an Update fold (rebuild command with absolute paths, reload in `chrome://extensions`, Check again, which also asks the module again); newer = "Paired" with a tooltip saying so. Pair and sign still work when outdated; an unpaired outdated extension shows "Outdated extension: update it first, then pair." before Pair.
 - Not verified in a real Chrome or a running module (unit and jsdom tests, real git in a temp repo).
 
+### 17.6a Clock bound handshake (D-240-1, MACH-240)
+- `status.clockBound: true` = the build refuses a body dated outside its own clock bound (`clockBound.ts`). Absent or false = Outdated for every dated domain: Sign buttons are disabled, and the signing flow (`withExtensionSigner`) asks `status` again and refuses before any signing request. The CLI still signs.
+
 ### 17.6b Outdated extension warning (user order 2026-12-20)
 - Capability check, independent of the module: `status` carries `protocols: [1, 2]` (2 = sign-many). A build that reports none or lacks 2 is Outdated, even when the module gave no `expectedVersion` or the CalVer matches. Order in `classifyExtensionVersion`: no/odd version, then capability, then CalVer comparison.
 - Outdated shows a warning block in `ExtensionStatus` (every page that signs) without any click: `Outdated signer extension: <installed vs expected, or the missing capability>.` and `Fix: rebuild it with the command below, then reload it at chrome://extensions.` The Update fold with the exact rebuild command is open by default; the Update button hides it.

@@ -34,7 +34,7 @@ import { agoText } from './agoText.js';
 import type { CommandAlias, InputDeclaration, PolicyBody, PolicyEntry, SignedNoticeRecipients, SignedPolicy } from '@wadeck-app/machine-core';
 import { reportAdminFailure, stagedApi, withFailureReport, type AuditNote } from './adminFailure.js';
 import { appFetcher, elevate } from './shellApi.js';
-import { NOTHING_SIGNED, SignerError, createExtensionBodySigner } from './signer/bodySigner.js';
+import { NOTHING_SIGNED, SignerError, UPDATE_FIX, createExtensionBodySigner } from './signer/bodySigner.js';
 import { signerRoute } from './signer/signerRoute.js';
 import { freshContext, freshContexts } from './policyReadFlow.js';
 
@@ -483,6 +483,10 @@ export async function withExtensionSigner<T>(passphrase: string | null, context:
   }
   if (seen.status?.paired === false) {
     throw new SignerError('rejected', `The Machine signer extension is not paired with this page: press Pair (on the status line of the page) and confirm in the extension window. ${NOTHING_SIGNED}`);
+  }
+  // D-240-1, asked again at the moment of signing: the disabled buttons rest on an earlier status. Every flow here signs a dated body.
+  if (seen.status !== undefined && seen.status.clockBound !== true) {
+    throw new SignerError('rejected', `The Machine signer extension is older than this page: it cannot protect you from a wrong date, so this page will not sign with it (the machine command line still works). ${UPDATE_FIX} ${NOTHING_SIGNED}`);
   }
   const signer = createExtensionBodySigner(port, { adminKeyId: context.adminKeyId, adminPublicKey: context.adminPublicKey });
   return use({ keyId: context.adminKeyId, publicKey: context.adminPublicKey, privateKey: signer });
