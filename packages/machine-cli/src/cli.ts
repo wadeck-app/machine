@@ -688,7 +688,13 @@ async function runCommandLine(argv: string[], io: CliIo, env: Record<string, str
         ...(apiPort !== undefined ? { port: apiPort } : {}),
         ...(peerPort !== undefined ? { peerPort } : {}),
         ...(args.peerHost ? { peerHost: args.peerHost } : {}),
-        log: (line) => io.stderr(`[machine] ${line}\n`),
+        log: (line) => {
+          io.stderr(`[machine] ${line}\n`);
+          // stderr is lost when the admin page starts the daemon: warnings and errors are also kept where `machine cli logs` reads
+          if (/^\[(warn|error)\]/.test(line)) {
+            io.detail?.(line);
+          }
+        },
         // The real daemon runs LAN discovery (lan-discovery.md); the in-process daemons of the tests do not unless they ask (they would open a real UDP socket).
         discovery: { ...(io.discoveryEnv ?? {}) },
         // Carriers are ON by default on every trusted peer (carriers.md Q1, decided by the user); the local switches are `machine carry`.

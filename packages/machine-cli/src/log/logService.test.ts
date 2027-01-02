@@ -119,6 +119,29 @@ describe('ordered log service, in-process cluster over a fake network', () => {
     expect(await contact()).toBe(0);
   });
 
+  it('a voter not caught up yet refuses the round at once (a silent peer does not hold the reply), fetches, then votes', async () => {
+    const c = makeTestCluster(3, { startAll: false, settings: { replyTimeoutMs: 2000 } });
+    c.sleep('m3');
+    const replies: string[] = [];
+    c.m('m1').node.handle = async (_topic, _from, payload) => {
+      const m = JSON.parse(Buffer.from(payload).toString('utf8')) as { rid: string; reply?: { kind: string }; from?: number };
+      if (m.reply !== undefined) {
+        replies.push(m.reply.kind);
+      } else {
+        // the fetch of m2: answered as an empty log
+        await c.m('m2').node.handle('log-entries', 'm1', Buffer.from(JSON.stringify({ rid: m.rid, entries: [], last: 0 })));
+      }
+    };
+    const prepare = (counter: number): Promise<void> => c.m('m2').node.handle('log-prepare', 'm1', Buffer.from(JSON.stringify({ rid: `r${counter}`, slot: 1, reached: ['m1', 'm2', 'm3'], ballot: { counter, proposer: 'm1' } })));
+    const started = Date.now();
+    await prepare(1);
+    expect(Date.now() - started).toBeLessThan(1000);
+    await waitFor(() => replies.length === 1, 'the first answer');
+    await prepare(2);
+    await waitFor(() => replies.length === 2, 'the second answer');
+    expect(replies).toEqual(['refuse', 'promise']);
+  });
+
   it('refuses a command that is too large or a topic that is not valid, naming the fix', async () => {
     const c = makeTestCluster(1);
     await expect(c.m('m1').node.submit({ topic: 'Bad Topic', args: {} })).rejects.toThrow(/must match/);

@@ -606,10 +606,17 @@ export class LogNode implements LogService {
 
   // ---- voter side ----
 
-  /** A machine that has not caught up since it started does not vote (the answer says why, the proposer proposes again later). */
+  /**
+   * A machine that has not caught up since it started does not vote (the answer says why, the proposer proposes again later). The catch-up is not awaited: one silent
+   * peer would hold the answer past the reply timeout of the proposer.
+   */
   private async voteGate<R extends PrepareReply | AcceptReply>(slot: number, vote: () => Promise<R>): Promise<R | PrepareReply> {
-    if (!this.synced && !(await this.ensureSynced())) {
-      return { kind: 'refuse', slot, reason: 'previous-not-decided', cause: `machine ${this.name(this.deps.self.uuid)} has not caught up since it started and could not reach any other machine, so it does not vote`, fix: 'wait until another machine is reachable: this machine then fetches the log and votes' };
+    if (!this.synced) {
+      // with no peer at all this sets `synced` before it returns
+      void this.ensureSynced().catch((e) => this.deps.log(`[warn] log: catch-up before voting failed: ${getErrorMessage(e)}`));
+    }
+    if (!this.synced) {
+      return { kind: 'refuse', slot, reason: 'previous-not-decided', cause: `machine ${this.name(this.deps.self.uuid)} has not caught up since it started, so it does not vote yet`, fix: 'it is fetching the log and votes in a later round; if it keeps refusing, wake or start another machine it can fetch from' };
     }
     return vote();
   }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli } from './cli.js';
-import { commandForLog, openCliLog } from './cliLog.js';
+import { commandForLog, DAILY_LOG_CAP_BYTES, openCliLog } from './cliLog.js';
 
 // Every command leaves a trace in <configDir>/logs/<day>.ndjson (what `machine cli logs` shows): the command line, what it
 // said ([ok]/[warn]/[fail]/[info] lines) and how it ended. Secrets never go there.
@@ -84,6 +84,16 @@ describe('the CLI log', () => {
     // eslint-disable-next-line no-control-regex
     expect(raw).not.toMatch(/[\u0000-\u0009\u000b-\u001f]/);
     expect(logLines()).toContain('[warn] bad [2Jnews the rest ');
+  });
+
+  it('the size cap of one day does not silence the next days (the daemon keeps one log open)', () => {
+    let now = Date.parse('2027-01-01T10:00:00Z');
+    mkdirSync(join(dir, 'logs'), { recursive: true });
+    writeFileSync(join(dir, 'logs', '2027-01-01.ndjson'), ' '.repeat(DAILY_LOG_CAP_BYTES));
+    const log = openCliLog(dir, ['daemon'], () => {}, () => now);
+    now += 86_400_000;
+    log.detail('[warn] next day');
+    expect(readFileSync(join(dir, 'logs', '2027-01-02.ndjson'), 'utf8')).toContain('[warn] next day');
   });
 
   it('deletes day logs older than 30 days when it opens, only the ones named <day>.ndjson', () => {

@@ -95,7 +95,8 @@ export interface CliLog {
 export function openCliLog(configDir: string, args: string[], warn: (text: string) => void, now: () => number = Date.now): CliLog {
   const started = now();
   let warned = false;
-  let capped = false;
+  // the day whose file reached the cap: the daemon keeps one log open over many days
+  let cappedDay: string | undefined;
   const path = join(configDir, 'logs', `${new Date(started).toISOString().slice(0, 10)}.ndjson`);
   const line = (msg: string): string => `${JSON.stringify({ ts: new Date(now()).toISOString(), level: 'info', msg: stripControl(msg) })}\n`;
   const write = (msg: string): void => {
@@ -103,11 +104,11 @@ export function openCliLog(configDir: string, args: string[], warn: (text: strin
       const day = new Date(now()).toISOString().slice(0, 10);
       mkdirSync(join(configDir, 'logs'), { recursive: true });
       const file = join(configDir, 'logs', `${day}.ndjson`);
-      if (capped) {
+      if (cappedDay === day) {
         return;
       }
       if (existsSync(file) && statSync(file).size >= DAILY_LOG_CAP_BYTES) {
-        capped = true;
+        cappedDay = day;
         appendFileSync(file, line(`log size cap of ${DAILY_LOG_CAP_BYTES / 1024 / 1024} MB reached: nothing more is kept today (older days are deleted after ${KEEP_DAYS} days; see \`machine cli logs\`)`));
         return;
       }

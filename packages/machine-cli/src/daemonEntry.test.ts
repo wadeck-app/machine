@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runCli } from './cli.js';
+import { daemonControl } from './cliMeta.js';
 import { startMachineDaemon, type DaemonStart } from './daemonEntry.js';
 import { initMachine } from './identity.js';
 
@@ -38,6 +39,18 @@ describe('startMachineDaemon', () => {
     } finally {
       await daemon.stop();
     }
+  });
+
+  it('`machine daemon` keeps its [warn] lines in the logs folder, where `machine cli logs` reads them', async () => {
+    initMachine(dir, 'desktop');
+    writeFileSync(join(dir, 'hold-limits.json'), 'not json');
+    let out = '';
+    const running = runCli(['daemon', '--api-port', '0', '--peer-port', '0', '--peer-host', '127.0.0.1', '--config-dir', dir], { stdout: (t) => (out += t), stderr: () => undefined });
+    await expect.poll(() => out, { timeout: 10_000 }).toContain('[ok] machine daemon');
+    await daemonControl(dir, 'x').quit();
+    expect(await running).toBe(0);
+    const logged = readdirSync(join(dir, 'logs')).map((f) => readFileSync(join(dir, 'logs', f), 'utf8')).join('');
+    expect(logged).toMatch(/"msg":"\[warn\] [^"]*hold-limits\.json/);
   });
 
   it('exposes a promise that settles when the daemon has stopped, so `machine daemon` can end cleanly', async () => {
