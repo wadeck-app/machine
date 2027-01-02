@@ -130,6 +130,19 @@ describe('enableStartup', () => {
     await expect(enableStartup(ctx())).rejects.toThrow(/did not say added, updated or unchanged.*something else/s);
   });
 
+  it('finds the orch installed next to the running node when PATH has neither (`machine cli update` over a non-interactive ssh)', async () => {
+    const nodeDir = join(root, 'node-bin');
+    mkdirSync(nodeDir);
+    if (process.platform === 'win32') {
+      writeFileSync(join(nodeDir, 'orch.cmd'), '@echo off\r\nif "%~1"=="show" exit /b 3\r\necho []\r\n');
+    } else {
+      writeFileSync(join(nodeDir, 'orch'), '#!/bin/sh\n[ "$1" = show ] && exit 3\necho "[]"\n', { mode: 0o755 });
+    }
+    const env = { PATH: join(root, 'nope') };
+    const status = await startupStatus({ configDir, env, execPath: join(nodeDir, 'node'), bundlePath: join(root, 'machine.cjs') });
+    expect(status.exists).toBe(false);
+  });
+
   it('orch not installed (program not found): says how to install it', async () => {
     const e = await enableStartup({ ...ctx(), orch: missingOrch() }).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(StartupError);

@@ -270,8 +270,20 @@ interface OrchResult {
   stderr: string;
 }
 
+/**
+ * The environment orch is looked up and run with: the folder of the running node is added at the END of PATH. A non-interactive ssh has neither node nor the
+ * global npm binaries on PATH (nvm), yet orch is installed next to node, and its `#!/usr/bin/env node` needs node too.
+ */
+function orchEnv(ctx: StartupContext, platform: NodeJS.Platform): Record<string, string | undefined> {
+  const env = ctx.env ?? process.env;
+  const key = env.PATH === undefined && env.Path !== undefined ? 'Path' : 'PATH';
+  const folders = [env[key], dirname(ctx.execPath ?? process.execPath)].filter((f) => f !== undefined && f !== '');
+  return { ...env, [key]: folders.join(platform === 'win32' ? ';' : delimiter) };
+}
+
 function runOrch(ctx: StartupContext, args: string[]): Promise<OrchResult> {
   const platform = ctx.platform ?? process.platform;
+  const env = ctx.orch ? undefined : orchEnv(ctx, platform);
   let file: string;
   let argv: string[];
   let shell = false;
@@ -279,7 +291,7 @@ function runOrch(ctx: StartupContext, args: string[]): Promise<OrchResult> {
     file = ctx.orch.file;
     argv = [...(ctx.orch.args ?? []), ...args];
   } else if (platform === 'win32') {
-    const found = findOnPath('orch', ctx.env ?? process.env, platform);
+    const found = findOnPath('orch', env!, platform);
     if (found === undefined) {
       return Promise.reject(new OrchNotInstalledError());
     }
@@ -297,7 +309,7 @@ function runOrch(ctx: StartupContext, args: string[]): Promise<OrchResult> {
     argv = args;
   }
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(file, argv, { windowsHide: true, shell, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(file, argv, { windowsHide: true, shell, stdio: ['ignore', 'pipe', 'pipe'], ...(env === undefined ? {} : { env: env as NodeJS.ProcessEnv }) });
     let stdout = '';
     let stderr = '';
     const timer = setTimeout(() => {

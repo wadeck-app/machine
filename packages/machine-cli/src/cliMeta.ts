@@ -169,7 +169,7 @@ function resolveDeps(ctx: CommandContext): CliMetaDeps {
           } catch (e) {
             // No orch means no startup job: not every user supervises the daemon with orch, and that must not make every update a failure.
             if (e instanceof OrchNotInstalledError) {
-              return { exists: false };
+              return { exists: false, orchMissing: true };
             }
             throw e;
           }

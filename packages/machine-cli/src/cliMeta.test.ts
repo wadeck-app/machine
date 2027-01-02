@@ -302,7 +302,7 @@ describe('machine cli post-update', () => {
     expect(r.out).toMatch(/asked to quit/);
   });
 
-  it('without orch installed there is no startup job: it succeeds and says nothing was refreshed (not every user runs orch)', async () => {
+  it('without orch it succeeds (not every user runs orch) and warns that the older daemon keeps running', async () => {
     let out = '';
     let err = '';
     const code = await runCli(['cli', 'post-update', '--config-dir', dir], {
@@ -312,7 +312,7 @@ describe('machine cli post-update', () => {
       cliMeta: { version: RELEASE, postUpdate: { daemon: { version: async () => '2026.11.14-590-aaaaaaaa', quit: async () => { throw new Error('must not be called'); } } } },
     });
     expect({ code, err }).toEqual({ code: 0, err: '' });
-    expect(out).toMatch(/no startup job/);
+    expect(out).toMatch(/\[warn\] orch was not found.*orch restart-job machine/s);
   });
 
   it('a failure is [fail] with the cause and the manual command, exit 1', async () => {

@@ -7,7 +7,8 @@ export interface PostUpdateDeps {
   newVersion: string;
   startup: {
     /** `registeredForm`: the form of the stored command (`legacy-launcher` and `legacy-launcher-wrapper` are jobs of a release before decision 126). */
-    status: () => Promise<{ exists: boolean; registeredForm?: string }>;
+    /** `orchMissing`: orch was not found, so whether a job exists is unknown. */
+    status: () => Promise<{ exists: boolean; registeredForm?: string; orchMissing?: boolean }>;
     /**
      * `machine startup enable`: registers the node form and refreshes the job. `restartIfChanged` false: the stored command changes and the running daemon is left
      * alone (`orch ensure` without `--restart-if-changed`); true: `--restart-if-changed`, orch restarts a running daemon at once.
@@ -52,13 +53,14 @@ export async function postUpdate(deps: PostUpdateDeps): Promise<PostUpdateResult
   const { say } = deps;
   let exists: boolean;
   let form: string | undefined;
+  let orchMissing: boolean | undefined;
   try {
-    ({ exists, registeredForm: form } = await deps.startup.status());
+    ({ exists, registeredForm: form, orchMissing } = await deps.startup.status());
   } catch (e) {
     throw new Error(`cannot read the startup job: ${(e as Error).message}. Run \`machine startup status\` to see why, then \`machine startup enable\``);
   }
   if (!exists) {
-    say('[ok] no startup job: nothing to refresh. A daemon you started by hand keeps running the previous version until you restart it (`machine stop`, then start it again)\n');
+    await reportWithoutJob(deps, orchMissing === true);
     return { startup: 'absent', daemon: 'left-alone' };
   }
   const automatic = deps.automatic === true;
@@ -116,6 +118,26 @@ export async function postUpdate(deps: PostUpdateDeps): Promise<PostUpdateResult
   }
   say(`[ok] daemon v${running} asked to quit: orch restarts it with v${deps.newVersion}\n`);
   return { startup: 'enabled', daemon: 'restarted' };
+}
+
+/** No job this process can see: the daemon is never stopped (nothing is known to restart it), and one that may still run the old code is a warning. */
+async function reportWithoutJob(deps: PostUpdateDeps, orchMissing: boolean): Promise<void> {
+  const why = orchMissing ? 'orch was not found, so the startup job could not be checked' : 'no startup job';
+  const fix = orchMissing
+    ? 'If orch runs it: `orch restart-job machine`. If you started it by hand: `machine stop`, then `machine daemon`'
+    : 'Restart it: `machine stop`, then `machine daemon`';
+  let running: string | undefined;
+  try {
+    running = await deps.daemon.version();
+  } catch (e) {
+    deps.say(`[warn] ${why}, and the daemon cannot be asked for its version (${(e as Error).message}): it may still run the previous version. ${fix}\n`);
+    return;
+  }
+  if (running === undefined || running === deps.newVersion) {
+    deps.say(`${orchMissing ? '[ok] orch was not found' : '[ok] no startup job'}: nothing to refresh, ${running === undefined ? 'no daemon running' : `the daemon already runs v${running}`}\n`);
+    return;
+  }
+  deps.say(`[warn] ${why}: the daemon was NOT restarted and still runs v${running}, not v${deps.newVersion}. ${fix}\n`);
 }
 
 /** A legacy job migrated by a person: enable restarts the daemon at once (orch --restart-if-changed). Says so BEFORE it happens, with what it cuts. */

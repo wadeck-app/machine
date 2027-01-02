@@ -47,14 +47,42 @@ describe('post-update', () => {
   it('job absent: nothing is enabled and nothing is restarted', async () => {
     const t = make({ job: false });
     expect(await postUpdate(t.deps)).toEqual({ startup: 'absent', daemon: 'left-alone' });
-    expect(t.calls).toEqual(['status']);
+    expect(t.calls).toEqual(['status', 'version']);
   });
 
-  it('job absent: a daemon started by hand is never stopped (nobody would restart it), and a line tells how to restart it', async () => {
+  it('job absent: a daemon on an older version is never stopped (nobody would restart it), and a WARNING says what still runs and what to run', async () => {
     const t = make({ job: false });
     await postUpdate(t.deps);
     expect(t.calls).not.toContain('quit');
-    expect(t.lines.join('\n')).toMatch(/no startup job.*machine stop/s);
+    expect(t.lines.join('\n')).toMatch(new RegExp(`^\\[warn\\] no startup job.*v${OLD}.*v${NEW}.*machine stop`, 's'));
+  });
+
+  it('orch not found: never claims there is no startup job, warns with the command to run', async () => {
+    const t = make();
+    t.deps.startup.status = async () => ({ exists: false, orchMissing: true });
+    expect(await postUpdate(t.deps)).toEqual({ startup: 'absent', daemon: 'left-alone' });
+    const out = t.lines.join('\n');
+    expect(out).toMatch(new RegExp(`^\\[warn\\] orch was not found.*v${OLD}.*orch restart-job machine.*machine stop`, 's'));
+    expect(out).not.toMatch(/no startup job:/);
+    expect(t.calls).not.toContain('quit');
+  });
+
+  it.each([
+    ['no daemon running', undefined],
+    ['a daemon already on the new version', { version: NEW }],
+  ])('job absent and %s: nothing to warn about', async (_name, daemon) => {
+    const t = make({ job: false, daemon });
+    await postUpdate(t.deps);
+    expect(t.lines.join('\n')).toMatch(/^\[ok\] no startup job/);
+  });
+
+  it('job absent and the daemon cannot be asked: warns with the cause', async () => {
+    const t = make({ job: false });
+    t.deps.daemon.version = async () => {
+      throw new Error('HTTP 404');
+    };
+    await postUpdate(t.deps);
+    expect(t.lines.join('\n')).toMatch(/^\[warn\].*HTTP 404.*machine stop/s);
   });
 
   it('job present: startup enable runs, then an older daemon gets exactly one quit', async () => {
