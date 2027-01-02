@@ -138,7 +138,7 @@ describe('idle-suspend: the plan', () => {
   it('decision 102: a script installed by the previous build (marker version 3, sockets instead of sessions) is outdated, not current', () => {
     const plan = def().plan(FACTS);
     const file = plan.files[0] as NonNullable<(typeof plan.files)[0]>;
-    const old = file.content.replace('version 8', 'version 3').replace(/^LOGINCTL=.*\n/m, '');
+    const old = file.content.replace('version 9', 'version 3').replace(/^LOGINCTL=.*\n/m, '');
     expect(classifyInstalled(file, old)).toMatchObject({ state: 'outdated', version: 3 });
     expect(classifyInstalled(file, file.content).state).toBe('current');
   });

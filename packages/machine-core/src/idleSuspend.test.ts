@@ -216,7 +216,7 @@ describe('idleSuspendScript (the generated shell)', () => {
   it('starts with the shebang, carries the marker and the minutes, ends with a newline', () => {
     const s = script();
     expect(s.split('\n')[0]).toBe('#!/bin/sh');
-    expect(s.split('\n')).toContain('# managed by machine install idle-suspend, version 8');
+    expect(s.split('\n')).toContain('# managed by machine install idle-suspend, version 9');
     expect(s).toMatch(/^MINUTES=30$/m);
     expect(s.endsWith('\n')).toBe(true);
     expect(idleSuspendInstalledMinutes(s)).toBe(30);
@@ -926,10 +926,10 @@ describe('the units (decision 113): the cadence is part of the timer text', () =
   });
 });
 
-describe('the script (decision 113): version 8, the wake grace and the gap in its text', () => {
+describe('the script (decision 113): version 9, the wake grace and the gap in its text', () => {
   const mk = (over: Partial<Parameters<typeof idleSuspendScript>[0]> = {}): string => idleSuspendScript({ minutes: 30, rdpMinutes: 20, sshMinutes: 20, wakeGraceMinutes: 5, root: '', configDir: '/home/alice/.config/machine', tools: TOOLS, ...over });
-  it('the marker says version 8, WAKE_GRACE_MINUTES=<n> is read back (undefined for an older script)', () => {
-    expect(mk()).toContain('# managed by machine install idle-suspend, version 8');
+  it('the marker says version 9, WAKE_GRACE_MINUTES=<n> is read back (undefined for an older script)', () => {
+    expect(mk()).toContain('# managed by machine install idle-suspend, version 9');
     expect(mk()).toMatch(/^WAKE_GRACE_MINUTES=5$/m);
     expect(idleSuspendInstalledWakeGraceMinutes(mk({ wakeGraceMinutes: 45 }))).toBe(45);
     expect(idleSuspendInstalledWakeGraceMinutes('#!/bin/sh\nMINUTES=30\n')).toBeUndefined();

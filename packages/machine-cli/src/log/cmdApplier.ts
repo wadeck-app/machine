@@ -227,7 +227,8 @@ export function cmdApplier(deps: CmdApplierDeps): LogApplier {
       }
       const ran: ApplyDetail = { durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }) };
       try {
-        deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }) });
+        // `via` then `index`, as on the accepted line: idle-suspend does not count the lines of a replicated write
+        deps.audit.write({ ts: new Date(deps.now() * 1000).toISOString(), event: 'completed', id: cmd.proposalId, exitCode: r.exitCode, timedOut: r.timedOut, truncated: r.truncated, durationMs: r.durationMs, ...(r.startedAtMs === undefined ? {} : { startedAt: new Date(r.startedAtMs).toISOString() }), via: 'ordered-log', index: cmd.index });
       } catch (e) {
         // the command ran: a bookkeeping failure is reported, never turned into "could not run"
         throw refuse(`${name} ran but its completion could not be written to the audit log (${(e as Error).message})`, 'fix the disk or the permissions of the audit log of this machine', { code: 'applier-threw', ...(r.exitCode === null ? {} : { exit: r.exitCode }), ...ran });

@@ -120,6 +120,8 @@ describe('replicated alias command: allow check', () => {
     expect(recorded).toHaveLength(1);
     expect(audit.map((e) => e['event'])).toEqual(['accepted', 'completed']);
     expect(audit[0]).toMatchObject({ source: PROPOSER, id: 'pid-1', command: '<@tool> push build.done', expanded: 'tool-exe push build.done' });
+    // both lines say they come from a replicated write: idle-suspend does not count them as activity
+    expect(audit[1]).toMatchObject({ event: 'completed', via: 'ordered-log', index: audit[0]?.['index'] });
   });
 
   it('the completed record carries the spawn time of the child (startedAt, ISO) when the launcher reports it, and nothing else new', async () => {

@@ -33,7 +33,7 @@ export const IDLE_STATE_FILE = `${IDLE_STATE_DIR}/since`;
 /** The record of the resume detection (decision 113): `<counter> <epoch it was first seen>` or `unreadable <epoch>`. NOT cleared by a not-idle verdict. */
 export const IDLE_RESUME_FILE = `${IDLE_STATE_DIR}/resume`;
 export const IDLE_KEEP_AWAKE_RUN = '/run/machine-keep-awake';
-export const IDLE_SUSPEND_VERSION = 8;
+export const IDLE_SUSPEND_VERSION = 9;
 /** `--rdp-minutes` default: the input idle time from which an established RDP connection no longer counts as activity (decision 103). */
 export const IDLE_RDP_DEFAULT_MINUTES = 20;
 /** `--ssh-minutes` default: the input idle time of the TTY of an ssh session from which it no longer counts as activity (decision 111). */
@@ -85,7 +85,7 @@ export interface IdleFacts {
    * Read only when `connections.ssh > 0`; ignored otherwise.
    */
   sshConnections: IdleSshConnection[] | { unreadable: string };
-  /** Epoch of the last accepted/completed/held entry of the audit log (null: none in the part read), and the holds without an end. */
+  /** Epoch of the last accepted/completed/held entry of the audit log that is not from a replicated write (`via: ordered-log`) (null: none in the part read), and the holds without an end (a replicated command accepted and not yet completed, failed or actor-done counts as one). */
   audit: { lastActivityEpoch: number | null; openHolds: number } | null;
   load5Hundredths: number | null;
   /** Inhibitors that block sleep. */
@@ -853,7 +853,8 @@ epoch_of() {
   case $EPOCH in ''|*[!0-9]*) not_idle "${IDLE_REASON.auditUnreadable}" ;; esac
 }
 audit_tail=$(tail -n ${IDLE_AUDIT_TAIL_LINES} -- "$ROOT$AUDIT_LOG" 2>/dev/null) || not_idle "${IDLE_REASON.auditUnreadable}"
-last_ts=$(printf '%s\n' "$audit_tail" | sed -n -E 's/^${ts}(accepted|completed|held)".*$/\1/p' | tail -n 1)
+# A line of a replicated write ("via":"ordered-log") is not activity; inside a command text the quotes are escaped, so it cannot be forged.
+last_ts=$(printf '%s\n' "$audit_tail" | sed -n -E '/"via":"ordered-log","index":[0-9]/!s/^${ts}(accepted|completed|held)".*$/\1/p' | tail -n 1)
 last_activity=''
 if [ -n "$last_ts" ]; then
   epoch_of "$last_ts"
@@ -870,6 +871,19 @@ if [ -n "$held" ]; then
     open_holds=$((open_holds + 1))
   done <<EOF
 $held
+EOF
+fi
+# A replicated command still running (accepted, no completed, failed or actor-done of its id) counts like an open hold, stale after the same delay.
+running=$(printf '%s\n' "$audit_tail" | sed -n -E '/"via":"ordered-log","index":[0-9]/s/^${ts}accepted","source":"[^"]*","id":"([^"]+)".*$/\1 \2/p')
+finished=$(printf '%s\n' "$audit_tail" | sed -n -E 's/^\{"seq":[0-9]+,"prev":"[0-9a-f]+","entry":\{"ts":"[^"]*","event":"(completed|failed|actor-done)","id":"([^"]+)".*$/\2/p')
+if [ -n "$running" ]; then
+  while read -r run_ts run_id; do
+    if printf '%s\n' "$finished" | grep -Fxq -- "$run_id"; then continue; fi
+    epoch_of "$run_ts"
+    [ $((now - EPOCH)) -le ${IDLE_HOLD_STALE_SECONDS} ] || continue
+    open_holds=$((open_holds + 1))
+  done <<EOF
+$running
 EOF
 fi
 [ "$open_holds" -eq 0 ] || not_idle "${IDLE_REASON.hold}"

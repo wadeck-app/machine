@@ -30,7 +30,9 @@ const auditLines = (entries: Entry[]): string => {
 };
 const accepted = (ago: number, id = 'r1'): Entry => ({ ts: iso(NOW - ago), event: 'accepted', source: 'laptop', id, shell: 'sh', command: 'ls' });
 const completed = (ago: number, id = 'r1'): Entry => ({ ts: iso(NOW - ago), event: 'completed', id, exitCode: 0, timedOut: false });
-const held = (ago: number, id: string): Entry => ({ ts: iso(NOW - ago), event: 'held', source: 'laptop', id, shell: 'sh', command: 'rm -rf x', deadline: NOW + 60 });
+/** A line written while applying a replicated write (log/cmdApplier.ts: `via` then `index`). */
+const replicated = (e: Entry): Entry => ({ ...e, via: 'ordered-log', index: 7 });
+const held = (ago: number, id: string): Entry =>({ ts: iso(NOW - ago), event: 'held', source: 'laptop', id, shell: 'sh', command: 'rm -rf x', deadline: NOW + 60 });
 const holdEnded = (ago: number, id: string): Entry => ({ ts: iso(NOW - ago), event: 'hold-ended', source: 'laptop', id, shell: 'sh', command: 'rm -rf x', outcome: 'allowed' });
 const started = (ago: number): Entry => ({ ts: iso(NOW - ago), event: 'daemon-started', version: '1.0.0' });
 const H = 3600;
@@ -487,6 +489,16 @@ const ROWS: Row[] = [
   { name: 'unreadable connections win over an unreadable audit log', world: { ss: 'fail', audit: 'missing' }, facts: { connections: null, audit: null } },
   { name: 'request in the window wins over a high load', world: { audit: audit(accepted(1 * M)), load: '0.01 5.00 0.01 1/2 3\n' }, facts: { audit: { lastActivityEpoch: NOW - M, openHolds: 0 }, load5Hundredths: 500 } },
   { name: 'high load wins over a block inhibitor', world: { load: '0.01 5.00 0.01 1/2 3\n', inhibit: ['Steam 1000 alice 9 steam sleep Playing block'] }, facts: { load5Hundredths: 500, inhibitors: 1 } },
+
+  // ---- replicated writes are not activity (`via: ordered-log`); direct remote commands still are
+  { name: 'replicated: a command accepted and completed 1 min ago is not activity', world: { audit: audit(replicated(accepted(1 * M)), replicated(completed(1 * M))) }, facts: { audit: { lastActivityEpoch: null, openHolds: 0 } } },
+  { name: 'replicated: an actor message accepted and done 1 min ago is not activity', world: { audit: audit(replicated(accepted(2 * M)), { ts: iso(NOW - M), event: 'actor-done', id: 'r1', actor: 'a', result: 'applied' }) }, facts: { audit: { lastActivityEpoch: null, openHolds: 0 } } },
+  { name: 'replicated: a direct command 10 min ago still counts, a newer replicated one does not move it', world: { audit: audit(completed(10 * M, 'd1'), replicated(accepted(1 * M)), replicated(completed(1 * M))) }, facts: { audit: { lastActivityEpoch: NOW - 10 * M, openHolds: 0 } } },
+  { name: 'replicated: the marker text inside a direct command is not the marker', world: { audit: audit({ ...accepted(10 * M), command: 'x","via":"ordered-log","index":1' }) }, facts: { audit: { lastActivityEpoch: NOW - 10 * M, openHolds: 0 } } },
+  { name: 'replicated: a command still running after 90 min is an open hold', world: { audit: audit(replicated(accepted(90 * M))) }, facts: { audit: { lastActivityEpoch: null, openHolds: 1 } } },
+  { name: 'replicated: one done, another still running', world: { audit: audit(replicated(accepted(20 * M, 'a1')), replicated(accepted(19 * M, 'a2')), replicated(completed(18 * M, 'a2'))) }, facts: { audit: { lastActivityEpoch: null, openHolds: 1 } } },
+  { name: 'replicated: an unfinished command older than 2 h is stale', world: { audit: audit(replicated(accepted(3 * H))) }, facts: { audit: { lastActivityEpoch: null, openHolds: 0 } } },
+  { name: 'replicated: a command that could not start is not running', world: { audit: audit(replicated(accepted(2 * M)), { ts: iso(NOW - M), event: 'failed', id: 'r1', error: 'x' }) }, facts: { audit: { lastActivityEpoch: null, openHolds: 0 } } },
 ];
 
 let base: string;
