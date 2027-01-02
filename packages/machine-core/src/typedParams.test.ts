@@ -79,7 +79,7 @@ describe('parseTypeSpec: the type text of a placeholder', () => {
 });
 
 describe('int(min,max): the digits 0-9 only, no sign, no leading zero', () => {
-  it.each(['0', '1', '7', '500', '0'])('accepts %s in int(0,500)', (v) => expect(ok('int(0,500)', v)).toBe(true));
+  it.each(['0', '1', '7', '500'])('accepts %s in int(0,500)', (v) => expect(ok('int(0,500)', v)).toBe(true));
   it.each(['501', '99999999999', '2147483648'])('refuses the out-of-range %s', (v) => expect(ok('int(0,500)', v)).toBe(false));
   it('refuses below the minimum and accepts both bounds', () => {
     expect(ok('int(5,9)', '4')).toBe(false);

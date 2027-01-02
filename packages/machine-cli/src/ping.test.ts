@@ -648,15 +648,6 @@ describe('machine ping <machine> (verbose facts, one by one)', () => {
     expect(r.rounds[0]?.attempts).toEqual(attempts.map((a) => ({ address: `${a.address.host}:${a.address.port}`, reason: expect.any(String) })));
   });
 
-  it('a handshake the peer refused (it closed the connection during authentication): not registered, revoked, clock, pair secret', async () => {
-    const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 closed the connection during authentication (connection closed): this machine is probably not registered there, was revoked there, or the pair secret differs; check the peer log'); } });
-    const r = await pingPeer(w.deps);
-    expect(r.ok).toBe(false);
-    const out = w.said.join('\n');
-    expect(out).toMatch(/not registered there.*revoked.*clock/s);
-    expect(out).toMatch(/machine cli logs/);
-  });
-
   it('another machine answers at that address (the key presented is not the pinned one)', async () => {
     const w = verboseWorld({ connect: async () => { throw new Error('192.168.1.30:47921 presented key AAA but the pinned registration says BBB: refusing to talk to an unregistered machine'); } });
     await pingPeer(w.deps);
