@@ -191,8 +191,8 @@ Hard rules: 3, 4, 8 (audit: index, topic, alias name, origin, proposalId, outcom
 | Frames | `appMessageWire.ts` | generalise | New: prepare, promise, accept, accepted, decide, decided?, fetch, behind; sizes UNVERIFIED |
 | Rights manifest | `messageRights.ts` (`rightFor:143`, `quorumK:161`) | reuse `rightFor`; replace `quorumK` and `k` | more than half of the reachable set (D-LOG-10, replaces D-P1b) |
 | Grant code | `taskClaim.ts` (`decideGrant:90`, `collectQuorum:162`, `VoterState:67-71`, `granted` keyed `<task>#<epoch>`) | generalise | Grant-once becomes promise/accept `{promised, accepted}` per slot, persisted before send; epoch, lease, task rules leave this layer |
-| Replicated store | `replicatedStore.ts` (`admitTaskWrite:88`, `planSync:141`) | keep for non-ordered keys | Claims and commands leave it |
-| Claim keys | `parseTaskKey`, `buildClaimWrite` (`taskClaim.ts:209`), `admitClaim:242` | replace | The claim is a tool alias command ordered by the log (O-2) |
+| Replicated store | `replicatedStore.ts` | removed (MACH-304) | Never wired; its keys were those of the task tool |
+| Claim keys | `parseTaskKey`, `buildClaimWrite`, `admitClaim` | removed (MACH-171, MACH-304) | The claim is a tool alias command ordered by the log (O-2) |
 | Carriers | `carry.ts` (`checkCarriedDocument:93`, `CARRY_NOT_CARRIED_KINDS:80`) | new kind `app-message`, origin-key check: piece 1 only | Carries commands before decision; beyond piece 1 deferred (section 15; which part is "piece 1" is the coordinator's plan, UNVERIFIED here). Not log catch-up (`fetch`). Relay inbox out of scope. A carrier is an online third machine |
 | Direct send | `cliAppMessage.ts` (`runSend:176`), `appMessageSend.ts` (`sendAppMessage:44`) | keep | Transport inside `machine` (commands before acceptance) and 1-1 admin needs; never replication; no unordered send-to-all |
 
@@ -201,7 +201,7 @@ Hard rules: 3, 4, 8 (audit: index, topic, alias name, origin, proposalId, outcom
 | # | Point | State |
 |---|---|---|
 | O-1 | Dueling proposers: probabilistic liveness; backoff values to measure | UNVERIFIED, S3 |
-| O-2 | Remove the claim key family from built code; the task wrapper's claim and lease spec | task-owner |
+| O-2 | The task wrapper's claim and lease spec (the claim keys are removed from built code: MACH-171, MACH-304) | task-owner |
 | O-3 | Anchors at revocation; revocation floor in the log; registration expiry by time; that a machine keeps every registration and revocation it held | UNVERIFIED |
 | O-4 | Snapshot content, bootstrap of a new machine, whether revoked registrations are kept | UNDESIGNED |
 | O-5 | Commands and attachments over `log.maxCommandBytes`: by reference (id and hash in the command, bytes outside the log). Out of scope of this spec | Files of actor messages: built, `../2026-11-13_machine-network/attachments.md` (MACH-347). A large command text: UNDESIGNED |

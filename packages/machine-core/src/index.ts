@@ -999,7 +999,6 @@ export { planWriteOp, type WriteOpRefusal, type WritePlan, type WritePlanContext
 export { composePolicy, type ComposeResult, type WriteEffect, type WriteState } from './effectiveWrites.js';
 export { PEER_RUN_LIMIT_SECONDS, PEER_RUN_WAY_OUT, runStoppedByLimitText } from './peerRunLimit.js';
 export { queryWritesCapability } from './opsCapability.js';
-export { PAYLOAD_MAX_BYTES, admitTaskWrite, canonicalReplicated, checkTaskWrite, compareTaskWrites, emptyReplicatedStore, forgetOldWrites, mergeReplicatedStores, parseTaskKey, planSync, summaryOf, writesFor, type ReplicatedStore, type StoreRefusal, type SummaryEntry, type SyncSummary, type TaskAdmitOutcome, type TaskAdmitResult, type TaskKey, type TaskWrite } from './replicatedStore.js';
 export {
   APP_MESSAGE_ACK_DOMAIN,
   APP_MESSAGE_DEFAULT_LIFETIME_SECONDS,
