@@ -1,8 +1,8 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { recordInstalled } from './policyRecord.js';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { runCli, type CliIo } from './cli.js';
-import { adminInit, adminKeyFile, readAdminPin, unlockAdminKey } from './admin.js';
+import { adminInit, adminKeyFile, adminPinFile, assertCanInitAdminKey, readAdminPin, unlockAdminKey } from './admin.js';
 import { signAliasesFor } from './aliasesStore.js';
 import type { Timing } from './cliTypes.js';
 import { readMachine } from './identity.js';
@@ -84,8 +84,7 @@ export interface PolicyDraftEntry {
 export async function provision(root: string, a: string, b: string, policy: PolicyDraftEntry[]): Promise<string> {
   await ok(a, ['init', '--name', 'desktop']);
   await ok(b, ['init', '--name', 'laptop']);
-  const init = await ok(a, ['admin', 'init', '--generate']);
-  const passphrase = /passphrase[^\n]*\n\s*([A-Z0-9 -]{20,})/i.exec(init.err)?.[1]?.trim() ?? '';
+  const { passphrase } = makeAdmin(a);
   const prompt = async () => passphrase;
 
   await ok(a, ['peer', 'info', '--out', join(root, 'a-info.json')]);
@@ -116,10 +115,35 @@ export interface TestAdmin {
   adminKeyId: string;
 }
 
-/** An admin key created in `dir` with the existing admin code (tests only). */
+interface CachedAdmin {
+  admin: Omit<TestAdmin, 'dir'>;
+  keyFile: Buffer;
+  pinFile: Buffer;
+  /** The directories that got this key: it is given again only when none of them exists any more. */
+  dirs: string[];
+}
+
+// Encrypting an admin key costs a real PBKDF2, so the keys are made once per test file (vitest isolates files) and copied.
+const adminCache: CachedAdmin[] = [];
+
+/**
+ * An admin key in `dir`, created with the existing admin code (tests only). The key of an earlier test of the same file is
+ * reused once its directories are removed: two directories that exist together never share a key or a passphrase.
+ */
 export function makeAdmin(dir: string): TestAdmin {
+  const free = adminCache.find((c) => c.dirs.every((d) => !existsSync(d)));
+  if (free) {
+    assertCanInitAdminKey(dir);
+    mkdirSync(dirname(adminKeyFile(dir)), { recursive: true, mode: 0o700 });
+    writeFileSync(adminKeyFile(dir), free.keyFile, { flag: 'wx', mode: 0o600 });
+    writeFileSync(adminPinFile(dir), free.pinFile, { mode: 0o644 });
+    free.dirs.push(dir);
+    return { dir, ...free.admin };
+  }
   const r = adminInit(dir);
-  return { dir, passphrase: r.passphrase, adminPublicKey: r.adminPublicKey, adminKeyId: r.adminKeyId };
+  const admin = { passphrase: r.passphrase, adminPublicKey: r.adminPublicKey, adminKeyId: r.adminKeyId };
+  adminCache.push({ admin, keyFile: readFileSync(adminKeyFile(dir)), pinFile: readFileSync(adminPinFile(dir)), dirs: [dir] });
+  return { dir, ...admin };
 }
 
 /**
