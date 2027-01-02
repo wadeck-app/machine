@@ -68,7 +68,7 @@ export class Proposer {
     const msg: PrepareMsg = { slot, ballot };
     const replies = await Promise.all(set.map(async (to) => [to, await transport.prepare(to, msg)] as const));
     const promised = new Map<string, { accepted?: { ballot: Ballot; value: SlotValue } }>();
-    const refusals: Refusal[] = [];
+    const refusals = new Map<string, Refusal>();
     let highest: Ballot | undefined;
     for (const [to, r] of replies) {
       if (r === undefined) {
@@ -82,7 +82,7 @@ export class Proposer {
         continue;
       }
       if (r.kind === 'refuse') {
-        refusals.push(r);
+        refusals.set(to, r);
       } else if (r.kind === 'nack') {
         highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
       } else if (r.slot === slot && r.by === to && compareBallots(r.ballot, ballot) === 0 && (r.accepted === undefined || r.accepted.value.index === slot)) {
@@ -110,7 +110,7 @@ export class Proposer {
     const msg: AcceptMsg = { slot, ballot, value };
     const replies = await Promise.all(set.map(async (to) => [to, await transport.accept(to, msg)] as const));
     const accepteds: SignedAccepted[] = [];
-    const refusals: Refusal[] = [];
+    const refusals = new Map<string, Refusal>();
     let highest: Ballot | undefined;
     for (const [to, r] of replies) {
       if (r === undefined) {
@@ -122,7 +122,7 @@ export class Proposer {
           return learned;
         }
       } else if (r.kind === 'refuse') {
-        refusals.push(r);
+        refusals.set(to, r);
       } else if (r.kind === 'nack') {
         highest = highest === undefined || compareBallots(r.promised, highest) > 0 ? r.promised : highest;
       } else if (r.accepted.body.by === to && verifyAccepted(r.accepted, this.deps.resolveKey)) {
@@ -145,18 +145,20 @@ export class Proposer {
     return ok.ok && value.index === slot ? { kind: 'decided', certificate, value } : undefined;
   }
 
-  private noQuorum(slot: number, phase: 'prepare' | 'accept', needed: number, set: readonly string[], good: readonly string[], refusals: Refusal[]): NoQuorum {
+  private noQuorum(slot: number, phase: 'prepare' | 'accept', needed: number, set: readonly string[], good: readonly string[], refusals: ReadonlyMap<string, Refusal>): NoQuorum {
     const ok = new Set(good);
     const missing = set.filter((m) => !ok.has(m));
-    const why = refusals.length > 0 ? `; refusals: ${refusals.map((r) => `${r.reason} (${r.cause})`).join('; ')}` : '';
+    const silent = missing.filter((m) => !refusals.has(m));
+    const refused = [...refusals].map(([m, r]) => `; refused by: ${m}: ${r.reason} (${r.cause})`).join('');
     return {
       kind: 'no-quorum',
       needed,
       reachable: ok.size,
       missing,
-      refusals,
-      cause: `slot ${slot} ${phase}: ${ok.size} of ${needed} voters needed answered; no usable answer from: ${missing.join(', ')}${why}`,
-      fix: refusals.length > 0 ? 'fix the refusals above (clock, missing admin document, missing previous slot), then propose again; the command stays pending' : 'wake or start some of the missing machines (machine wake <name>); the command stays pending, nothing is lost',
+      refusals: [...refusals.values()],
+      // whether the command is tried again is the caller's business: not claimed here
+      cause: `slot ${slot} ${phase}: ${ok.size} of ${needed} voters needed answered${refused}${silent.length > 0 ? `; no usable answer from: ${silent.join(', ')}` : ''}`,
+      fix: refusals.size > 0 ? 'fix the refusals above (clock, missing admin document, missing previous slot)' : 'wake or start some of the missing machines (machine wake <name>)',
     };
   }
 }

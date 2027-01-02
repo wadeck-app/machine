@@ -58,6 +58,23 @@ describe('minority', () => {
     expect(await c.node('m1').log.decidedCursor()).toBe(0);
   });
 
+  it('the cause tells a refusal from a silence and the fix promises no retry', async () => {
+    const c = makeCluster(3);
+    const first = await runOnce(c, 'm1', 'm1:a');
+    if (first.acc?.kind !== 'decided') {
+      throw new Error('expected decided');
+    }
+    // only m1 learns slot 1: m2 refuses slot 2, m3 is not reached
+    await c.node('m1').log.decide(1, first.acc.certificate, first.acc.value);
+    const { prep } = await runOnce(c, 'm1', 'm1:b', ['m1', 'm2']);
+    if (prep.kind !== 'no-quorum') {
+      throw new Error(`expected no-quorum, got ${prep.kind}`);
+    }
+    expect(prep.cause).toMatch(/refused by: m2: previous-not-decided \(/);
+    expect(prep.cause).toMatch(/no usable answer from: m3$/);
+    expect(prep.fix).not.toMatch(/stays pending|nothing is lost/);
+  });
+
   it('accepts reaching only a minority do not decide', async () => {
     const c = makeCluster(5);
     const p = c.node('m1');

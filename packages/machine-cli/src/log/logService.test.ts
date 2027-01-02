@@ -86,6 +86,39 @@ describe('ordered log service, in-process cluster over a fake network', () => {
     expect(c.m('m1').node.result(id).fix).toMatch(/log\.maxAttempts/);
   });
 
+  it('a voter that slept through a slot catches up from the proposer when it is asked to vote, then votes', async () => {
+    const c = makeTestCluster(3);
+    const a = await c.m('m1').node.submit({ topic: 'demo', args: { n: 'A' } });
+    await waitFor(() => c.ids.every((i) => c.m(i).node.result(a.id).state === 'done'), 'A done on all');
+    c.sleep('m2');
+    const b = await c.m('m1').node.submit({ topic: 'demo', args: { n: 'B' } });
+    await waitFor(() => ['m1', 'm3'].every((i) => c.m(i).node.result(b.id).state === 'done'), 'B done without m2');
+    // m2 comes back without a restart (it still counts itself caught up) and is now needed for the quorum
+    c.asleep.delete('m2');
+    c.sleep('m3');
+    const d = await c.m('m1').node.submit({ topic: 'demo', args: { n: 'D' } });
+    await waitFor(() => ['m1', 'm2'].every((i) => c.m(i).node.result(d.id).state === 'done'), 'D done on m1 and m2');
+    expect(orderOf(c, 'm2')).toEqual(['A', 'B', 'D']);
+  });
+
+  it('a failed catch-up does not start the rate limit of the contacts, a successful one does', async () => {
+    const c = makeTestCluster(2, { startAll: false, settings: { replyTimeoutMs: 40 } });
+    c.sleep('m2');
+    c.m('m1').node.start();
+    const fetches = (): number => c.sent.filter((s) => s.from === 'm1' && s.topic === 'log-fetch').length;
+    const contact = async (): Promise<number> => {
+      const before = fetches();
+      c.m('m1').node.onPeerContact('m2');
+      await new Promise((r) => setTimeout(r, 100));
+      return fetches() - before;
+    };
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await contact()).toBe(1);
+    c.asleep.delete('m2');
+    expect(await contact()).toBe(1);
+    expect(await contact()).toBe(0);
+  });
+
   it('refuses a command that is too large or a topic that is not valid, naming the fix', async () => {
     const c = makeTestCluster(1);
     await expect(c.m('m1').node.submit({ topic: 'Bad Topic', args: {} })).rejects.toThrow(/must match/);

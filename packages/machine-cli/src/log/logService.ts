@@ -530,6 +530,7 @@ export class LogNode implements LogService {
         need((m['ballot'] as Ballot).proposer === origin, topic, `the ballot names ${String((m['ballot'] as Ballot).proposer)} but the sender is ${origin}`);
         const reply = await this.voteGate(m['slot'] as number, () => this.exclusive(m['reached'] as string[], () => this.voter.handlePrepare({ slot: m['slot'] as number, ballot: m['ballot'] as Ballot })));
         this.reply(origin, 'log-promise', { rid: m['rid'] as string, reply: reply as unknown as Json });
+        this.catchUpIfBehind(origin, reply);
         return;
       }
       case 'log-accept': {
@@ -537,6 +538,7 @@ export class LogNode implements LogService {
         need((m['ballot'] as Ballot).proposer === origin, topic, `the ballot names ${String((m['ballot'] as Ballot).proposer)} but the sender is ${origin}`);
         const reply = await this.voteGate(m['slot'] as number, () => this.exclusive(m['reached'] as string[], () => this.voter.handleAccept({ slot: m['slot'] as number, ballot: m['ballot'] as Ballot, value: m['value'] as SlotValue })));
         this.reply(origin, 'log-accepted', { rid: m['rid'] as string, reply: reply as unknown as Json });
+        this.catchUpIfBehind(origin, reply);
         return;
       }
       case 'log-promise':
@@ -610,6 +612,16 @@ export class LogNode implements LogService {
       return { kind: 'refuse', slot, reason: 'previous-not-decided', cause: `machine ${this.name(this.deps.self.uuid)} has not caught up since it started and could not reach any other machine, so it does not vote`, fix: 'wait until another machine is reachable: this machine then fetches the log and votes' };
     }
     return vote();
+  }
+
+  /**
+   * A voter that lacks the previous slot fetches it from the proposer, which holds it. Not awaited: this round stays refused (a fetch can outlast the reply timeout
+   * of the proposer) and a later round finds the slot here.
+   */
+  private catchUpIfBehind(proposer: string, reply: PrepareReply | AcceptReply): void {
+    if (reply.kind === 'refuse' && reply.reason === 'previous-not-decided') {
+      void this.catchUpFrom(proposer).catch((e) => this.deps.log(`[warn] log: catch-up from ${this.name(proposer)} failed: ${getErrorMessage(e)}`));
+    }
   }
 
   private exclusive<T>(set: readonly string[], fn: () => Promise<T>): Promise<T> {
@@ -744,6 +756,8 @@ export class LogNode implements LogService {
         const from = (await this.deps.stores.decided.last()) + 1;
         const reply = (await this.request(peer, 'log-fetch', { from, attachments: ATTACHMENT_SUPPORT_LEVEL, ...this.filesDone() })) as { last?: number } | undefined;
         if (reply === undefined) {
+          // the rate limit of the contacts is for successful catch-ups: after a failed one the next contact asks again
+          this.lastContact.delete(peer);
           break;
         }
         answered = true;
