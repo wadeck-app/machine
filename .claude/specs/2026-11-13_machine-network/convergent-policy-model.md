@@ -55,7 +55,27 @@ Section 7 lists what follows from them when they break (consequences, not object
 | This machine is the target and a retained put would keep a removed entry | refused before signing, names the removal by text from another admin machine (which signs an op) |
 | Target unreachable, writes unknown | whole policy on the copy, with a `[warn]` that signed allows are not removed by it |
 
-Not covered: the Allowed page (`allowedEdit.ts`), `admin cmd-alias rm` removing entries, and `admin sign-policy` still sign whole policies that do not remove a written command. A read of a target does not list written commands, so they have no `--index`.
+A read of a target does not list written commands, so they have no `--index`.
+
+**The other signers of a whole policy (MACH-382, built).** Default list only (writes are on it alone).
+
+Which entries the writes keep is told by the target: its `policy-read` (v 1) answer carries `keptByWrites`, places in `document.body.defaults`. Sent only when the frame asks
+(`wantKept`, outside the signed body): an older target ignores the request, an older reader never gets the field. Neither signer sends a restriction: the kept entries are
+refused, and the removal by text (`admin allow --remove`) releases them, after which a whole policy may drop them.
+
+| Path | Behaviour |
+|---|---|
+| Allowed page, delete an entry the target reports kept | refused before the policy is signed, naming `admin allow --remove` by text |
+| Allowed page, delete; this machine is the target | same, computed locally; to run on another admin machine |
+| Allowed page, delete; target does not report (older build, unreadable write store) or signed on the copy | signed, with a note after signing naming the removal by text |
+| `admin sign-policy`, draft drops entries (against the copy on record) | the target is read between the passphrase and the signature; a dropped entry it reports kept refuses the draft. Applies to `--out` and `--no-distribute` |
+| Same, target unreachable or not reporting | signed, with a `[warn]` naming the removals by text |
+| `admin sign-policy` for this machine, a retained put keeps a dropped entry | refused before the signature |
+| `admin cmd-alias rm` | removes no entry (a used alias is refused). On a target that takes writes the refusal names `sign-policy` as the way to drop an entry removed by restriction |
+
+Not covered:
+- A change of lifetime or limits (page, `sign-policy`) on a written command does not apply: the write wins.
+- `sign-policy` reads the target only when the draft drops an entry of the copy on record: with no copy, or a drop the copy does not show, nothing is checked.
 
 ## 5. Limits, renewals, expiry
 

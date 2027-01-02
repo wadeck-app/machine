@@ -93,7 +93,9 @@ async function askRead(api: AllowApi, context: AllowContext, request: unknown): 
     if (current !== null && !isSigned(current)) {
       throw unexpected();
     }
-    return { context: { ...context, current, source: 'read from the machine now' }, notes };
+    // MACH-382: absent when the target did not say; the context of another machine holds nothing before the read.
+    const held = answer['heldByWrites'] as AllowContext['heldByWrites'];
+    return { context: { ...context, current, source: 'read from the machine now', ...(held === undefined ? {} : { heldByWrites: held }) }, notes };
   }
   const copy = answer['copy'];
   const reason = answer['reason'];

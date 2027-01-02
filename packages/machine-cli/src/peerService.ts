@@ -286,6 +286,8 @@ export interface PolicyReadDeps {
   read: () => Omit<PolicyReadData, 'id' | 'now'>;
   /** The restrictions read (request v 2). Absent: a v 2 request is refused `ops-read-unavailable`. */
   readOps?: () => PolicyReadOpsSource;
+  /** MACH-382: the places in `body.defaults` that allows signed without a read keep; undefined: it cannot be said. */
+  keptByWrites?: (body: PolicyBody) => number[] | undefined;
 }
 
 export interface AllowSetDeps {
@@ -891,7 +893,9 @@ class PeerService {
         }
         return buildPolicyReadPage({ id: body.id, now, maxBytes, line: source.line, ops: source.ops, cursor: body.cursor ?? 0 });
       }
-      return buildPolicyReadAnswer({ id: body.id, now, ...policyRead.read() }, maxBytes);
+      const data = policyRead.read();
+      const kept = (message as { wantKept?: unknown }).wantKept === true && data.document !== undefined ? policyRead.keptByWrites?.(data.document.body) : undefined;
+      return buildPolicyReadAnswer({ id: body.id, now, ...data, ...(kept === undefined ? {} : { keptByWrites: kept }) }, maxBytes);
     } catch (e) {
       const text = safe((e as Error).message, 400);
       this.problem(`cannot read the policy for a policy-read (${text})`);

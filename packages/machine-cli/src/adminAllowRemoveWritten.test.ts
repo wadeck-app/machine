@@ -1,11 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildDocument, buildPolicyOp, documentId, generateSigningKeyPair, policyBodyVersion, signPolicy, signPolicyOp, type Json, type PolicyBody, type SignedPolicy, type SignedPolicyOp } from '@wadeck-app/machine-core';
-import { connectToPeer } from '@wadeck-app/machine-transport';
+import { buildDocument, buildPolicyOp, documentId, generateSigningKeyPair, newPolicyRead, policyBodyVersion, signPolicy, signPolicyOp, signPolicyRead, type Json, type PolicyBody, type SignedPolicy, type SignedPolicyOp } from '@wadeck-app/machine-core';
+import { connectToPeer, type PeerSession } from '@wadeck-app/machine-transport';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAllow } from './adminAllow.js';
+import { runCmdAlias } from './adminCmdAlias.js';
+import { checkDroppedEntries } from './signPolicyRemoval.js';
+import { policyReadCommand } from './policyReadViaDaemon.js';
+import { recordInstalled } from './policyRecord.js';
+import { allowContext } from './policyWeb.js';
 import { readAdminPin, unlockAdminKey } from './admin.js';
 import type { DistributionReport } from './distribute.js';
 import { createDocumentApplier } from './documentApply.js';
@@ -15,7 +20,7 @@ import { loadNetwork } from './network.js';
 import { makeOpStatusDeps } from './opStatusView.js';
 import { startPeerListener, type PeerServiceDeps } from './peerService.js';
 import { makePolicyReadDeps } from './policyReadView.js';
-import { acknowledgeSignedPolicies, provision } from './testing.js';
+import { acknowledgeSignedPolicies, cli, provision } from './testing.js';
 
 // MACH-381: a command allowed by a signed write (`admin allow` to a target that takes ops) is applied ON TOP of any later whole policy. Every form of
 // `admin allow --remove` must end with the command refused on the target, or fail and name the command that works: never a silent success.
@@ -50,8 +55,9 @@ async function apply(dir: string, kind: 'policy' | 'policy-op', payload: SignedP
   expect(result).toMatchObject({ status: 'installed' });
 }
 
-/** The target `b` answering policy-read and op-status on a real loopback channel. */
-async function sessionToB(): Promise<SessionRunner> {
+/** The target `b` answering policy-read and op-status on a real loopback channel. `older`: a build that does not report which entries a write keeps. */
+async function sessionToB(older = false): Promise<SessionRunner> {
+  const { keptByWrites, ...olderRead } = makePolicyReadDeps(b, () => undefined);
   const identity = generateSigningKeyPair();
   const secret = randomBytes(32);
   const self = readMachine(b);
@@ -64,7 +70,7 @@ async function sessionToB(): Promise<SessionRunner> {
     now,
     run: async () => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false, truncated: false, outputNotUtf8: false, durationMs: 1 }),
     onProblem: () => undefined,
-    policyRead: makePolicyReadDeps(b, () => undefined),
+    policyRead: older || keptByWrites === undefined ? olderRead : { ...olderRead, keptByWrites },
     opStatus: makeOpStatusDeps(b),
   };
   const listener = await startPeerListener(deps, { host: '127.0.0.1', port: 0 });
@@ -169,6 +175,150 @@ describe('removing a command that was allowed by a signed write', () => {
     expect(allowedOn(a)).toContain('echo mine');
   });
 });
+
+// MACH-382: the other paths that sign a whole policy.
+/** What the page is answered when it reads laptop's policy, signed by the admin key. */
+async function pageRead(older = false) {
+  const key = (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8;
+  const run = await sessionToB(older);
+  const opened = async () => {
+    let done: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (done = resolve));
+    const session = await new Promise<PeerSession>((resolve) => void run(async (s) => (resolve(s), await held)));
+    return { ok: true as const, session: Object.assign(session, { close: done }) };
+  };
+  const request = signPolicyRead(newPolicyRead({ source: readMachine(a).uuid, target: readMachine(b).uuid, now: now() }), key);
+  return policyReadCommand(a, { peer: 'laptop', request }, now(), { open: opened as never });
+}
+
+const heldListed = [{ shell: 'sh', text: 'echo listed', removeWith: 'machine admin allow laptop --remove --shell sh -- "echo listed"' }];
+
+describe('what the Allowed page is told about written commands', () => {
+  it('another machine: the context says nothing, the read says exactly the entries its writes keep', async () => {
+    expect(await pageRead()).toMatchObject({ ok: true, read: true, heldByWrites: [] });
+    await allowByOp('echo hello');
+    // `echo hello` is not in the signed policy: nothing of the list is held.
+    expect(await pageRead()).toMatchObject({ ok: true, heldByWrites: [] });
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    expect(allowContext(a, { machine: 'laptop' }, now())).not.toHaveProperty('heldByWrites');
+    expect(await pageRead()).toMatchObject({ ok: true, heldByWrites: heldListed });
+  });
+
+  it('after the removal by text the entry is no longer held, and a policy without it leaves the command refused', async () => {
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    await admin({ command: 'echo listed' });
+    expect(allowedOn(b)).toEqual([]);
+    expect(await pageRead()).toMatchObject({ ok: true, heldByWrites: [] });
+    const current = loadNetwork(b, now()).policy as PolicyBody;
+    const next: PolicyBody = { ...current, defaults: [], version: 2, baseVersion: 1, issuedAt: now(), notBefore: now() - 60, notAfter: now() + 3600 };
+    await apply(b, 'policy', signPolicy(next, (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8));
+    expect(allowedOn(b)).toEqual([]);
+  });
+
+  it('a target that does not report it (older build): nothing is claimed', async () => {
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    const answer = await pageRead(true);
+    expect(answer).toMatchObject({ ok: true, read: true });
+    expect(answer).not.toHaveProperty('heldByWrites');
+  });
+
+  it('this machine itself: only the entries a write keeps', async () => {
+    await writeOnSelf();
+    const name = readMachine(a).name;
+    // `echo own` is in the policy only: a whole policy removes it.
+    expect(allowContext(a, { machine: name }, now())).toMatchObject({ ok: true, heldByWrites: [] });
+    const pin = readAdminPin(a);
+    const key = (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8;
+    const item = { list: 'defaults' as const, shell: 'sh' as const, text: 'echo own', action: 'put' as const, expanded: 'echo own' };
+    await apply(a, 'policy-op', signPolicyOp(buildPolicyOp({ target: readMachine(a).uuid, adminKeyId: pin.adminKeyId, signer: readMachine(a).uuid, now: now(), items: [item] }), key, { allowWrites: true }));
+    expect(allowContext(a, { machine: name }, now())).toMatchObject({ ok: true, heldByWrites: [{ shell: 'sh', text: 'echo own', removeWith: expect.stringContaining('--remove --shell sh -- "echo own"') }] });
+  });
+});
+
+/** The check `admin sign-policy` runs between the passphrase and the signature, for a draft of laptop with `defaults`; returns the warnings. */
+async function checkDraft(defaults: PolicyBody['defaults'], older = false): Promise<string> {
+  const current = loadNetwork(b, now()).policy as PolicyBody;
+  const warned: string[] = [];
+  const run = await sessionToB(older);
+  await checkDroppedEntries(a, { ...current, defaults }, { privateKeyPkcs8: (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8, withSession: () => run, warn: (t) => warned.push(t), now });
+  return warned.join('');
+}
+
+const byText = /machine admin allow laptop --remove --shell sh -- "echo listed"/;
+
+describe('admin sign-policy with a draft that drops a command', () => {
+  /** The draft of the target: the next version of its policy with `defaults`. */
+  function draft(dir: string, defaults: PolicyBody['defaults']): string {
+    const current = loadNetwork(dir, now()).policy as PolicyBody;
+    const file = join(root, 'next.json');
+    writeFileSync(file, JSON.stringify({ v: 1, target: current.target, version: current.version + 1, baseVersion: current.version, defaults, peers: {} }));
+    return file;
+  }
+
+  it('an entry the target got without a read: refused with the removal by text; kept in the draft: accepted', async () => {
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    await expect(checkDraft([])).rejects.toThrow(/does not remove.*echo listed.*nothing was signed.*machine admin allow laptop --remove --shell sh -- "echo listed"/is);
+    expect(await checkDraft([{ shell: 'sh', command: 'echo listed' }])).toBe('');
+  });
+
+  it('an entry no write keeps, also after its removal by text, is dropped without a word', async () => {
+    expect(await checkDraft([])).toBe('');
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    await admin({ command: 'echo listed' });
+    expect(await checkDraft([])).toBe('');
+  });
+
+  it('a target that does not report it: signed, with the removal by text as a warning', async () => {
+    await allowByOp('echo listed', { lifetime: { times: '3' } });
+    const warned = await checkDraft([], true);
+    expect(warned).toMatch(/\[warn\].*not known.*does not say/s);
+    expect(warned).toMatch(byText);
+  });
+
+  it('through the CLI, a target that cannot be read: signed, with the warning', async () => {
+    const r = await cli(a, ['admin', 'sign-policy', draft(b, []), '--no-distribute'], async () => pass);
+    expect(r.code).toBe(0);
+    expect(r.err).toMatch(/\[warn\].*not known.*could not be read/s);
+    expect(r.err).toMatch(byText);
+  });
+
+  it('for this machine itself: refused when a write keeps the command', async () => {
+    await writeOnSelf();
+    const r = await cli(a, ['admin', 'sign-policy', draft(a, [{ shell: 'sh', command: 'echo own' }])], async () => pass);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toBe('');
+    expect(r.err).toMatch(/nothing was signed.*another admin machine.*--remove --shell sh -- "echo mine"/is);
+  });
+});
+
+describe('admin cmd-alias rm after the entries were removed by restriction', () => {
+  it('the entry is still in the policy: the refusal names sign-policy, which drops it', async () => {
+    const current = loadNetwork(b, now()).policy as PolicyBody;
+    const aliases = [{ name: 'e', text: 'echo' }];
+    const defaults: PolicyBody['defaults'] = [{ shell: 'sh', command: '<@e> aliased' }];
+    const body: PolicyBody = { ...current, aliases, defaults, version: current.version + 1, baseVersion: current.version, issuedAt: now(), notBefore: now() - 60, notAfter: now() + 3600, v: policyBodyVersion([defaults], current.deny, aliases, {}) };
+    const signed = signPolicy(body, (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8);
+    await apply(b, 'policy', signed);
+    recordInstalled(a, signed);
+    await allowByOp('echo hello');
+    await admin({ command: '<@e> aliased' });
+    expect(allowedOn(b)).toEqual(['echo hello']);
+    await expect(
+      runCmdAlias(a, { reference: 'laptop', mode: 'remove', name: 'e', prompt: async () => pass, ask: async () => 'y', say: () => undefined, now, withSession: await sessionToB() }),
+    ).rejects.toThrow(/is used by 1 entry.*machine admin sign-policy/is);
+  });
+});
+
+/** `a` (the admin machine) gets its own policy, then `echo mine` by a write, as another admin machine would send it. */
+async function writeOnSelf(): Promise<void> {
+  const pin = readAdminPin(a);
+  const self = readMachine(a);
+  const key = (await unlockAdminKey(a, async () => pass)).privateKeyPkcs8;
+  const base: PolicyBody = { v: 1, target: self.uuid, version: 1, baseVersion: 0, adminKeyId: pin.adminKeyId, issuedAt: now(), notBefore: now() - 60, notAfter: now() + 3600, defaults: [{ shell: 'sh', command: 'echo own' }], peers: {} };
+  await apply(a, 'policy', signPolicy(base, key));
+  const body = buildPolicyOp({ target: self.uuid, adminKeyId: pin.adminKeyId, signer: self.uuid, now: now(), items: [{ list: 'defaults', shell: 'sh', text: 'echo mine', action: 'put', expanded: 'echo mine' }] });
+  await apply(a, 'policy-op', signPolicyOp(body, key, { allowWrites: true }));
+}
 
 /** A whole policy that defines the alias `e` = `echo` on the target. */
 async function installAlias(): Promise<void> {

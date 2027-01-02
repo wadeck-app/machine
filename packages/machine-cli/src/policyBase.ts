@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { verifyFetchedBase, type SignedPolicy } from '@wadeck-app/machine-core';
+import { verifyFetchedBase, type PolicyEntry, type SignedPolicy } from '@wadeck-app/machine-core';
 import { renameWithRetry } from './fsutil.js';
 import { recordPeerMode } from './peerModes.js';
 import type { ReadPolicyResult } from './policyReadRemote.js';
@@ -30,6 +30,8 @@ export type FetchedBaseOutcome =
       highestSeen: number;
       /** The policy to build on; undefined = the target has none yet (version 0, empty). */
       base: SignedPolicy | undefined;
+      /** MACH-382: the default entries of `base` a whole policy cannot remove, as the target says. Undefined: it did not say (older build, unreadable write store). */
+      kept: PolicyEntry[] | undefined;
       cache: {
         /** Version of the verified copy held here before the read (undefined: none). */
         before: number | undefined;
@@ -137,6 +139,7 @@ export async function fetchVerifiedBase(configDir: string, input: FetchBaseInput
     version: verified.version,
     highestSeen: verified.highestSeen,
     base,
+    kept: base === undefined ? [] : answer.keptByWrites?.map((at) => base.body.defaults[at] as PolicyEntry),
     cache: { before: cache?.body.version, change, archived },
     ...(pendingOutcome === undefined ? {} : { pending: pendingOutcome }),
     warnings,

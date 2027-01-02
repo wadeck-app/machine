@@ -84,6 +84,8 @@ export interface AllowContext {
   current: SignedPolicy | null;
   source: string;
   delivery: 'install' | 'inbox';
+  /** MACH-382: the default entries a whole policy cannot remove (allowed by a signed write), each with the command that removes it. Absent: none known. */
+  heldByWrites?: Array<{ shell: string; text: string; removeWith: string }>;
   /**
    * Another machine only (request-notices.md): the list of machines that receive request notices, as stored on the admin machine (null: none), and this machine's uuid.
    * Absent: an older module backend, the page then cannot send the list.

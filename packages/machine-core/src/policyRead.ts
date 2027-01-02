@@ -185,6 +185,11 @@ export interface PolicyReadData {
   document?: SignedPolicy;
   /** Only in the answer to a v 2 request of an admin line. */
   ops?: PolicyReadOps;
+  /**
+   * Places (from 0, ascending) in `document.body.defaults` of the entries an allow signed without a read keeps there: a whole policy cannot remove them. Only sent when the frame
+   * asked (`wantKept`, outside the signed body: an older target ignores it, an older reader never gets the field). Absent: not said.
+   */
+  keptByWrites?: number[];
 }
 
 export interface PolicyReadAnswer extends PolicyReadData {
@@ -193,8 +198,8 @@ export interface PolicyReadAnswer extends PolicyReadData {
 
 /** The answer frame. A document is never cut: when it does not fit `maxBytes` (the frame cap of the channel) this throws, naming the size. */
 export function buildPolicyReadAnswer(data: PolicyReadData, maxBytes: number): PolicyReadAnswer {
-  const { document, ops, ...rest } = data;
-  const answer: PolicyReadAnswer = { type: 'policy-read', ...rest, ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) };
+  const { document, ops, keptByWrites, ...rest } = data;
+  const answer: PolicyReadAnswer = { type: 'policy-read', ...rest, ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }), ...(keptByWrites === undefined ? {} : { keptByWrites }) };
   const size = Buffer.byteLength(JSON.stringify(answer));
   if (size > maxBytes) {
     throw new Error(`the policy does not fit the frame limit of ${maxBytes} bytes (the answer is ${size} bytes): remove entries from the policy of this machine`);
@@ -308,7 +313,7 @@ function parseOpsSection(raw: unknown, hasDocument: boolean): { ok: true; ops: P
  * What the admin machine reads from a target: validated strictly (an unknown field, a wrong type or a document over the cap is an incompatible
  * version, never ignored). The document is NOT verified here: `verifyFetchedBase` does (signature, target, version).
  */
-export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options: { ops?: boolean } = {}): ParsedPolicyReadAnswer {
+export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options: { ops?: boolean; kept?: boolean } = {}): ParsedPolicyReadAnswer {
   const bad = (why: string): ParsedPolicyReadAnswer => ({ ok: false, message: `the peer answered with a malformed policy (${why}): it runs an incompatible version` });
   if (!isRecord(raw)) {
     return bad('not an object');
@@ -317,7 +322,7 @@ export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options:
   if (a['type'] !== 'policy-read' || a['id'] !== expectedId) {
     return bad('it answers another request');
   }
-  const allowed = options.ops === true ? [...ANSWER_KEYS, 'ops'] : ANSWER_KEYS;
+  const allowed = [...ANSWER_KEYS, ...(options.ops === true ? ['ops'] : []), ...(options.kept === true ? ['keptByWrites'] : [])];
   for (const key of Object.keys(a)) if (!allowed.includes(key)) {
     return bad(`unknown field "${key.slice(0, 40).replace(/[^\x20-\x7e]/g, '?')}"`);
   }
@@ -362,7 +367,15 @@ export function parsePolicyReadAnswer(raw: unknown, expectedId: string, options:
   } else if (a['ops'] !== undefined) {
     return bad('restrictions for a machine that manages its own list');
   }
-  return { ok: true, answer: { type: 'policy-read', id: expectedId, now: a['now'], mode: a['mode'], version: a['version'], highestSeen: a['highestSeen'], ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }) } };
+  const keptByWrites = a['keptByWrites'];
+  if (keptByWrites !== undefined) {
+    const defaults = (document?.body as { defaults?: unknown } | undefined)?.defaults;
+    const count = Array.isArray(defaults) ? defaults.length : 0;
+    if (!Array.isArray(keptByWrites) || !keptByWrites.every((at, i) => isCount(at) && at < count && (i === 0 || at > (keptByWrites[i - 1] as number)))) {
+      return bad('keptByWrites');
+    }
+  }
+  return { ok: true, answer: { type: 'policy-read', id: expectedId, now: a['now'], mode: a['mode'], version: a['version'], highestSeen: a['highestSeen'], ...(document === undefined ? {} : { document }), ...(ops === undefined ? {} : { ops }), ...(keptByWrites === undefined ? {} : { keptByWrites: keptByWrites as number[] }) } };
 }
 
 export interface FetchedBaseContext {

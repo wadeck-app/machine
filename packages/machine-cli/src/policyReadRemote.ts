@@ -58,7 +58,9 @@ export async function readPolicyOnPeer(session: PeerSession, input: ReadPolicyIn
 
 /** Sends a request that was signed elsewhere (the browser, through the module backend) and reads the answer. */
 export async function sendSignedPolicyRead(session: PeerSession, signed: SignedPolicyRead, timeoutMs: number = POLICY_READ_ANSWER_TIMEOUT_MS): Promise<ReadPolicyResult> {
-  session.send({ type: 'policy-read', request: signed });
+  // MACH-382: asked outside the signed body, which an older target checks field by field; the rest of the frame it ignores.
+  const wantKept = signed.body.v === 1;
+  session.send({ type: 'policy-read', request: signed, ...(wantKept ? { wantKept } : {}) });
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(`no answer from the peer within ${timeoutMs} ms: it may be busy or unreachable; check \`machine status\` on the peer machine. Nothing was signed`)), timeoutMs);
@@ -83,6 +85,6 @@ export async function sendSignedPolicyRead(session: PeerSession, signed: SignedP
     // The text comes from the peer: bounded printable ASCII only.
     return { ok: false, reason: printable(reason, 40), message: typeof refused.message === 'string' ? printable(refused.message, 400) : 'the peer refused the request' };
   }
-  const parsed = parsePolicyReadAnswer(answer, signed.body.id, { ops: signed.body.v === 2 });
+  const parsed = parsePolicyReadAnswer(answer, signed.body.id, { ops: signed.body.v === 2, kept: wantKept });
   return parsed.ok ? { ok: true, answer: parsed.answer } : { ok: false, reason: 'malformed-answer', message: parsed.message };
 }

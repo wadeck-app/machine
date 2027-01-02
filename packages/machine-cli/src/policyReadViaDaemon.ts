@@ -2,6 +2,7 @@ import { resolveMachineRef, verifyPolicyRead, type SignedPolicy, type SignedPoli
 import type { PeerSession } from '@wadeck-app/machine-transport';
 import { readAdminPin } from './admin.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { heldByWrite, type HeldByWrite } from './heldByWrites.js';
 import { readMachine } from './identity.js';
 import { loadNetwork } from './network.js';
 import { copyOfTarget, fetchVerifiedBase, type CacheChange } from './policyBase.js';
@@ -26,6 +27,8 @@ export type PolicyReadPageAnswer =
       current: SignedPolicy | null;
       /** Sentences for the review: a moved record, a pending document, an older answer than the copy, "has no policy yet". */
       notes: string[];
+      /** MACH-382: the default entries of `current` a whole policy cannot remove, each with the command that does. Absent: the target did not say. */
+      heldByWrites?: HeldByWrite[];
       cache: { before: number | undefined; change: CacheChange; archived: string[] };
       pending?: { version: number; outcome: 'installed' | 'superseded' };
     }
@@ -112,7 +115,7 @@ export async function policyReadCommand(configDir: string, payload: unknown, now
     if (fetched.base === undefined) {
       notes.push(`${target.name} has no policy yet (version 0): this change builds from nothing.`);
     }
-    return { ok: true, read: true, target, version: fetched.version, highestSeen: fetched.highestSeen, current: fetched.base ?? null, notes, cache: fetched.cache, ...(fetched.pending === undefined ? {} : { pending: fetched.pending }) };
+    return { ok: true, read: true, target, version: fetched.version, highestSeen: fetched.highestSeen, current: fetched.base ?? null, notes, ...(fetched.kept === undefined ? {} : { heldByWrites: fetched.kept.map((e) => heldByWrite(target.name, e)) }), cache: fetched.cache, ...(fetched.pending === undefined ? {} : { pending: fetched.pending }) };
   }
   // Only a target that cannot ANSWER is a choice; a refusal of what it answered (mode local, another key, a restore, a bad store) never is.
   if (fetched.reason !== 'unreachable' && fetched.reason !== 'peer-too-old') {

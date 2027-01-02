@@ -105,6 +105,19 @@ describe('policy-read answer', () => {
     expect(parsed).toMatchObject({ ok: true, answer: { mode: 'admin', version: 55, highestSeen: 55 } });
   });
 
+  // MACH-382: sent only to a reader that asked, because an older reader refuses any unknown field.
+  it('carries keptByWrites only to a reader that asked for it, as ascending places in the defaults of the document', () => {
+    const answer = JSON.parse(JSON.stringify(buildPolicyReadAnswer({ ...data, keptByWrites: [0] }, 1_000_000))) as Record<string, unknown>;
+    expect(parsePolicyReadAnswer(answer, data.id, { kept: true })).toMatchObject({ ok: true, answer: { keptByWrites: [0] } });
+    expect(parsePolicyReadAnswer(answer, data.id)).toMatchObject({ ok: false, message: expect.stringContaining('unknown field "keptByWrites"') });
+    // An older target says nothing: still valid.
+    const silent = parsePolicyReadAnswer(JSON.parse(JSON.stringify(buildPolicyReadAnswer(data, 1_000_000))), data.id, { kept: true });
+    expect(silent.ok && silent.answer.keptByWrites).toBeUndefined();
+    for (const keptByWrites of ['0', [doc.body.defaults.length], [-1], [0, 0], [0.5]]) {
+      expect(parsePolicyReadAnswer({ ...answer, keptByWrites }, data.id, { kept: true })).toMatchObject({ ok: false, message: expect.stringContaining('keptByWrites') });
+    }
+  });
+
   it('is malformed when it answers another request id', () => {
     expect(parsePolicyReadAnswer(buildPolicyReadAnswer(data, 1_000_000), '8c5d1e2f-3a4b-4c6d-8e7f-abcdef012345')).toMatchObject({ ok: false, message: expect.stringContaining('another request') });
   });

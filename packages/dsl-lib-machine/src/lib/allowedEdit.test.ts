@@ -29,7 +29,7 @@ function context(over: Partial<AllowContext> = {}): AllowContext {
 }
 
 // MACH-174 D3: the answer of POST /policy-read for a target that holds `current`.
-const readOf = (current: SignedPolicy | null) => ({ ok: true, read: true, target: { uuid: TARGET, name: 'laptop' }, version: current?.body.version ?? 0, highestSeen: current?.body.version ?? 0, current, notes: [], cache: { change: 'none' } });
+const readOf = (current: SignedPolicy | null) => ({ ok: true, read: true, target: { uuid: TARGET, name: 'laptop' }, version: current?.body.version ?? 0, highestSeen: current?.body.version ?? 0, current, notes: [], heldByWrites: [], cache: { change: 'none' } });
 
 const ref = (index: number, text: string, peerUuid = ''): EditRef => ({ shell: 'sh', text, index, peerUuid });
 
@@ -82,6 +82,41 @@ describe('prepareEdit: what the confirmation shows, before any passphrase', () =
     const prepared = await prepareEdit(context(), 4, [ref(1, 'p1', PEER), ref(2, 'p2', PEER)], { kind: 'delete' }, NOW);
     expect(prepared.emptiedPeerLists).toEqual([PEER]);
   });
+
+  // MACH-382: a command allowed by a signed write is applied on top of any whole policy, so the page must not report it deleted.
+  const held = [{ shell: 'sh', text: 'b', removeWith: 'machine admin allow desktop --remove --shell sh -- b' }];
+
+  it('REFUSES to delete an entry a whole policy cannot remove, naming the command that does', async () => {
+    await expect(prepareEdit(context({ heldByWrites: held }), 4, [ref(1, 'a'), ref(2, 'b', '')], { kind: 'delete' }, NOW)).rejects.toThrow(/desktop.*signed without a read.*machine admin allow desktop --remove --shell sh -- b.*Nothing was signed/s);
+  });
+
+  it('an entry not held, or the same text in the own list of a peer, is deleted as before', async () => {
+    const prepared = await prepareEdit(context({ heldByWrites: held }), 4, [ref(1, 'a')], { kind: 'delete' }, NOW);
+    expect(prepared.body.defaults.map((e) => e.command)).toEqual(['b', 'c', 'd']);
+    await expect(prepareEdit(context({ heldByWrites: [{ shell: 'sh', text: 'p1', removeWith: 'x' }] }), 4, [ref(1, 'p1', PEER)], { kind: 'delete' }, NOW)).resolves.toMatchObject({ kind: 'delete' });
+  });
+
+  it('what the read of the target says is enough: refused after the read, before the policy is signed or posted', async () => {
+    const api = stubApi(undefined, { ...readOf(policy()), heldByWrites: held });
+    const ctx = context({ toSelf: false, delivery: 'install', noticeRecipients: { selfUuid: PEER, current: null } });
+    const prepared = await prepareEdit(ctx, 4, [ref(2, 'b')], { kind: 'delete' }, NOW);
+    await expect(signAndSubmitEdit(api, ctx, prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild: (fresh) => prepareEdit(fresh, 4, [ref(2, 'b')], { kind: 'delete' }, NOW) })).rejects.toThrow(/machine admin allow desktop --remove/);
+    expect(api.sent.filter((s) => s.method === 'POST').map((s) => s.path)).toEqual(['/policy-read']);
+  });
+
+  it('a deletion the target did not answer for (older build, or signed on the copy) is signed with the removal by text in the notes', async () => {
+    const other = context({ toSelf: false, delivery: 'install', noticeRecipients: { selfUuid: PEER, current: null } });
+    const rebuild = (fresh: AllowContext) => prepareEdit(fresh, 4, [ref(2, 'b')], { kind: 'delete' }, NOW);
+    const byText = /not known.*machine admin allow desktop --remove --shell sh -- b/s;
+    const { heldByWrites: _silent, ...older } = readOf(policy());
+    const prepared = await rebuild(other);
+    const unsaid = await signAndSubmitEdit(stubApi(undefined, older), other, prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild });
+    expect(unsaid.readNotes?.join(' ')).toMatch(byText);
+    const onCopy = await signAndSubmitEdit(stubApi(), other, prepared, PASSPHRASE, NOW, undefined, { onCopy: true });
+    expect(onCopy.readNotes?.join(' ')).toMatch(byText);
+    const answered = await signAndSubmitEdit(stubApi(undefined, readOf(policy())), other, prepared, PASSPHRASE, NOW, undefined, { onCopy: false, rebuild });
+    expect(answered.readNotes).toBeUndefined();
+  }, 120_000);
 
   it('REFUSES when the policy moved since the page was read: the page shows version 3, it is 4 now; nothing is built', async () => {
     await expect(prepareEdit(context(), 3, [ref(1, 'a')], { kind: 'delete' }, NOW)).rejects.toThrow(/version 3.*version 4|changed since this page was read/s);

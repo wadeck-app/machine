@@ -11,6 +11,7 @@ import { aliasChangeLines, aliasChecks, aliasInUseMessage, aliasListLines } from
 import { adminRelayAccess, type distributePolicy } from './distribute.js';
 import { clockText, relativeText } from './humanTime.js';
 import { installPolicy } from './network.js';
+import { writesCapabilityOf } from './opsCapabilityStore.js';
 import { PromptTimeoutError } from './prompt.js';
 import type { RelayClient } from './relayClient.js';
 
@@ -93,7 +94,11 @@ export async function runCmdAlias(configDir: string, o: CmdAliasOptions): Promis
   const edit = nextCommandAliasBody(current, { target: target.uuid, adminKeyId: pin.adminKeyId, now: o.now(), machineName: target.name }, o.mode === 'set' ? { kind: 'set', name, text: o.text as string } : { kind: 'remove', name });
   if (!edit.changed) {
     if (edit.reason === 'in-use') {
-      throw new Error(aliasInUseMessage(name, edit.uses, target.name, 'machine admin', nameOf));
+      // MACH-382: on a target that takes writes, `admin allow --remove` sends a restriction: the command is refused but its entry stays, and keeps the alias in use.
+      const stays = !toSelf && writesCapabilityOf(configDir, target.uuid, target.name).capable
+        ? `\n${target.name} takes allows signed without a read: there \`admin allow --remove\` refuses the command but does not take its entry out of the signed policy. To take it out, sign a policy without it with \`machine admin sign-policy <draft.json>\`, then remove the alias`
+        : '';
+      throw new Error(`${aliasInUseMessage(name, edit.uses, target.name, 'machine admin', nameOf)}${stays}`);
     }
     if (edit.reason === 'not-defined') {
       throw new Error(unchangedAliasMessage(edit, name, quotedName, list).trimEnd());

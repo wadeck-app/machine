@@ -67,7 +67,7 @@ export function noticeNoteShort(): string {
 }
 
 const TRUNCATED_NEXT = 'The command is truncated: Allow is not offered for it. Unlock the admin key on this page to see the whole command.';
-const quote = (command: string): string => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(command) ? command : `"${command.replace(/(["\\$`])/g, '\\$1')}"`);
+export const quote = (command: string): string => (/^[A-Za-z0-9_./:=@%+,-]+$/.test(command) ? command : `"${command.replace(/(["\\$`])/g, '\\$1')}"`);
 // A renewal replaces the entry (its text, --renew) with the limits it had; an expired entry cannot give its duration back, the owner writes it.
 const limitsFlag = (r: WaitingRenewal): string => (r.reason === 'exhausted' && r.maxCalls !== undefined ? ` --times ${r.maxCalls}` : ' --for <duration>');
 const nextFor = (n: NoticeData): string => {

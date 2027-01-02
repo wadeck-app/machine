@@ -26,6 +26,7 @@ import { adminMachineUuid, adminRelayAccess, distributePolicy, formatForCli } fr
 import { storedWithBlocksNote } from './blockText.js';
 import { runBlock } from './adminBlock.js';
 import { runCmdAlias } from './adminCmdAlias.js';
+import { checkDroppedEntries } from './signPolicyRemoval.js';
 import { cmdAliasWords } from './cmdAliasFlags.js';
 import { directDeliveryFor } from './directDelivery.js';
 import { currentDeliveryWake } from './deliveryWake.js';
@@ -535,6 +536,8 @@ async function runNetworkCommandBody(command: string, ctx: CommandContext): Prom
         now,
         prompt,
         onSummary: (summary) => io.stderr(`${summary}\nThe admin passphrase signs this exact policy (Ctrl-C cancels).\n`),
+        // MACH-382: a whole policy does not remove a command allowed without a read.
+        check: (body, privateKeyPkcs8) => checkDroppedEntries(configDir, body, { privateKeyPkcs8, withSession: (uuid) => sessionRunnerFor(ctx, uuid), warn: (text) => io.stderr(`${text}\n`), now: epochSeconds }),
         say: (line) => io.stderr(`${line}\n`),
       });
       // The policy this one is edited from, read BEFORE the new one replaces it as the record: the audit line counts what changed against it (MACH-149).

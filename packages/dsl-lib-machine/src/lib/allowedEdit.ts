@@ -2,6 +2,7 @@ import type { PolicyBody, PolicyEntry } from '@wadeck-app/machine-core';
 import { describeLimits, nextPolicyBodyRemoveMany, nextPolicyBodyRenewMany, parseLifetime, type EntryRef, type LifetimeInput, type LifetimeLimits } from '@wadeck-app/machine-webcrypto';
 import { lifetimeWidens } from '@wadeck-app/machine-core/src/lifetime.js';
 import { stagedApi, withFailureReport } from './adminFailure.js';
+import { quote } from './noticeRows.js';
 import { freshContext } from './policyReadFlow.js';
 import { assertBase, assertPinnedKey, checkDelivery, deliveryNotice, noticeRecipientsText, postSigned, signDocuments, signLabel, trackSigning, withSignerOrKey, type AllowApi, type AllowContext, type AllowResult } from './allowFlow.js';
 
@@ -81,6 +82,11 @@ export async function prepareEdit(context: AllowContext, expectedVersion: number
   let edit;
   let limits: LifetimeLimits | undefined;
   if (action.kind === 'delete') {
+    // MACH-382: writes are on the default list only, and are applied on top of any whole policy: such a deletion would change nothing on the machine.
+    const held = (context.heldByWrites ?? []).filter((h) => unique.some((r) => r.peerUuid === '' && r.shell === h.shell && r.text === h.text));
+    if (held.length > 0) {
+      throw new Error(`this page cannot delete ${held.map((h) => JSON.stringify(h.text)).join(', ')} from "${name}": the machine takes allows signed without a read, which stay on top of the policy this page signs. In a terminal of the admin machine run ${held.map((h) => h.removeWith).join(' then ')} (on another admin machine if "${name}" is this one): the command is then refused, and deleting it here takes its entry off the list. Nothing was signed`);
+    }
     edit = nextPolicyBodyRemoveMany(current, ctx, refsOf(unique));
   } else {
     limits = parseLifetime(action.lifetime, now);
@@ -142,12 +148,27 @@ export function signAndSubmitEdit(api: AllowApi, context: AllowContext, prepared
       const fresh = await freshContext(staged, key, context, { onCopy: options.onCopy });
       const built = context.toSelf || options.onCopy ? prepared : await (options.rebuild as (c: AllowContext) => Promise<EditPrepared>)(fresh.context);
       const label = signLabel([context.target.name], prepared.kind === 'delete' ? 'Delete' : 'Change lifetime');
-      return { body: await signDocuments(key, fresh.context, built.body, now, check, label), context: fresh.context, notes: fresh.notes };
+      const notes = [...fresh.notes, ...unsaidNotes(fresh.context, built)];
+      return { body: await signDocuments(key, fresh.context, built.body, now, check, label), context: fresh.context, notes };
     });
     onSigned?.();
     const result = await postSigned(staged, signed.context, signed.body);
     return signed.notes.length === 0 ? result : { ...result, readNotes: signed.notes };
   }));
+}
+
+/**
+ * MACH-382: a deletion from another machine that did not say which entries its allows without a read keep (older build, or signed on the copy): it is signed, and the
+ * person is told it may not hold, with the removal that does.
+ */
+function unsaidNotes(context: AllowContext, prepared: EditPrepared): string[] {
+  const defaults = prepared.kind === 'delete' ? prepared.entries.filter((e) => e.ref.peerUuid === '') : [];
+  if (context.toSelf || context.heldByWrites !== undefined || defaults.length === 0) {
+    return [];
+  }
+  const name = context.target.name;
+  const commands = defaults.map((e) => `machine admin allow ${name} --remove --shell ${e.ref.shell} -- ${quote(e.ref.text)}`).join(' then ');
+  return [`It is not known whether ${name} also holds ${defaults.length === 1 ? 'this command' : 'these commands'} from an allow signed without a read, which this deletion does not remove. To be sure run ${commands}`];
 }
 
 export function failedEdit(context: Pick<AllowContext, 'target'>, kind: EditAction['kind'], refs: Array<Pick<EditRef, 'shell' | 'text'>>): { action: 'unallow' | 'allow-edit'; target: { uuid: string; name: string }; shell?: string; command?: string } {

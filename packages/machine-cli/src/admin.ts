@@ -302,6 +302,8 @@ export interface SignOptions {
   prompt: Prompt;
   /** Called with the summary before the passphrase is requested, so the admin sees what is signed first. */
   onSummary?: (summary: string) => void;
+  /** Called with the policy and the unlocked admin key (to read the target) before the signature: throwing refuses it, nothing is signed. */
+  check?: (body: PolicyBody, privateKeyPkcs8: Uint8Array) => Promise<void>;
   /** One line at a time: `Wrong passphrase, try again (n left)` after a typo, then `Signing...` once the key is open. */
   say?: (line: string) => void;
 }
@@ -330,6 +332,7 @@ export async function signPolicyFile(configDir: string, draftFile: string, optio
   options.onSummary?.(summary);
   const say = options.say ?? (() => undefined);
   const pair = await withPassphraseRetry(() => unlock(configDir, pin, options.prompt), say);
+  await options.check?.(body, pair.privateKeyPkcs8);
   say('Signing...');
   return { signed: signPolicy(body, pair.privateKeyPkcs8), summary, privateKeyPkcs8: pair.privateKeyPkcs8 };
 }

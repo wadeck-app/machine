@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { POLICY_OP_LEVEL, assertPolicyBody, retainedOps, type PolicyReadData, type SignedPolicy } from '@wadeck-app/machine-core';
 import { readAdminPin } from './admin.js';
+import { keptByWrites } from './heldByWrites.js';
 import { activePolicyState } from './network.js';
 import { opsStoreStateOf } from './opStatusView.js';
 import type { PolicyReadDeps, PolicyReadOpsSource } from './peerService.js';
@@ -99,5 +100,14 @@ export function makePolicyReadDeps(configDir: string, log: (line: string) => voi
     },
     read: () => readPolicyForRead(configDir),
     readOps: () => readPolicyOpsSource(configDir),
+    keptByWrites: (body) => {
+      try {
+        return keptByWrites(configDir, body, Math.floor(Date.now() / 1000));
+      } catch (e) {
+        // The read itself still answers; the admin machine is not told and says so to the person.
+        log(`policy-read: the entries kept by allows signed without a read cannot be told: ${(e as Error).message}`);
+        return undefined;
+      }
+    },
   };
 }

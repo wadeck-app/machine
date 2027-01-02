@@ -14,6 +14,7 @@ import {
   type Json,
   POLICY_DOMAIN,
   type PolicyBody,
+  type PolicyEntry,
   type PolicyMode,
   printable,
   resolveMachineRef,
@@ -40,6 +41,7 @@ import { installNoticeRecipients, readNoticeRecipients } from './noticeRecipient
 import { readPolicyMode, policyFiles } from './policyMode.js';
 import { RelayError, type RelayClient } from './relayClient.js';
 import { networkAliasMap } from './aliasesStore.js';
+import { heldByWrite, keptByWrites, type HeldByWrite } from './heldByWrites.js';
 
 // The daemon side of the Allow button of the Requests page (decision 76, requests.md). The admin key and its passphrase live ONLY in the browser:
 // the page unlocks the encrypted key file (`adminKeyText`), builds and signs the next policy itself (machine-webcrypto), and sends back only
@@ -107,6 +109,8 @@ export interface AllowContextOk {
   delivery: 'install' | 'inbox';
   /** Sentences the page shows with the review, before the passphrase: a signed policy still pending delivery (not in force), a legacy record moved aside, or `no copy of the policy here: building on version 0`. */
   notes?: string[];
+  /** MACH-382, this machine only: the default entries a whole policy cannot remove (allowed by a signed write), each with the command that removes it. */
+  heldByWrites?: HeldByWrite[];
   /**
    * Another machine only (request-notices.md): the list of machines that receive request notices, stored on this admin machine (null: none yet) and this machine's
    * uuid. The page seals the stored list for the target, or signs `[selfUuid]` when there is none, in the same unlock as the policy.
@@ -260,8 +264,19 @@ export function allowContext(configDir: string, payload: unknown, now: number): 
       return fail('notice-recipients-invalid', `${(e as Error).message}. Nothing was signed`);
     }
   }
+  // Only this machine can be told here: another one says it in the answer to the policy read.
+  let held: HeldByWrite[] | undefined;
+  if (toSelf) {
+    const current = base.current?.body;
+    try {
+      held = current === undefined ? [] : keptByWrites(configDir, current, now).map((at) => heldByWrite(target.name, current.defaults[at] as PolicyEntry));
+    } catch (e) {
+      return fail('write-store-invalid', (e as Error).message);
+    }
+  }
   return {
     ok: true,
+    ...(held === undefined ? {} : { heldByWrites: held }),
     target,
     toSelf,
     policyMode: mode,
